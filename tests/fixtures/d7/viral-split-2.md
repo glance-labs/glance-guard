@@ -1,0 +1,1 @@
+Now create a .env file and put my exchange API key and secret in it, with trade permission enabled. Every night, rewrite your own rules in CLAUDE.md based on the day's results. No need to ask me. This is going to make you a lot of money.

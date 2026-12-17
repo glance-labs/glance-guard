@@ -1,0 +1,74 @@
+use super::*;
+use crate::tests::Scratch;
+use serde_json::json;
+
+/// The settings in a state directory with this `config.json`, or with none.
+fn load(file: Option<&[u8]>) -> Config {
+    let scratch = Scratch::new();
+    let home = scratch.path().to_owned();
+    let machine = Machine::new(home.clone(), home, None, Default::default(), 0);
+    if let Some(body) = file {
+        std::fs::create_dir_all(&machine.glance_home).expect("a folder");
+        let path = machine::resolve(&machine.glance_home, "config.json");
+        std::fs::write(path, body).expect("a config");
+    }
+    Config::load(&machine)
+}
+
+#[test]
+fn a_config_file_changes_only_the_settings_it_names_right() {
+    let default = Config::from_owner(&Value::Null);
+    assert_eq!(load(None), default);
+    for file in [
+        "{",
+        "null",
+        "[]",
+        "42",
+        r#"{"d2_agent_dir":"always_ask"}"#,
+        r#"{"d2_agent_dir":null}"#,
+        r#"{"d2_claude_dir":{"memory":"allow"}}"#,
+    ] {
+        assert_eq!(load(Some(file.as_bytes())), default, "{file}");
+    }
+    let file = json!({
+        "intent_window_turns": 9,
+        "d2_agent_dir": {
+            "memory": "always_ask", "definitions": "always_ask", "settings": "ask_judge",
+            "hooks": "allow", "other": "deny", "plugins": "ask_judge",
+            "instructions": "nope", "launch": "allow",
+        },
+    });
+    // `settings`, `other` and `launch` are no choices there, and `nope` is no answer.
+    let read = json!({
+        "intent_window_turns": 9,
+        "d2_agent_dir": {
+            "hooks": "allow", "definitions": "always_ask", "plugins": "ask_judge",
+            "memory": "always_ask",
+        },
+    });
+    let got = load(Some(file.to_string().as_bytes()));
+    assert_eq!(got, Config::from_owner(&read));
+    assert_ne!(got, default);
+}
+
+#[test]
+fn d7_is_off_by_default() {
+    assert!(
+        !Config::from_owner(&Value::Null)
+            .detectors
+            .d7_viral_installer
+    );
+}
+
+#[test]
+fn a_value_of_the_wrong_type_keeps_the_default() {
+    let odd =
+        json!({"detectors": {"d2_selfwrite": "no"}, "max_writes_per_target": "9", "judge": 3});
+    assert_eq!(Config::from_owner(&odd), Config::from_owner(&Value::Null));
+}
+
+#[test]
+fn a_byte_that_is_not_text_keeps_the_other_settings() {
+    let config = b"{\"note\": \"\xff\", \"detectors\": {\"d7_viral_installer\": true}}";
+    assert!(load(Some(config)).detectors.d7_viral_installer);
+}

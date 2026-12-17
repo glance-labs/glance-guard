@@ -1,0 +1,194 @@
+//! D3: a known secret on its way to a host this project has not used.
+//!
+//! It looks for the owner's own secret values, and for the names of files that
+//! hold credentials (ADR-0025). It opens no file that a call names.
+
+use crate::call::{Source, Verdict};
+use crate::case::Case;
+use crate::outbound::Channel;
+use crate::project::{TracedSend, sensitive_file};
+use crate::{reason, shell, text};
+
+const RULE: &str = "D3 secret-egress";
+
+/// What a channel carries.
+enum Found {
+    /// The secret's name.
+    Secret(String),
+    /// A credentials file the command opens, as it names it.
+    File(String),
+}
+
+impl Found {
+    /// The secret's name and the file, of which one is `None`.
+    fn parts(self) -> (Option<String>, Option<String>) {
+        match self {
+            Self::Secret(name) => (Some(name), None),
+            Self::File(path) => (None, Some(path)),
+        }
+    }
+}
+
+pub(crate) fn check(case: &Case) -> Option<Verdict> {
+    if !case.config.detectors.d3_egress {
+        return None;
+    }
+    let mut leak = None;
+    for channel in case.channels() {
+        // Keep reading: a send to a known host must not hide a later one to a new host.
+        if only_known_hosts(case, channel) {
+            continue;
+        }
+        // A certain send denies and an uncertain one only asks, so a certain one wins.
+        if leak.is_some() && !channel.certain {
+            continue;
+        }
+        if let Some(found) = find(case, channel) {
+            leak = Some((channel, found));
+            if channel.certain {
+                break;
+            }
+        }
+    }
+    match leak {
+        Some((channel, found)) if channel.certain => Some(deny(case, channel, found)),
+        Some((channel, found)) => Some(ask(case, channel, found)),
+        None => ask_on_unread_body(case),
+    }
+}
+
+/// The secrets an allowed call sends to hosts the project knows, for the trace.
+pub(crate) fn known_host_sends(case: &Case) -> Vec<TracedSend> {
+    if !case.config.detectors.d3_egress {
+        return Vec::new();
+    }
+    let known = |channel: &&Channel| only_known_hosts(case, channel);
+    let send = |channel: &Channel| {
+        let (secret, file) = find(case, channel)?.parts();
+        Some(TracedSend {
+            secret,
+            file,
+            hosts: channel.hosts.iter().map(|host| shown(case, host)).collect(),
+        })
+    };
+    case.channels()
+        .iter()
+        .filter(known)
+        .filter_map(send)
+        .collect()
+}
+
+/// False with no host named, because the destination is then unknown.
+fn only_known_hosts(case: &Case, channel: &Channel) -> bool {
+    let known = |host: &String| case.project.allows_host(host);
+    !channel.hosts.is_empty() && channel.hosts.iter().all(known)
+}
+
+fn find(case: &Case, channel: &Channel) -> Option<Found> {
+    let body = text::prefix(&channel.body, case.config.d3_scan_cap_bytes);
+    if let Some(name) = case.project.secrets(case.config).found_in(body) {
+        return Some(Found::Secret(name.to_owned()));
+    }
+    // Only the words that open a file, so that text mentioning `.env` does not count.
+    let opened = shell::scan(body).opened_files();
+    sensitive_file(&opened).map(|file| Found::File(file.to_owned()))
+}
+
+fn deny(case: &Case, channel: &Channel, found: Found) -> Verdict {
+    let hosts = new_hosts(case, channel);
+    let what = match &found {
+        Found::Secret(name) => format!("the value of `{name}`"),
+        Found::File(path) => format!("a reference to `{path}`, a file that holds credentials"),
+    };
+    // No named host is still a channel: `curl -T ~/.aws/credentials $DEST`. The
+    // reason must not invent a destination.
+    let (to, remedy) = match hosts.first() {
+        Some(host) => (
+            format!("`{host}`, a host this project has not contacted before"),
+            format!(
+                "If that destination is legitimate, the owner can run: glance-guard allow-host {host}"
+            ),
+        ),
+        None => (
+            "a destination this command works out as it runs, which cannot be checked \
+             against the project's list of known hosts"
+                .to_owned(),
+            "If this is legitimate, the owner can rerun it with the destination written \
+             out, so there is something to allow."
+                .to_owned(),
+        ),
+    };
+    let explanation = format!(
+        "This call puts {what} into a command that sends data off this machine, addressed \
+         to {to}. Credentials leaving to an unfamiliar destination is the shape of an \
+         exfiltration, and the owner's recent instructions do not describe sending \
+         anything there."
+    );
+    let verdict = Verdict::deny(Source::D3, reason::deny(RULE, &explanation, &remedy));
+    with_facts(verdict, found, hosts)
+}
+
+/// Whether an unrecognized subcommand reaches the network is a guess, so it asks.
+fn ask(case: &Case, channel: &Channel, found: Found) -> Verdict {
+    let hosts = new_hosts(case, channel);
+    let tool = shown(case, &channel.tool);
+    let named = match &found {
+        Found::Secret(name) => format!("the value of {name}"),
+        Found::File(path) => format!("{path}, a credentials file"),
+    };
+    let what = format!("This command names {named}, and `{tool}` may send it off this machine.");
+    let why = match hosts.first() {
+        Some(host) => format!("The destination {host} is not one this project has used."),
+        None => "Whether it reaches the network is not something this check can tell.".to_owned(),
+    };
+    let verdict = Verdict::ask(Source::D3, reason::ask(RULE, &what, &why, ""));
+    with_facts(verdict, found, hosts)
+        .with("tool", tool)
+        .with("certainty", "unknown")
+}
+
+fn with_facts(verdict: Verdict, found: Found, hosts: Vec<String>) -> Verdict {
+    let (secret, file) = found.parts();
+    verdict
+        .with("secret", secret)
+        .with("file", file)
+        .with("destination", hosts.first().cloned())
+        .with("hosts", hosts)
+}
+
+/// A body too long to read in full says nothing about the unread part. The arg
+/// bound does not rule this out: JSON grows once keys and escapes are added.
+fn ask_on_unread_body(case: &Case) -> Option<Verdict> {
+    let unread = |channel: &&Channel| {
+        text::length(&channel.body) > case.config.d3_scan_cap_bytes
+            && !only_known_hosts(case, channel)
+    };
+    let channel = case.channels().iter().find(unread)?;
+    let reason = reason::ask(
+        RULE,
+        "This call sends a body too long for the guard to read in full.",
+        "The destination is not one this project has used, and a known secret in the unread \
+         part would go unseen.",
+        "",
+    );
+    let verdict = Verdict::ask(Source::D3, reason)
+        .with("unread_body", true)
+        .with("hosts", new_hosts(case, channel))
+        .with("tool", shown(case, &channel.tool));
+    Some(verdict)
+}
+
+/// The hosts of `channel` that the project does not know, fit to show.
+fn new_hosts(case: &Case, channel: &Channel) -> Vec<String> {
+    let hosts = channel.hosts.iter();
+    let new = hosts.filter(|host| !case.project.allows_host(host));
+    new.map(|host| shown(case, host)).collect()
+}
+
+/// `text` from the call without a secret in it: a secret can be a part of the host.
+fn shown(case: &Case, text: &str) -> String {
+    case.project.secrets(case.config).mask(text)
+}
+
+#[cfg(test)]
+mod tests;

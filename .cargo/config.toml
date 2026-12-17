@@ -1,0 +1,6 @@
+# `ring` compiles a little C. For musl, the `cc` crate looks for a compiler named
+# `<arch>-linux-musl-gcc`, which a plain Linux machine lacks. The result calls only
+# `memcpy` and `memset`, so the system's own compiler does.
+[env]
+CC_aarch64_unknown_linux_musl = "cc"
+CC_x86_64_unknown_linux_musl = "cc"

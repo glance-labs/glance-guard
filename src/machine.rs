@@ -1,0 +1,169 @@
+//! What the guard reads once about the machine: home, directories, variables, time.
+
+use std::path::{Component, Path, PathBuf};
+
+pub(crate) struct Machine {
+    pub(crate) home: String,
+    /// The guard process's own directory. `$PWD` in a tool's path argument means this one.
+    pub(crate) process_dir: String,
+    /// Where the guard keeps its state, with symlinks resolved.
+    pub(crate) glance_home: String,
+    /// The running binary, which D2 protects.
+    pub(crate) executable: Option<String>,
+    pub(crate) env: Vec<(String, String)>,
+    /// Milliseconds since 1970.
+    pub(crate) now_ms: i64,
+}
+
+impl Machine {
+    /// Reads this process's surroundings.
+    pub(crate) fn read() -> Self {
+        // `vars` panics on a value that is not Unicode, and a panic lets the call through.
+        let env: Vec<(String, String)> = std::env::vars_os()
+            .map(|(k, v)| {
+                (
+                    k.to_string_lossy().into_owned(),
+                    v.to_string_lossy().into_owned(),
+                )
+            })
+            .collect();
+        let home = std::env::home_dir()
+            .map(|dir| display(&dir))
+            .unwrap_or_default();
+        let process_dir = std::env::current_dir()
+            .map(|dir| display(&dir))
+            .unwrap_or_default();
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_millis() as i64);
+        let executable = std::env::current_exe().ok().map(|path| display(&path));
+        Self::new(home, process_dir, executable, env, now_ms)
+    }
+
+    pub(crate) fn new(
+        home: String,
+        process_dir: String,
+        executable: Option<String>,
+        env: Vec<(String, String)>,
+        now_ms: i64,
+    ) -> Self {
+        let set = env
+            .iter()
+            .find(|(key, value)| key == "GLANCE_HOME" && !value.is_empty());
+        let glance_home = match set {
+            Some((_, dir)) => dir.clone(),
+            None => display(&Path::new(&home).join(".glance")),
+        };
+        Self {
+            glance_home: canonical(&resolve(&process_dir, &glance_home)),
+            home,
+            process_dir,
+            executable,
+            env,
+            now_ms,
+        }
+    }
+
+    /// A variable's value. One set to `""` counts as unset.
+    pub(crate) fn var(&self, name: &str) -> Option<&str> {
+        let found = self.env.iter().find(|(key, _)| key == name);
+        found
+            .map(|(_, value)| value.as_str())
+            .filter(|value| !value.is_empty())
+    }
+}
+
+/// The path with every symlink resolved, or `None` when it does not exist.
+///
+/// Every other name stays as written. `canonicalize` would answer with the case
+/// on disk, and a `.Claude` there would hide that the call wrote `.claude`.
+#[cfg(unix)]
+pub(crate) fn real_path(path: &str) -> Option<String> {
+    // This fails on a link that goes in circles, so the walk below ends.
+    std::fs::metadata(path).ok()?;
+    let parts = |path: &Path| {
+        let parts = path.components().rev();
+        parts
+            .map(|part| part.as_os_str().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let mut todo = parts(&std::path::absolute(path).ok()?);
+    let mut real = PathBuf::new();
+    while let Some(part) = todo.pop() {
+        if part == ".." {
+            real.pop();
+            continue;
+        }
+        real.push(part);
+        if let Ok(target) = real.read_link() {
+            real.pop();
+            todo.extend(parts(&target));
+        }
+    }
+    Some(display(&real))
+}
+
+/// The path with every symlink resolved, or `None` when it does not exist.
+///
+/// Names come back as they are on disk, so a short name such as `CLAUDE~1`
+/// cannot hide a folder. Windows names are compared in any case.
+#[cfg(windows)]
+pub(crate) fn real_path(path: &str) -> Option<String> {
+    let real = std::fs::canonicalize(path).ok()?;
+    let real = display(&real);
+    // Windows answers `\\?\C:\…`, which never equals the same path written by a tool.
+    Some(match real.strip_prefix(r"\\?\UNC\") {
+        Some(share) => format!(r"\\{share}"),
+        None => real.strip_prefix(r"\\?\").unwrap_or(&real).to_owned(),
+    })
+}
+
+/// [`real_path`] for a path that may not exist yet: its deepest existing parent is resolved.
+///
+/// On macOS `/tmp` and `/var` are symlinks, so without this a write into the
+/// guard's own state would not be recognized.
+pub(crate) fn canonical(path: &str) -> String {
+    let found = existing(path);
+    let rest = Path::new(path).strip_prefix(found).ok();
+    match (real_path(&display(found)), rest) {
+        (Some(real), Some(rest)) => {
+            let mut out = PathBuf::from(real);
+            out.extend(rest);
+            display(&out)
+        }
+        _ => path.to_owned(),
+    }
+}
+
+/// The longest leading part of `path` that exists, or an empty path.
+///
+/// Found from the root down: from the end up, a path of 200,000 names would cost
+/// a file system call for each.
+pub(crate) fn existing(path: &str) -> &Path {
+    let mut parents: Vec<&Path> = Path::new(path).ancestors().collect();
+    parents.retain(|parent| !parent.as_os_str().is_empty());
+    let found = parents.iter().rev().take_while(|parent| parent.exists());
+    found.last().copied().unwrap_or(Path::new(""))
+}
+
+/// `path` as absolute text under `base`, with `.` and `..` worked out on the text alone.
+pub(crate) fn resolve(base: &str, path: &str) -> String {
+    let mut out = PathBuf::new();
+    for part in Path::new(base).join(path).components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            part => out.push(part),
+        }
+    }
+    display(&out)
+}
+
+fn display(path: &Path) -> String {
+    path.to_string_lossy().into_owned()
+}
+
+#[cfg(test)]
+mod tests;

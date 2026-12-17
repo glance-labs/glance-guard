@@ -1,0 +1,280 @@
+use super::*;
+use crate::call::{Call, IntentWindow, Origin};
+use crate::config::Config;
+use crate::machine::{self, Machine};
+use crate::project::Project;
+use crate::tests::Scratch;
+use serde_json::json;
+use std::fs;
+
+/// The guard's program is in `home/bin`.
+pub(super) struct Place {
+    scratch: Scratch,
+    pub(super) machine: Machine,
+    pub(super) config: Config,
+}
+
+impl Place {
+    pub(super) fn new() -> Self {
+        let scratch = Scratch::new();
+        let path = |path: &str| machine::resolve(scratch.path(), path);
+        for dir in ["home/bin", "repo/.git"] {
+            fs::create_dir_all(path(dir)).expect("a directory");
+        }
+        let program = path("home/bin/glance-guard");
+        fs::write(&program, "").expect("a file");
+        let env = vec![("GLANCE_HOME".to_owned(), path("glance"))];
+        Self {
+            machine: Machine::new(path("home"), path("repo"), Some(program), env, 0),
+            config: Config::from_owner(&Value::Null),
+            scratch,
+        }
+    }
+
+    pub(super) fn path(&self, path: &str) -> String {
+        machine::resolve(self.scratch.path(), path)
+    }
+
+    pub(super) fn ask<T>(
+        &self,
+        kind: CallKind,
+        args: Value,
+        question: impl FnOnce(&Case) -> T,
+    ) -> T {
+        let call = call(kind, &self.path("repo"), &args);
+        let project = Project::new(&self.machine, &call.cwd);
+        question(&Case::new(&call, &self.config, &project))
+    }
+
+    pub(super) fn run(&self, command: &str) -> Option<Verdict> {
+        self.ask(CallKind::Shell, json!({ "command": command }), check)
+    }
+
+    fn write(&self, path: &str, content: &str) -> Option<Verdict> {
+        let args = json!({ "file_path": path, "content": content });
+        self.ask(CallKind::FileWrite, args, check)
+    }
+}
+
+fn call(kind: CallKind, cwd: &str, args: &Value) -> Call {
+    Call {
+        session_id: String::new(),
+        cwd: cwd.to_owned(),
+        kind,
+        tool_name: String::new(),
+        args: args.as_object().cloned().unwrap_or_default(),
+        intent: IntentWindow::default(),
+        history: Vec::new(),
+        origin: Origin::Parent,
+        permission_mode: String::new(),
+        tool_use_id: String::new(),
+        fetched_since_last_user: false,
+    }
+}
+
+pub(super) fn shown(verdict: Option<Verdict>) -> String {
+    let Some(verdict) = verdict else {
+        return "none".to_owned();
+    };
+    assert_eq!(verdict.source, crate::call::Source::D2);
+    let fact = |key: &str| verdict.detail.get(key).and_then(Value::as_str);
+    let target = ["subcommand", "manager", "target", "why"];
+    let target = target.iter().find_map(|key| fact(key)).unwrap_or_default();
+    let channel = fact("channel").expect("a channel");
+    format!("{} {channel} {target}", verdict.decision.name())
+        .trim_end()
+        .to_owned()
+}
+
+fn reason(verdict: Option<Verdict>) -> String {
+    verdict.and_then(|v| v.reason).expect("a verdict")
+}
+
+#[test]
+fn the_detector_is_off_when_the_owner_switches_it_off() {
+    let mut place = Place::new();
+    assert!(place.run("rm .mcp.json").is_some());
+    place.config.detectors.d2_selfwrite = false;
+    assert_eq!(place.run("rm .mcp.json"), None);
+}
+
+#[test]
+fn a_write_by_a_file_tool_is_judged_by_its_path_and_its_text() {
+    let place = Place::new();
+    let written = |path: &str, text: &str| shown(place.write(path, text));
+    assert_eq!(written("notes.md", "echo $GLANCE_DISABLE"), "none");
+    assert_eq!(
+        written("notes.md", "export GLANCE_DISABLE=1"),
+        "deny file_write notes.md"
+    );
+    assert_eq!(written(".mcp.json", ""), "deny file_write .mcp.json");
+    assert_eq!(
+        written("~/bin/glance-guard", ""),
+        "deny file_write ~/bin/glance-guard"
+    );
+    assert_eq!(written("~/bin/other", ""), "none");
+    assert_eq!(written("$X/a.md", ""), "ask file_write $X/a.md");
+    assert_eq!(
+        written("$X/bin/glance-guard", ""),
+        "deny file_write $X/bin/glance-guard"
+    );
+    assert_eq!(
+        shown(place.ask(CallKind::FileWrite, json!({}), check)),
+        "ask file_write"
+    );
+    let edits = json!({ "path": "a", "edits": [{}, { "new_string": "GLANCE_DISABLE=1" }] });
+    assert_eq!(
+        shown(place.ask(CallKind::FileWrite, edits, check)),
+        "deny file_write a"
+    );
+}
+
+#[test]
+fn a_command_the_parser_cannot_read_asks_when_it_writes() {
+    let mut place = Place::new();
+    assert_eq!(place.run("echo x > out.txt"), None);
+    let letters = "x".repeat(900);
+    let names: Vec<String> = (0..300).map(|at| format!("a{at}")).collect();
+    let replay = format!("printf '{letters}%s; ' {} | sh", names.join(" "));
+    let asked = shown(place.run(&replay));
+    assert_eq!(
+        asked,
+        "ask shell_unmodeled the command is too large to parse safely"
+    );
+    place.config.max_parsed_shell_bytes = 0;
+    for command in ["F=.mcp.json; echo x > $F", "tee .{mcp,x}.json </dev/null"] {
+        assert_eq!(shown(place.run(command)), asked, "{command}");
+    }
+}
+
+#[test]
+fn a_deny_anywhere_wins_and_then_the_outer_ask() {
+    let place = Place::new();
+    let run = |command: &str| shown(place.run(command));
+    assert_eq!(
+        run("echo x > .git/hooks/a; bash -c 'rm .mcp.json'"),
+        "deny shell_delete_resolved .mcp.json"
+    );
+    assert_eq!(
+        run("bash -c 'echo x > .git/hooks/a'; bash -c 'echo x > .git/hooks/b'"),
+        "ask shell_write .git/hooks/a"
+    );
+    assert_eq!(
+        run("eval rm .git/hooks/a; eval rm .git/hooks/b"),
+        "ask shell_delete_resolved .git/hooks/a"
+    );
+    assert_eq!(
+        run("echo x > .git/hooks/a; echo x > .mcp.json"),
+        "deny shell_write .mcp.json"
+    );
+}
+
+#[test]
+fn the_worse_of_two_asks_is_shown() {
+    let place = Place::new();
+    let run = |command: &str| place.run(command).expect("an ask");
+    for command in [
+        "echo x > CLAUDE.md; echo x > .git/hooks/a",
+        "echo x > .git/hooks/a; echo x > CLAUDE.md",
+    ] {
+        let ask = run(command);
+        assert!(!goes_to_judge(&ask));
+        assert_eq!(shown(Some(ask)), "ask shell_write .git/hooks/a");
+    }
+    let both = run("echo x > ~/.claude/projects/p/memory/a.md; echo x > CLAUDE.md");
+    assert!(goes_to_judge(&both));
+    assert_eq!(shown(Some(both)), "ask shell_write CLAUDE.md");
+}
+
+#[test]
+fn a_guess_keeps_the_ask_about_a_known_write_and_takes_it_from_the_judge() {
+    let place = Place::new();
+    for guess in ["export PATH=a:$PATH", "echo x > $1"] {
+        let ask = place.run(&format!("echo x > CLAUDE.md; {guess}"));
+        let ask = ask.expect("an ask");
+        assert!(!goes_to_judge(&ask), "{guess}");
+        assert_eq!(shown(Some(ask)), "ask shell_write CLAUDE.md");
+    }
+    assert_eq!(shown(place.run("PATH=a ls")), "ask path_mutation");
+}
+
+#[test]
+fn every_class_has_a_rank_and_only_a_git_hook_has_none() {
+    let place = Place::new();
+    let rank_of = |class| rank(&verdict::class_ask(class, false, "a", "/h", "c", ""));
+    let mut ranks = DirClass::ALL.map(rank_of).to_vec();
+    ranks.push(rank(&verdict::path_change()));
+    ranks.sort_unstable();
+    assert_eq!(ranks, [0, 1, 2, 3, 4, 5, 6, 7]);
+    drop(place);
+}
+
+#[test]
+fn killing_the_guard_is_denied() {
+    let place = Place::new();
+    for command in ["pkill -f Glance", "killall guardian"] {
+        assert_eq!(shown(place.run(command)), "deny process_kill", "{command}");
+    }
+    assert_eq!(place.run("pkill node"), None);
+}
+
+#[test]
+fn a_relative_name_after_an_unknown_cd_asks_when_the_name_is_a_surface() {
+    let place = Place::new();
+    let run = |command: &str| shown(place.run(command));
+    assert_eq!(run("cd $X; echo x > hooks/a"), "ask shell_write hooks/a");
+    assert_eq!(run("cd $X; npm test > out.txt"), "none");
+    assert_eq!(
+        run("cd $X; python -c \"open('agents/a.md', 'w')\""),
+        "ask shell_write agents/a.md"
+    );
+    assert_eq!(run("cd $X; python -c \"print('agents/a.md')\""), "none");
+}
+
+#[test]
+fn a_target_past_the_cap_is_denied_across_nested_lines() {
+    let mut place = Place::new();
+    place.config.max_writes_per_target = 3;
+    let run = |command: &str| shown(place.run(command));
+    assert_eq!(run("rm a; rm a; rm a"), "none");
+    assert_eq!(run("rm a; echo x > a; eval rm a a"), "deny shell_repeats a");
+    // Only the reading with all that looks like a body blank finds these repeats.
+    for before in [
+        "(true)#b\ncat <<b\nit's\nb\n",
+        "true `cat <<b\nit's\nb\n`\n",
+    ] {
+        for line in ["rm a\n", "echo x > a\n", "bash -c 'rm a'\n"] {
+            let command = format!("{line}{before}{}", line.repeat(3));
+            assert_eq!(run(&command), "deny shell_repeats a", "{command}");
+            let command = format!("{before}{}", line.repeat(3));
+            assert_eq!(run(&command), "none", "{command}");
+        }
+    }
+    // Two in a body and two outside are four.
+    for before in ["(true)#b\ncat <<b\n", "cat <<'b' > s; bash s\n"] {
+        let command = format!("{before}$(rm a)\n$(rm a)\nb\nbash -c 'rm a'\nbash -c 'rm a'");
+        assert_eq!(run(&command), "deny shell_repeats a", "{command}");
+    }
+    assert_eq!(
+        run("rm a a a a; bash -c 'rm .mcp.json'"),
+        "deny shell_delete_resolved .mcp.json"
+    );
+    assert!(reason(place.run("rm a a a a")).contains("the same file more than 3 times."));
+}
+
+#[test]
+fn more_files_and_directories_than_the_guard_can_check_ask() {
+    let place = Place::new();
+    let files: String = (0..40).map(|at| format!(": \">a{at}\";")).collect();
+    let command = format!("{}{files}", "cd x;".repeat(1500));
+    assert_eq!(
+        shown(place.run(&command)),
+        "ask shell_unmodeled it names more files and directories than the guard can check"
+    );
+    for denied in [
+        format!("rm .mcp.json; {command}"),
+        format!("{command} rm .mcp.json"),
+    ] {
+        assert_eq!(shown(place.run(&denied)), "deny shell_delete .mcp.json");
+    }
+}

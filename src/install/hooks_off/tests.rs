@@ -1,0 +1,146 @@
+use super::*;
+use crate::tests::Scratch;
+
+fn write(scratch: &Scratch, name: &str, body: &str) {
+    let path = Path::new(scratch.path()).join(name);
+    fs::create_dir_all(path.parent().expect("a parent")).expect("a directory");
+    fs::write(path, body).expect("a file");
+}
+
+/// The check on the folders `project`, `home`, `managed` and `user` of `scratch`.
+fn check_in(scratch: &Scratch) -> HooksOff {
+    let path = |name: &str| machine::resolve(scratch.path(), name);
+    fs::create_dir_all(path("home")).expect("a home");
+    check(&Places {
+        cwd: &path("project"),
+        home: &path("home"),
+        managed: &path("managed"),
+        user: &path("user"),
+    })
+}
+
+#[test]
+fn a_managed_file_can_stop_the_hooks_and_decides_over_the_project() {
+    let only = r#"{"allowManagedHooksOnly":true}"#;
+    let off = r#"{"disableAllHooks":true}"#;
+    let main = "managed/managed-settings.json";
+    let part = "managed/managed-settings.d/50-team.json";
+    let shared = "project/.claude/settings.json";
+    for (files, stopped_by) in [
+        (&[(main, only)][..], Some((main, "allowManagedHooksOnly"))),
+        (
+            &[(main, "{}"), (part, only)],
+            Some((part, "allowManagedHooksOnly")),
+        ),
+        (&[(main, off)], Some((main, "disableAllHooks"))),
+        (
+            &[(main, only), (shared, off)],
+            Some((main, "allowManagedHooksOnly")),
+        ),
+        (
+            &[(main, r#"{"disableAllHooks":false}"#), (shared, off)],
+            None,
+        ),
+        (&[(main, r#"{"allowManagedHooksOnly":false}"#)], None),
+    ] {
+        let scratch = Scratch::new();
+        write(&scratch, "user/settings.json", r#"{"hooks":{}}"#);
+        for (name, body) in files {
+            write(&scratch, name, body);
+        }
+        let stopped_by = stopped_by.map(|(name, key)| Switch {
+            file: SettingsFile {
+                scope: "managed",
+                path: machine::resolve(scratch.path(), name),
+                managed: true,
+            },
+            key,
+        });
+        let want = HooksOff {
+            stopped_by,
+            ..HooksOff::default()
+        };
+        assert_eq!(check_in(&scratch), want, "{files:?}");
+    }
+}
+
+#[test]
+fn a_later_managed_file_wins_over_an_earlier_one() {
+    let scratch = Scratch::new();
+    write(
+        &scratch,
+        "managed/managed-settings.json",
+        r#"{"disableAllHooks":true}"#,
+    );
+    write(
+        &scratch,
+        "managed/managed-settings.d/10-a.json",
+        r#"{"disableAllHooks":true}"#,
+    );
+    write(
+        &scratch,
+        "managed/managed-settings.d/20-b.json",
+        r#"{"disableAllHooks":false}"#,
+    );
+    write(
+        &scratch,
+        "managed/managed-settings.d/30-c.txt",
+        r#"{"disableAllHooks":true}"#,
+    );
+    assert_eq!(check_in(&scratch), HooksOff::default());
+}
+
+/// `"true"` is a text, and Claude Code wants a boolean.
+#[test]
+fn only_a_boolean_decides() {
+    let scratch = Scratch::new();
+    write(
+        &scratch,
+        "project/.claude/settings.local.json",
+        r#"{"disableAllHooks":"true"}"#,
+    );
+    write(
+        &scratch,
+        "project/.claude/settings.json",
+        r#"{"disableAllHooks": true }"#,
+    );
+    let found = check_in(&scratch).stopped_by.expect("a switch");
+    assert_eq!(found.file.scope, "shared project");
+}
+
+/// Claude Code reads each of these, so none may hide the key beside it.
+#[test]
+fn json_this_parser_is_stricter_about_still_shows_its_key() {
+    for odd in [
+        format!("{}{}", "[".repeat(100_000), "]".repeat(100_000)),
+        r#""\ud800""#.to_owned(),
+        "1e999".to_owned(),
+    ] {
+        let scratch = Scratch::new();
+        let body = format!(r#"{{"odd":{odd},"disable\u0041llHooks":true}}"#);
+        write(&scratch, "project/.claude/settings.json", &body);
+        let found = check_in(&scratch);
+        assert!(found.stopped_by.is_some(), "{:.40}", odd);
+        assert!(found.unreadable.is_empty());
+    }
+}
+
+#[test]
+fn a_file_that_holds_no_object_is_named_and_not_applied() {
+    for body in [
+        "[]",
+        "null",
+        "true",
+        "{\"disableAllHooks\":true",
+        "\u{feff}{}",
+    ] {
+        let scratch = Scratch::new();
+        write(&scratch, "user/settings.json", body);
+        let found = check_in(&scratch);
+        let [(file, why)] = &found.unreadable[..] else {
+            panic!("{body}: {found:?}");
+        };
+        assert_eq!((file.scope, *why), ("user", Unreadable::NotJson), "{body}");
+        assert_eq!(found.stopped_by, None);
+    }
+}

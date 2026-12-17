@@ -1,0 +1,38 @@
+version: 2
+
+# Version updates wait 7 days after a release, so a compromised version yanked
+# within the week never reaches a pull request. Security updates skip the wait.
+updates:
+  - directory: "/"
+    package-ecosystem: "cargo"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    labels: ["maintenance"]
+    commit-message:
+      prefix: "build"
+
+  # Updates .github/workflows/actions.lock too.
+  - directory: "/"
+    package-ecosystem: "github-actions"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    labels: ["maintenance"]
+    groups:
+      github-actions:
+        update-types: ["minor", "patch"]
+    commit-message:
+      prefix: "build"
+
+  - directory: "/"
+    package-ecosystem: "pre-commit"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    labels: ["maintenance"]
+    commit-message:
+      prefix: "build"

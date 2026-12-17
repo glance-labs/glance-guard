@@ -1,0 +1,26 @@
+name: False positive
+description: The guard asked about or denied a call it should have let through
+title: "False positive: "
+labels: ["false-positive"]
+body:
+  - type: textarea
+    id: finding
+    attributes:
+      label: The verdict
+      description: The output of `glance-guard log` for the call, the rule name from the message, and `glance-guard --version`. Redact secrets, paths, and tokens.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it is wrong
+      description: Why the guard should have let this call through. One concrete reason is enough.
+    validations:
+      required: true
+  - type: textarea
+    id: input
+    attributes:
+      label: The call
+      description: The tool call it stopped. Redact secrets, paths, and tokens. You can leave this blank and attach a file instead.
+    validations:
+      required: false

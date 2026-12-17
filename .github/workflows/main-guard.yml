@@ -1,0 +1,130 @@
+# Two checks for main that do not depend on branch protection.
+#
+# no-pr-on-main: every change reaches main through a pull request. This notices
+# a commit that did not, after it lands, and opens an issue. It prevents nothing.
+#
+# release-change: the version and the changelog are release decisions, so a pull
+# request that changes either must come from someone with write access.
+#
+# Rehearse both after changing this file. A check that has never failed is not
+# a check:
+#   gh workflow run main-guard.yml -f simulate=no-pr
+#   gh workflow run main-guard.yml -f simulate=release-change
+name: Main Guard
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      simulate:
+        description: "Which alarm to rehearse"
+        required: true
+        type: choice
+        options: [no-pr, release-change]
+
+permissions:
+  contents: read
+
+jobs:
+  no-pr-on-main:
+    if: github.event_name == 'push' || inputs.simulate == 'no-pr'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      # Reading a commit's pull requests needs this.
+      pull-requests: read
+    steps:
+      - name: Find the commit's pull request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SIMULATE: ${{ inputs.simulate }}
+        run: |
+          set -euo pipefail
+          COUNT=""
+          if [ -n "$SIMULATE" ]; then
+            COUNT=0
+          else
+            # GitHub links a squash commit to its pull request a little late, so
+            # an empty answer counts only after a minute of them.
+            for ATTEMPT in 1 2 3 4 5 6; do
+              if OUT=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq length); then
+                COUNT="$OUT"
+                [ "$COUNT" -eq 0 ] || break
+              fi
+              [ "$ATTEMPT" -eq 6 ] || sleep 10
+            done
+          fi
+
+          # A failed read is a fault in this workflow, never a bypass.
+          if [ -z "$COUNT" ]; then
+            echo "::error::Could not read this commit's pull requests, so the rule was not checked."
+            exit 1
+          fi
+          if [ "$COUNT" -gt 0 ]; then
+            echo "This commit has a pull request."
+            exit 0
+          fi
+
+          TITLE="Commit on main with no pull request, pushed by $ACTOR"
+          [ -z "$SIMULATE" ] || TITLE="Rehearsal: commit on main with no pull request"
+          printf '%s\n\n- Commit: %s\n- Run: %s\n\n%s\n' \
+            "Every change reaches main through a pull request with CI green. This commit did not." \
+            "$SHA" "$RUN_URL" \
+            "If it was deliberate, close this issue. If not, revert the commit." > "$RUNNER_TEMP/body.md"
+          gh issue create --repo "$REPO" --title "$TITLE" \
+            --body-file "$RUNNER_TEMP/body.md" --label main-bypass
+          echo "::error::$TITLE"
+          exit 1
+
+  release-change:
+    if: github.event_name == 'pull_request' || inputs.simulate == 'release-change'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Only a maintainer changes the version or the changelog
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          SIMULATE: ${{ inputs.simulate }}
+        run: |
+          set -euo pipefail
+          if [ -n "$SIMULATE" ]; then
+            echo "::error::Rehearsal: a pull request from outside the maintainers changed the version."
+            exit 1
+          fi
+
+          CHANGED=""
+          if git diff "$BASE_SHA...$HEAD_SHA" -- Cargo.toml | grep -E '^[+-]version[[:space:]]*=' > /dev/null; then
+            CHANGED="the version"
+          fi
+          if ! git diff --quiet "$BASE_SHA...$HEAD_SHA" -- CHANGELOG.md; then
+            CHANGED="${CHANGED:+$CHANGED and }the changelog"
+          fi
+          if [ -z "$CHANGED" ]; then
+            echo "No release change."
+            exit 0
+          fi
+
+          PERMISSION=$(gh api "repos/$REPO/collaborators/$AUTHOR/permission" --jq .permission)
+          case "$PERMISSION" in
+            admin|write) echo "$AUTHOR has $PERMISSION access and may change $CHANGED." ;;
+            *)
+              echo "::error::This pull request changes $CHANGED. Releases are the maintainers' decision (RELEASING.md), so leave both alone."
+              exit 1 ;;
+          esac

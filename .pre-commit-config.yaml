@@ -1,0 +1,113 @@
+# Run `pre-commit install` once after cloning.
+# No hook reads test inputs: their bytes are the test (.gitattributes).
+exclude: (^|/)fixtures/
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      # Git style
+      - id: check-merge-conflict
+      - id: check-vcs-permalinks
+      - id: forbid-new-submodules
+
+      # Common errors.
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+        args: [--markdown-linebreak-ext=md]
+      - id: check-yaml
+      - id: check-json
+      - id: check-toml
+      - id: check-executables-have-shebangs
+
+      # Cross platform
+      - id: check-case-conflict
+      - id: mixed-line-ending
+        args: [--fix=lf]
+
+      - id: check-added-large-files
+
+  - repo: https://github.com/codespell-project/codespell
+    rev: v2.4.3
+    hooks:
+      - id: codespell
+        # "crate" is Rust vocabulary. A "crasher" is an input that crashes the
+        # guard. "afile" is a filename in an ADR's example. "youre" and "reqeusts"
+        # are misspelled on purpose, as test inputs. "unparseable" is in a message
+        # the guard writes. "equirement" and "abd" are parts of patterns.
+        args: ["--ignore-words-list=crate,crates,crasher,crashers,afile,youre,reqeusts,unparseable,equirement,abd"]
+
+  # Shell formatting and check. The shfmt hook installs its own shfmt, pinned by
+  # its rev. shellcheck comes from PATH.
+  - repo: https://github.com/scop/pre-commit-shfmt
+    rev: v3.15.0-1
+    hooks:
+      - id: shfmt
+        args: ['-l', '-i', '2', '-ci', '-sr', '-w']
+  - repo: https://github.com/jumanjihouse/pre-commit-hooks
+    rev: 3.0.0
+    hooks:
+      - id: shellcheck
+
+  # Workflow lint. actionlint runs shellcheck on each `run:` block.
+  - repo: https://github.com/rhysd/actionlint
+    rev: v1.7.12
+    hooks:
+      - id: actionlint
+  - repo: https://github.com/zizmorcore/zizmor-pre-commit
+    rev: v1.33.1
+    hooks:
+      - id: zizmor
+        # args replaces the hook default, so --no-progress stays. --offline so
+        # CI's GITHUB_TOKEN cannot enable online audits.
+        args: [--no-progress, --offline]
+
+  - repo: local
+    hooks:
+      # Offline coverage only. The Actions Lockfile workflow is the gate.
+      - id: actions-lock-verify-local
+        name: gh actions-lock --verify-local
+        entry: scripts/hooks/actions-lock-verify-local.sh
+        language: system
+        files: ^\.github/workflows/
+        pass_filenames: false
+        # Show the skip message: without this, a skipped check reads as Passed.
+        verbose: true
+
+      - id: refuse-no-verify-test
+        name: refuse-no-verify.sh refuses and passes the right commands
+        # macOS `/bin/bash` is 3.2, the oldest the hook has to run on.
+        entry: /bin/bash scripts/test_refuse_no_verify.sh
+        language: system
+        files: ^scripts/(test_)?refuse[-_]no[-_]verify\.sh$
+        pass_filenames: false
+
+      # No Clippy or rustfmt option limits a comment's length. docs/agents/comments.md
+      # asks for 3 lines, which takes judgment; this only stops a runaway.
+      - id: comment-block-ceiling
+        name: no comment block over 20 lines
+        entry: '^([ \t]*(//(?!!)|#(?!\[))[^\n]*\n){21}'
+        language: pygrep
+        args: [--multiline]
+        types_or: [rust, shell, yaml]
+
+      # Parallel branches pick the same next ADR number, and a citation like
+      # "ADR-0007" becomes ambiguous.
+      - id: adr-numbers-unique
+        name: ADR numbers are unique
+        entry: bash -c 'twice=$(ls docs/adr | grep -oE "^[0-9]{4}" | sort | uniq -d); if [ -n "$twice" ]; then echo "ADR number used more than once - $twice"; exit 1; fi' --
+        language: system
+        files: ^docs/adr/
+        pass_filenames: false
+
+      - id: cargo-fmt
+        name: cargo fmt
+        entry: cargo fmt --all --check
+        language: system
+        types: [rust]
+        pass_filenames: false
+      - id: cargo-clippy
+        name: cargo clippy
+        entry: cargo clippy --all-targets --locked -- -D warnings
+        language: system
+        types: [rust]
+        pass_filenames: false

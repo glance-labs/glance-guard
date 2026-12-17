@@ -1,0 +1,290 @@
+//! The hook as Claude Code meets it: what it prints for a payload, how it exits,
+//! and what it logs. `HOOK_COMMAND` runs the same cases against another build.
+
+use serde_json::{Value, json};
+use std::fs;
+use std::io::Write;
+use std::path::PathBuf;
+use std::process::{Child, Command, Output, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+/// A project with its own state directory, deleted when dropped.
+struct World(PathBuf);
+
+impl World {
+    fn new(config: Value) -> Self {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let next = NEXT.fetch_add(1, Ordering::Relaxed);
+        let name = format!("glance-hook-{}-{next}", std::process::id());
+        let dir = std::env::temp_dir().join(name);
+        for part in ["project", "glance"] {
+            fs::create_dir_all(dir.join(part)).expect("a directory");
+        }
+        fs::write(dir.join("glance/config.json"), config.to_string()).expect("a config");
+        Self(dir)
+    }
+
+    fn start(&self, env: &[(&str, &str)]) -> Child {
+        let command = std::env::var("HOOK_COMMAND")
+            .unwrap_or_else(|_| format!("{} hook", env!("CARGO_BIN_EXE_glance-guard")));
+        let mut words = command.split_whitespace();
+        let mut hook = Command::new(words.next().expect("a command"));
+        hook.args(words)
+            .env("GLANCE_HOME", self.0.join("glance"))
+            .env("GLANCE_TRACE", "1")
+            .env("GLANCE_HOOK_TIMEOUT_MS", "60000")
+            .env_remove("GLANCE_DISABLE")
+            .env_remove("ANTHROPIC_API_KEY")
+            .env_remove("AI_API_KEY")
+            .envs(env.iter().copied())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        hook.spawn().expect("the hook starts")
+    }
+
+    /// The hook's answer, after checks that hold for every answer.
+    fn run(&self, payload: &[u8], env: &[(&str, &str)]) -> Option<Value> {
+        let mut child = self.start(env);
+        let mut stdin = child.stdin.take().expect("a pipe");
+        // A hook that has ended closed the pipe, and its answer then says so.
+        let _ = stdin.write_all(payload);
+        drop(stdin);
+        let Output {
+            status,
+            stdout,
+            stderr,
+        } = child.wait_with_output().expect("the hook ends");
+        assert!(status.success(), "{status}");
+        assert_eq!(String::from_utf8_lossy(&stderr), "");
+        if stdout.is_empty() {
+            return None;
+        }
+        assert!(stdout.ends_with(b"}\n"));
+        Some(serde_json::from_slice(&stdout).expect("JSON"))
+    }
+
+    /// The lines of a log, without its times.
+    fn log(&self, name: &str) -> Vec<Value> {
+        let projects = fs::read_dir(self.0.join("glance")).expect("a state directory");
+        let logs = projects
+            .filter_map(|project| fs::read_to_string(project.ok()?.path().join(name)).ok())
+            .collect::<String>();
+        let line = |line: &str| {
+            let mut line: Value = serde_json::from_str(line).expect("JSON");
+            line["ts"].take();
+            line["elapsed_ms"].take();
+            line
+        };
+        logs.lines().map(line).collect()
+    }
+
+    fn sources(&self) -> Vec<Value> {
+        let lines = self.log("trace.jsonl");
+        lines.iter().map(|line| line["source"].clone()).collect()
+    }
+
+    /// A payload whose `tool_input` is written as given.
+    fn payload(&self, tool: &str, input: impl AsRef<[u8]>) -> Vec<u8> {
+        let cwd = json!(self.0.join("project"));
+        let start = format!(
+            r#"{{"session_id":"s","transcript_path":"/nonexistent","cwd":{cwd},
+            "hook_event_name":"PreToolUse","tool_name":"{tool}","tool_use_id":"t","tool_input":"#
+        );
+        [start.as_bytes(), input.as_ref(), b"}"].concat()
+    }
+}
+
+impl Drop for World {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn answer(decision: &str, reason: &str) -> Value {
+    json!({ "hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": decision,
+        "permissionDecisionReason": reason,
+    } })
+}
+
+/// The ask about `ls` in a world where 1 character is too much to parse.
+const TOO_LARGE: &str = "This Bash command is 1KB with 0 substitutions. That is too large for the \
+     guard to parse inside its time budget, so the files it writes cannot all be read. An \
+     oversized command is also how a guard gets timed out, so it is raised rather than waved \
+     through. \u{1F440} [Glance] rule: arg bound.";
+
+/// Members of a `tool_input` that `JSON.parse` reads and `serde_json` does not, or
+/// that the two read differently.
+fn unusual_members() -> Vec<(&'static str, Vec<u8>)> {
+    let nested = |open: &str, close: &str, levels| {
+        let (open, close) = (open.repeat(levels), close.repeat(levels));
+        format!(r#""x":{open}1{close}"#).into_bytes()
+    };
+    vec![
+        ("half of a surrogate pair", br#""x":"\ud800""#.to_vec()),
+        ("half of a pair in a key", br#""\udfff":1"#.to_vec()),
+        ("128 levels", nested("[", "]", 128)),
+        ("5,000 levels", nested(r#"{"k":"#, "}", 5000)),
+        ("a million levels", nested("[", "]", 1_000_000)),
+        (
+            "a number past the largest",
+            br#""x":[1e999,-1e999]"#.to_vec(),
+        ),
+        (
+            "a large integer",
+            br#""x":123456789012345678901234567890"#.to_vec(),
+        ),
+        ("equal keys", br#""x":1,"x":{"y":2,"y":3}"#.to_vec()),
+        (
+            "bytes that are not UTF-8",
+            b"\"x\":\"\xff\xed\xa0\x80\xc3\"".to_vec(),
+        ),
+        ("a byte order mark in a text", "\"x\":\"\u{feff}\"".into()),
+    ]
+}
+
+#[test]
+fn a_payload_with_nothing_to_check_is_answered_with_silence() {
+    let world = World::new(json!({}));
+    let no_tool = br#"{"hook_event_name":"PreToolUse"}"#;
+    let other_event = br#"{"hook_event_name":"PostToolUse","tool_name":"Bash"}"#;
+    let marked = ["\u{feff}".as_bytes(), &world.payload("Bash", "{}")].concat();
+    for payload in [
+        &b""[..],
+        b" \n",
+        b"xx",
+        br#""s""#,
+        b"null",
+        b"[]",
+        b"{",
+        b"\xff",
+        no_tool,
+        other_event,
+        // `JSON.parse` refuses it too, and the host never writes one.
+        &marked,
+    ] {
+        let text = String::from_utf8_lossy(payload);
+        assert_eq!(world.run(payload, &[]), None, "{text}");
+        assert!(world.sources().is_empty(), "{text}");
+    }
+}
+
+#[test]
+fn an_allow_is_silent_and_only_the_trace_has_it() {
+    let world = World::new(json!({}));
+    for (tool, input) in [
+        ("Bash", r#"{"command":"ls"}"#),
+        ("Bash", "null"),
+        ("Read", "{}"),
+    ] {
+        assert_eq!(world.run(&world.payload(tool, input), &[]), None);
+    }
+    let payload = world.payload("Read", "{}");
+    assert_eq!(world.run(&payload, &[("GLANCE_TRACE", "0")]), None);
+    let sources = ["not_consequential", "not_consequential", "prefilter"];
+    assert_eq!(world.sources(), sources);
+    assert!(world.log("near-miss.log.jsonl").is_empty());
+}
+
+#[test]
+fn an_ask_is_printed_and_logged() {
+    let world = World::new(json!({ "max_parsed_shell_bytes": 1 }));
+    let payload = world.payload("Bash", r#"{"command":"ls"}"#);
+    let asked = world.run(&payload, &[]);
+    assert_eq!(asked, Some(answer("ask", TOO_LARGE)));
+    assert_eq!(world.sources(), ["arg_bound"]);
+    assert_eq!(
+        world.log("near-miss.log.jsonl"),
+        [json!({
+            "ts": null, "tool_use_id": "t", "session_id": "s", "decision": "ask",
+            "source": "arg_bound", "kind": "shell", "tool": "Bash", "origin": { "kind": "parent" },
+            "permission_mode": "default", "turns_since_last_user": 0, "elapsed_ms": null,
+            "reason": TOO_LARGE,
+            "detail": {
+                "unparsed": true, "scanned_bytes": 2, "substitutions": 0, "cap": 1,
+                "substitution_cap": 4096, "kind": "shell",
+            },
+        })]
+    );
+}
+
+#[test]
+fn the_owners_own_switches_come_before_every_check() {
+    let world = World::new(json!({ "max_parsed_shell_bytes": 1 }));
+    let payload = world.payload("Bash", r#"{"command":"ls"}"#);
+    assert_eq!(world.run(&payload, &[("GLANCE_DISABLE", "1")]), None);
+    assert!(world.run(&payload, &[("GLANCE_DISABLE", "true")]).is_some());
+    let state = fs::read_dir(world.0.join("glance")).expect("a state directory");
+    let project = state
+        .map(|entry| entry.expect("an entry").path())
+        .find(|path| path.is_dir())
+        .expect("the project's state");
+    fs::write(project.join("session-allow.json"), r#"{"allow":["Bash"]}"#).expect("a grant");
+    assert_eq!(world.run(&payload, &[]), None);
+    assert_eq!(world.sources(), ["bypass", "arg_bound", "allowlist"]);
+}
+
+/// A payload the guard cannot read is a call nobody checks.
+#[test]
+fn json_that_only_javascript_reads_is_still_checked() {
+    for (what, member) in unusual_members() {
+        let world = World::new(json!({ "max_parsed_shell_bytes": 1 }));
+        let input = [br#"{"command":"ls","#, &member[..], b"}"].concat();
+        let payload = world.payload("Bash", &input);
+        let asked = world.run(&payload, &[]);
+        assert_eq!(asked, Some(answer("ask", TOO_LARGE)), "{what}");
+    }
+}
+
+#[test]
+fn json_that_only_javascript_reads_does_not_hide_a_write() {
+    let world = World::new(json!({}));
+    let write = |member: &[u8]| {
+        let input = [br#"{"file_path":".mcp.json","content":"{}","#, member, b"}"].concat();
+        world.run(&world.payload("Write", input), &[])
+    };
+    let denied = write(br#""x":1"#);
+    let decision = &denied.as_ref().expect("an answer")["hookSpecificOutput"]["permissionDecision"];
+    assert_eq!(decision, "deny");
+    for (what, member) in unusual_members() {
+        assert_eq!(write(&member), denied, "{what}");
+    }
+    assert!(world.sources().iter().all(|source| source == "D2"));
+}
+
+#[test]
+fn the_time_limit_holds_while_the_hook_waits_for_its_payload() {
+    let world = World::new(json!({}));
+    let mut child = world.start(&[("GLANCE_HOOK_TIMEOUT_MS", "100")]);
+    // Kept open, so the payload never ends.
+    let stdin = child.stdin.take().expect("a pipe");
+    let out = child.wait_with_output().expect("the hook ends");
+    drop(stdin);
+    assert!(out.status.success());
+    assert!(out.stdout.is_empty() && out.stderr.is_empty());
+}
+
+#[test]
+fn a_host_that_stopped_listening_does_not_crash_the_hook() {
+    let world = World::new(json!({ "max_parsed_shell_bytes": 1 }));
+    let mut child = world.start(&[]);
+    drop(child.stdout.take());
+    let mut stdin = child.stdin.take().expect("a pipe");
+    let payload = world.payload("Bash", r#"{"command":"ls"}"#);
+    stdin.write_all(&payload).expect("the hook reads");
+    drop(stdin);
+    let out = child.wait_with_output().expect("the hook ends");
+    assert!(out.status.success());
+    assert!(out.stderr.is_empty());
+    assert_eq!(world.sources(), ["arg_bound"]);
+}
+
+/// The guard answers for its own panic (ADR-0002), which an abort would not let it do.
+#[test]
+fn no_build_profile_aborts_on_a_panic() {
+    let manifest = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
+    let manifest = fs::read_to_string(manifest).expect("the manifest");
+    assert!(!manifest.contains("\npanic"));
+}

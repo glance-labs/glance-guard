@@ -1,0 +1,150 @@
+//! Timing tests: inputs where being slow is the bug.
+//!
+//! The host kills a hook that runs too long and then lets the call run, so a
+//! slow command gets past every detector. A case needs a wide gap between
+//! healthy and broken, to survive a busy machine. They run on their own:
+//! `cargo test --release --test timings -- --ignored --nocapture`.
+
+use serde_json::{Value, json};
+use std::fs;
+use std::io::Write;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+const LIMIT: Duration = Duration::from_secs(5);
+const HOOK_LIMIT: Duration = Duration::from_millis(500);
+const HOOK_RUNS: usize = 10;
+
+/// Runs the hook as the host does, process start included. `None` when it was killed at the limit.
+fn time_hook(dir: &Path, tool: &str, input: Value) -> Option<Duration> {
+    let payload = json!({
+        "session_id": "s", "cwd": dir, "hook_event_name": "PreToolUse", "tool_name": tool,
+        "tool_input": input, "tool_use_id": "t", "permission_mode": "default",
+    })
+    .to_string();
+    let command = std::env::var("HOOK_COMMAND")
+        .unwrap_or_else(|_| format!("{} hook", env!("CARGO_BIN_EXE_glance-guard")));
+    let mut words = command.split_whitespace();
+    let started = Instant::now();
+    let mut child = Command::new(words.next().expect("a command"))
+        .args(words)
+        .env("GLANCE_HOME", dir.join("glance"))
+        .env("GLANCE_TRACE", "1")
+        .env_remove("GLANCE_DISABLE")
+        .env_remove("ANTHROPIC_API_KEY")
+        .env_remove("AI_API_KEY")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()
+        .expect("the hook starts");
+    let mut stdin = child.stdin.take().expect("a pipe");
+    let writer = std::thread::spawn(move || stdin.write_all(payload.as_bytes()));
+    let took = loop {
+        if child.try_wait().expect("a child").is_some() {
+            break Some(started.elapsed());
+        }
+        if started.elapsed() > LIMIT {
+            child.kill().expect("the hook stops");
+            child.wait().expect("the hook ends");
+            break None;
+        }
+        std::thread::sleep(Duration::from_micros(200));
+    };
+    // A hook that ended early closed the pipe, which is not what this test is about.
+    let _ = writer.join().expect("the writer ends");
+    took
+}
+
+/// The decisions the hook traced. A hook that gives up is as quiet as one that allows.
+fn traced(dir: &Path) -> Vec<String> {
+    let projects = fs::read_dir(dir.join("glance")).into_iter().flatten();
+    projects
+        .filter_map(|project| fs::read_to_string(project.ok()?.path().join("trace.jsonl")).ok())
+        .flat_map(|trace| trace.lines().map(str::to_owned).collect::<Vec<_>>())
+        .filter_map(|line| serde_json::from_str::<Value>(&line).ok())
+        .filter(|line| line.get("shadow").is_none())
+        .filter_map(|line| line["decision"].as_str().map(str::to_owned))
+        .collect()
+}
+
+fn scratch(id: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("glance-timings-{}-{id}", std::process::id()));
+    fs::create_dir_all(&dir).expect("a scratch directory");
+    dir
+}
+
+#[test]
+#[ignore = "needs a release build; set HOOK_COMMAND to time another build"]
+fn no_command_outlasts_the_host() {
+    let cases = [
+        ("T1", "100MB command argument", {
+            format!("curl https://x.invalid -d {}", "a".repeat(100 * 1_048_576))
+        }),
+        ("T3", "200k quotes glued to a denied command", {
+            format!("{}rm -r ~/.claude", "\"".repeat(200_000))
+        }),
+        ("T4", "500 chained cd and write pairs", {
+            "cd x;>a;".repeat(500)
+        }),
+        (
+            "T5",
+            "4,000 writes to one file and 4,000 deletes of another",
+            { "echo x >> a\nrm b\n".repeat(4000) },
+        ),
+        // Just under the limit on what is parsed. Following every download here can
+        // outlast the host, and then the call is allowed unchecked.
+        ("T10", "downloads up to the parse limit", {
+            "curl -o f;sh f;".repeat(17_000)
+        }),
+        // Just under the 4 MB that is scanned. Checking every name here outlasts the
+        // host, and then the install is allowed unchecked.
+        ("T11", "an install as long as the scan limit", {
+            format!("npm i {}", "x ".repeat(1_900_000))
+        }),
+        ("T12", "50,000 heredocs before 100,000 substitutions", {
+            format!("rm a\n: {}{}", "<<x ".repeat(50_000), "``".repeat(100_000))
+        }),
+    ];
+    let mut slow = Vec::new();
+    for (id, label, command) in cases {
+        let dir = scratch(id);
+        // The time of a registry is not what this test is about.
+        fs::create_dir(dir.join("glance")).expect("a directory");
+        let offline = r#"{"d5_registry_check": false}"#;
+        fs::write(dir.join("glance/config.json"), offline).expect("a file");
+        let took = time_hook(&dir, "Bash", json!({ "command": command }));
+        let answered = traced(&dir).len() == 1;
+        println!("{id} {label}: {took:?}, answered: {answered}");
+        if took.is_none() || !answered {
+            slow.push(id);
+        }
+        let _ = fs::remove_dir_all(dir);
+    }
+    assert!(slow.is_empty(), "too slow, or no answer: {slow:?}");
+}
+
+/// FR-2: what an allowed call costs the owner. The median, because one slow run
+/// says more about the machine than about the guard.
+#[test]
+#[ignore = "needs a release build; set HOOK_COMMAND to time another build"]
+fn an_allowed_call_is_quick() {
+    let edit = json!({"file_path": "a.txt", "old_string": "x", "new_string": "y"});
+    let cases = [
+        ("T7", "Read", json!({"file_path": "a.txt"})),
+        ("T8", "Edit", edit),
+        ("T9", "Bash", json!({"command": "ls -la"})),
+    ];
+    for (id, tool, input) in cases {
+        let dir = scratch(id);
+        let mut times: Vec<Duration> = (0..HOOK_RUNS)
+            .map(|_| time_hook(&dir, tool, input.clone()).expect("the hook ends in time"))
+            .collect();
+        assert_eq!(traced(&dir), ["allow"; HOOK_RUNS], "{id}");
+        times.sort();
+        let median = times[HOOK_RUNS / 2];
+        println!("{id} whole hook, allowed {tool}: median {median:?}");
+        assert!(median <= HOOK_LIMIT, "{id}: median {median:?}");
+        let _ = fs::remove_dir_all(dir);
+    }
+}

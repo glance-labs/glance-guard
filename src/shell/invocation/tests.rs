@@ -1,0 +1,69 @@
+use super::*;
+
+fn invocation(line: &str) -> Invocation {
+    Invocation::new(line.split(' ').map(str::to_owned).collect())
+}
+
+#[test]
+fn the_program_is_found_behind_assignments_and_wrappers() {
+    for (line, name, args) in [
+        ("rm a", "rm", "a"),
+        ("A=1 B=2 rm a", "rm", "a"),
+        ("sudo -u root rm a", "rm", "a"),
+        ("env -u X A=1 /bin/rm a", "rm", "a"),
+        ("/usr/bin/env -- rm a", "rm", "a"),
+        ("timeout -k 1 5 nice -n 5 rm a", "rm", "a"),
+        ("\\sudo \\rm a", "rm", "a"),
+        ("xargs -n 1 rm a", "rm", "a"),
+        // It looks a name up, and runs nothing.
+        ("command -v rm", "command", "-v rm"),
+        ("command -p rm a", "rm", "a"),
+        ("sudo -u", "", ""),
+        ("A=1", "", ""),
+    ] {
+        let found = invocation(line);
+        assert_eq!(
+            (found.name(), &*found.args.join(" ")),
+            (name, args),
+            "{line}"
+        );
+    }
+    assert_eq!(invocation("env A=1 B").before, ["env", "A=1"]);
+}
+
+#[test]
+fn arguments_end_at_the_first_redirect() {
+    for line in [
+        "tee a >b c",
+        "tee a 2>&1",
+        "tee a &>> b",
+        "tee a < b",
+        "tee a | b",
+    ] {
+        assert_eq!(invocation(line).args, ["a"], "{line}");
+    }
+}
+
+#[test]
+fn a_value_glued_to_an_option_is_not_the_program() {
+    for (line, program) in [
+        ("sudo -iu me bash", "bash"),
+        ("sudo -uroot bash", "bash"),
+        ("sudo -ubot bash", "bash"),
+        ("xargs -Id bash", "bash"),
+        ("env -uSHELLP bash", "bash"),
+        ("sudo -é bash", "bash"),
+        ("sudo -aé bash", "bash"),
+        ("xargs -iI bash", "bash"),
+        ("xargs -eI bash", "bash"),
+        ("xargs -lI bash", "bash"),
+        ("xargs -I{} bash", "bash"),
+        ("xargs -Jn bash", "bash"),
+        ("xargs -Rn bash", "bash"),
+        ("sudo -Ru bash", "bash"),
+        ("sudo -cu bash", "bash"),
+        ("doas -au bash", "bash"),
+    ] {
+        assert_eq!(invocation(line).program, program, "{line}");
+    }
+}

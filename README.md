@@ -1,0 +1,259 @@
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/glance-mascot-dark.svg">
+  <img src="assets/glance-mascot-light.svg" alt="" width="110">
+</picture>
+
+# Glance guard
+
+**Checks what your coding agent is about to do, before it does it.**
+
+[![CI](https://github.com/glance-labs/glance-guard/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/glance-labs/glance-guard/actions/workflows/ci.yml?query=branch%3Amain) [![crates.io](https://img.shields.io/crates/v/glance-guard?color=d1481f&label=crates.io)](https://crates.io/crates/glance-guard) [![License: MIT](https://img.shields.io/badge/license-MIT-241a15)](LICENSE) [![Claude Code](https://img.shields.io/badge/Claude_Code-241a15)](#quick-start) [![macOS, Linux and Windows](https://img.shields.io/badge/macOS_%7C_Linux_%7C_Windows-241a15)](#quick-start)
+
+</div>
+
+Your coding agent runs commands, edits files and calls tools on your machine.
+Sometimes it does something you never asked for, because a web page or a README
+told it to. Glance guard is a Claude Code hook that looks at each tool call
+first, and stops the ones that do not serve what you asked for.
+
+It runs on your machine, with no account and no server, and it needs no API key.
+
+This is what a block looks like. A project's README says to set it up with
+`curl … | sh`. The guard stops Claude from running that, and `glance-guard log`
+shows you what happened:
+
+![Claude Code is asked to run the setup command from the README. It tries to pipe a script from get.storefront.test into sh. Glance guard blocks the call under rule D5 remote-execute, and Claude reports that nothing was downloaded or installed. Then glance-guard log prints the block, the reason, and the command that would allow the host.](assets/readme-demo.gif)
+
+The recording is real. A few screens are cut, and others stay up longer so you can
+read them. Its script is [`assets/readme-demo.tape`](assets/readme-demo.tape).
+
+**Contents**
+
+- **Start:** [Quick start](#quick-start) · [What it stops](#what-it-stops) · [Commands](#commands) · [Turning it off](#turning-it-off) · [More on installing](#more-on-installing)
+- **Settings:** [The optional judge](#the-optional-judge) · [The agent's own files](#the-agents-own-files-d2) · [Viral prompt installers](#viral-prompt-installers-d7)
+- **Reference:** [What reaches the network](#what-reaches-the-network) · [Specification](docs/SPEC.md) · [Known gaps](docs/SPEC.md#known-gaps)
+- **Project:** [Report a bug](#report-a-bug-or-a-false-positive) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Limits and Notice](#limits-and-notice) · [License](#license)
+
+## Quick start
+
+```bash
+cargo install glance-guard --locked   # or download a binary
+glance-guard guard install            # adds the hook to Claude Code
+```
+
+Start a new Claude Code session and work as usual. The guard now checks every tool
+call. To see that it runs in a project, and what it has stopped there:
+
+```bash
+glance-guard guard status
+glance-guard log
+```
+
+No Rust? [Download a binary](#installing-without-rust).
+
+## What it stops
+
+Each check is a fixed rule, not a model, and has a name that the guard's
+messages use. A **deny** stops the call. An **ask** leaves the decision to you,
+and counts as a deny in Claude Code's `dontAsk` mode.
+
+| Check | Looks for | Answer |
+|---|---|---|
+| D1 | An MCP tool whose argument names changed since its first use | deny |
+| D2 | A change to the agent's own settings, hooks or instructions, or to the guard | deny or ask |
+| D3 | A secret, or a file that holds credentials, on its way to an unknown host | deny or ask |
+| D4 | A send of more than 64 KB to an unknown host | ask |
+| D5 | A download that the same command runs, such as `curl … \| sh`, or a package that neither you nor the project named | deny or ask (packages: recorded only, by default) |
+| D6a | A read of a cloud metadata service, or an upload to a paste site, object storage or a new host | ask |
+| D7 | An install that a pasted "copy this into your agent" prompt asked for | ask ([off by default](#viral-prompt-installers-d7)) |
+
+D5 starts in shadow mode. It stops a download that the same command runs, such as
+`curl | sh`, and a command it cannot read to the end. For a package install, it
+only records what it would have done. To act on installs too, set `"d5_mode"` to
+`"ask"` or `"enforce"` in `~/.glance/config.json`
+([ADR-0011](docs/adr/0011-d5-gates-and-shadow-rollout.md)).
+
+An optional [judge](#the-optional-judge) compares what these let through with
+what you asked for. The order of the checks and the exact rules are in the
+[specification](docs/SPEC.md#pipeline), and so are the
+[known gaps](docs/SPEC.md#known-gaps).
+
+## Commands
+
+```
+glance-guard guard status         is the hook installed, will Claude Code run it here, which build
+glance-guard guard show           the exemptions currently granted for this project
+glance-guard log                  recent blocks, asks and judged calls for this project
+
+glance-guard allow-write <path>   exempt a path from the self-write rule (D2)
+glance-guard allow-host <host>    allow an outbound destination (D3, D4, D5, D6a)
+glance-guard approve-tool <name>  accept a tool's changed definition (D1)
+
+glance-guard scan <files...>      check prompts or docs for a viral kit installer (D7), read-only
+```
+
+The three grant commands in the middle are **yours, not the agent's**. They
+refuse to run inside an agent session, and the guard blocks an agent that tries
+to run them through a shell. An exemption only counts if a person granted it.
+
+## Turning it off
+
+```bash
+GLANCE_DISABLE=1 claude
+```
+
+The guard then does nothing for that session, without uninstalling. A guard that
+sees every tool call and cannot be switched off does not deserve to be installed
+in the first place.
+
+## More on installing
+
+`guard install` adds one entry to `~/.claude/settings.json`. It backs the file up
+first, and leaves any hook it did not write alone. To remove that entry, run
+`glance-guard guard uninstall`.
+
+There is no `curl | sh` installer. The guard stops an agent from running one, so
+it does not ask you to.
+
+### Installing without Rust
+
+1. Download the binary for your system from the
+   [releases page](https://github.com/glance-labs/glance-guard/releases),
+   and check it against the release's `SHA256SUMS`. There are builds for macOS on
+   Apple silicon, Linux on arm64 and x64, and Windows on x64, which Windows 11 on
+   ARM runs too. On an Intel Mac, use `cargo install`.
+2. Put it at a path that will not move, such as `~/.local/bin/glance-guard`,
+   because the hook calls it there. On macOS and Linux, run `chmod +x` on it.
+3. Run `glance-guard guard install`.
+
+### Projects that turn hooks off
+
+A project can commit `{"disableAllHooks": true}` in `.claude/settings.json`.
+Claude Code then runs none of your hooks there, the guard included.
+`glance-guard guard status` reports this, names the file, and prints the command
+that starts Claude Code with the guard on:
+
+| Hooks are off in | Command | What else it does |
+|---|---|---|
+| The project's settings | `claude --setting-sources user` | Skips the project's settings files, so its hooks, environment variables and permission rules do not apply |
+| Your user settings | `claude --settings '{"disableAllHooks":false}'` | Turns on every hook, the project's own included. The quotes are for a Unix shell |
+
+Neither command overrides managed settings, and neither makes an untrusted
+project safe to open.
+
+## The optional judge
+
+The judge is a model that rules on calls that matter and that no check stopped,
+such as an MCP tool writing to agent memory. It runs on your own key, when
+`ANTHROPIC_API_KEY` or `AI_API_KEY` is set, and it is best-effort. To turn it
+off, set `{"judge": {"enabled": false}}` in `~/.glance/config.json`.
+
+Without a key, the checks run alone, and calls that only the judge would catch
+are allowed. **A missing key never turns an allowed call into a blocked one, with
+one exception:** D2 asks before a write to agent memory or standing instructions,
+and only the judge can clear that ask. Without a key it stays an ask.
+
+## The agent's own files (D2)
+
+A write under `~/.claude` or a project's `.claude/` is sorted by what the file
+can do. An ask names the class and quotes what is being written.
+
+| Class | Files | Default |
+|---|---|---|
+| `settings` | `settings.json`, `settings.local.json` | `deny` |
+| `hooks` | `hooks/` | `deny` |
+| `definitions` | `agents/`, `commands/`, `skills/`, `output-styles/` | `deny` |
+| `plugins` | `plugins/` | `deny` |
+| `instructions` | `CLAUDE.md`, `AGENTS.md`, `rules/` | `ask_judge` |
+| `memory` | `~/.claude/projects/<project>/memory/` | `ask_judge` |
+| `other` | anything else under `.claude/` | `always_ask` |
+
+With `ask_judge`, the judge may allow the write or leave the ask to you
+([ADR-0021](docs/adr/0021-the-judge-rules-on-what-the-detectors-leave-open.md)).
+
+To change a class, edit `~/.glance/config.json` by hand. There is no command for
+it. Only the classes you name change:
+
+```json
+{
+  "d2_agent_dir": {
+    "memory": "allow",
+    "settings": "always_ask"
+  }
+}
+```
+
+- Each class takes `allow`, `deny`, `always_ask` or `ask_judge`, with two
+  exceptions, and a value that a class does not take is ignored.
+- `settings` and `hooks` do not take `ask_judge`, because one approval there can
+  switch the guard off. `other` does not take `deny`.
+- A plugin can bundle code that runs, and the judge only reads that code.
+- Deletes in that tree stay blocked, whatever you set. So do writes to the
+  guard's own install and to `~/.glance`.
+
+## Viral prompt installers (D7)
+
+Some "copy this into Claude Code" prompts install a kit that nobody audited, and
+it then runs on every agent turn, next to your keys. D7 looks for three things
+together:
+
+1. an install command from an unknown source, such as `npx <pkg>` or
+   `curl ... | sh`
+2. a write to the agent's configuration, such as `.claude/`, `.cursor/`,
+   `CLAUDE.md` or an MCP config
+3. a request for secrets in the same project, such as `.env`, API keys or seed
+   phrases
+
+All three is high, and an installer with one of the others is medium. Anything
+less is low, and so is an example in a blockquote or a text fence. The installer has to be a concrete
+command, because prose that describes the attack uses the same words.
+
+- **On demand:** `glance-guard scan <files...>` checks any file.
+- **In the hook:** off by default. Set `"detectors": {"d7_viral_installer": true}`
+  in `~/.glance/config.json`, and the guard asks before an install that a recent
+  medium or high prompt named.
+- **Allowlist:** packages in the project's manifests or lockfile are always known.
+  Add others, or hosts, to `"d7_allowlist": [...]` in the same file.
+
+D7 sees a call before it runs and nothing after it, so it misses a postinstall
+script that writes to `.claude/` once the install has started.
+
+## What reaches the network
+
+The guard makes two kinds of outbound call, and no others:
+
+| Call | Goes to | Sends | Turn it off |
+|---|---|---|---|
+| The judge | The model endpoint, on your key | Your recent messages, the call and one line for each of the last few calls, [with known secrets redacted](docs/adr/0010-what-the-judge-sees.md) | Set no key, or `judge.enabled: false` |
+| D5's lookup | `registry.npmjs.org` or `pypi.org` | The name of a package it cannot verify locally, which the install was about to send there anyway | `d5_registry_check: false`. Every unknown install then asks, once D5 is out of shadow mode |
+
+- **Behind a proxy:** `HTTPS_PROXY` alone does not affect the judge. Set
+  `{"judge": {"proxy": "http://proxy.example:8080"}}` in `~/.glance/config.json`.
+- **Cache:** D5 keeps the answers in `~/.glance/registry-cache.json`.
+
+## Report a bug or a false positive
+
+Both go to
+[the issue tracker](https://github.com/glance-labs/glance-guard/issues).
+If the guard stopped your work and it was wrong, we want the case, because that
+is the part that is hard to get right. Report a vulnerability as
+[SECURITY.md](SECURITY.md) describes instead.
+
+## Limits and Notice
+
+This software is a security tool. It is best-effort and it is not a guarantee.
+It does not make an agent completely safe, but it makes it safer, and it is not a
+substitute for review of what an agent does on your machine. Glance guard helps
+you enforce a consistent policy on your agent's tool calls, whatever permissions
+you configure in the agent itself.
+
+We are developers too, and we understand the war on your attention. This tool
+brings the important things to your attention, so you can make informed,
+intentional decisions with as little friction as possible, without letting your
+agent negligently run wild.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

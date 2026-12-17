@@ -1,0 +1,126 @@
+use super::*;
+use crate::call::Source;
+
+fn read(payload: Value) -> Option<Call> {
+    call(payload.to_string().as_bytes(), &config())
+}
+
+fn config() -> Config {
+    Config::from_owner(&Value::Null)
+}
+
+fn payload(tool: &str, input: Value) -> Value {
+    json!({ "hook_event_name": EVENT, "tool_name": tool, "tool_input": input })
+}
+
+#[test]
+fn a_tool_is_known_by_its_name() {
+    for (tool, kind) in [
+        ("Agent", CallKind::Subagent),
+        ("Task", CallKind::Subagent),
+        ("Bash", CallKind::Shell),
+        ("Write", CallKind::FileWrite),
+        ("Read", CallKind::FileRead),
+        ("WebFetch", CallKind::NetFetch),
+        ("mcp__srv__tool", CallKind::McpTool),
+        ("TotallyNewTool", CallKind::Other),
+    ] {
+        assert_eq!(kind_of(tool), kind, "{tool}");
+    }
+}
+
+#[test]
+fn an_answer_is_one_line_of_json_and_an_allow_is_silent() {
+    let line = |decision: &str| {
+        let opening =
+            r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"#;
+        format!("{opening}\"{decision}\",\"permissionDecisionReason\":\"r\"}}}}\n")
+    };
+    let reason = || "r".to_owned();
+    assert_eq!(answer(&Verdict::allow(Source::Prefilter)), None);
+    assert_eq!(
+        answer(&Verdict::deny(Source::D3, reason())),
+        Some(line("deny"))
+    );
+    assert_eq!(
+        answer(&Verdict::ask(Source::D3, reason())),
+        Some(line("ask"))
+    );
+}
+
+#[test]
+fn a_whole_payload_becomes_a_call() {
+    let call = read(json!({
+        "session_id": "s1", "transcript_path": "/nonexistent", "cwd": "/repo",
+        "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": { "command": "ls" },
+        "tool_use_id": "t1", "permission_mode": "plan", "agent_id": "a1", "agent_type": "Explore",
+    }));
+    let call = call.expect("a call");
+    assert_eq!(
+        (call.session_id.as_str(), call.cwd.as_str()),
+        ("s1", "/repo")
+    );
+    assert_eq!((call.kind, call.command()), (CallKind::Shell, "ls"));
+    assert_eq!(
+        (call.tool_use_id.as_str(), call.permission_mode.as_str()),
+        ("t1", "plan")
+    );
+    let origin = Origin::Subagent {
+        agent_id: "a1".to_owned(),
+        agent_type: "Explore".to_owned(),
+    };
+    assert_eq!(call.origin, origin);
+}
+
+#[test]
+fn what_a_payload_leaves_out_has_a_default() {
+    let call = read(json!({ "tool_name": "Bash", "agent_id": "a1", "tool_input": null }));
+    let call = call.expect("a call");
+    assert_eq!(call.permission_mode, "default");
+    assert_eq!(call.origin, Origin::Parent);
+    assert!(call.args.is_empty());
+    assert_eq!(call.command(), "");
+}
+
+#[test]
+fn a_payload_with_no_call_in_it_is_none() {
+    for payload in [
+        json!(null),
+        json!("s"),
+        json!([]),
+        json!({}),
+        json!({ "tool_name": 5 }),
+        json!({ "hook_event_name": "PostToolUse", "tool_name": "Bash" }),
+    ] {
+        assert!(read(payload.clone()).is_none(), "{payload}");
+    }
+}
+
+#[test]
+fn an_argument_that_should_be_text_is_made_text() {
+    let call = read(payload("Bash", json!({ "command": ["rm", "-rf", "x"] })));
+    assert_eq!(call.expect("a call").command(), "rm,-rf,x");
+    let call = read(payload(
+        "Write",
+        json!({ "file_path": [".mcp.json"], "path": null }),
+    ));
+    let args = call.expect("a call").args;
+    assert_eq!(args["file_path"], ".mcp.json");
+    assert!(args["path"].is_null());
+    let call = read(payload("mcp__a__b", json!({ "command": ["x"] })));
+    assert_eq!(call.expect("a call").args["command"], json!(["x"]));
+}
+
+#[test]
+fn arguments_that_are_not_an_object_are_still_there_to_scan() {
+    let call = read(payload("mcp__a__b", json!(["https://x.invalid"])));
+    let args = call.expect("a call").args;
+    assert_eq!(args["input"], json!(["https://x.invalid"]));
+}
+
+#[test]
+fn a_byte_that_is_not_utf8_does_not_hide_the_call() {
+    let payload = b"{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls \xff\"}}";
+    let call = call(payload, &config()).expect("a call");
+    assert_eq!(call.command(), "ls \u{fffd}");
+}

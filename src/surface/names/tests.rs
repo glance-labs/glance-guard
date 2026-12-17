@@ -1,0 +1,68 @@
+use super::*;
+
+#[test]
+fn windows_names_match_in_any_case_and_others_do_not() {
+    assert!(same_on(true, ".CLAUDE", ".claude"));
+    assert!(same_on(true, "C:", "c:"));
+    assert!(same_on(true, "É", "é"));
+    assert!(!same_on(false, ".CLAUDE", ".claude"));
+    assert!(same_on(false, ".claude", ".claude"));
+}
+
+#[test]
+fn windows_paths_split_at_both_separators() {
+    let names = ["C:", "a", "b", "c.md"];
+    assert_eq!(segments_on(true, r"C:\a/b\c.md"), names);
+    assert_eq!(segments_on(true, r"C:\a\\b\c.md\"), names);
+    assert_eq!(segments_on(false, r"/a\b/c.md"), [r"a\b", "c.md"]);
+}
+
+#[test]
+fn a_drive_letter_makes_a_windows_path_absolute() {
+    for path in [r"C:\a", "c:/a", r"\a", "/a", r"\\server\share"] {
+        assert!(is_absolute_on(true, path), "{path}");
+    }
+    // `C:a` starts from the drive's own working directory.
+    for path in ["C:a", "C:", "a", "", "1:/a", "é:/a", r".\a"] {
+        assert!(!is_absolute_on(true, path), "{path}");
+    }
+    assert!(is_absolute_on(false, "/a"));
+    assert!(!is_absolute_on(false, r"C:\a") && !is_absolute_on(false, r"\a"));
+}
+
+#[test]
+fn a_folder_holds_whole_names_only() {
+    let path = segments("/a/b/c");
+    assert_eq!(below(&path, "/a/b"), Some(&["c"][..]));
+    assert_eq!(below(&path, "/a/b/c/"), Some(&[][..]));
+    assert_eq!(below(&path, "/a/b/c/d"), None);
+    assert_eq!(below(&segments("/a/bb"), "/a/b"), None);
+    assert!(is_under(&path, "/a") && !is_under(&path, "/"));
+}
+
+#[test]
+fn a_git_hook_folder_is_read_at_any_depth_of_a_submodule() {
+    let reads = |path: &str| under_git_hooks(&segments(path));
+    assert!(reads("/p/.git/hooks/pre-commit"));
+    assert!(reads("/p/.git/modules/vendor/lib/hooks/pre-commit"));
+    assert!(reads("/p/.git/modules/hooks/hooks/pre-commit"));
+    assert!(!reads("/p/.git/modules/hooks/config"));
+    assert!(!reads("/p/.git/modules/sub/config"));
+    assert!(!reads("/p/hooks/.git/config"));
+}
+
+#[test]
+fn only_the_last_extension_counts() {
+    assert!(has_extension("a.b.sh", &SCRIPTS) && has_extension(".sh", &SCRIPTS));
+    for name in ["sh", "a.sh.md", "a.sh ", "a.sh\n", "a.", ""] {
+        assert!(!has_extension(name, &SCRIPTS), "{name:?}");
+    }
+}
+
+#[test]
+fn git_is_no_dot_folder() {
+    assert!(is_dot_folder(".agents") && is_dot_folder(".cache") && is_dot_folder("..."));
+    for name in [".git", ".", "..", "", "src"] {
+        assert!(!is_dot_folder(name), "{name}");
+    }
+}

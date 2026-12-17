@@ -1,0 +1,110 @@
+# Builds the release binaries and their checksums, and keeps them as artifacts of
+# the run. release.yml and ci-macos.yml call it. A pull request that changes how
+# they are built runs it too, because ci.yml builds neither these targets nor the
+# release profile. Any branch, by hand: `gh workflow run build.yml --ref <branch>`.
+name: Build
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/build.yml
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        # macOS is in `build-macos`, below.
+        include:
+          # musl: one static binary that runs on any distribution.
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm }
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-latest }
+          - { target: x86_64-pc-windows-msvc, os: windows-latest }
+    defaults: &build-defaults
+      run:
+        shell: bash
+    env: &build-env
+      TARGET: ${{ matrix.target }}
+    steps: &build-steps
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup toolchain install && rustup target add "$TARGET"
+      - run: cargo build --release --locked --target "$TARGET"
+      - name: The binary runs
+        run: |
+          set -euo pipefail
+          VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          GOT=$("target/$TARGET/release/glance-guard" --version)
+          [ "$GOT" = "$VERSION" ] || { echo "::error::The binary says $GOT, not $VERSION."; exit 1; }
+      - name: Name the binary after its target
+        run: |
+          set -euo pipefail
+          EXT=""
+          case "$TARGET" in *windows*) EXT=.exe ;; esac
+          mkdir out
+          cp "target/$TARGET/release/glance-guard$EXT" "out/glance-guard-$TARGET$EXT"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: binary-${{ matrix.target }}
+          path: out/
+          if-no-files-found: error
+
+  # Temporary workaround for GitHub's macOS runner shortage: a job of its own, so
+  # a pull request can skip it without the `ci-macos` label. Once runners are
+  # available again, move its target back into `build`.
+  build-macos:
+    name: Build (${{ matrix.target }})
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci-macos')
+    runs-on: macos-latest
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        include:
+          - { target: aarch64-apple-darwin }
+    defaults: *build-defaults
+    env: *build-env
+    steps: *build-steps
+
+  # Needs every platform, so a pull request without `ci-macos` skips it.
+  checksums:
+    needs: [build, build-macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: binary-*
+          path: release
+          merge-multiple: true
+      - run: |
+          set -euo pipefail
+          cd release
+          FILES=(*)
+          [ "${#FILES[@]}" -eq 4 ] || { echo "::error::Expected 4 binaries, got: ${FILES[*]}"; exit 1; }
+          cp ../LICENSE ../THIRD_PARTY_NOTICES.md .
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: release
+          path: release/
+          if-no-files-found: error

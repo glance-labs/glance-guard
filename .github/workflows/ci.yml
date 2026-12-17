@@ -1,0 +1,125 @@
+# Lint, build and test on macOS, Linux and Windows. Other branches run by hand:
+# `gh workflow run ci.yml --ref <branch>`.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # release.yml calls it on the tag, and ci-macos.yml when that label is added.
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its previous run. Other runs never
+# cancel each other. `github.workflow` is the calling workflow's name.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }}, ${{ matrix.profile }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # Temporary workaround for GitHub's macOS runner shortage: a pull request
+        # gets macOS only with the `ci-macos` label. Once runners are available
+        # again, go back to a plain list of all three.
+        os: >-
+          ${{ fromJSON((github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci-macos'))
+          && '["ubuntu-latest", "windows-latest", "macos-latest"]'
+          || '["ubuntu-latest", "windows-latest"]') }}
+        # The two share no build output, so they run side by side.
+        profile: [debug, release]
+    defaults:
+      run:
+        shell: bash
+    env:
+      # A scratch directory, so a test can never read or write a real ~/.glance.
+      GLANCE_HOME: ${{ github.workspace }}/target/glance-home
+      # Only the dependencies are worth caching, and they are never incremental.
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+      - name: Cache the built dependencies
+        # No restore-keys: a near-miss would carry old builds along forever.
+        # Cargo writes the tag only into a `target` it creates, and a test needs it.
+        uses: actions/cache@v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            target/CACHEDIR.TAG
+            target/${{ matrix.profile }}
+          key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ matrix.profile }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml') }}
+      - if: matrix.profile == 'debug'
+        run: cargo fmt --all --check
+      - if: matrix.profile == 'debug'
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - if: matrix.profile == 'debug'
+        run: cargo test --locked --no-fail-fast
+      # Both need the build that ships: a debug one is slower.
+      - if: matrix.profile == 'release'
+        env:
+          # For each fuzz target. `main` and releases get the full time.
+          FUZZ_BUDGET_MS: ${{ github.event_name == 'pull_request' && '5000' || '15000' }}
+        run: cargo test --release --locked --test timings --test fuzz -- --ignored --nocapture
+
+  pre-commit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Cache the pre-commit hook environments
+        # pythonLocation carries the patch version, which a virtualenv is bound
+        # to. No restore-keys: a near-miss would restore a stale config's envs.
+        uses: actions/cache@v6.1.0
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ runner.os }}-${{ env.pythonLocation }}-${{ hashFiles('.pre-commit-config.yaml') }}
+      - name: Run pre-commit
+        # The `test` job runs these two on every platform.
+        env:
+          SKIP: cargo-fmt,cargo-clippy
+        run: |
+          pip install pre-commit
+          pre-commit run --all-files --show-diff-on-failure
+
+  # What crates.io would get, built from the packed files alone.
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+      - run: cargo package --locked
+
+  # One check that stands for every job above, so a branch rule can name it.
+  build-and-test:
+    if: always()
+    needs: [pre-commit, package, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+        env:
+          RESULTS: ${{ join(needs.*.result, ', ') }}
+        run: |
+          echo "::error::A job did not pass: $RESULTS"
+          exit 1

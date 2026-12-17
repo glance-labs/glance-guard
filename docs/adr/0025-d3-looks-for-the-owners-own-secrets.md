@@ -1,0 +1,40 @@
+# D3 looks for the owner's own secrets
+
+D3 could look for patterns such as `sk-...`. It would miss a database password,
+which has no fixed pattern, and it would flag the example keys in documentation.
+We decided that D3 looks for the owner's actual secret values instead.
+
+D3 works in two steps:
+
+1. **Learn the values:** at the start of each call, the guard reads the
+   environment and the `.env` files in the project and the folders above it. The
+   values that look like secrets become the candidate secrets.
+2. **Search the call:** D3 searches the text of a call that sends data, such as
+   a shell command or a URL, for each candidate secret. It looks for the value
+   in plain text, base64, hex and URL encoding.
+
+A command can also send a file without its contents appearing in the text, as
+`curl -d @backup.sql` does. D3 does not open that file, so it cannot tell
+whether a secret is inside. It goes by the file's name instead, and treats a
+known credential file such as `.env` or `~/.aws/credentials` as a secret.
+
+## Consequences
+
+- A false deny is rare, because ordinary traffic does not contain the owner's
+  password. The reason can name the variable that would leak. Where the secret
+  is part of the host or the subcommand, the reason shows `<secret:NAME>`
+  instead, because the agent reads the reason.
+- Patterns still help the guard choose which values are candidate secrets,
+  together with length and randomness.
+- D3 misses a secret that is not a candidate, such as a token the agent fetched
+  during the session.
+- D3 misses a secret inside a file whose name it does not know. If the agent
+  copies `.env` to `notes.txt` and sends `notes.txt`, D3 does not see it.
+- A value the host sets can look like a secret without being one. The guard
+  excludes those by name
+  ([ADR-0012](0012-a-host-session-id-is-not-a-candidate-secret.md)).
+
+## Evidence
+
+- `gather()`, `KEY_SHAPES` and `sensitive_file()` in `src/project/secrets.rs`.
+- `src/detectors/d3.rs`.

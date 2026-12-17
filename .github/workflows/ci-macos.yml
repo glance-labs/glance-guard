@@ -1,0 +1,20 @@
+# Adding the `ci-macos` label runs CI and Build again, with macOS. A workflow of
+# its own, because GitHub cannot filter `labeled` by name: with the trigger in
+# ci.yml, any label would cancel the run in progress.
+name: CI with macOS
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    if: github.event.label.name == 'ci-macos'
+    uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository] ./ is the documented local form
+
+  build:
+    if: github.event.label.name == 'ci-macos'
+    uses: ./.github/workflows/build.yml # zizmor: ignore[self-repository] ./ is the documented local form

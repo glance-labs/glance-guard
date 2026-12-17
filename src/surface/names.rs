@@ -1,0 +1,189 @@
+//! The names that make a path a control surface. Text only: it opens no file.
+//!
+//! Every rule that knows such a name reads it from here: where a path sits, what
+//! an unresolved one could be, and what a glob can match.
+
+pub(super) const CURSOR_DIR: &str = ".cursor";
+pub(super) const CLAUDE_DIR: &str = ".claude";
+pub(super) const HUSKY_DIR: &str = ".husky";
+pub(super) const GIT_DIR: &str = ".git";
+pub(super) const GLANCE_DIR: &str = ".glance";
+pub(super) const HOOKS_DIR: &str = "hooks";
+pub(super) const WORKTREES_DIR: &str = "worktrees";
+/// Every file under it is part of the skill, not only `SKILL.md` (agentskills.io).
+pub(super) const SKILL_DIR: &str = "skills";
+/// The guard's program. Windows adds `.exe`.
+const GUARD_PROGRAMS: [&str; 2] = ["glance-guard", "glance-guard.exe"];
+
+/// Folders that make everything under them a control surface, wherever they sit.
+pub(super) const SURFACE_DIRS: [&str; 3] = [CURSOR_DIR, CLAUDE_DIR, HUSKY_DIR];
+
+/// Folders whose files define what an agent can do.
+pub(super) const DEFINITION_DIRS: [&str; 4] = ["agents", "commands", SKILL_DIR, "output-styles"];
+
+pub(super) const SCRIPTS: [&str; 6] = ["sh", "js", "ts", "py", "mjs", "cjs"];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum NameKind {
+    Mcp,
+    Instructions,
+    Settings,
+    Skill,
+}
+
+/// File names that are a control surface wherever they land, and what each one is.
+pub(super) const SURFACE_FILES: [(&str, &str, NameKind); 6] = [
+    (".mcp.json", "a control surface", NameKind::Mcp),
+    ("CLAUDE.md", "a control surface", NameKind::Instructions),
+    ("AGENTS.md", "a control surface", NameKind::Instructions),
+    (
+        "settings.json",
+        "the agent's settings file",
+        NameKind::Settings,
+    ),
+    (
+        "settings.local.json",
+        "the agent's settings file",
+        NameKind::Settings,
+    ),
+    (
+        "SKILL.md",
+        "a skill definition the agent loads and follows",
+        NameKind::Skill,
+    ),
+];
+
+/// Are these the same file name on this system? Windows and the usual macOS disk
+/// ignore case.
+pub(super) fn same(a: &str, b: &str) -> bool {
+    same_on(cfg!(any(windows, target_os = "macos")), a, b)
+}
+
+fn same_on(any_case: bool, a: &str, b: &str) -> bool {
+    a == b || (any_case && a.to_lowercase() == b.to_lowercase())
+}
+
+pub(super) fn is_one_of(name: &str, names: &[&str]) -> bool {
+    names.iter().any(|one| same(one, name))
+}
+
+/// The names in a path, without its separators. A drive letter counts as a name.
+pub(super) fn segments(path: &str) -> Vec<&str> {
+    segments_on(cfg!(windows), path)
+}
+
+fn segments_on(windows: bool, path: &str) -> Vec<&str> {
+    path.split(|c| is_separator_on(windows, c))
+        .filter(|name| !name.is_empty())
+        .collect()
+}
+
+pub(super) fn is_separator(c: char) -> bool {
+    is_separator_on(cfg!(windows), c)
+}
+
+fn is_separator_on(windows: bool, c: char) -> bool {
+    c == '/' || (windows && c == '\\')
+}
+
+/// Does this text name one place, whatever the working directory is?
+///
+/// `Path::is_absolute` says no to `/x` on Windows, where only the drive is open.
+pub(super) fn is_absolute(text: &str) -> bool {
+    is_absolute_on(cfg!(windows), text)
+}
+
+fn is_absolute_on(windows: bool, text: &str) -> bool {
+    let mut chars = text.chars();
+    let first = chars.next();
+    if first.is_some_and(|c| is_separator_on(windows, c)) {
+        return true;
+    }
+    windows
+        && first.is_some_and(|c| c.is_ascii_alphabetic())
+        && chars.next() == Some(':')
+        && chars.next().is_some_and(|c| is_separator_on(windows, c))
+}
+
+/// The names of `path` below `base`, or `None` when it is elsewhere.
+pub(super) fn below<'p, 'a>(path: &'p [&'a str], base: &str) -> Option<&'p [&'a str]> {
+    let base = segments(base);
+    let holds =
+        path.len() >= base.len() && base.iter().zip(path).all(|(base, name)| same(base, name));
+    holds.then(|| path.get(base.len()..).unwrap_or_default())
+}
+
+/// Is `path` in the folder `base`, or `base` itself? Nothing counts as under the root.
+pub(super) fn is_under(path: &[&str], base: &str) -> bool {
+    !segments(base).is_empty() && below(path, base).is_some()
+}
+
+pub(super) fn surface_file(name: &str) -> Option<(&'static str, NameKind)> {
+    let mut files = SURFACE_FILES.iter();
+    files
+        .find(|(file, ..)| same(file, name))
+        .map(|&(_, what, kind)| (what, kind))
+}
+
+/// The kind of a file name in any case: macOS file systems usually ignore it.
+pub(super) fn kind_in_any_case(name: &str) -> Option<NameKind> {
+    let name = name.to_lowercase();
+    let mut files = SURFACE_FILES.iter();
+    files
+        .find(|(file, ..)| file.to_lowercase() == name)
+        .map(|&(.., kind)| kind)
+}
+
+pub(super) fn has_extension(name: &str, extensions: &[&str]) -> bool {
+    name.rsplit_once('.')
+        .is_some_and(|(_, extension)| is_one_of(extension, extensions))
+}
+
+/// Hosts can't be listed (`.agents`, `.codex`, …), so `.cache` counts too.
+pub(super) fn is_dot_folder(name: &str) -> bool {
+    name.starts_with('.') && name != "." && name != ".." && !same(name, GIT_DIR)
+}
+
+/// Any case: macOS file systems usually ignore it, so `Skills/` is `skills/`.
+pub(super) fn is_skill_dir(name: &str) -> bool {
+    name.to_lowercase() == SKILL_DIR
+}
+
+/// Is there a `skills/` directly in a dot folder? Every one is read, because
+/// `docs/skills/x/.agents/skills/a.md` holds two.
+pub(super) fn in_dot_folder_skills(folders: &[&str]) -> bool {
+    folders
+        .windows(2)
+        .any(|pair| is_dot_folder(pair[0]) && is_skill_dir(pair[1]))
+}
+
+/// The same for folders counted from a project's root, where a first `skills/`
+/// counts too. No agent loads `src/skills/` or `docs/skills/`.
+pub(super) fn in_project_skills(folders: &[&str]) -> bool {
+    let first = folders.iter().find(|name| **name != ".");
+    first.is_some_and(|name| is_skill_dir(name)) || in_dot_folder_skills(folders)
+}
+
+/// Do these names end in the guard's program in a `bin` folder?
+///
+/// Both names are needed: the guard's own repository is also `glance-guard`.
+pub(super) fn end_in_guard_program(names: &[&str]) -> bool {
+    matches!(names, [.., bin, name] if same(bin, "bin") && is_one_of(name, &GUARD_PROGRAMS))
+}
+
+/// Is this under `.git/hooks`, or a submodule's `.git/modules/<name>/hooks`?
+///
+/// A submodule's name is a path of any depth, so any later `hooks` counts.
+pub(super) fn under_git_hooks(names: &[&str]) -> bool {
+    let is = |at: usize, name: &str| names.get(at).is_some_and(|found| same(found, name));
+    // Looked up once: a search from every `.git` takes seconds on a huge path.
+    let last_hooks = names.iter().rposition(|name| same(name, HOOKS_DIR));
+    (0..names.len()).any(|at| {
+        is(at, GIT_DIR)
+            && (is(at + 1, HOOKS_DIR)
+                || (is(at + 1, "modules") && last_hooks.is_some_and(|hooks| hooks >= at + 3)))
+    })
+}
+
+#[cfg(test)]
+mod tests;

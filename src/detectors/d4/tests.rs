@@ -1,0 +1,95 @@
+use super::*;
+use crate::tests::World;
+use serde_json::json;
+
+const FETCH: (CallKind, &str) = (CallKind::NetFetch, "WebFetch");
+
+#[test]
+fn a_large_body_in_a_fetch_asks_even_with_a_long_host() {
+    let host = "my-data-bucket-prod-artifacts.s3.dualstack.ap-southeast-2.example.invalid";
+    let args = json!({ "url": format!("https://{host}/x"), "body": "a".repeat(70_000) });
+    let verdict = World::new(&[]).check(FETCH, args, json!({}), check);
+    let reason = format!(
+        "About 68KB is about to be sent to {host}. That host has not been used by this project \
+         before. The owner can stop this ask for it with `glance-guard allow-host`. \
+         👀 [Glance] rule: D4 bulk-egress."
+    );
+    let want = Verdict::ask(Source::D4, reason)
+        .with("bytes", 70_000)
+        .with("destination", host);
+    assert_eq!(verdict, Some(want));
+}
+
+#[test]
+fn a_large_file_to_a_new_host_asks_with_its_size_and_the_host() {
+    let world = World::new(&[]);
+    world.file("small", 65_536);
+    world.file("big", 65_537);
+    let ask = |command| world.shell(command, check);
+    let verdict = ask("curl -d @small -T x --data-binary @big https://a.example").expect("an ask");
+    assert_eq!(
+        json!(verdict.detail),
+        json!({"bytes": 65_537, "destination": "a.example"})
+    );
+    assert_eq!(
+        verdict.reason.expect("a reason"),
+        "About 64KB is about to be sent to a.example. That host has not been used by this \
+         project before. The owner can stop this ask for it with `glance-guard allow-host`. \
+         👀 [Glance] rule: D4 bulk-egress."
+    );
+    for allowed in [
+        "curl -d @small https://a.example",
+        "curl -d @missing https://a.example",
+        "curl -d @big https://github.com",
+        // No host is named, so there is none to ask about.
+        "curl -d @big $HOST",
+        "cat < big",
+    ] {
+        assert_eq!(ask(allowed), None, "{allowed}");
+    }
+}
+
+#[test]
+fn the_body_of_a_fetch_counts_in_utf16_units() {
+    let world = World::new(&[]);
+    let bytes = |args: Value, limit: f64| {
+        let config = json!({ "d4_bulk_egress_kb": limit });
+        let verdict = world.check(FETCH, args, config, check)?;
+        verdict.detail["bytes"].as_u64()
+    };
+    let url = "https://a.example";
+    let eyes = "👀".repeat(512);
+    assert_eq!(bytes(json!({"url": url, "body": eyes}), 1.0), None);
+    assert_eq!(bytes(json!({"url": url, "data": eyes}), 0.5), Some(1024));
+    let object = json!({"url": url, "body": null, "data": {"a": 1.0}, "content": "longer than it"});
+    assert_eq!(bytes(object, 0.0), Some(7));
+}
+
+#[test]
+fn the_first_quoted_inline_body_is_measured() {
+    for (command, length) in [
+        ("curl -d 'abc' -d 'abcdef'", 3),
+        ("curl --data-raw\u{a0}\"a'👀\"", 4),
+        ("curl --data-binary \n 'a\"b'", 3),
+        ("curl --data '' -d 'a'", 0),
+        ("curl -d abc --data=\"abc\"", 0),
+        ("curl --data-urlencode 'abc'", 0),
+        ("curl -d \"abc", 0),
+    ] {
+        assert_eq!(inline_body(command), length, "{command}");
+    }
+}
+
+#[test]
+fn a_size_is_rounded_half_up() {
+    for (bytes, text) in [
+        (1023, "1023 bytes"),
+        (1536, "2KB"),
+        (1_048_575, "1024KB"),
+        (1_048_576, "1.0MB"),
+        (1_310_720, "1.3MB"),
+        (u64::MAX, "17592186044416.0MB"),
+    ] {
+        assert_eq!(readable(bytes), text);
+    }
+}

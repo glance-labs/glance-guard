@@ -1,0 +1,15 @@
+/target/
+
+.env
+.env*
+.DS_Store
+*.log
+
+# Parallel sessions (docs/agents/git.md)
+.WORKING
+.worktrees/
+
+# Local agent sessions, repo root only (fixtures under tests/ may use these names)
+/.claude/
+/.agents/
+/.cursor/

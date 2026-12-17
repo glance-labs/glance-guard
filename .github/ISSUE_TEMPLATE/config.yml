@@ -1,0 +1,7 @@
+contact_links:
+  - name: Report a vulnerability
+    url: https://github.com/glance-labs/glance-guard/security/advisories/new
+    about: >-
+      Please do not report security vulnerabilities through public issues,
+      discussions, or pull requests. Report them privately through GitHub's
+      advisory form. We do not take vulnerability reports by email.

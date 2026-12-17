@@ -1,0 +1,293 @@
+use super::*;
+use crate::tests::Scratch;
+
+/// A machine whose home, settings and binary are in `scratch`.
+fn machine(scratch: &Scratch) -> Machine {
+    let path = |name: &str| machine::resolve(scratch.path(), name);
+    let binary = path("bin/glance-guard");
+    fs::create_dir_all(path("bin")).expect("a directory");
+    fs::write(&binary, "").expect("a file");
+    let env = vec![
+        ("GLANCE_HOME".to_owned(), path("glance")),
+        ("CLAUDE_CONFIG_DIR".to_owned(), path("claude")),
+    ];
+    Machine::new(path("home"), path(""), Some(binary), env, 1_700_000_123_456)
+}
+
+/// `install`, with the checks on where the binary is left to their own tests.
+fn registers(settings: &str, program: &str) -> Result<String, String> {
+    let mut settings: Map<String, Value> = serde_json::from_str(settings).expect("JSON");
+    let entries = pre_tool_use(&mut settings, "the file")?;
+    remove_ours(entries, program);
+    Ok(Value::Object(settings).to_string())
+}
+
+fn settings(machine: &Machine, body: impl AsRef<[u8]>) -> String {
+    let file = settings_file(machine);
+    fs::create_dir_all(Path::new(&file).parent().expect("a folder")).expect("a directory");
+    fs::write(&file, body).expect("a file");
+    file
+}
+
+fn names_in(machine: &Machine) -> Vec<String> {
+    let dir = surface::claude_config_dir(machine);
+    let names = fs::read_dir(dir).expect("a folder").map(|entry| {
+        let name = entry.expect("an entry").file_name();
+        name.to_string_lossy().into_owned()
+    });
+    let mut names: Vec<String> = names.collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn only_a_copy_in_the_temporary_directory_is_short_lived_by_its_path() {
+    let place = |dir| short_lived_place(dir, Path::new("/tmp/w"));
+    assert_eq!(
+        place("/tmp/w/pkg/dist/guard"),
+        Some("a temporary directory")
+    );
+    for dir in [
+        // In a cache folder of npm, which no binary of the guard runs from.
+        "/Users/x/.npm/_npx/9a1/node_modules/glance-guard/dist/guard",
+        "/usr/local/lib/node_modules/glance-guard/dist/guard",
+        "/opt/homebrew/lib/node_modules/glance-guard/dist/guard",
+        "/Users/x/dev/glance-guard/dist/guard",
+    ] {
+        assert_eq!(place(dir), None, "{dir}");
+    }
+}
+
+#[test]
+fn a_build_folder_is_known_by_the_mark_cargo_leaves_in_it() {
+    let scratch = Scratch::new();
+    let path = |name: &str| machine::resolve(scratch.path(), name);
+    fs::create_dir_all(path("out/release")).expect("a directory");
+    let program = path("out/release/glance-guard");
+    let elsewhere = path("tmp");
+    let place = || short_lived_place(&program, Path::new(&elsewhere));
+    assert_eq!(place(), None);
+    fs::write(path("out/CACHEDIR.TAG"), "").expect("a file");
+    assert_eq!(place(), Some("a build or cache folder"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_temporary_directory_is_known_by_either_spelling() {
+    let scratch = Scratch::new();
+    let path = |name: &str| machine::resolve(scratch.path(), name);
+    fs::create_dir_all(path("real")).expect("a directory");
+    std::os::unix::fs::symlink(path("real"), path("temp")).expect("a link");
+    fs::write(path("real/glance-guard"), "").expect("a file");
+    for program in [path("real/glance-guard"), path("temp/glance-guard")] {
+        for temp in [path("real"), path("temp")] {
+            let place = short_lived_place(&program, Path::new(&temp));
+            assert_eq!(place, Some("a temporary directory"), "{program} {temp}");
+        }
+    }
+    assert_eq!(
+        short_lived_place(&path("realm/x"), Path::new(&path("real"))),
+        None
+    );
+}
+
+#[test]
+fn a_binary_that_cannot_be_found_is_not_registered() {
+    let scratch = Scratch::new();
+    let mut machine = machine(&scratch);
+    for executable in [None, Some(machine::resolve(scratch.path(), "gone"))] {
+        machine.executable = executable;
+        let refused = durable_program(&machine, Path::new("/nowhere"));
+        assert!(refused.is_err_and(|why| why.starts_with("Refusing to install: cannot tell")));
+    }
+}
+
+#[test]
+fn a_command_comes_back_as_the_program_it_names() {
+    for program in [
+        "/usr/local/bin/glance-guard",
+        "/Users/jane doe/bin/glance-guard",
+        r#"/a "b" $HOME `c` it's \ é/glance-guard"#,
+        "/opt/renamed guard",
+        "/opt/renamed",
+    ] {
+        let hook = json!({ "type": "command", "command": hook_command(program) });
+        assert_eq!(
+            registered_program(&hook, program).as_deref(),
+            Some(for_shell(program).as_str())
+        );
+    }
+    let plain = "/usr/local/bin/glance-guard";
+    assert_eq!(hook_command(plain), format!("{plain} hook"));
+}
+
+#[test]
+fn only_the_guards_own_hook_is_taken_for_it() {
+    for (command, ours) in [
+        ("/x/glance-guard hook", true),
+        ("glance-guard hook", true),
+        (
+            "GLANCE_TRACE=1 '/my apps/glance-guard' hook 2>/dev/null",
+            true,
+        ),
+        (r"/my\ apps/glance-guard hook", true),
+        (r#""C:/Program Files/glance-guard.exe" hook"#, true),
+        (r"C:\tools\Glance-Guard.exe hook", true),
+        ("/x/glance-guard status", false),
+        ("/x/glance-guard", false),
+        ("/x/my-glance-guard hook", false),
+        ("/x/glance-guard-wrapper hook", false),
+        ("/x/glance-guard/other hook", false),
+        ("echo 'glance-guard hook'", false),
+        ("", false),
+    ] {
+        let found = registered_program(&json!({ "command": command }), "/y/z");
+        assert_eq!(found.is_some(), ours, "{command}");
+    }
+    for hook in [
+        json!(null),
+        json!([]),
+        json!({ "command": 1 }),
+        json!({ "type": "prompt" }),
+    ] {
+        assert_eq!(registered_program(&hook, ""), None, "{hook}");
+    }
+}
+
+#[test]
+fn every_key_and_hook_the_guard_did_not_write_stays_in_its_order() {
+    let ours = r#"{"type":"command","command":"/old/glance-guard hook","timeout":3}"#;
+    let before = format!(
+        r#"{{"z":1,"hooks":{{"Stop":[],"PreToolUse":[{{"matcher":"Bash","hooks":[{{"command":"a"}},{ours}]}},{{"hooks":[{ours}]}},7,{{"hooks":{{}}}},{{"hooks":[]}}],"A":null}},"a":{{"b":2.50}}}}"#
+    );
+    let after = r#"{"z":1,"hooks":{"Stop":[],"PreToolUse":[{"matcher":"Bash","hooks":[{"command":"a"}]},7,{"hooks":{}},{"hooks":[]}],"A":null},"a":{"b":2.5}}"#;
+    assert_eq!(
+        registers(&before, "/new/glance-guard").as_deref(),
+        Ok(after)
+    );
+}
+
+#[test]
+fn a_list_is_made_only_where_there_is_none() {
+    let made = Ok(r#"{"hooks":{"PreToolUse":[]}}"#.to_owned());
+    for none in [
+        "{}",
+        r#"{"hooks":null}"#,
+        r#"{"hooks":{"PreToolUse":null}}"#,
+    ] {
+        assert_eq!(registers(none, "/x"), made, "{none}");
+    }
+    for wrong in [
+        r#"{"hooks":[]}"#,
+        r#"{"hooks":"x"}"#,
+        r#"{"hooks":{"PreToolUse":{}}}"#,
+    ] {
+        let refused = registers(wrong, "/x");
+        assert!(
+            refused.is_err_and(|why| why.ends_with("was not changed.")),
+            "{wrong}"
+        );
+    }
+}
+
+#[test]
+fn uninstall_leaves_a_file_it_cannot_parse_as_it_was() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch);
+    let absent = uninstall(&machine).map(|done| done.removed);
+    assert_eq!(absent, Ok(0));
+    for broken in [
+        &b"{\"hooks\": {"[..],
+        b"[]",
+        b"{\"a\":\"\xff\"}",
+        b"// note\n{}",
+    ] {
+        let file = settings(&machine, broken);
+        assert!(uninstall(&machine).is_err_and(|why| why.contains("was not changed")));
+        assert_eq!(fs::read(&file).expect("the file"), broken);
+        assert_eq!(names_in(&machine), ["settings.json"]);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_write_keeps_the_link_and_the_permissions_and_leaves_no_draft() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = Scratch::new();
+    let machine = machine(&scratch);
+    let file = settings(&machine, "{}");
+    let real = machine::resolve(scratch.path(), "dotfiles.json");
+    fs::rename(&file, &real).expect("a move");
+    std::os::unix::fs::symlink(&real, &file).expect("a link");
+    fs::set_permissions(&real, fs::Permissions::from_mode(0o640)).expect("permissions");
+    write_whole(&file, Map::from_iter([("a".to_owned(), json!(1))])).expect("a write");
+    assert_eq!(
+        fs::read_to_string(&real).expect("the file"),
+        "{\n  \"a\": 1\n}\n"
+    );
+    assert!(fs::symlink_metadata(&file).expect("the link").is_symlink());
+    let mode = fs::metadata(&real).expect("the file").permissions().mode();
+    assert_eq!(mode & 0o777, 0o640);
+    assert_eq!(names_in(&machine), ["settings.json"]);
+
+    fs::remove_file(&real).expect("a removal");
+    assert!(
+        read_settings(&file).is_err(),
+        "a link to nothing is not a missing file"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_write_that_fails_leaves_the_old_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = Scratch::new();
+    let machine = machine(&scratch);
+    let file = settings(&machine, "{\"old\":1}");
+    let allow = |path: &str, mode| {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("permissions");
+    };
+    allow(&file, 0o400);
+    assert!(write_whole(&file, Map::new()).is_err(), "a read-only file");
+    allow(&file, 0o600);
+    let dir = surface::claude_config_dir(&machine);
+    allow(&dir, 0o500);
+    assert!(
+        write_whole(&file, Map::new()).is_err(),
+        "a read-only folder"
+    );
+    allow(&dir, 0o700);
+    assert_eq!(fs::read_to_string(&file).expect("the file"), "{\"old\":1}");
+    assert_eq!(names_in(&machine), ["settings.json"]);
+}
+
+#[test]
+fn status_says_which_program_the_hook_runs() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch);
+    let this = this_program(&machine);
+    let other = machine::resolve(scratch.path(), "bin/old/glance-guard");
+    fs::create_dir_all(Path::new(&other).parent().expect("a folder")).expect("a directory");
+    fs::write(&other, "").expect("a file");
+    let gone = machine::resolve(scratch.path(), "gone/glance-guard");
+    for (command, want, running) in [
+        (hook_command(&this), Binary::This, true),
+        (hook_command(&other), Binary::Other, true),
+        (hook_command(&gone), Binary::Missing, false),
+        ("glance-guard hook".to_owned(), Binary::Unknown, true),
+        ("$TOOLS/glance-guard hook".to_owned(), Binary::Unknown, true),
+    ] {
+        let hook = json!({ "hooks": { "PreToolUse": [{ "hooks": [{ "command": command }] }] } });
+        settings(&machine, hook.to_string());
+        let status = status(&machine, scratch.path());
+        let found = status.hook.as_ref().map(|(_, binary)| *binary);
+        assert_eq!(found, Some(want), "{command}");
+        assert_eq!(
+            status.is_running(),
+            running || status.hooks_off.stopped_by.is_some()
+        );
+    }
+    settings(&machine, "{}");
+    let status = status(&machine, scratch.path());
+    assert!(status.hook.is_none() && !status.is_running());
+}

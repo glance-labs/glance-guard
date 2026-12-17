@@ -1,0 +1,26 @@
+name: Suggestion
+description: Propose a change or idea for the backlog
+title: "Suggestion: "
+labels: ["suggestion"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What goes wrong today, or what is missing? Give one concrete example.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: What do you want to change? Say what you would do, and what you would not do.
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Definition of done
+      description: How can we measure that it works? Name a test, a number, or a command with its expected output.
+    validations:
+      required: true

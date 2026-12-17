@@ -1,0 +1,59 @@
+[package]
+name = "glance-guard"
+version = "0.0.0"
+description = "Checks each tool call an AI coding agent makes before it runs, and stops the ones that do not serve what you asked for"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+repository = "https://github.com/glance-labs/glance-guard"
+keywords = ["ai-agents", "claude-code", "hooks", "security"]
+categories = ["command-line-utilities", "development-tools"]
+include = ["/src", "/CHANGELOG.md", "/LICENSE", "/README.md", "/THIRD_PARTY_NOTICES.md"]
+# A crates.io version can never be deleted, so this stops an early `cargo publish`.
+# RELEASING.md says when to remove it.
+publish = false
+
+[lints.rust]
+# `forbid`, not `deny`, so no `#[allow]` can turn it off in one place.
+unsafe_code = "forbid"
+
+# CI caches the dependencies, so optimizing them only saves time. This crate is
+# built on every run, and optimizing it costs more than its tests win back.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 1
+
+# The host starts this binary on every tool call, so start-up time and size
+# matter more than build time.
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+
+[dependencies]
+# The patterns the detectors look for. It never backtracks, so no input can make a
+# match hang the guard.
+regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-perl"] }
+# The host's payload, the config and the state files are JSON. `preserve_order`
+# keeps an object's keys as written, which the text D3 scans depends on.
+# `float_roundtrip` reads a number's last digit as JavaScript does, for the same text.
+# `raw_value` reads one field of a registry's 5 MB answer and skips the rest.
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order", "raw_value"] }
+# Names each project's state directory by a hash of its path.
+sha2 = "0.10"
+# Reads shell commands (ADR-0026). Pinned exactly: before 1.0 its API and its
+# reading of an edge case can change in any release.
+shuck-ast = "=0.2.13"
+shuck-parser = "=0.2.13"
+# Normalizes what the judge is shown (ADR-0010). The standard library has no NFKC.
+unicode-normalization = { version = "0.1", default-features = false, features = ["std"] }
+# The judge's request and D5's lookups (FR-18). The standard library has no TLS.
+# No gzip, cookies or JSON, so nothing else is compiled in.
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+# `ring`, because the default provider needs CMake and is larger. On musl it needs
+# what `.cargo/config.toml` sets.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# The judge's nonce has to be unpredictable (ADR-0010). `ring` already brings this version.
+getrandom = "0.2"

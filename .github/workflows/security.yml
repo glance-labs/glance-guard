@@ -1,0 +1,36 @@
+name: Security
+
+# Advisory databases change under an untouched lockfile, so the nightly run is
+# what surfaces a new advisory. Secret scanning is its own workflow.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  # Reads Cargo.lock only, so the project is not built.
+  cargo-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      # Downloads the released binary and checks it against the checksum the action
+      # carries. `fallback: none` fails the job rather than compile the tool.
+      - uses: taiki-e/install-action@v2.90.17
+        with:
+          tool: cargo-audit
+          fallback: none
+      - run: cargo-audit audit
