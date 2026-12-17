@@ -27,7 +27,7 @@ workflows:
         - 'actions/checkout@v7.0.1'
     '.github/workflows/security.yml':
         - 'actions/checkout@v7.0.1'
-        - 'taiki-e/install-action@v2.90.17'
+        - 'taiki-e/install-action@v2.90.19'
 dependencies:
     'actions/cache@v6.1.0':
         ref: 'v6.1.0'
@@ -64,8 +64,8 @@ dependencies:
         commit: 'sha1-3268eb413133e2960fa4ae0e963ca76380c54cd9'
         owner_id: 5430905
         repo_id: 1008931044
-    'taiki-e/install-action@v2.90.17':
-        ref: 'v2.90.17'
-        commit: 'sha1-9f78f439ff4ba5688fff80825994fe9316579347'
+    'taiki-e/install-action@v2.90.19':
+        ref: 'v2.90.19'
+        commit: 'sha1-b1bff72f9b577aab3eca17ec2d85fb5926c2c457'
         owner_id: 43724913
         repo_id: 442947557
