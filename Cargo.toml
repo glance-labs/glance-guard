@@ -56,4 +56,4 @@ ureq = { version = "3.6", default-features = false, features = ["rustls-no-provi
 # what `.cargo/config.toml` sets.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 # The judge's nonce has to be unpredictable (ADR-0010). `ring` already brings this version.
-getrandom = "0.2"
+getrandom = "0.4"
