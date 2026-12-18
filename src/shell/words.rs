@@ -113,16 +113,50 @@ fn possible_bodies(command: &str) -> Vec<Range<usize>> {
         let Some(opener) = OPENER.captures_at(command, from) else {
             break;
         };
+        let start = opener.get_match().start();
         let end = opener.get_match().end();
         let Some(line) = command[end..].find('\n').map(|at| end + at) else {
             break;
         };
+        let line_start = command[..start].rfind('\n').map_or(0, |at| at + 1);
+        if in_comment(&command[line_start..start]) {
+            from = line + 1;
+            continue;
+        }
         let delimiter = opener.iter().skip(1).flatten().next();
         let body = line + 1;
         from = body + terminator(&command[body..], delimiter.map_or("", |d| d.as_str()));
         bodies.push(body..from);
     }
     bodies
+}
+
+/// Whether `prefix` (the part of one line before an opener) already entered a
+/// `#` comment outside quotes.
+fn in_comment(prefix: &str) -> bool {
+    let bytes = prefix.as_bytes();
+    let mut single = false;
+    let mut double = false;
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\\' if !single => {
+                i += 2;
+                continue;
+            }
+            b'\'' if !double => single = !single,
+            b'"' if !single => double = !double,
+            b'#' if !single && !double => {
+                let starts_word = i == 0 || b" \t;&|()<>".contains(&bytes[i - 1]);
+                if starts_word {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    false
 }
 
 /// The parts of `found` that are in `parsed` too. Both are in order.
@@ -530,6 +564,9 @@ pub(super) fn write_targets(program: &str, args: &[String]) -> Vec<String> {
     if WRITERS.contains(&program) {
         targets.extend(operands().map(|word| strip_quotes(word)));
     }
+    if program == "chmod" {
+        targets.extend(chmod_targets(args));
+    }
     if let Some(tool) = copy_tool(program) {
         let copy = read_copy(args, tool);
         match (copy.into, copy.sources.split_last()) {
@@ -552,6 +589,38 @@ pub(super) fn write_targets(program: &str, args: &[String]) -> Vec<String> {
     if program == "sed" && args.iter().any(|word| word.starts_with("-i")) {
         let script = |word: &str| ["s/", "s|", "s#"].iter().any(|s| word.starts_with(s));
         targets.extend(operands().filter(|w| !script(w)).map(|w| strip_quotes(w)));
+    }
+    targets
+}
+
+/// The file operands of `chmod`, skipping flags and the first mode operand.
+fn chmod_targets(args: &[String]) -> Vec<String> {
+    let mut targets = Vec::new();
+    let mut have_mode = false;
+    let mut only_operands = false;
+    for word in args {
+        if !only_operands && word == "--" {
+            only_operands = true;
+            continue;
+        }
+        if !only_operands && word.starts_with("--") {
+            if word.starts_with("--reference=") {
+                have_mode = true;
+            }
+            continue;
+        }
+        let is_flag = !only_operands
+            && word.starts_with('-')
+            && word.len() > 1
+            && word[1..].chars().all(|c| "RfvchHLP".contains(c));
+        if is_flag {
+            continue;
+        }
+        if !have_mode {
+            have_mode = true;
+            continue;
+        }
+        targets.push(strip_quotes(word));
     }
     targets
 }
@@ -694,56 +763,95 @@ fn edited_in_place(program: &str, args: &[String]) -> Vec<String> {
     operands.split_off(usize::from(!has_script).min(operands.len()))
 }
 
+/// The folder an `unzip` word sends the extraction to. `None` when the word
+/// names none. `Some(None)` when the folder is the next word, as in `-d <dir>`
+/// and `-od <dir>`. `Some(Some(dir))` when it is glued on, as in `-d<dir>`,
+/// `-od<dir>` and `-do<dir>`, where the letters after `d` are the folder.
+fn unzip_directory(word: &str) -> Option<Option<&str>> {
+    let cluster = word.strip_prefix('-').filter(|c| !c.starts_with('-'))?;
+    let at = cluster.find('d')?;
+    let rest = &cluster[at + 1..];
+    Some((!rest.is_empty()).then_some(rest))
+}
+
+/// The folder `unzip` unpacks into, as written. `None` when it only lists or
+/// tests the archive.
+pub(crate) fn unzip_destination(args: &[String]) -> Option<&str> {
+    let mut directory = None;
+    let mut args = args.iter();
+    while let Some(word) = args.next() {
+        if let Some(found) = unzip_directory(word) {
+            match found.or_else(|| args.next().map(String::as_str)) {
+                Some(dir) => directory = Some(dir),
+                None => continue,
+            }
+        } else if has_letter(word, "lptvzZ") {
+            return None;
+        }
+    }
+    Some(directory.unwrap_or("."))
+}
+
+/// One of `wanted` among the letters that open a `-abc` word.
+fn has_letter(word: &str, wanted: &str) -> bool {
+    let cluster = word.strip_prefix('-').unwrap_or_default().chars();
+    let mut letters = cluster.take_while(char::is_ascii_alphabetic);
+    letters.any(|letter| wanted.contains(letter))
+}
+
+/// Whether `tar` with `args` extracts to standard output. In a dashed cluster,
+/// `-f` takes the rest of the cluster as the archive name, so only an `O`
+/// before `f` counts. Old-style options take the archive as the next word, so
+/// any `O` in the first word counts.
+fn tar_to_stdout(args: &[String]) -> bool {
+    args.iter().enumerate().any(|(at, word)| {
+        if word == "--to-stdout" {
+            return true;
+        }
+        let options = match word.strip_prefix('-') {
+            Some(cluster) => {
+                return !cluster.starts_with('-')
+                    && cluster.chars().take_while(|&c| c != 'f').any(|c| c == 'O');
+            }
+            None if at == 0 => word.as_str(),
+            None => return false,
+        };
+        options.contains('O')
+    })
+}
+
+/// The folder `tar` with `args` unpacks into, as written. `None` unless it
+/// extracts, and when it extracts to standard output.
+pub(crate) fn tar_destination(args: &[String]) -> Option<&str> {
+    let old_style = |word: &String| !word.starts_with('-') && word.contains('x');
+    let unpacks = args.first().is_some_and(old_style)
+        || args
+            .iter()
+            .any(|w| has_letter(w, "x") || w == "--extract" || w == "--get");
+    if !unpacks || tar_to_stdout(args) {
+        return None;
+    }
+    let dir = args.iter().enumerate().find_map(|(at, word)| {
+        let next = args.get(at + 1).map(String::as_str);
+        let long = word.strip_prefix("--directory=");
+        let named = word == "-C" || word == "--directory";
+        let attached = word
+            .strip_prefix("-C")
+            .filter(|value| !value.starts_with(ends_line) && !value.is_empty());
+        next.filter(|_| named).or(long).or(attached)
+    });
+    Some(dir.unwrap_or("."))
+}
+
 /// The folder `tar -x … -C <dir>` or `unzip … -d <dir>` unpacks into. Only
 /// unpacking writes: `tar -c -C <dir>` reads that folder, and `unzip -l` lists.
 fn unpacked_into(program: &str, args: &[String]) -> Option<String> {
-    // One of `wanted` among the letters that open a `-abc` word.
-    let has_letter = |word: &str, wanted: &str| {
-        let cluster = word.strip_prefix('-').unwrap_or_default().chars();
-        let mut letters = cluster.take_while(char::is_ascii_alphabetic);
-        letters.any(|letter| wanted.contains(letter))
-    };
-    let attached = |word: &str, flag: &str| {
-        let value = word.strip_prefix(flag)?;
-        (!value.starts_with(ends_line) && !value.is_empty()).then(|| strip_quotes(value))
-    };
-    match program {
-        "tar" | "bsdtar" | "gtar" => {
-            let old_style = |word: &String| !word.starts_with('-') && word.contains('x');
-            let unpacks = args.first().is_some_and(old_style)
-                || args
-                    .iter()
-                    .any(|w| has_letter(w, "x") || w == "--extract" || w == "--get");
-            if !unpacks {
-                return None;
-            }
-            args.iter().enumerate().find_map(|(at, word)| {
-                let next = args.get(at + 1).map(|next| strip_quotes(next));
-                let long = word.strip_prefix("--directory=").map(strip_quotes);
-                let named = word == "-C" || word == "--directory";
-                next.filter(|_| named)
-                    .or(long)
-                    .or_else(|| attached(word, "-C"))
-            })
-        }
-        "unzip" => {
-            let mut directory = None;
-            let mut args = args.iter();
-            while let Some(word) = args.next() {
-                if word == "-d"
-                    && let Some(next) = args.next()
-                {
-                    directory = Some(strip_quotes(next));
-                } else if let Some(value) = attached(word, "-d") {
-                    directory = Some(value);
-                } else if has_letter(word, "lptvzZ") {
-                    return None;
-                }
-            }
-            directory
-        }
+    let destination = match program {
+        "tar" | "bsdtar" | "gtar" => tar_destination(args),
+        "unzip" => unzip_destination(args),
         _ => None,
-    }
+    };
+    destination.map(strip_quotes)
 }
 
 #[cfg(test)]
