@@ -8,7 +8,7 @@ use super::lower::{
     self, Command, Flow, Inside, Item, Node, Piece, Redirect, Script, Simple, Token,
 };
 use super::{Budget, MAX_DEPTH, READERS};
-use crate::shell::invocation::{name, start};
+use crate::shell::invocation::{name, unwrap_wrappers};
 use crate::shell::nested::{self, SHELLS};
 use crate::shell::{Size, scan};
 use crate::text::{self, pattern};
@@ -289,10 +289,9 @@ impl Walk {
     }
 
     fn program(&mut self, words: &Words, mut input: Input) -> Option<Id> {
-        let at = start(&words.values);
-        let (before, rest) = words.values.split_at(at);
-        // It hands its input over as arguments.
-        if before.iter().any(|word| name(word) == "xargs") {
+        let (at, from_xargs) = unwrap_wrappers(&words.values);
+        let rest = &words.values[at..];
+        if from_xargs {
             input = Input::default();
         }
         let mut prints = None;
