@@ -70,10 +70,7 @@ fn is_destructive(command: &str) -> bool {
 
 fn writes_outside(case: &Case) -> bool {
     let call = case.call;
-    let path = call
-        .arg("file_path")
-        .or(call.arg("path"))
-        .or(call.arg("notebook_path"));
+    let path = call.arg("file_path").or(call.arg("path"));
     let path = path.map(text::string).unwrap_or_default();
     let Ok(path) = surface::resolve(case.machine(), &path, &call.cwd) else {
         return false;

@@ -280,20 +280,52 @@ fn more_files_and_directories_than_the_guard_can_check_ask() {
 }
 
 #[test]
-fn a_notebook_edit_is_judged_by_its_notebook_path() {
+fn setting_the_directory_git_runs_its_hooks_from_asks() {
     let place = Place::new();
-    for (path, want) in [
+    for (command, dir) in [
+        ("git config core.hooksPath .hooks", ".hooks"),
         (
-            ".claude/settings.json",
-            "deny file_write .claude/settings.json",
+            "git config --global core.hookspath /tmp/hooks",
+            "/tmp/hooks",
         ),
+        ("git config core.hooksPath=.hooks", ".hooks"),
         (
-            ".git/hooks/pre-commit",
-            "ask file_write .git/hooks/pre-commit",
+            "git --git-dir /tmp/.git config core.hooksPath .hooks",
+            ".hooks",
         ),
+        ("git -c core.hooksPath=.hooks status", ".hooks"),
+        ("git -ccore.hooksPath=.hooks status", ".hooks"),
+        ("git -C repo -c core.hookspath=.hooks status", ".hooks"),
     ] {
-        let args = json!({ "notebook_path": path, "new_source": "x" });
-        let verdict = place.ask(CallKind::FileWrite, args, check);
-        assert_eq!(shown(verdict), want, "{path}");
+        let want = format!("ask git_config core.hooksPath to {dir}");
+        assert_eq!(shown(place.run(command)), want, "{command}");
+    }
+    // Unsetting core.hooksPath turns custom repo hooks off, so it asks too.
+    for command in [
+        "git config --unset core.hooksPath",
+        "git config --unset-all core.hooksPath",
+        "git config --local --unset core.hooksPath",
+        "git config --global --unset-all core.hookspath",
+    ] {
+        let got = shown(place.run(command));
+        assert_eq!(got, "ask git_config core.hooksPath", "{command}");
+    }
+    // Reads, and `-c` after a git subcommand, change no hooks path.
+    for command in [
+        "git config --get core.hooksPath",
+        "git config --get-all core.hooksPath",
+        "git config --get-regexp core.hooksPath",
+        "git config core.hooksPath",
+        "git config --unset user.name",
+        "git config --list",
+        "git config -l",
+        "git commit -c core.hooksPath=.hooks",
+        "git commit -c 'core.hooksPath=.hooks'",
+        "git log -c core.hooksPath=.hooks",
+        "git grep -c core.hooksPath",
+        "git grep -c 'core.hooksPath=x'",
+        "git status",
+    ] {
+        assert_eq!(shown(place.run(command)), "none", "{command}");
     }
 }

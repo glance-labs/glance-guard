@@ -162,11 +162,7 @@ impl ToolUse<'_> {
 
     fn brings_in_text(&self) -> bool {
         match self.name.as_str() {
-            "Read" => is_document(&string(self.argument([
-                "file_path",
-                "path",
-                "notebook_path",
-            ]))),
+            "Read" => is_document(&string(self.argument(["file_path", "path"]))),
             "Bash" => downloads(&string(self.argument(["command"]))),
             _ => self.fetches(),
         }

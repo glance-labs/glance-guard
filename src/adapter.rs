@@ -93,10 +93,18 @@ fn arguments(input: Option<Value>, kind: CallKind) -> Map<String, Value> {
     };
     let names: &[&str] = match kind {
         CallKind::Shell => &["command"],
-        CallKind::FileWrite => &["file_path", "path", "notebook_path"],
+        CallKind::FileWrite => &["file_path", "path"],
         CallKind::NetFetch => &["url"],
         _ => &[],
     };
+    // NotebookEdit names its file `notebook_path`. A `file_path` beside it still wins,
+    // so no call is judged by a milder path than before.
+    if kind == CallKind::FileWrite
+        && args.get("file_path").is_none_or(Value::is_null)
+        && let Some(path) = args.get("notebook_path").cloned()
+    {
+        args.insert("file_path".to_owned(), path);
+    }
     for name in names {
         if let Some(value) = args.get_mut(*name)
             && !value.is_string()

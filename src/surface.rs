@@ -18,8 +18,9 @@ pub(crate) use risk::{Risk, name_risk};
 use crate::config::DirClass;
 use crate::machine::{self, Machine};
 use names::{
-    CLAUDE_DIR, CURSOR_DIR, DEFINITION_DIRS, GIT_DIR, HOOKS_DIR, HUSKY_DIR, NameKind, SCRIPTS,
-    WORKTREES_DIR, below, has_extension, is_dot_folder, is_skill_dir, is_under, same, segments,
+    CLAUDE_DIR, CURSOR_DIR, DEFINITION_DIRS, GIT_DIR, HOME_CONFIG_FILES, HOOKS_DIR, HUSKY_DIR,
+    NameKind, SCRIPTS, WINDSURF_DIR, WORKTREES_DIR, below, has_extension, is_dot_folder,
+    is_skill_dir, is_under, same, segments,
 };
 use std::path::Path;
 
@@ -140,8 +141,9 @@ impl<'a> Surfaces<'a> {
     /// only softens the answer: outside it, the project may be the owner's own work.
     pub(crate) fn at(&self, path: &str) -> Option<Surface> {
         let names = segments(path);
-        let is_program = |file: &String| below(&names, file).is_some_and(<[_]>::is_empty);
-        if self.executable.iter().any(is_program) || names::end_in_guard_program(&names) {
+        if (self.executable.iter()).any(|file| below(&names, file).is_some_and(<[_]>::is_empty))
+            || names::end_in_guard_program(&names)
+        {
             return Some(Surface::GuardInstall);
         }
         if is_under(&names, &self.machine.glance_home) {
@@ -276,17 +278,6 @@ impl<'a> Surfaces<'a> {
         if holds(CURSOR_DIR) {
             return Some(Surface::Cursor);
         }
-        // Windsurf's rules and VS Code's settings steer the agent of that project.
-        let pair = |folder: &str, name: &str| {
-            in_checkout
-                .windows(2)
-                .any(|pair| same(pair[0], folder) && same(pair[1], name))
-        };
-        let vscode_settings = matches!(in_checkout, [.., dir, base]
-            if same(dir, ".vscode") && same(base, "settings.json"));
-        if pair(".windsurf", "rules") || vscode_settings {
-            return Some(Surface::AgentDir(DirClass::Instructions));
-        }
         if holds(CLAUDE_DIR) {
             return Some(Surface::AgentDir(self.class(names)));
         }
@@ -303,6 +294,9 @@ impl<'a> Surfaces<'a> {
         }
         if names::under_git_hooks(names) || holds(HUSKY_DIR) {
             return Some(Surface::GitHook);
+        }
+        if holds(WINDSURF_DIR) {
+            return Some(Surface::AgentDir(DirClass::Instructions));
         }
 
         let has_skills = names.iter().any(|name| is_skill_dir(name));
@@ -373,15 +367,8 @@ fn is_home_config_file(from_home: &[&str]) -> bool {
         [dir, name] if is_dot_folder(dir) => name,
         _ => return false,
     };
-    if names::kind_in_any_case(name).is_some_and(|kind| kind != NameKind::Settings) {
-        return true;
-    }
-    // `.claude.json` sits in home itself, and Codex reads `~/.codex/config.toml`.
-    match from_home {
-        [name] => same(name, ".claude.json"),
-        [dir, name] => same(dir, ".codex") && same(name, "config.toml"),
-        _ => false,
-    }
+    (HOME_CONFIG_FILES.iter()).any(|file| below(from_home, file).is_some_and(<[_]>::is_empty))
+        || names::kind_in_any_case(name).is_some_and(|kind| kind != NameKind::Settings)
 }
 
 fn has_git(dir: &Path) -> bool {

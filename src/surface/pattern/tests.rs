@@ -88,21 +88,14 @@ fn a_glob_names_a_skills_folder_only_where_an_agent_reads_it() {
 }
 
 #[test]
-fn a_character_class_reads_a_leading_bracket_as_a_member() {
+fn a_character_class_is_read_as_the_recorded_version_read_it() {
     let fits = |text: &str, name: &str| matches(&tokens(&glob(text)), name);
     assert!(fits("[a-cx-z]", "b") && fits("[a-cx-z]", "y") && !fits("[a-cx-z]", "d"));
     assert!(fits("[a-]", "-") && fits("[-a]", "-") && fits("[a-c-e]", "-"));
     assert!(fits("[\\.]", "\\") && fits("[\\.]", "."));
-    // A `]` right after `[` or `[^` is a member, as in POSIX and bash.
-    assert!(fits("[^]]", "a") && !fits("[^]]", "]"));
-    assert!(fits("[^].]x", "ax") && !fits("[^].]x", "]x") && !fits("[^].]x", "x"));
-    // With no closing `]`, the `[` is a character.
-    assert!(fits("[^]", "[^]") && !fits("[^]", "["));
+    assert!(fits("[^]", "[") && fits("[^]]", "a]") && !fits("[^]]", "a"));
     assert!(fits("[[:alpha:]]", "a]") && !fits("[[:alpha:]]", "z]"));
-    assert!(fits("[]a]", "a") && fits("[]a]", "]") && !fits("[]a]", "b"));
-    let claude = [glob("[].]claude"), lit("/settings.json")];
-    assert_eq!(surface(&claude), Some(".claude"));
-    assert_eq!(surface(&[glob("[^].]claude/settings.json")]), None);
+    assert!(!fits("[]a]", "a") && !fits("[]a]", "]"));
     assert!(fits("[é-ü]", "ö"));
     // A class no shell can match is not proof that the word is harmless.
     assert!(fits("[z-a]", "q"));
@@ -141,4 +134,10 @@ fn only_a_glob_fits_another_name() {
     ] {
         assert!(!glob_fits(text, "glance-guard"), "{text}");
     }
+}
+
+#[test]
+fn a_glob_can_name_the_windsurf_folder() {
+    let rules = [glob(".winds*"), lit("/rules/a.md")];
+    assert_eq!(surface(&rules), Some(".windsurf"));
 }

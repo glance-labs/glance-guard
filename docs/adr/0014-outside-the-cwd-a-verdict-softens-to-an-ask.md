@@ -22,7 +22,3 @@ stays an allow. One classifier answers both cases.
 
 - `at()` in `src/surface.rs`.
 - `tests/fixtures/decisions/d2-out-of-cwd.json`, which `tests/decisions.rs` replays.
-- With the maintainer's approval, the two `.vscode/settings.json` cases in
-  `tests/fixtures/decisions/d2-out-of-cwd.json` are now D2 asks, because VS Code's
-  settings are a standing instruction file in the cwd and another project's agent
-  config outside it.

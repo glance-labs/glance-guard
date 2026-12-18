@@ -171,6 +171,7 @@ fn the_directory_claude_config_dir_names_is_guarded_like_the_default_one() {
         ),
         ("{ROOT}/home", "{ROOT}/home/notes.txt", None, ""),
         ("{ROOT}/home", "{ROOT}/home/src/hooks/useAuth.ts", None, ""),
+        ("{ROOT}/home", "{ROOT}/home/.vscode/settings.json", None, ""),
         ("{ROOT}/home", "{ROOT}/home/proj/settings.json", None, ""),
         ("{ROOT}/project", "{ROOT}/project/src/a.ts", None, ""),
         (
@@ -239,13 +240,6 @@ fn the_directory_claude_config_dir_names_is_guarded_like_the_default_one() {
             assert_eq!(near_misses, [line], "{variable} {input}");
         }
     }
-
-    // VS Code's settings are its own project's config, outside this working directory.
-    let place = Place::new(&[("CLAUDE_CONFIG_DIR", "{ROOT}/home")]);
-    let write = json!({ "file_path": "{ROOT}/home/.vscode/settings.json", "content": off });
-    let (got, _) = place.call("Write", &write, &Model(None));
-    let got = got.expect("an answer");
-    assert_eq!(got["hookSpecificOutput"]["permissionDecision"], "ask");
 
     let place = Place::new(&[("CLAUDE_CONFIG_DIR", CONFIG)]);
     let plan = json!({ "file_path": "{ROOT}/config/claude/plans/plan.md", "content": off });

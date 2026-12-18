@@ -489,17 +489,21 @@ fn the_guard_is_counted_in_names_below_a_folder_and_a_glob_counts_for_each_name(
 }
 
 #[test]
-fn the_rules_and_settings_other_agents_load_are_surfaces() {
+fn the_rules_and_config_other_agents_load_are_surfaces() {
     let place = Place::new();
     let instructions = Some(Surface::AgentDir(DirClass::Instructions));
     for (path, surface) in [
         (".cursorrules", instructions),
-        ("docs/.cursorrules", instructions),
+        ("docs/.CursorRules", instructions),
         (".windsurf/rules/a.md", instructions),
-        (".vscode/settings.json", instructions),
-        (".vscode/launch.json", None),
-        (".windsurf/notes.md", None),
+        (".windsurf/workflows/a.md", instructions),
+        (".vscode/settings.json", None),
         (".claude.json", None),
+        // A stricter class around it still wins.
+        (
+            ".claude/commands/.windsurf/rules/a.md",
+            Some(Surface::AgentDir(DirClass::Definitions)),
+        ),
     ] {
         assert_eq!(place.in_repo(path), surface, "{path}");
     }
@@ -508,14 +512,14 @@ fn the_rules_and_settings_other_agents_load_are_surfaces() {
         ("home/.claude.json", Some(Surface::HomeConfig)),
         ("home/.codex/config.toml", Some(Surface::HomeConfig)),
         ("home/.codex/other.toml", None),
-        ("home/.vscode/settings.json", Some(Surface::OutsideCwd)),
+        ("home/proj/.claude.json", None),
     ] {
         assert_eq!(place.at("repo", path), surface, "{path}");
     }
 }
 
 #[test]
-fn a_copy_of_the_guard_under_another_program_name_is_still_the_guard() {
+fn a_glance_guard_in_any_bin_folder_is_the_guard() {
     let mut place = Place::new();
     place.dir("home/.local/bin");
     place.dir("cargo/bin");

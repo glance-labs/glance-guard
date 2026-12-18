@@ -126,13 +126,16 @@ fn a_byte_that_is_not_utf8_does_not_hide_the_call() {
 }
 
 #[test]
-fn a_notebook_edit_keeps_its_notebook_path_as_text() {
-    let call = read(payload(
-        "NotebookEdit",
-        json!({ "notebook_path": ["a.ipynb"], "file_path": 7 }),
-    ))
-    .expect("a call");
-    assert_eq!(call.kind, CallKind::FileWrite);
-    assert_eq!(call.args["notebook_path"], "a.ipynb");
-    assert_eq!(call.text("file_path"), "7");
+fn a_notebook_edit_is_judged_by_its_notebook_path() {
+    let path = |input: Value| {
+        let call = read(payload("NotebookEdit", input)).expect("a call");
+        assert_eq!(call.kind, CallKind::FileWrite);
+        call.text("file_path").into_owned()
+    };
+    assert_eq!(path(json!({ "notebook_path": ["a.ipynb"] })), "a.ipynb");
+    let null = json!({ "file_path": null, "notebook_path": "a.ipynb" });
+    assert_eq!(path(null), "a.ipynb");
+    // A `file_path` beside it is kept, as every write tool's is.
+    let both = json!({ "file_path": ".claude/settings.json", "notebook_path": "a.ipynb" });
+    assert_eq!(path(both), ".claude/settings.json");
 }

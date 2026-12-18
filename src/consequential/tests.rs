@@ -174,18 +174,3 @@ fn an_mcp_write_of_agent_state_matters() {
 fn each_run_of_separators_becomes_one_space() {
     assert_eq!(plain_words("mcp__A.b -:/c"), "mcp a b  c");
 }
-
-#[test]
-fn a_notebook_edit_outside_the_project_matters() {
-    let world = World::new(&[]);
-    for (args, matters) in [
-        (json!({"notebook_path": "a/../b.ipynb"}), false),
-        (json!({"notebook_path": "../b.ipynb"}), true),
-        (json!({"notebook_path": "~/b.ipynb"}), true),
-    ] {
-        let shown = args.to_string();
-        let tool = (CallKind::FileWrite, "NotebookEdit");
-        let found = world.check(tool, args, Value::Null, reason);
-        assert_eq!(found, matters.then_some("write_outside_project"), "{shown}");
-    }
-}
