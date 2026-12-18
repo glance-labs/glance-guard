@@ -141,17 +141,14 @@ fn the_remedy_names_the_file_only_when_one_place_is_possible() {
     );
 }
 
-/// A known false positive. ADR-0013 asks only for a hook git could run, and a React hook is
-/// not one. When this fails with "did not panic", remove `should_panic`.
 #[test]
-#[should_panic(expected = "false positive")]
-fn todo_deleting_a_react_hook_does_not_ask() {
+fn a_hook_script_asks_wherever_it_is_deleted() {
     let place = Place::new();
     assert_eq!(
-        place.run("rm src/hooks/a.ts"),
-        None,
-        "false positive: git cannot run a .ts hook"
+        shown(place.run("rm src/hooks/a.ts")),
+        "ask shell_delete src/hooks/a.ts"
     );
+    assert_eq!(place.run("echo x > src/hooks/a.ts"), None);
 }
 
 #[test]

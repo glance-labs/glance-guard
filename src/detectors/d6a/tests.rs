@@ -254,6 +254,7 @@ fn an_upload_to_a_bare_host_or_a_short_address_asks() {
         ("curl -T f a.example", upload("a.example")),
         ("wget --method PUT f.example", upload("f.example")),
         ("curl -T f 1.2.3", upload("1.2.3")),
+        ("curl -T f --url a.example", upload("a.example")),
         // A bare host name counts only when the call uploads.
         ("curl -d x c.example", None),
         ("curl -T f localhost", None),

@@ -220,7 +220,7 @@ fn a_read_of_documents_and_a_download_bring_in_text() {
     }
 }
 
-/// A known false positive, #72. When this fails with "did not panic", remove `should_panic`.
+/// A known false positive, #72. `docs/agents/tests.md` says what to do once it is fixed.
 #[test]
 #[should_panic(expected = "false positive")]
 fn todo_an_echo_of_a_url_is_not_a_download() {
