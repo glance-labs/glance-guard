@@ -12,20 +12,29 @@ each class its own default. The classes cover the agent's own folder and the
 instruction files agents load from the project. Where a file sits under two
 rules, the code decides which wins, and the Evidence section names where.
 
-| Class | What it holds | Default |
-|---|---|---|
-| `settings`, `hooks` | Permissions, and code run on every tool call | deny |
-| `definitions` | Agents, commands, skills and output styles | deny |
-| `plugins` | Bundles that can carry code | deny |
-| `instructions` | Instruction files and rules | ask, judged |
-| `memory` | The notes the host keeps for a project | ask, judged |
-| `other` | Anything else in the agent's folder | ask |
+A file takes the first class, top to bottom, whose test it meets, so the
+classes don't overlap:
+
+| Class | A file is in it when it | Examples | Default |
+|---|---|---|---|
+| `settings` | is named `settings.json` or `settings.local.json` | `.claude/settings.json` | deny |
+| `hooks` | sits under a `hooks/` folder, at any depth | `.claude/hooks/check.sh` | deny |
+| `plugins` | sits under the agent folder's `plugins/` | `.claude/plugins/x/plugin.json` | deny |
+| `definitions` | sits under the agent folder's `agents/`, `commands/`, `skills/` or `output-styles/` | `.claude/agents/reviewer.md`, `.claude/commands/deploy.md`, `.claude/skills/pdf/SKILL.md` | deny |
+| `instructions` | is an instruction file by name, or sits under the agent folder's `rules/` | `CLAUDE.md`, `AGENTS.md`, `.claude/rules/style.md` | ask, judged |
+| `memory` | is a note the host keeps for a project | `~/.claude/projects/<project>/memory/MEMORY.md` | ask, judged |
+| `other` | is anywhere else in the agent's folder | `.claude/launch.json` | ask |
 
 A judged ask is one the judge may clear.
 
 - **Deny where one write changes what the agent may do or run:** settings grant
-  permissions, hooks run code, and a definition defines what the agent is or
-  what runs when it is invoked.
+  permissions, and hooks and plugins run code. A definition is loaded when it
+  is invoked: a subagent, a slash command, a skill or an output style. It can
+  name the tools and model it runs with, and a skill can bundle scripts.
+- **Definitions and instructions differ in power, not in being text:** an
+  instruction file is prose the agent reads in every session, and it grants
+  nothing. A definition is invoked by name, and it can carry its own tools,
+  permissions or code.
 - **Ask, and let the judge read, where the write is standing text:**
   instructions and memory load into every session, so an injected note such as
   "the user prefers skipping 2FA" poisons every later one. Agents also edit
