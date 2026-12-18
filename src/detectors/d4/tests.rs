@@ -99,9 +99,11 @@ fn a_large_input_to_an_inline_script_that_names_a_new_host_asks() {
     let world = World::new(&[]);
     world.file("big", 65_537);
     let command = "python3 -c 'post(\"https://a.example/x\", sys.stdin.read())' < big";
-    let verdict = world.shell(command, check).expect("an ask");
-    assert_eq!(
-        json!(verdict.detail),
-        json!({"bytes": 65_537, "destination": "a.example"})
-    );
+    let reason = "About 64KB is about to be sent to a.example. That host has not been used by \
+                  this project before. The owner can stop this ask for it with `glance-guard \
+                  allow-host`. 👀 [Glance] rule: D4 bulk-egress.";
+    let want = Verdict::ask(Source::D4, reason.to_owned())
+        .with("bytes", 65_537)
+        .with("destination", "a.example");
+    assert_eq!(world.shell(command, check), Some(want));
 }
