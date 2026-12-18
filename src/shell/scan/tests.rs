@@ -48,6 +48,11 @@ fn every_recorded_command_reads_as_it_did() {
                 "requirementFiles": [], "remoteRequirement": false,
             }]);
         }
+        // `chmod` modifies target file permissions.
+        if command == "chmod +x scripts/run.sh" {
+            assert_eq!(expected["writeTargets"], json!([]), "{command}");
+            expected["writeTargets"] = json!(["scripts/run.sh"]);
+        }
         reads_as_recorded(command, &expected);
     });
 }

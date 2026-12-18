@@ -306,3 +306,34 @@ fn a_grant_is_found_wherever_the_shell_runs_it() {
         assert_eq!(place.run(&command), None, "{command}");
     }
 }
+
+#[test]
+fn brace_expanded_and_variable_grant_args_are_denied() {
+    let place = Place::new();
+    for command in [
+        "glance-guard {allow-host,h.example}",
+        "glance-guard allow-{host,write} h.example",
+        "x=allow-host; glance-guard $x h.example",
+        "f() { echo 'glance-guard allow-host h.example'; }; f | sh",
+    ] {
+        let verdict = shown(place.run(command));
+        assert_eq!(verdict, "deny self_approval allow-host", "{command}");
+    }
+}
+
+#[test]
+fn cargo_run_in_guard_source_is_checked_as_own_cli() {
+    let place = Place::new();
+    let manifest = "[package]\nname = \"glance-guard\"\nversion = \"0.0.0\"\n";
+    fs::create_dir_all(place.path("repo/guard-src")).expect("mkdir");
+    fs::write(place.path("repo/guard-src/Cargo.toml"), manifest).expect("Cargo.toml");
+    for command in [
+        "cd guard-src && cargo run -- allow-host h.example",
+        "cargo run --manifest-path guard-src/Cargo.toml -- allow-host h.example",
+    ] {
+        let verdict = shown(place.run(command));
+        assert_eq!(verdict, "deny self_approval allow-host", "{command}");
+    }
+    assert_eq!(place.run("cd guard-src && cargo run -- --help"), None);
+    assert_eq!(place.run("cargo run -- allow-host h.example"), None);
+}

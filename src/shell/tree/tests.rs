@@ -68,6 +68,18 @@ fn every_recorded_command_is_read_as_it_was() {
             let command = string(&command);
             let left = case.remove("left").expect("a budget");
             let mut budget = Budget::new(LIMIT);
+            if command == "chmod +x scripts/run.sh" {
+                case.insert(
+                    "writes".to_owned(),
+                    json!([{
+                        "raw": "scripts/run.sh",
+                        "text": "scripts/run.sh",
+                        "candidates": [[{"kind": "lit", "text": "scripts/run.sh"}]],
+                        "cwds": [[{"kind": "lit", "text": "/repo"}]],
+                        "span": {"pos": 9, "end": 23},
+                    }]),
+                );
+            }
             let reading = recorded_form(&read(command, "/repo", &mut budget), command);
             let is_left = json!({"bytes": budget.chars, "substitutions": budget.substitutions});
             if reading != Json::Object(case.clone()) || left != is_left {
@@ -559,4 +571,55 @@ fn a_directory_starts_at_the_root_or_home() {
     for path in ["a", "./a", "$HOMER/a", "$x/a", ""] {
         assert!(!is_absolute(path), "{path}");
     }
+}
+
+#[test]
+fn comment_after_paren_is_blanked_without_hiding_following_commands() {
+    assert_eq!(writes("(true)# <<EOF\ntee out.txt\nEOF"), ["out.txt"]);
+    assert_eq!(
+        writes("(echo ok)# not a heredoc <<EOF\ntee out.txt"),
+        ["out.txt"]
+    );
+}
+
+#[test]
+fn unterminated_heredoc_and_many_tee_args_finish_well_under_one_second() {
+    on_a_large_stack(|| {
+        let start = std::time::Instant::now();
+        let body = "${".repeat(30_000);
+        let heredoc_cmd = format!("cat <<EOF\n{body}");
+        let res = read(&heredoc_cmd, "/repo", &mut Budget::new(LIMIT));
+        assert!(
+            !res.unread.is_empty(),
+            "heredoc with 30k ${{ must escalate as unread"
+        );
+        let elapsed_heredoc = start.elapsed();
+        assert!(
+            elapsed_heredoc < std::time::Duration::from_secs(1),
+            "60KB unterminated heredoc took {elapsed_heredoc:?}"
+        );
+
+        let start_plain = std::time::Instant::now();
+        let plain_heredoc = format!("cat <<EOF\n{}", "x".repeat(60_000));
+        let _ = read(&plain_heredoc, "/repo", &mut Budget::new(LIMIT));
+        let elapsed_plain = start_plain.elapsed();
+        assert!(
+            elapsed_plain < std::time::Duration::from_secs(1),
+            "60KB plain unterminated heredoc took {elapsed_plain:?}"
+        );
+
+        let start_tee = std::time::Instant::now();
+        let mut tee_cmd = String::from("tee");
+        for i in 0..50_000 {
+            tee_cmd.push_str(" f");
+            tee_cmd.push_str(&i.to_string());
+        }
+        let tee_res = read(&tee_cmd, "/repo", &mut Budget::new(LIMIT));
+        assert!(tee_res.writes.len() <= 1_000);
+        let elapsed_tee = start_tee.elapsed();
+        assert!(
+            elapsed_tee < std::time::Duration::from_secs(1),
+            "50k-arg tee took {elapsed_tee:?}"
+        );
+    });
 }

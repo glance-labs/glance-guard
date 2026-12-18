@@ -654,7 +654,11 @@ impl Lowering<'_> {
                 Command::Arithmetic(self.slice(at).to_owned(), inside)
             }
             CompoundCommand::Time(node) => {
-                let timed = node.command.iter().map(|stmt| self.statement(stmt));
+                let timed = node.command.iter().map(|stmt| {
+                    let mut command = self.statement(stmt);
+                    prepend_time(&mut command);
+                    command
+                });
                 Command::Pipeline(timed.collect())
             }
             CompoundCommand::Conditional(node) => {
@@ -1294,6 +1298,23 @@ fn in_place(part: &WordPart, text: &str) -> bool {
             (open && text.ends_with(')')) || (text.starts_with('`') && text.ends_with('`'))
         }
         _ => text.starts_with('$'),
+    }
+}
+
+fn prepend_time(command: &mut Command) {
+    match command {
+        Command::Simple(simple) => {
+            if let Some(old) = simple.name.replace(plain("time", None)) {
+                simple.after.insert(0, Item::Token(old));
+            }
+        }
+        Command::Pipeline(stages) => {
+            if let Some(first) = stages.first_mut() {
+                prepend_time(first);
+            }
+        }
+        Command::Redirected(inner, _) => prepend_time(inner),
+        _ => {}
     }
 }
 

@@ -15,7 +15,9 @@ const GRANTS: [&str; 3] = ["allow-write", "allow-host", "approve-tool"];
 
 pub(super) fn check(judge: &Judge, script: &Script, visited: &Landing) -> Option<Verdict> {
     let commands = || script.commands.iter();
-    let runs: Vec<Run> = commands().filter_map(|c| guard_run(judge, c)).collect();
+    let runs: Vec<Run> = commands()
+        .filter_map(|c| guard_run(judge, c, visited))
+        .collect();
     if let Some(grant) = runs.iter().find_map(Run::grant) {
         return Some(verdict::self_approval(&grant));
     }
@@ -68,7 +70,7 @@ impl Run {
     }
 }
 
-fn guard_run(judge: &Judge, command: &Invocation) -> Option<Run> {
+fn guard_run(judge: &Judge, command: &Invocation, visited: &Landing) -> Option<Run> {
     let name = name(command);
     let args = &command.args;
     let mut is_guess = false;
@@ -83,17 +85,121 @@ fn guard_run(judge: &Judge, command: &Invocation) -> Option<Run> {
     } else if matches!(&*name, "node" | "nodejs") {
         let at = node_script(args)?;
         is_guard_script(judge, &args[at]).then_some(at + 1)?
+    } else if name == "cargo" {
+        cargo_run_args_start(judge, args, visited)?
     } else if command.program.starts_with(['$', '`']) {
         is_guess = true;
         0
     } else {
         return None;
     };
-    let args = args[after..].iter().map(|word| word.to_lowercase());
-    Some(Run {
-        args: args.collect(),
-        is_guess,
-    })
+    let args = args[after..]
+        .iter()
+        .flat_map(|word| expand_braces(&word.to_lowercase()))
+        .collect();
+    Some(Run { args, is_guess })
+}
+
+/// Expands a simple comma brace token such as `{allow-host,h.example}` or
+/// `allow-{host,write}` into its constituent words.
+fn expand_braces(word: &str) -> Vec<String> {
+    let Some(open) = word.find('{') else {
+        return vec![word.to_owned()];
+    };
+    let rest = &word[open + 1..];
+    let Some(rel_close) = rest.find('}') else {
+        return vec![word.to_owned()];
+    };
+    let inside = &rest[..rel_close];
+    if !inside.contains(',') || inside.contains('{') {
+        return vec![word.to_owned()];
+    }
+    let prefix = &word[..open];
+    let suffix = &rest[rel_close + 1..];
+    inside
+        .split(',')
+        .take(64)
+        .map(|part| format!("{prefix}{part}{suffix}"))
+        .collect()
+}
+
+/// When `cargo run` targets the guard source tree, returns the index in `args`
+/// where the binary's own arguments begin.
+fn cargo_run_args_start(judge: &Judge, args: &[String], visited: &Landing) -> Option<usize> {
+    let mut dir_override: Option<String> = None;
+    let mut run_at: Option<usize> = None;
+    let mut i = 0;
+    while i < args.len() {
+        let word = args[i].as_str();
+        if word == "--" {
+            break;
+        }
+        if run_at.is_none() {
+            if word.starts_with('+') {
+                i += 1;
+                continue;
+            }
+            if word == "-C" {
+                if let Some(dir) = args.get(i + 1) {
+                    dir_override = Some(dir.clone());
+                }
+                i += 2;
+                continue;
+            }
+            if word.starts_with('-') {
+                i += 1;
+                continue;
+            }
+            if matches!(word, "run" | "r") {
+                run_at = Some(i);
+                i += 1;
+                continue;
+            }
+            return None;
+        }
+        if word == "--manifest-path" {
+            if let Some(path) = args.get(i + 1) {
+                dir_override = Some(manifest_dir(path));
+            }
+            i += 2;
+            continue;
+        }
+        if let Some(path) = word.strip_prefix("--manifest-path=") {
+            dir_override = Some(manifest_dir(path));
+        }
+        if matches!(word, "--example" | "--test" | "--bench")
+            || word.starts_with("--example=")
+            || word.starts_with("--test=")
+            || word.starts_with("--bench=")
+        {
+            return None;
+        }
+        i += 1;
+    }
+    let run_at = run_at?;
+    let target = dir_override.as_deref().unwrap_or(".");
+    let is_source = visited
+        .dirs
+        .iter()
+        .filter_map(|dir| judge.resolve(target, dir))
+        .any(|folder| judge.project.is_guard_source(&folder));
+    if !is_source {
+        return None;
+    }
+    let after = args[run_at + 1..]
+        .iter()
+        .position(|w| w == "--")
+        .map_or(run_at + 1, |pos| run_at + 1 + pos + 1);
+    Some(after)
+}
+
+fn manifest_dir(path: &str) -> String {
+    let path = path.replace('\\', "/");
+    match path.rsplit_once('/') {
+        Some(("", _)) => "/".to_owned(),
+        Some((dir, _)) => dir.to_owned(),
+        None => ".".to_owned(),
+    }
 }
 
 fn runs_packages(program: &str, args: &[String]) -> bool {

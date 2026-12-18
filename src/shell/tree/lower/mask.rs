@@ -60,12 +60,17 @@ pub(super) fn mask(source: &str) -> Option<String> {
                 for heredoc in heredocs.drain(..) {
                     let end = heredoc.end(source.as_bytes(), i + 1);
                     mask_escapes(&mut bytes[i + 1..end]);
+                    in_words += count_heredoc_opens(&bytes[i + 1..end]);
+                    if in_words > MAX_COUNT {
+                        return None;
+                    }
                     i = end - 1;
                 }
             }
             b'#' if !double && ends_word(last) => {
                 let line = bytes[i..].iter().take_while(|b| **b != b'\n');
                 width = line.count();
+                bytes[i..i + width].fill(b' ');
             }
             b'<' if bytes[i..].starts_with(b"<<<") => width = 3,
             b'<' if next == b'<' && !double && open.last().is_none_or(|top| !top.arithmetic) => {
@@ -152,6 +157,25 @@ pub(super) fn mask(source: &str) -> Option<String> {
     }
     // Only ASCII took the place of ASCII, so this does not fail.
     String::from_utf8(bytes).ok()
+}
+
+/// Counts `${` and `(` inside a here-document body so deeply nested or
+/// unclosed expansions stay within [`MAX_COUNT`].
+fn count_heredoc_opens(body: &[u8]) -> usize {
+    let mut count = 0;
+    let mut i = 0;
+    while i < body.len() {
+        if body[i] == b'$' && body.get(i + 1) == Some(&b'{') {
+            count += 1;
+            i += 2;
+        } else if body[i] == b'(' {
+            count += 1;
+            i += 1;
+        } else {
+            i += 1;
+        }
+    }
+    count
 }
 
 /// Masks what a backslash quotes in the body of a here-document.
