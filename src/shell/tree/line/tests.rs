@@ -173,6 +173,15 @@ fn a_variable_is_expanded_only_to_the_one_value_bash_gives_it() {
             ["$x"],
         ),
         (r#"x=a; while c; do echo $x; read "$y"; done"#, ["$x"]),
+        (r#"x=a; while c; do echo $x; declare "$y=b"; done"#, ["$x"]),
+        (
+            "x=a; while c; do echo $x; declare -n r=x; r=b; done",
+            ["$x"],
+        ),
+        (
+            "x=a; while c; do echo $x; command declare x=b; done",
+            ["$x"],
+        ),
         ("h() { x=b; }; g() { h; }; x=a; g; echo $x", ["$x"]),
         ("g() { : ${x:=b}; }; x=; g; echo $x", ["$x"]),
         ("x=; while c; do echo $x; : ${x:=b}; done", ["$x"]),

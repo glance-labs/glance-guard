@@ -622,19 +622,7 @@ impl<'a> Walker<'a> {
 
         let is_argument = |item: &&Item| !matches!(item, Item::Redirect(_));
         let args: Vec<&Item> = command.after.iter().filter(is_argument).collect();
-        let mut args = args.as_slice();
-        let mut program = Some(name);
-        while let Some(word) = program
-            && WRAPPERS.contains(&command_name(&word.text).as_str())
-        {
-            let next = args.iter().position(|arg| matches!(arg, Item::Token(_)));
-            let (skipped, rest) = args.split_at(next.map_or(args.len(), |at| at + 1));
-            program = match skipped.last() {
-                Some(Item::Token(word)) if next.is_some() => Some(word),
-                _ => None,
-            };
-            args = rest;
-        }
+        let (program, args) = unwrapped(name, &args);
         let heads = program.map_or_else(Vec::new, |word| self.command_names(word));
         // A `bash -c` or `eval` string is a line of its own, read without these values.
         if self.expansions.is_some() && self.depth == 0 {
@@ -661,23 +649,17 @@ impl<'a> Walker<'a> {
             [head] => head.as_str(),
             _ => "",
         };
-        match assigned_by(head, args) {
+        match assigned_by(command, head, args) {
             Some(names) if READERS.contains(&head) => self.forget(names),
             Some(names) => self.unsure(names),
-            None => self.unsure_all(),
+            // Such a declarer can make a name reference too.
+            None => {
+                self.references |= DECLARERS.contains(&head);
+                self.unsure_all();
+            }
         }
         if DECLARERS.contains(&head) {
             let flagged = !command.options.is_empty();
-            let names = args.len() > command.flags;
-            // Behind `command` or `builtin`, its operands are plain words.
-            let name = command.name.as_ref().map(|name| command_name(&name.text));
-            let wrapped = name.is_some_and(|name| name != head);
-            // Through a name reference, an assignment changes another variable.
-            let references = head != "export" && command.options.contains('n') && names;
-            self.references |= references;
-            if wrapped || command.dynamic || references {
-                self.unsure_all();
-            }
             for arg in args {
                 match arg {
                     Item::Assign(assign) if flagged => self.set(&assign.name, None),
@@ -1207,9 +1189,36 @@ fn names_read<'t>(args: impl Iterator<Item = &'t Token>) -> Vec<String> {
     defaults.into_iter().chain(named).collect()
 }
 
+/// The program that `name` runs past `command`, `env` and their like, with its
+/// arguments.
+fn unwrapped<'c>(name: &'c Token, args: &'c [&'c Item]) -> (Option<&'c Token>, &'c [&'c Item]) {
+    let (mut program, mut args) = (Some(name), args);
+    while let Some(word) = program
+        && WRAPPERS.contains(&command_name(&word.text).as_str())
+    {
+        let next = args.iter().position(|arg| matches!(arg, Item::Token(_)));
+        let (skipped, rest) = args.split_at(next.map_or(args.len(), |at| at + 1));
+        program = match skipped.last() {
+            Some(Item::Token(word)) if next.is_some() => Some(word),
+            _ => None,
+        };
+        args = rest;
+    }
+    (program, args)
+}
+
 /// The variables a builtin assigns from what the guard cannot see. None when a
 /// name is not plain text, so it can be any variable.
-fn assigned_by(head: &str, args: &[&Item]) -> Option<Vec<String>> {
+fn assigned_by(command: &Simple, head: &str, args: &[&Item]) -> Option<Vec<String>> {
+    if DECLARERS.contains(&head) {
+        // Behind `command` or `builtin`, its operands are plain words.
+        let name = command.name.as_ref().map(|name| command_name(&name.text));
+        let wrapped = name.is_some_and(|name| name != head);
+        // Through a name reference, an assignment changes another variable.
+        let names = args.len() > command.flags;
+        let reference = head != "export" && command.options.contains('n') && names;
+        return (!wrapped && !command.dynamic && !reference).then(Vec::new);
+    }
     let letter = match head {
         "printf" => 'v',
         "wait" => 'p',
@@ -1229,15 +1238,9 @@ fn assigned_by(head: &str, args: &[&Item]) -> Option<Vec<String>> {
         let Some((_, name)) = flags.split_once(letter) else {
             continue;
         };
-        let word = if name.is_empty() {
-            *words.get(at + 1)?
-        } else {
-            *word
-        };
-        let name = if name.is_empty() {
-            word.value.as_str()
-        } else {
-            name
+        let (word, name) = match name.is_empty() {
+            true => (*words.get(at + 1)?, words[at + 1].value.as_str()),
+            false => (*word, name),
         };
         let plain = !any_piece(&word.pieces, &expands) && is_identifier(name);
         return plain.then(|| vec![name.to_owned()]);
@@ -1282,7 +1285,12 @@ fn changed_in(node: Node) -> (HashSet<String>, Option<HashSet<String>>) {
                 if CHANGES_DIR.contains(&name.as_str()) {
                     lost.insert(CWD.to_owned());
                 }
-                match assigned_by(&name, &args) {
+                let (program, rest) = match &simple.name {
+                    Some(word) => unwrapped(word, &args),
+                    None => (None, &args[..]),
+                };
+                let head = program.map(|word| command_name(&word.text));
+                match assigned_by(simple, &head.unwrap_or_default(), rest) {
                     Some(names) if READERS.contains(&name.as_str()) => lost.extend(names),
                     names => may(names),
                 }
