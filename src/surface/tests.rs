@@ -511,7 +511,7 @@ fn the_rules_and_config_other_agents_load_are_surfaces() {
         ),
         (".vscode/settings.json", None),
         (".claude.json", None),
-        // A stricter class around it still wins.
+        // A class `main` already gives the path wins.
         (
             ".claude/commands/.windsurf/rules/a.md",
             Some(Surface::AgentDir(DirClass::Definitions)),
