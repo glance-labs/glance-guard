@@ -171,7 +171,7 @@ fn check_installs(case: &Case, network: &dyn Network, scan: &Scan) -> Option<Dec
         ..finding
     }));
     // After the cap, so that it never pushes a named package out of the lookup.
-    findings.extend(installs.iter().filter(|i| i.from_xargs).map(from_xargs));
+    findings.extend(installs.iter().filter(|i| i.from_xargs).map(xargs_ask));
 
     let log: Value = findings.iter().map(Finding::to_json).collect();
     // The first of the strictest.
@@ -279,7 +279,7 @@ fn check_offline(case: &Case, install: &Install) -> Vec<Finding> {
 
 /// The ask for an install that xargs runs, with or without a subcommand: the names
 /// in the command are not all it installs.
-fn from_xargs(install: &Install) -> Finding {
+fn xargs_ask(install: &Install) -> Finding {
     let command = format!("{} {}", install.manager, install.subcommand);
     Finding {
         manager: install.manager.clone(),
