@@ -24,6 +24,8 @@ const RULE_DOWNLOAD: &str = "D5 remote-execute";
 const REMOTE_LIST: &str = "(remote requirements file)";
 /// Stands for what an install from a URL or a repository brings in.
 const REMOTE_SOURCE: &str = "(URL or repository)";
+/// Stands for the packages that xargs takes from its input.
+const FROM_XARGS: &str = "(from xargs)";
 
 /// How many packages of one command are checked and written to the trace.
 const MAX_CHECKED: usize = 100;
@@ -243,6 +245,14 @@ fn check_offline(case: &Case, install: &Install) -> Vec<Finding> {
     if install.packages.is_empty() && remote.is_some() {
         return remote.into_iter().collect();
     }
+    // The names come from the input, so no registry can be asked about them.
+    if install.from_xargs && install.packages.is_empty() && installs_when_bare(install) {
+        let fact = format!(
+            "xargs passes names from its input to {}, so the packages it installs are not in the command and cannot be checked",
+            text::trim(&command)
+        );
+        return vec![finding(FROM_XARGS, GATE_2, Decision::Ask, fact)];
+    }
     if install.packages.is_empty() {
         let fact = match install.requirement_files.first() {
             Some(file) => format!("`-r {file}` names a file, not packages"),
@@ -273,11 +283,19 @@ fn check_offline(case: &Case, install: &Install) -> Vec<Finding> {
     remote.into_iter().chain(names.map(check)).collect()
 }
 
+/// Whether the install xargs runs installs at all: it has an install subcommand, or its
+/// manager installs with none, as a bare `yarn` or `npx` does. `npm --version` does not.
+fn installs_when_bare(install: &Install) -> bool {
+    const BARE: [&str; 7] = ["yarn", "pnpm", "bun", "npx", "pnpx", "bunx", "uvx"];
+    !install.subcommand.is_empty() || BARE.contains(&install.manager.as_str())
+}
+
 /// Gate 2, for the findings that reached it.
 fn check_registry(case: &Case, network: &dyn Network, fetched: bool, findings: &mut [Finding]) {
     let mut asked = Vec::new();
     let mut packages = Vec::new();
-    let is_remote = |finding: &Finding| [REMOTE_LIST, REMOTE_SOURCE].contains(&&*finding.package);
+    let unchecked = [REMOTE_LIST, REMOTE_SOURCE, FROM_XARGS];
+    let is_remote = |finding: &Finding| unchecked.contains(&&*finding.package);
     for finding in findings
         .iter_mut()
         .filter(|f| f.gate == GATE_2 && !is_remote(f))

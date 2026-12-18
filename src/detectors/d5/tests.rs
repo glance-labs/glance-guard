@@ -369,3 +369,47 @@ fn an_install_from_a_url_or_a_repository_asks_without_naming_it() {
     assert_eq!(decision, Decision::Deny);
     assert_eq!(registry.asked.take().len(), 1);
 }
+
+#[test]
+fn an_install_that_xargs_feeds_from_its_input_asks() {
+    let registry = Fake::new(|_: &Package| panic!("no name to look up"));
+    let off = json!({ "d5_registry_check": false });
+    for command in [
+        "echo ghost | xargs npm i",
+        "bash -c 'xargs npm i'",
+        "xargs sudo npm i",
+        "xargs -J % npm i %",
+        "xargs -n1 npm install",
+        "xargs -I{} npm i",
+    ] {
+        let (decision, fact) = decision_on(command, None, off.clone(), false, &registry);
+        assert_eq!(decision, Decision::Ask, "{command}");
+        assert!(
+            fact.starts_with("xargs passes names from its input"),
+            "{command}: {fact}"
+        );
+    }
+    // Without `xargs`, the same install takes what the manifest pins.
+    let (decision, _) = decision_on("npm i", None, off.clone(), false, &registry);
+    assert_eq!(decision, Decision::Allow);
+    // A non-install invocation behind `xargs` stays silent.
+    for command in [
+        "xargs npm --version",
+        "xargs npm -v",
+        "xargs npm",
+        "echo x | xargs pip --version",
+        "sudo -u xargs npm i",
+    ] {
+        let scratch = Scratch::new();
+        let home = scratch.path().to_owned();
+        let call = call(&json!({ "kind": "shell", "cwd": home, "args": { "command": command } }));
+        let config = Config::from_owner(&off);
+        let machine = Machine::new(home.clone(), home, None, Vec::new(), NOW * 1000 + 999);
+        let project = Project::new(&machine, &call.cwd);
+        let decided = decide(&Case::new(&call, &config, &project), &registry);
+        let asks = decided
+            .as_ref()
+            .is_some_and(|d| d.verdict.decision != Decision::Allow);
+        assert!(!asks, "{command}");
+    }
+}

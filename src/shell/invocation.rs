@@ -13,6 +13,8 @@ pub(crate) struct Invocation {
     pub(crate) program: String,
     /// Its arguments, without redirects.
     pub(crate) args: Vec<String>,
+    /// `xargs` stands among the wrappers in `before`.
+    pub(crate) from_xargs: bool,
 }
 
 impl Invocation {
@@ -28,7 +30,8 @@ impl Invocation {
 
     /// From the words of a command that has no redirects left in it.
     pub(super) fn without_redirects(mut words: Vec<String>) -> Self {
-        let mut args = words.split_off(start(&words));
+        let (at, from_xargs) = unwrap_wrappers(&words);
+        let mut args = words.split_off(at);
         let program = match args.is_empty() {
             true => String::new(),
             false => args.remove(0),
@@ -37,6 +40,7 @@ impl Invocation {
             before: words,
             program,
             args,
+            from_xargs,
         }
     }
 
@@ -151,15 +155,22 @@ fn wrapper(name: &str) -> Option<Wrapper> {
 
 /// Where the program stands in `words`, or their number when there is none.
 pub(super) fn start(words: &[String]) -> usize {
+    unwrap_wrappers(words).0
+}
+
+fn unwrap_wrappers(words: &[String]) -> (usize, bool) {
     let mut at = 0;
+    let mut from_xargs = false;
     while let Some(word) = words.get(at) {
         if is_assignment(word) {
             at += 1;
             continue;
         }
-        let Some(wrapper) = wrapper(name(word)) else {
+        let program = name(word);
+        let Some(wrapper) = wrapper(program) else {
             break;
         };
+        from_xargs |= program == "xargs";
         let mut operands = wrapper.operands;
         let mut next = at + 1;
         while let Some(argument) = words.get(next) {
@@ -170,7 +181,7 @@ pub(super) fn start(words: &[String]) -> usize {
             if argument.starts_with('-') && argument.len() > 1 {
                 // `command -v` only looks a name up.
                 if word == "command" && looks_up(argument) {
-                    return at;
+                    return (at, from_xargs);
                 }
                 next += usize::from(takes_next(argument, &wrapper));
             } else if !is_assignment(argument) {
@@ -183,7 +194,7 @@ pub(super) fn start(words: &[String]) -> usize {
         }
         at = next.min(words.len());
     }
-    at
+    (at, from_xargs)
 }
 
 /// Whether `option` takes the next word as its value.

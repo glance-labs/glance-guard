@@ -23,6 +23,8 @@ pub(crate) struct Install {
     pub(crate) remote_requirement: bool,
     /// It installs from a URL or a repository, which no registry vouches for.
     pub(crate) remote_source: bool,
+    /// `xargs` runs it, so the packages can come from the input and not from the text.
+    pub(crate) from_xargs: bool,
 }
 
 /// The subcommands that install by name. `None` for any other program, so
