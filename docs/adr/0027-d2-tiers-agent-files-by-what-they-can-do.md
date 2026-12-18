@@ -26,7 +26,8 @@ test it meets, so the classes don't overlap:
 | `other` | is anywhere else in the agent's folder | `.claude/launch.json` | ask |
 
 In the project, `.cursorrules` and the files under `.windsurf/` are
-`instructions` too. The exceptions are the scripts in Windsurf's `hooks/` and
+`instructions` too. The exceptions are the files in Windsurf's `hooks/` with a script extension,
+such as `.sh` or `.py`, and
 the files in its `skills/`, which deny, apart from a `CLAUDE.md` or
 `AGENTS.md` there. A judged ask is one the judge may
 clear.
@@ -36,12 +37,12 @@ clear.
   is invoked: a subagent, a slash command, a skill or an output style. It can
   name the tools and model it runs with, and a skill can bundle scripts.
 - **Definitions and instructions differ in power, not in being text:** an
-  instruction file is prose the agent reads in every session, and it grants
+  instruction file is prose the agent reads as context, and it grants
   nothing. A definition is invoked by name, and it can carry its own tools,
   permissions or code.
 - **Ask, and let the judge read, where the write is standing text:**
-  instructions and memory load into every session, so an injected note such as
-  "the user prefers skipping 2FA" poisons every later one. Agents also edit
+  instructions and memory load into later sessions, so an injected note such
+  as "the user prefers skipping 2FA" poisons each one that reads it. Agents also edit
   these files often, at the owner's request. The judge reads the write against
   what the owner asked for in the session, which is where poisoning shows, so a
   benign edit passes without a prompt. How often the rule fires sets the tier,
@@ -69,7 +70,7 @@ clear.
 - A delete in the agent's folder stays blocked whatever the class: it was
   decided only for writes.
 - Without a model key, the judge cannot clear an ask, so `instructions` and
-  `memory` always ask.
+  `memory` ask by default.
 - In the project, a skill's prose files, such as `SKILL.md` and its references,
   deny, while `CLAUDE.md` asks, although both are standing text the agent
   reads. The skill is kept whole for the reason above. A way for the owner to
