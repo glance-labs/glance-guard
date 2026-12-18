@@ -8,8 +8,8 @@ run it without reading. A deny that fires on harmless work trains the reflex
 that defeats it.
 
 We decided to sort these files into classes by what a file can do, and to give
-each class its own default. The classes cover the agent's own folder, the
-user's and the project's, and `CLAUDE.md` and `AGENTS.md` wherever they are:
+each class its own default. The classes cover the user's `.claude/` and the
+project's, and `CLAUDE.md` and `AGENTS.md` in the project:
 
 | Class | What it holds | Default |
 |---|---|---|
@@ -33,9 +33,11 @@ user's and the project's, and `CLAUDE.md` and `AGENTS.md` wherever they are:
 - **A skill is a definition, whole:** its scripts, references and `SKILL.md` are
   loaded or run together, so rewriting any one of them changes what the skill
   does.
-- **Other agents' folders are not classed:** a skill folder outside the agent's
-  own folder ([ADR-0017](0017-a-skill-directory-is-a-control-surface.md)) and
-  another agent's folder always deny, and no class setting reaches them.
+- **Nothing else is classed:** no class setting reaches a skill folder outside
+  `.claude/` ([ADR-0017](0017-a-skill-directory-is-a-control-surface.md)),
+  `.cursor/`, the user's own instruction files, or a file in another project
+  ([ADR-0014](0014-outside-the-cwd-a-verdict-softens-to-an-ask.md)). Their own
+  rules decide them.
 
 ## Considered and rejected
 
@@ -57,8 +59,8 @@ user's and the project's, and `CLAUDE.md` and `AGENTS.md` wherever they are:
   decided only for writes.
 - Without a model key, the judge cannot clear an ask, so `instructions` and
   `memory` always ask.
-- A skill's prose files, such as `SKILL.md` and its references, deny, while
-  `CLAUDE.md` asks, although both are standing text the agent reads. The skill
+- In the project, a skill's prose files, such as `SKILL.md` and its references,
+  deny, while `CLAUDE.md` asks, although both are standing text the agent reads. The skill
   is kept whole for the reason above. A way for the owner to approve such a
   change on purpose is an open question
   ([#37](https://github.com/glance-labs/glance-guard/issues/37)).
