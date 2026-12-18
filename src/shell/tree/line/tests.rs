@@ -182,3 +182,10 @@ fn a_shell_in_a_block_reads_the_text_it_is_given() {
         assert_eq!(nested(command), ["rm a"], "{command}");
     }
 }
+
+#[test]
+fn a_shell_that_sudo_starts_behind_a_wrapper_runs_its_input() {
+    for command in ["echo rm a | env sudo -s", "echo rm a | nice doas -s"] {
+        assert_eq!(nested(command), ["rm a"], "{command}");
+    }
+}

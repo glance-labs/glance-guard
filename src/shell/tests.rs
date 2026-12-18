@@ -58,3 +58,19 @@ fn a_command_over_the_limit_is_not_searched_for_nested_installs() {
     };
     assert_eq!((installs(17), installs(16)), (1, 0));
 }
+
+#[test]
+fn the_installer_uv_run_runs_is_read_from_the_parsed_word() {
+    let installs = super::installs("uv run --frozen '/usr/bin/npm' i x");
+    let installs: Vec<_> = installs
+        .into_iter()
+        .map(|one| (one.manager, one.packages))
+        .collect();
+    assert_eq!(
+        installs,
+        [
+            ("uv".to_owned(), vec![]),
+            ("npm".to_owned(), vec!["x".to_owned()])
+        ]
+    );
+}

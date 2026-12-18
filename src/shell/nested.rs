@@ -12,6 +12,11 @@ pub(super) const SHELLS: [&str; 9] = [
     "sh", "bash", "zsh", "dash", "ksh", "mksh", "ash", "fish", "su",
 ];
 
+/// It runs what its operands print, as `eval "$(…)"` and `bash <(…)` do.
+pub(super) fn runs_printed(program: &str) -> bool {
+    matches!(program, "eval" | "source" | ".") || SHELLS.contains(&program)
+}
+
 /// It ends in a shell that reads the line from its input, so not in `sh -c`.
 pub(super) fn pipes_to_shell(pipeline: &str) -> bool {
     static PIPE: LazyLock<Regex> = LazyLock::new(|| {
@@ -25,7 +30,7 @@ pub(super) fn pipes_to_shell(pipeline: &str) -> bool {
 /// The lines among the words of one command.
 pub(super) fn in_words(words: &[String]) -> Vec<String> {
     let mut lines = Vec::new();
-    let (at, _) = unwrap_wrappers(words);
+    let at = unwrap_wrappers(words).at;
     // `env -S` first, because the program is found by stepping over it.
     if let Some(env) = words.iter().position(|word| basename(word) == "env") {
         for i in env + 1..at {

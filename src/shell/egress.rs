@@ -165,6 +165,12 @@ fn connects(program: &str, args: &[String]) -> Option<(String, bool)> {
     if NETWORK_PROGRAMS.contains(&program) || MAILERS.contains(&program) {
         return Some((program.to_owned(), true));
     }
+    // ponytail: code that names a URL may send to it, as in `python3 -c 'urlopen("https://…")'`.
+    // A URL in a comment counts too, at the cost of an ask, and one built from pieces
+    // does not. Parse the language if either shows up in a real call.
+    if scan::code_words(program, args).any(|code| scan::url_hosts(code).next().is_some()) {
+        return Some((program.to_owned(), false));
+    }
     let client = client(program)?;
     let mut args = args.iter().map(String::as_str);
     let subcommand = loop {
@@ -188,6 +194,12 @@ fn connects(program: &str, args: &[String]) -> Option<(String, bool)> {
     Some((format!("{program} {shown}"), false))
 }
 
+/// The first certain channel, else the first one. A script that only names a URL
+/// must not hide the `curl` after it.
+fn most_certain(found: impl Iterator<Item = (String, bool)>) -> Option<(String, bool)> {
+    found.min_by_key(|(_, certain)| !certain)
+}
+
 pub(super) fn channels(command: &str) -> Vec<Channel> {
     // The split also cuts at what only looks like an operator.
     let key = |text: &str| {
@@ -200,15 +212,15 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
         let mut places = Vec::new();
         for pipeline in masked.pipelines(command) {
             let text = mask_possible_heredocs(pipeline.masked).text;
-            let found = commands(&text).find_map(|words| {
+            let found = most_certain(commands(&text).filter_map(|words| {
                 let (program, args) = program(&words);
                 connects(program, args)
-            });
+            }));
             let Some(connects) = found else {
                 continue;
             };
             let start = pipeline.raw.as_ptr().addr() - command.as_ptr().addr();
-            places.push(start..start + pipeline.raw.len());
+            places.push((start..start + pipeline.raw.len(), connects.1));
             if seen.insert((key(pipeline.raw), connects.clone())) {
                 channels.push(channel(pipeline.raw, &text, connects));
             }
@@ -231,13 +243,19 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
             return;
         }
         for (at, commands) in &line.pipelines {
-            let before = covered.partition_point(|one| one.start <= at.start);
-            let is_covered = |before: usize| covered[before].end >= at.end;
-            if is_top && before.checked_sub(1).is_some_and(is_covered) {
+            let before = covered.partition_point(|(place, _)| place.start <= at.start);
+            let cover = before.checked_sub(1).map(|one| &covered[one]);
+            let cover = cover.filter(|(place, _)| is_top && place.end >= at.end);
+            if cover.is_some_and(|(_, certain)| *certain) {
                 continue;
             }
-            let mut commands = line.commands[commands.clone()].iter();
-            let found = commands.find_map(|command| connects(command.name(), &command.args));
+            let commands = line.commands[commands.clone()].iter();
+            let found = most_certain(
+                commands.filter_map(|command| connects(command.name(), &command.args)),
+            );
+            // Under an uncertain send the scan found, only a certain one counts. The scan
+            // does not look inside `timeout 5 curl …` or `{ curl …; }`.
+            let found = found.filter(|(_, certain)| *certain || cover.is_none());
             if let Some(connects) = found {
                 let text = &text[at.clone()];
                 if seen.insert((key(text), connects.clone())) {
@@ -296,8 +314,11 @@ pub(super) fn opened_files(command: &str) -> String {
     // in a line that does not parse. A program can run its input, so it counts too.
     parts.extend(line.in_data);
     parts.extend(line.inputs);
-    let arguments = line.commands.iter().flat_map(|command| &command.args);
-    parts.extend(arguments.flat_map(|word| file_words(word)));
+    for command in &line.commands {
+        // Code opens what it names, so all of it counts.
+        parts.extend(scan::code_words(command.name(), &command.args).cloned());
+        parts.extend(command.args.iter().flat_map(|word| file_words(word)));
+    }
     parts.join("\n")
 }
 

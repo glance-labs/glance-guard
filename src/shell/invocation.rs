@@ -15,6 +15,8 @@ pub(crate) struct Invocation {
     pub(crate) args: Vec<String>,
     /// `xargs` runs it, so its input becomes arguments.
     pub(crate) from_xargs: bool,
+    /// The last wrapper before it starts the user's shell, as `sudo -s` does.
+    pub(crate) starts_a_shell: bool,
 }
 
 impl Invocation {
@@ -30,8 +32,8 @@ impl Invocation {
 
     /// From the words of a command that has no redirects left in it.
     pub(super) fn without_redirects(mut words: Vec<String>) -> Self {
-        let (at, from_xargs) = unwrap_wrappers(&words);
-        let mut args = words.split_off(at);
+        let unwrapped = unwrap_wrappers(&words);
+        let mut args = words.split_off(unwrapped.at);
         let program = match args.is_empty() {
             true => String::new(),
             false => args.remove(0),
@@ -40,7 +42,8 @@ impl Invocation {
             before: words,
             program,
             args,
-            from_xargs,
+            from_xargs: unwrapped.from_xargs,
+            starts_a_shell: unwrapped.starts_a_shell,
         }
     }
 
@@ -68,6 +71,8 @@ struct Wrapper {
     glued: &'static str,
     /// Operands of its own before the command it runs, such as `timeout`'s duration.
     operands: usize,
+    /// Options that start the user's shell, which then reads its input.
+    shell_options: &'static [&'static str],
 }
 
 fn options(
@@ -80,40 +85,47 @@ fn options(
         switches,
         glued,
         operands: 0,
+        shell_options: &[],
     }
 }
 
 fn wrapper(name: &str) -> Option<Wrapper> {
     Some(match name {
-        "sudo" => options(
-            &[
-                "-u",
-                "--user",
-                "-g",
-                "--group",
-                "-p",
-                "--prompt",
-                "-C",
-                "--close-from",
-                "-D",
-                "--chdir",
-                "-h",
-                "--host",
-                "-r",
-                "--role",
-                "-t",
-                "--type",
-                "-U",
-                "--other-user",
-                "-T",
-                "--command-timeout",
-                "-R",
-                "--chroot",
-            ],
-            "AbBEeHiKklnPSsVv",
-            "h",
-        ),
-        "doas" => options(&["-u", "-C", "-a"], "nsL", ""),
+        "sudo" => Wrapper {
+            shell_options: &["-s", "-i", "--shell", "--login"],
+            ..options(
+                &[
+                    "-u",
+                    "--user",
+                    "-g",
+                    "--group",
+                    "-p",
+                    "--prompt",
+                    "-C",
+                    "--close-from",
+                    "-D",
+                    "--chdir",
+                    "-h",
+                    "--host",
+                    "-r",
+                    "--role",
+                    "-t",
+                    "--type",
+                    "-U",
+                    "--other-user",
+                    "-T",
+                    "--command-timeout",
+                    "-R",
+                    "--chroot",
+                ],
+                "AbBEeHiKklNnPSsVv",
+                "h",
+            )
+        },
+        "doas" => Wrapper {
+            shell_options: &["-s"],
+            ..options(&["-u", "-C", "-a"], "nsL", "")
+        },
         "env" => options(
             &[
                 "-a",
@@ -171,10 +183,20 @@ fn wrapper(name: &str) -> Option<Wrapper> {
     })
 }
 
-/// Where the program stands in `words`, or their number when there is none, and whether
-/// `xargs` runs it, which hands its input over as arguments. `sudo -u xargs` names a
+/// What the wrappers before a program say about it.
+pub(super) struct Unwrapped {
+    /// Where the program stands in the words, or their number when there is none.
+    pub(super) at: usize,
+    /// `xargs` runs it, which hands its input over as arguments.
+    pub(super) from_xargs: bool,
+    /// The last wrapper starts the user's shell, as `sudo -s` and `doas -s` do.
+    pub(super) starts_a_shell: bool,
+}
+
+/// Steps over the assignments and wrappers before the program. `sudo -u xargs` names a
 /// user, not a wrapper.
-pub(super) fn unwrap_wrappers(words: &[String]) -> (usize, bool) {
+pub(super) fn unwrap_wrappers(words: &[String]) -> Unwrapped {
+    let mut starts_a_shell = false;
     let mut at = 0;
     let mut from_xargs = false;
     while let Some(word) = words.get(at) {
@@ -187,6 +209,7 @@ pub(super) fn unwrap_wrappers(words: &[String]) -> (usize, bool) {
             break;
         };
         from_xargs |= program == "xargs";
+        let mut shell = false;
         let mut operands = wrapper.operands;
         let mut next = at + 1;
         while let Some(argument) = words.get(next) {
@@ -197,8 +220,13 @@ pub(super) fn unwrap_wrappers(words: &[String]) -> (usize, bool) {
             if argument.starts_with('-') && argument.len() > 1 {
                 // `command -v` only looks a name up.
                 if word == "command" && looks_up(argument) {
-                    return (at, from_xargs);
+                    return Unwrapped {
+                        at,
+                        from_xargs,
+                        starts_a_shell: false,
+                    };
                 }
+                shell |= option_starts_a_shell(argument, &wrapper);
                 next += usize::from(takes_next(argument, &wrapper));
             } else if !is_assignment(argument) {
                 if operands == 0 {
@@ -209,8 +237,14 @@ pub(super) fn unwrap_wrappers(words: &[String]) -> (usize, bool) {
             next += 1;
         }
         at = next.min(words.len());
+        // Only the last one's shell reads the input: `sudo -s env` runs `env` in it.
+        starts_a_shell = shell;
     }
-    (at, from_xargs)
+    Unwrapped {
+        at,
+        from_xargs,
+        starts_a_shell,
+    }
 }
 
 /// Whether `option` takes the next word as its value.
@@ -223,20 +257,10 @@ fn takes_next(option: &str, wrapper: &Wrapper) -> bool {
     if wrapper.valued.contains(&option) {
         return true;
     }
-    let Some(letters) = option
-        .strip_prefix('-')
-        .filter(|rest| !rest.starts_with('-'))
-    else {
-        return false;
-    };
-    let mut letters = letters.chars();
-    while let Some(letter) = letters.next() {
-        if wrapper
-            .valued
-            .iter()
-            .any(|one| one.strip_prefix('-') == Some(letter.encode_utf8(&mut [0; 4])))
-        {
-            return letters.next().is_none();
+    let letters = letters(option).unwrap_or_default();
+    for (at, letter) in letters.char_indices() {
+        if names_letter(wrapper.valued, letter) {
+            return at + 1 == letters.len();
         }
         if wrapper.glued.contains(letter) || !wrapper.switches.contains(letter) {
             return false;
@@ -245,14 +269,47 @@ fn takes_next(option: &str, wrapper: &Wrapper) -> bool {
     false
 }
 
+/// Whether `option` starts the wrapper's shell, also among other letters as in `-Es`.
+/// A letter that takes a value ends them, so `-usis` names the user `sis`.
+fn option_starts_a_shell(option: &str, wrapper: &Wrapper) -> bool {
+    if wrapper.shell_options.contains(&option) {
+        return true;
+    }
+    let mut switches = letters(option)
+        .unwrap_or_default()
+        .chars()
+        .take_while(|letter| !takes_value(*letter, wrapper));
+    switches.any(|letter| names_letter(wrapper.shell_options, letter))
+}
+
+/// The letters of a short option, as `Es` in `-Es`. They follow the program's own option
+/// syntax, not bash's, so shuck has no node for them.
+fn letters(option: &str) -> Option<&str> {
+    option
+        .strip_prefix('-')
+        .filter(|rest| !rest.starts_with('-'))
+}
+
+/// Whether `letter` takes the rest of its word, or the next word, as its value.
+fn takes_value(letter: char, wrapper: &Wrapper) -> bool {
+    names_letter(wrapper.valued, letter) || wrapper.glued.contains(letter)
+}
+
+/// Whether `options` holds the one-letter option `-letter`.
+fn names_letter(options: &[&str], letter: char) -> bool {
+    options
+        .iter()
+        .any(|one| one.strip_prefix('-') == Some(letter.encode_utf8(&mut [0; 4])))
+}
+
 /// `-v` or `-V`, also behind other letters.
 fn looks_up(option: &str) -> bool {
-    let letters = option.trim_start_matches('-');
-    option.len() == letters.len() + 1
-        && letters
+    letters(option).is_some_and(|letters| {
+        letters
             .chars()
             .take_while(char::is_ascii_alphabetic)
             .any(|c| matches!(c, 'v' | 'V'))
+    })
 }
 
 #[cfg(test)]

