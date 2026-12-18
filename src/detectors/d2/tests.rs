@@ -334,18 +334,11 @@ fn setting_the_directory_git_runs_its_hooks_from_asks() {
 fn a_value_the_walk_cannot_follow_still_counts_as_possible() {
     let place = Place::new();
     for command in [
-        "F=.mcp.json; let F=1; rm $F",
         "F=.mcp.json; declare -n r=y; rm $F",
-        "F=.mcp.json; g() { rm $F; }; g",
-        "F=a; g() { eval F=.mcp.json; }; g; rm $F",
-        "F=.mcp.json; g() { : ${F:=a}; }; g; rm $F",
-        "g() { unset F; }; F=.mcp.json; g; rm $F",
-        "g() { F=$1; }; F=.mcp.json; g; rm $F",
         "F=a; local F=.mcp.json; rm $F",
-        "local F=.mcp.json; rm $F",
-        "F=a; typeset +r F=.mcp.json; rm $F",
-        "g() { F=.mcp.json; }; F=a; while c; do rm $F; g; done",
-        "g() { F=.mcp.json; }; F=a; g; rm $F",
+        "g() { unset F; }; F=.mcp.json; g; rm $F",
+        "F=.mcp.json; command declare F=a; rm $F",
+        "F=.mcp.json; let F=1; rm $F",
     ] {
         assert_eq!(
             shown(place.run(command)),

@@ -79,12 +79,20 @@ pub(super) struct Simple {
     pub(super) name: Option<Token>,
     pub(super) before: Vec<Item>,
     pub(super) after: Vec<Item>,
-    /// How many option words `declare` and its like take.
-    pub(super) flags: usize,
-    /// The letters of the options it turns on, as `n` in `declare -n`.
-    pub(super) options: String,
-    /// A `declare` operand that is a name or an assignment only once it runs,
-    /// as in `declare $y=b` or `declare "x=b"`.
+    /// How the parser read the operands of `declare` and its like. None when it
+    /// read the command as a plain one, as in `command declare x=b`.
+    pub(super) decl: Option<Decl>,
+}
+
+/// What a declaration builtin does to the names it is given.
+#[derive(Default)]
+pub(super) struct Decl {
+    /// It has a `-` option, so the value it assigns may not be the one written:
+    /// `declare -i x=1+1` assigns 2. A `+` option only takes an attribute away.
+    pub(super) flagged: bool,
+    /// It takes a name that only its run gives, as in `declare $y=b`, or it
+    /// declares a name reference, through which an assignment reaches another
+    /// variable.
     pub(super) dynamic: bool,
 }
 
@@ -502,25 +510,34 @@ impl Lowering<'_> {
                 });
                 let words = words.chain([decl.variant_span]);
                 self.check_words(decl.span, words, &decl.assignments, redirects);
-                let (mut flags, mut options, mut dynamic) = (0, String::new(), false);
+                let mut decl_of = Decl::default();
+                let (mut reference, mut named) = (false, false);
                 let operands = decl.operands.iter().map(|operand| match operand {
                     ast::DeclOperand::Flag(word) => {
-                        // The option letters are the builtin's own syntax.
-                        let text = ast::static_word_text(word, self.parsed);
-                        let letters = text.as_deref().and_then(|t| t.strip_prefix('-'));
-                        options.extend(letters.into_iter().flat_map(str::chars));
-                        flags += 1;
+                        // Option letters are the builtin's own syntax, not words.
+                        match ast::static_word_text(word, self.parsed) {
+                            Some(text) => {
+                                let letters = text.strip_prefix('-');
+                                decl_of.flagged |= letters.is_some();
+                                reference |= letters.is_some_and(|l| l.contains('n'));
+                            }
+                            None => decl_of.dynamic = true,
+                        }
                         self.item(word)
                     }
                     ast::DeclOperand::Dynamic(word) => {
-                        dynamic = true;
+                        decl_of.dynamic = true;
                         self.item(word)
                     }
                     ast::DeclOperand::Name(name) => {
+                        named = true;
                         let at = range(name.span);
                         (at.start, Item::Token(self.reference(name)))
                     }
-                    ast::DeclOperand::Assignment(assignment) => self.assignment(assignment),
+                    ast::DeclOperand::Assignment(assignment) => {
+                        named = true;
+                        self.assignment(assignment)
+                    }
                 });
                 let args = operands.collect();
                 let at = range(decl.variant_span);
@@ -528,7 +545,9 @@ impl Lowering<'_> {
                 let mut command =
                     self.simple(Some((at.start, name)), &decl.assignments, args, redirects);
                 if let Command::Simple(simple) = &mut command {
-                    (simple.flags, simple.options, simple.dynamic) = (flags, options, dynamic);
+                    // The `-n` of `export` un-exports, and declares no reference.
+                    decl_of.dynamic |= reference && named && decl.variant.as_str() != "export";
+                    simple.decl = Some(decl_of);
                 }
                 return command;
             }

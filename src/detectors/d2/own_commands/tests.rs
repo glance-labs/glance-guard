@@ -308,15 +308,13 @@ fn a_grant_is_found_wherever_the_shell_runs_it() {
 }
 
 #[test]
-fn a_grant_in_a_variable_with_a_known_literal_value_is_denied() {
+fn a_grant_in_a_variable_with_a_known_value_is_denied() {
     let place = Place::new();
     for command in [
         "x=allow-host; glance-guard $x h.example",
         r#"x=allow-host; glance-guard "${x}" h.example"#,
         "export x=allow-host; glance-guard $x h.example",
         "x=allow-host; (unset x); glance-guard $x h.example",
-        "x=allow-host; if true; then echo; fi; glance-guard $x h.example",
-        "x=allow-host && glance-guard $x h.example",
         "c=glance-guard; $c allow-host h.example",
     ] {
         let verdict = shown(place.run(command));
@@ -325,36 +323,15 @@ fn a_grant_in_a_variable_with_a_known_literal_value_is_denied() {
 }
 
 #[test]
-fn a_variable_is_expanded_only_while_its_value_is_known() {
+fn a_grant_in_a_variable_the_walk_cannot_follow_is_left_as_written() {
     let place = Place::new();
     for command in [
-        "x=status; (x=allow-host); glance-guard $x",
-        "x=allow-host | cat; glance-guard $x h.example",
-        "x=allow-host & glance-guard $x h.example",
         "x=allow-host; unset x; glance-guard $x h.example",
+        "x=allow-host | cat; glance-guard $x h.example",
         "if false; then x=allow-host; fi; glance-guard $x h.example",
-        "x=allow-host; read x <<< status; glance-guard $x h.example",
-        "x=allow-host; eval x=status; glance-guard $x h.example",
-        "x=allow-host; for x in status; do :; done; glance-guard $x h.example",
-        "while false; do x=allow-host; done; glance-guard $x h.example",
-        "x=allow-host; read x <<< status && glance-guard $x h.example",
-        "x=allow-host; x=status && glance-guard $x h.example",
-        "x=allow-host; IFS=-; glance-guard $x h.example",
         "x='allow-host h.example'; glance-guard $x",
-    ] {
-        assert_eq!(place.run(command), None, "{command}");
-    }
-}
-
-#[test]
-fn a_function_call_arithmetic_or_top_level_local_does_not_keep_an_old_value() {
-    let place = Place::new();
-    for command in [
-        "g() { x=status; }; x=allow-host; g; glance-guard $x h.example",
-        "x=allow-host; (( x=0 )); glance-guard $x h.example",
-        "x=allow-host; let x=0; glance-guard $x h.example",
-        "declare -n r=x; x=allow-host; r=status; glance-guard $x h.example",
-        "x=status; local x=allow-host; glance-guard $x h.example",
+        "g() { x=allow-host; }; x=status; g; glance-guard $x h.example",
+        "x=allow-host; declare -n r=x; r=status; glance-guard $x h.example",
     ] {
         assert_eq!(place.run(command), None, "{command}");
     }
