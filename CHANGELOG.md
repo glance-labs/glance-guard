@@ -37,8 +37,9 @@ Notable changes to the Rust version of Glance guard. Newest first.
   a `.cursorrules` in home or one of its dot folders are home agent config.
 - An instruction file by name, such as `CLAUDE.md`, in a skill folder is part of
   the skill, so a write denies.
-- A write to an agent file in a git hooks folder or `.husky/` always asks, as a
-  write to a git hook does, and the judge does not clear it.
+- A write to an agent file in a git hooks folder or `.husky/` asks at least as a
+  write to a git hook does: the judge does not clear it, and only a `deny` setting
+  changes it.
 - A `NotebookEdit` that names no other path is judged by its `notebook_path`, as a
   `Write` to that path is. 0.2.0 found no path in it and asked about every one, so
   an ordinary notebook is now allowed, and one that is an agent file follows that
