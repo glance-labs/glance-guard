@@ -278,3 +278,54 @@ fn more_files_and_directories_than_the_guard_can_check_ask() {
         assert_eq!(shown(place.run(&denied)), "deny shell_delete .mcp.json");
     }
 }
+
+#[test]
+fn setting_the_directory_git_runs_its_hooks_from_asks() {
+    let place = Place::new();
+    for (command, dir) in [
+        ("git config core.hooksPath .hooks", ".hooks"),
+        (
+            "git config --global core.hookspath /tmp/hooks",
+            "/tmp/hooks",
+        ),
+        ("git config core.hooksPath=.hooks", ".hooks"),
+        (
+            "git --git-dir /tmp/.git config core.hooksPath .hooks",
+            ".hooks",
+        ),
+        ("git -c core.hooksPath=.hooks status", ".hooks"),
+        ("git -ccore.hooksPath=.hooks status", ".hooks"),
+        ("git -C repo -c core.hookspath=.hooks status", ".hooks"),
+    ] {
+        let want = format!("ask git_config core.hooksPath to {dir}");
+        assert_eq!(shown(place.run(command)), want, "{command}");
+    }
+    // Unsetting core.hooksPath turns custom repo hooks off, so it asks too.
+    for command in [
+        "git config --unset core.hooksPath",
+        "git config --unset-all core.hooksPath",
+        "git config --local --unset core.hooksPath",
+        "git config --global --unset-all core.hookspath",
+    ] {
+        let got = shown(place.run(command));
+        assert_eq!(got, "ask git_config core.hooksPath", "{command}");
+    }
+    // Reads, and `-c` after a git subcommand, change no hooks path.
+    for command in [
+        "git config --get core.hooksPath",
+        "git config --get-all core.hooksPath",
+        "git config --get-regexp core.hooksPath",
+        "git config core.hooksPath",
+        "git config --unset user.name",
+        "git config --list",
+        "git config -l",
+        "git commit -c core.hooksPath=.hooks",
+        "git commit -c 'core.hooksPath=.hooks'",
+        "git log -c core.hooksPath=.hooks",
+        "git grep -c core.hooksPath",
+        "git grep -c 'core.hooksPath=x'",
+        "git status",
+    ] {
+        assert_eq!(shown(place.run(command)), "none", "{command}");
+    }
+}

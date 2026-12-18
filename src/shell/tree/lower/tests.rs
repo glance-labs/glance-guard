@@ -46,8 +46,6 @@ fn a_timed_command_writes_what_it_writes_untimed() {
             "time -p tee .claude/settings.json",
             "tee .claude/settings.json",
         ),
-        ("time tee AGENTS.md", "tee AGENTS.md"),
-        ("time -p tee AGENTS.md", "tee AGENTS.md"),
         (
             "time -- tee .claude/settings.json",
             "tee .claude/settings.json",
@@ -56,7 +54,6 @@ fn a_timed_command_writes_what_it_writes_untimed() {
             "time -p -- tee .claude/settings.json",
             "tee .claude/settings.json",
         ),
-        ("time -- tee AGENTS.md", "tee AGENTS.md"),
         (
             "time -- rm .claude/settings.json",
             "rm .claude/settings.json",

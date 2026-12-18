@@ -1,0 +1,112 @@
+# The release PR (RELEASING.md): bumps the version and moves the CHANGELOG
+# entries, then opens the PR from release/vX.Y.Z to main.
+name: Prepare Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 'patch, minor, major or [v]X.Y.Z, with an optional -rc.N (minor-rc.1)'
+        required: true
+        type: string
+      dry-run:
+        description: 'Show the bump and the CHANGELOG section; push nothing'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prepare-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      # Reads triggering_actor: on a re-run, github.actor is still whoever started the first run.
+      - name: Only a maintainer prepares a release
+        env:
+          ACTOR: ${{ github.triggering_actor }}
+          ORG: ${{ github.repository_owner }}
+          MAINTAINERS_READ_TOKEN: ${{ secrets.MAINTAINERS_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$MAINTAINERS_READ_TOKEN" ]; then
+            echo "::error::MAINTAINERS_READ_TOKEN is not set, so the maintainer check can't run."
+            exit 1
+          fi
+          if ! STATE=$(GH_TOKEN="$MAINTAINERS_READ_TOKEN" gh api \
+            "orgs/$ORG/teams/maintainers/memberships/$ACTOR" --jq '.state' 2>&1); then
+            echo "::error::$ACTOR is not an active member of the maintainers team, or the membership lookup failed: $STATE"
+            exit 1
+          fi
+          if [ "$STATE" != "active" ]; then
+            echo "::error::$ACTOR's maintainers membership is '$STATE', not active. Only a maintainer can prepare a release."
+            exit 1
+          fi
+          echo "$ACTOR is an active maintainer."
+
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.12'
+      - run: pip install --require-hashes -r scripts/requirements.txt
+
+      - id: prep
+        name: Bump the version and move the CHANGELOG entries
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: |
+          set -euo pipefail
+          VERSION=$(python3 scripts/release_prep.py "$BUMP")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          {
+            echo "## v$VERSION"
+            echo
+            echo '```diff'
+            git diff -- Cargo.toml Cargo.lock CHANGELOG.md
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          git diff --stat
+
+      - name: Push release/v${{ steps.prep.outputs.version }} and open its PR
+        if: ${{ !inputs.dry-run }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.prep.outputs.version }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          DOC_URL: ${{ github.server_url }}/${{ github.repository }}/blob/main/RELEASING.md
+        run: |
+          set -euo pipefail
+          BRANCH="release/v$VERSION"
+          # Stop rather than replace the branch: it may hold a maintainer's edits.
+          ORIGIN="https://x-access-token:$GH_TOKEN@github.com/$REPO.git"
+          if git ls-remote --exit-code --heads "$ORIGIN" "$BRANCH" > /dev/null; then
+            echo "::error::$BRANCH already exists. Edit its PR, or close the PR and delete the branch, then run this again."
+            exit 1
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "$BRANCH"
+          git commit -am "chore: Release v$VERSION"
+          # The checkout keeps no credentials, so the token goes in the URL each time.
+          git push "$ORIGIN" "$BRANCH"
+          printf 'Bumps the version to %s and moves its CHANGELOG entries. Opened by a [Prepare Release](%s) run. Merging does not publish anything; [RELEASING.md](%s) has the next steps.\n' \
+            "$VERSION" "$RUN_URL" "$DOC_URL" > "$RUNNER_TEMP/body.md"
+          gh pr create --repo "$REPO" --base main --head "$BRANCH" \
+            --title "chore: Release v$VERSION" --body-file "$RUNNER_TEMP/body.md"
+          # A PR opened with GITHUB_TOKEN triggers no workflows, so dispatch CI and Build
+          # directly. A dispatched run includes macOS.
+          gh workflow run ci.yml --repo "$REPO" --ref "$BRANCH"
+          gh workflow run build.yml --repo "$REPO" --ref "$BRANCH"
