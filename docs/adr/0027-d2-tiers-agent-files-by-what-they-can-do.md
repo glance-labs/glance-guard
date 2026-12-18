@@ -10,7 +10,9 @@ that defeats it.
 We decided to sort these files into classes by what a file can do, and to give
 each class its own default. The classes cover the user's `.claude/` and the
 project's, and other agents' instruction files in the project: `CLAUDE.md`,
-`AGENTS.md`, `.cursorrules` and anything under `.windsurf/`.
+`AGENTS.md`, `.cursorrules` and files under `.windsurf/`. A stricter surface
+inside them keeps its own rule, such as a skill or a hook script under
+`.windsurf/`, which deny.
 
 | Class | What it holds | Default |
 |---|---|---|
@@ -76,4 +78,5 @@ A judged ask is one the judge may clear.
 - `src/core/tests/agent_files.rs`, which checks each class's verdict and when
   the judge is called.
 - `judge_d2_ask()` in `src/core.rs`, where a skipped judge leaves D2's ask
-  standing ([ADR-0021](0021-the-judge-rules-on-what-the-detectors-leave-open.md)).
+  standing
+  ([ADR-0021](0021-the-judge-rules-on-what-the-detectors-leave-open.md)).
