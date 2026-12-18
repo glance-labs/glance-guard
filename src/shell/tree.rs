@@ -639,10 +639,13 @@ impl<'a> Walker<'a> {
             [head] => head.as_str(),
             _ => "",
         };
-        self.forget(assigned_by(head, args));
+        let assigned = assigned_by(head, args);
+        // A name that is not plain text can be any variable.
+        self.tainted |= assigned.iter().any(|name| !is_identifier(name));
+        self.forget(assigned);
         if DECLARERS.contains(&head) {
             let flags: String = tokens(args)
-                .filter_map(|word| word.text.strip_prefix('-'))
+                .filter_map(|word| word.value.strip_prefix('-'))
                 .collect();
             let flagged = tokens(args).any(|word| word.text.starts_with('-'));
             let names = args.iter().any(|arg| !arg.text().starts_with('-'));
@@ -1159,12 +1162,25 @@ fn assigned_by(head: &str, args: &[&Item]) -> Vec<String> {
         _ => return Vec::new(),
     };
     // The name follows the letter, in the same word or the next: `-vx`, `-np x`.
-    for (at, arg) in args.iter().enumerate() {
-        let Some(flags) = arg.text().strip_prefix('-').filter(|f| *f != "-") else {
+    // A word with a variable in it keeps its `$`, so it is no plain name.
+    let expands = |piece: &Piece| {
+        !matches!(
+            piece,
+            Piece::Literal { .. } | Piece::Quoted(_) | Piece::Double(_)
+        )
+    };
+    let words: Vec<&str> = tokens(args)
+        .map(|word| match any_piece(&word.pieces, &expands) {
+            true => word.text.as_str(),
+            false => word.value.as_str(),
+        })
+        .collect();
+    for (at, word) in words.iter().enumerate() {
+        let Some(flags) = word.strip_prefix('-').filter(|f| *f != "-") else {
             break;
         };
         if let Some((_, name)) = flags.split_once(letter) {
-            let next = || args.get(at + 1).map_or("", |arg| arg.text());
+            let next = || words.get(at + 1).copied().unwrap_or_default();
             let name = if name.is_empty() { next() } else { name };
             return vec![name.to_owned()];
         }
