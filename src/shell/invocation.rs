@@ -219,10 +219,10 @@ fn takes_next(option: &str, wrapper: &Wrapper) -> bool {
     }
     let letters = letters(option).unwrap_or_default();
     for (at, letter) in letters.char_indices() {
-        if takes_value(letter, wrapper) {
-            return names_letter(wrapper.valued, letter) && at + 1 == letters.len();
+        if names_letter(wrapper.valued, letter) {
+            return at + 1 == letters.len();
         }
-        if !wrapper.switches.contains(letter) {
+        if wrapper.glued.contains(letter) || !wrapper.switches.contains(letter) {
             return false;
         }
     }

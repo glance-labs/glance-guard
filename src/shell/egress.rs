@@ -219,9 +219,8 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
             let Some(connects) = found else {
                 continue;
             };
-            let (_, certain) = connects;
             let start = pipeline.raw.as_ptr().addr() - command.as_ptr().addr();
-            places.push((start..start + pipeline.raw.len(), certain));
+            places.push((start..start + pipeline.raw.len(), connects.1));
             if seen.insert((key(pipeline.raw), connects.clone())) {
                 channels.push(channel(pipeline.raw, &text, connects));
             }
@@ -245,8 +244,10 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
         }
         for (at, commands) in &line.pipelines {
             let before = covered.partition_point(|(place, _)| place.start <= at.start);
-            let cover = before.checked_sub(1).map(|one| &covered[one]);
-            let cover = cover.filter(|(place, _)| is_top && place.end >= at.end);
+            let cover = before.checked_sub(1).filter(|_| is_top);
+            let cover = cover
+                .map(|one| &covered[one])
+                .filter(|(place, _)| place.end >= at.end);
             if cover.is_some_and(|(_, certain)| *certain) {
                 continue;
             }
