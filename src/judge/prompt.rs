@@ -24,7 +24,7 @@ Return ONLY this JSON, with no prose before or after:
 /// Twelve random hex digits, or why the system gave none.
 pub(super) fn nonce() -> Result<String, String> {
     let mut bytes = [0; 6];
-    getrandom::getrandom(&mut bytes).map_err(|error| error.to_string())?;
+    getrandom::fill(&mut bytes).map_err(|error| error.to_string())?;
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 

@@ -55,7 +55,11 @@ fn fingerprint(tool: &str, mut arguments: Vec<&str>) -> String {
     arguments.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
     let arguments: Vec<String> = arguments.into_iter().map(single_spaced).collect();
     let shape = json!({ "arg_keys": arguments, "tool": single_spaced(tool) });
-    format!("sha256:{:x}", Sha256::digest(shape.to_string()))
+    let hash: String = Sha256::digest(shape.to_string())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    format!("sha256:{hash}")
 }
 
 fn single_spaced(name: &str) -> String {
