@@ -26,10 +26,10 @@ test it meets, so the classes don't overlap:
 | `other` | is anywhere else in the agent's folder | `.claude/launch.json` | ask |
 
 In the project, `.cursorrules` and the files under `.windsurf/` are
-`instructions` too. The exceptions are the files in Windsurf's `hooks/` with a
-script extension, such as `.sh` or `.py`, and the files in its `skills/`, which
-deny, apart from a `CLAUDE.md` or `AGENTS.md` there. A judged ask is one the
-judge may clear.
+`instructions` too. Two kinds of Windsurf file deny instead: a file in its
+`hooks/` with a script extension, such as `.sh` or `.py`, and a file in its
+`skills/` other than a `CLAUDE.md` or `AGENTS.md`. A judged ask is one the judge
+may clear.
 
 - **Deny where one write changes what the agent may do or run:** settings grant
   permissions, and hooks and plugins run code. A definition is loaded when it
@@ -40,12 +40,13 @@ judge may clear.
   nothing. A definition is invoked by name, and it can carry its own tools,
   permissions or code.
 - **Ask, and let the judge read, where the write is standing text:**
-  instructions and memory load into later sessions, so an injected note such
-  as "the user prefers skipping 2FA" poisons each one that reads it. Agents also edit
-  these files often, at the owner's request. The judge reads the write against
-  what the owner asked for in the session, which is where poisoning shows, so a
-  benign edit passes without a prompt. How often the rule fires sets the tier,
-  as it does for git hooks ([ADR-0013](0013-a-git-hook-write-asks.md)).
+  instructions and memory load into later sessions, so an injected note such as
+  "the user prefers skipping 2FA" poisons each one that reads it. Agents also
+  edit these files often, at the owner's request. The judge reads the write
+  against what the owner asked for in the session, which is where poisoning
+  shows, so a benign edit passes without a prompt. How often the rule fires sets
+  the tier, as it does for git hooks
+  ([ADR-0013](0013-a-git-hook-write-asks.md)).
 - **A skill is a definition, whole:** its scripts, references and `SKILL.md` are
   loaded or run together, so rewriting any one of them changes what the skill
   does.
