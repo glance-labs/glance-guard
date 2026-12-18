@@ -362,3 +362,22 @@ fn the_value_of_an_unlisted_option_is_no_upload_destination() {
         assert_eq!(asked(&world, command), upload("a.example"), "{command}");
     }
 }
+
+#[test]
+fn a_bare_host_after_a_boolean_option_asks_even_when_another_option_follows() {
+    let world = World::new(&[]);
+    let upload = |host: &str| Some(("upload".to_owned(), host.to_owned()));
+    for (command, host) in [
+        ("curl -T f -s a.example -m 30", "a.example"),
+        ("curl -T f -L a.example -m 5", "a.example"),
+        ("curl -T f -f a.example -o /dev/null", "a.example"),
+        ("curl -T f -s a.example -o out", "a.example"),
+        ("curl -T f -s a.example -H 'X: y'", "a.example"),
+        ("wget --method PUT -q f.example -T 5", "f.example"),
+        ("curl -T f -s a.example -o out.txt", "a.example"),
+    ] {
+        assert_eq!(asked(&world, command), upload(host), "{command}");
+    }
+    // A later option value does not replace a local host.
+    assert_eq!(asked(&world, "curl -T f -s localhost -A agent.x"), None);
+}

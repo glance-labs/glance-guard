@@ -192,9 +192,9 @@ fn flags(tool: &str) -> Option<&'static Flags> {
 /// `-T`/`--upload-file` is a file, so it is dropped. Any other option is assumed
 /// to take the next word as its value, unless that word is a `scheme://` URL.
 /// When that assumption leaves no operand, as a boolean option such as `-s`
-/// does, the last word that is not an option or an upload file stands in.
+/// does, the words it took stand in, up to the first local host among them.
 fn operands<'a>(args: &'a [String], tool: &str) -> Vec<&'a str> {
-    let (mut sure, mut last, mut options) = (Vec::new(), None, true);
+    let (mut sure, mut taken, mut options) = (Vec::new(), Vec::new(), true);
     let mut rest = args.iter().map(String::as_str).peekable();
     while let Some(word) = rest.next() {
         let flag = options && word.starts_with('-') && word.len() > 1;
@@ -207,16 +207,19 @@ fn operands<'a>(args: &'a [String], tool: &str) -> Vec<&'a str> {
         } else if flag && takes_file(word, tool) {
             rest.next_if(|next| !next.starts_with('-'));
         } else if flag {
-            if let Some(next) = rest.next_if(|n| !n.starts_with('-') && after_scheme(n).is_none()) {
-                last = Some(next);
-            }
+            taken.extend(rest.next_if(|n| !n.starts_with('-') && after_scheme(n).is_none()));
         } else {
             sure.push(word);
-            last = Some(word);
         }
     }
     if sure.is_empty() {
-        sure.extend(last)
+        // A single name such as `PUT` is local too, but it is an option value, not a host.
+        let local = taken.iter().position(|w| {
+            host_of(w, true)
+                .is_some_and(|h| is_local(&h) && (h.contains(['.', ':']) || h == "localhost"))
+        });
+        let end = local.map_or(taken.len(), |at| at + 1);
+        sure.extend(&taken[..end]);
     }
     sure
 }
