@@ -103,7 +103,7 @@ struct Words<'t> {
     values: Vec<String>,
     substitutions: Vec<Option<Substitution<'t>>>,
     /// It is only variables and `$(…)`, so it can be an option, or nothing.
-    may_be_option: Vec<bool>,
+    only_expands: Vec<bool>,
 }
 
 /// Each function that walks a part of the command returns the download it prints.
@@ -254,13 +254,13 @@ impl Walk {
             }
         }
         if let Some(name) = &simple.name {
-            words.push(&name.value, self.token(name), may_be_option(&name.pieces));
+            words.push(&name.value, self.token(name), only_expands(&name.pieces));
         }
         for item in &simple.after {
             match item {
                 Item::Token(token) => {
                     let one = self.token(token);
-                    words.push(&token.value, one, may_be_option(&token.pieces));
+                    words.push(&token.value, one, only_expands(&token.pieces));
                 }
                 Item::Redirect(redirect) => redirects.push(redirect),
                 Item::Assign(assign) => {
@@ -292,7 +292,7 @@ impl Walk {
             Some((program, args)) => (program.as_str(), args),
             // `sudo -s` starts a shell, which reads its input.
             None if runs_a_shell(before) => ("sh", &[][..]),
-            None => return prints,
+            None => return None,
         };
         let first = at + 1;
         if program.contains('/') {
@@ -354,7 +354,7 @@ impl Walk {
                     }
                 }
                 // `sh $FLAGS` reads its input when `$FLAGS` is empty or an option.
-                words.may_be_option[word]
+                words.only_expands[word]
             }
             Code::Stdin | Code::File(_) => true,
             Code::Inline(Some(at)) => {
@@ -550,15 +550,15 @@ impl Walk {
 }
 
 impl<'t> Words<'t> {
-    fn push(&mut self, value: &str, substitution: Option<Substitution<'t>>, may_be_option: bool) {
+    fn push(&mut self, value: &str, substitution: Option<Substitution<'t>>, only_expands: bool) {
         self.values.push(value.to_owned());
         self.substitutions.push(substitution);
-        self.may_be_option.push(may_be_option);
+        self.only_expands.push(only_expands);
     }
 }
 
 /// Whether a word is variables and `$(…)` and no text, so it can be empty or an option.
-fn may_be_option(pieces: &[Piece]) -> bool {
+fn only_expands(pieces: &[Piece]) -> bool {
     let mut expands = false;
     let mut words = pieces.iter().collect::<Vec<_>>();
     while let Some(piece) = words.pop() {
