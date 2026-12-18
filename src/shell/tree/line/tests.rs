@@ -168,6 +168,11 @@ fn a_variable_is_expanded_only_to_the_one_value_bash_gives_it() {
         ("x=a; wait -np x; echo $x", ["$x"]),
         ("x=a; g() { y=b; }; g; echo $x", ["a"]),
         ("x=a; g() { :; }; echo $x", ["a"]),
+        (
+            r#"x=a; while c; do echo $x; printf -v "$y" b; done"#,
+            ["$x"],
+        ),
+        (r#"x=a; while c; do echo $x; read "$y"; done"#, ["$x"]),
         ("h() { x=b; }; g() { h; }; x=a; g; echo $x", ["$x"]),
         ("g() { : ${x:=b}; }; x=; g; echo $x", ["$x"]),
         ("x=; while c; do echo $x; : ${x:=b}; done", ["$x"]),

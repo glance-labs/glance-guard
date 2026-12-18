@@ -927,9 +927,12 @@ impl<'a> Walker<'a> {
 
     /// Follows what `node` changes when it may run, without walking it.
     fn may_run(&mut self, node: Node) {
-        let [lost, maybe] = changed_in(node);
+        let (lost, maybe) = changed_in(node);
         self.forget(lost);
-        self.unsure(maybe);
+        match maybe {
+            Some(names) => self.unsure(names),
+            None => self.unsure_all(),
+        }
     }
 
     fn unsure_all(&mut self) {
@@ -1226,9 +1229,15 @@ fn assigned_by(head: &str, args: &[&Item]) -> Option<Vec<String>> {
         let Some((_, name)) = flags.split_once(letter) else {
             continue;
         };
-        let (word, name) = match name.is_empty() {
-            true => (*words.get(at + 1)?, words[at + 1].value.as_str()),
-            false => (*word, name),
+        let word = if name.is_empty() {
+            *words.get(at + 1)?
+        } else {
+            *word
+        };
+        let name = if name.is_empty() {
+            word.value.as_str()
+        } else {
+            name
         };
         let plain = !any_piece(&word.pieces, &expands) && is_identifier(name);
         return plain.then(|| vec![name.to_owned()]);
@@ -1245,9 +1254,15 @@ fn expands(piece: &Piece) -> bool {
 }
 
 /// What `node` changes: the names it assigns, whose value is lost, and the names
-/// a builtin or `${x:=…}` may change, whose value stays possible.
-fn changed_in(node: Node) -> [HashSet<String>; 2] {
-    fn collect(node: Node, lost: &mut HashSet<String>, maybe: &mut HashSet<String>) {
+/// a builtin or `${x:=…}` may change, whose value stays possible. None for the
+/// second when a builtin takes a name that is not plain, so it may be any.
+fn changed_in(node: Node) -> (HashSet<String>, Option<HashSet<String>>) {
+    fn collect(node: Node, lost: &mut HashSet<String>, maybe: &mut Option<HashSet<String>>) {
+        let mut may = |names: Option<Vec<String>>| match (names, maybe.as_mut()) {
+            (Some(names), Some(maybe)) => maybe.extend(names),
+            (None, _) => *maybe = None,
+            _ => {}
+        };
         match node {
             Node::Assign(assign) => {
                 lost.insert(assign.name.clone());
@@ -1257,7 +1272,9 @@ fn changed_in(node: Node) -> [HashSet<String>; 2] {
             }
             Node::Command(Command::Repeats { binds, .. }) => lost.extend(binds.clone()),
             Node::Command(Command::Arithmetic(text, _)) => lost.extend(identifiers(text)),
-            Node::Piece(Piece::Parameter { assigns, .. }) => maybe.extend(assigns.clone()),
+            Node::Piece(Piece::Parameter { assigns, .. }) => {
+                may(Some(assigns.iter().cloned().collect()))
+            }
             Node::Command(Command::Simple(simple)) => {
                 let name = simple.name.as_ref().map(|name| command_name(&name.text));
                 let name = name.unwrap_or_default();
@@ -1265,19 +1282,18 @@ fn changed_in(node: Node) -> [HashSet<String>; 2] {
                 if CHANGES_DIR.contains(&name.as_str()) {
                     lost.insert(CWD.to_owned());
                 }
-                if READERS.contains(&name.as_str()) {
-                    lost.extend(names_read(tokens(&args)));
-                } else {
-                    maybe.extend(assigned_by(&name, &args).unwrap_or_default());
+                match assigned_by(&name, &args) {
+                    Some(names) if READERS.contains(&name.as_str()) => lost.extend(names),
+                    names => may(names),
                 }
             }
             _ => {}
         }
         node.children(&mut |child| collect(child, lost, maybe));
     }
-    let [mut lost, mut maybe] = [HashSet::new(), HashSet::new()];
+    let (mut lost, mut maybe) = (HashSet::new(), Some(HashSet::new()));
     collect(node, &mut lost, &mut maybe);
-    [lost, maybe]
+    (lost, maybe)
 }
 
 #[cfg(test)]
