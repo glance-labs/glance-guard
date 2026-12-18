@@ -76,6 +76,11 @@ pub(super) struct Simple {
     pub(super) name: Option<Token>,
     pub(super) before: Vec<Item>,
     pub(super) after: Vec<Item>,
+    /// The option words of `declare` and its like, as written.
+    pub(super) flags: Vec<String>,
+    /// A `declare` operand that is a name or an assignment only once it runs,
+    /// as in `declare $y=b` or `declare "x=b"`.
+    pub(super) dynamic: bool,
 }
 
 pub(super) enum Item {
@@ -501,7 +506,20 @@ impl Lowering<'_> {
                 let args = operands.collect();
                 let at = range(decl.variant_span);
                 let name = plain(decl.variant.as_str(), self.place(at.clone()));
-                return self.simple(Some((at.start, name)), &decl.assignments, args, redirects);
+                let mut command =
+                    self.simple(Some((at.start, name)), &decl.assignments, args, redirects);
+                if let Command::Simple(simple) = &mut command {
+                    for operand in &decl.operands {
+                        match operand {
+                            ast::DeclOperand::Flag(word) => {
+                                simple.flags.push(self.slice(range(word.span)).to_owned());
+                            }
+                            ast::DeclOperand::Dynamic(_) => simple.dynamic = true,
+                            _ => {}
+                        }
+                    }
+                }
+                return command;
             }
             Ast::Binary(binary) => self.binary(binary),
             Ast::Compound(compound) => self.compound(compound),
@@ -550,6 +568,7 @@ impl Lowering<'_> {
             name: name.map(|(_, name)| name),
             before: items(args),
             after: items(after),
+            ..Simple::default()
         })
     }
 

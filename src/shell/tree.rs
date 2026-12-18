@@ -499,7 +499,7 @@ impl<'a> Walker<'a> {
                 // A function body runs where it is called, so a value from here may
                 // have changed by then. What the body leaves is kept for each call.
                 if !defines.is_empty() {
-                    self.unsure(self.vars.keys().cloned().collect::<Vec<_>>());
+                    self.unsure_all();
                     let mark = self.log.len();
                     self.children(Node::Command(command));
                     let changed: HashSet<String> = self.log[mark..]
@@ -583,6 +583,11 @@ impl<'a> Walker<'a> {
     }
 
     fn simple(&mut self, command: &Simple, definite: bool) {
+        // Through a name reference, the command before this one could change any
+        // variable.
+        if self.references {
+            self.unsure_all();
+        }
         // What its words run comes first: `x=$(echo y > f)`.
         if let Some(name) = &command.name {
             self.visit(Node::Token(name), false);
@@ -627,11 +632,16 @@ impl<'a> Walker<'a> {
             words.for_each(|word| self.expand(word));
         }
         for head in &heads {
-            // A call runs the body of a function defined on the line.
-            for (name, left) in self.functions.get(head).cloned().unwrap_or_default() {
-                let here = self.lookup(&name);
-                let either = self.widen(&here, &left);
-                self.set(&name, either);
+            // A call runs the body of a function defined on the line, which can call
+            // any other. What a body leaves joins the value from here.
+            if self.functions.contains_key(head) {
+                let left: Vec<_> = self.functions.values().flatten().cloned().collect();
+                for (name, left) in left {
+                    let left = left.or_else(|| Some(vec![unknown(true)].into()));
+                    let here = self.lookup(&name);
+                    let either = self.widen(&here, &left);
+                    self.set(&name, either);
+                }
             }
             self.effects(head, args, definite);
         }
@@ -647,20 +657,23 @@ impl<'a> Walker<'a> {
         match assigned_by(head, args) {
             Some(names) if READERS.contains(&head) => self.forget(names),
             Some(names) => self.unsure(names),
-            None => self.unsure(self.vars.keys().cloned().collect::<Vec<_>>()),
+            None => self.unsure_all(),
         }
         if DECLARERS.contains(&head) {
-            // A literal word that starts with `-` is what shuck calls a flag operand.
-            let flags: Vec<&str> = tokens(args)
-                .filter_map(|word| word.value.strip_prefix('-'))
-                .collect();
-            let flagged = !flags.is_empty();
-            let names = args.len() > flags.len();
-            // Through a name reference, an assignment changes another variable.
-            let reference = flags.iter().any(|letters| letters.contains('n'));
-            if head != "export" && reference && names {
-                self.references = true;
-                self.unsure(self.vars.keys().cloned().collect::<Vec<_>>());
+            let flagged = !command.flags.is_empty();
+            let names = args.len() > command.flags.len();
+            // Through a name reference, an assignment changes another variable. The
+            // option letters are the builtin's own syntax.
+            let reference = command
+                .flags
+                .iter()
+                .any(|flag| flag.starts_with("-") && flag.contains('n'));
+            // Behind `command` or `builtin`, its operands are plain words.
+            let name = command.name.as_ref().map(|name| command_name(&name.text));
+            let wrapped = name.is_some_and(|name| name != head);
+            if wrapped || command.dynamic || (head != "export" && reference && names) {
+                self.references |= head != "export" && reference && names;
+                self.unsure_all();
             }
             for arg in args {
                 match arg {
@@ -895,11 +908,6 @@ impl<'a> Walker<'a> {
             value = self.widen(&old, &value);
         }
         self.set(&assign.name, value);
-        // Through a name reference, an assignment can change any other variable.
-        if self.references {
-            let others = self.vars.keys().filter(|name| **name != assign.name);
-            self.unsure(others.cloned().collect::<Vec<_>>());
-        }
     }
 
     fn set(&mut self, name: &str, value: Value) {
@@ -909,6 +917,10 @@ impl<'a> Walker<'a> {
 
     fn forget(&mut self, names: impl IntoIterator<Item = String>) {
         names.into_iter().for_each(|name| self.set(&name, None));
+    }
+
+    fn unsure_all(&mut self) {
+        self.unsure(self.vars.keys().cloned().collect::<Vec<_>>());
     }
 
     /// Where a change is not followed: each value stays possible, beside one that
@@ -1178,28 +1190,14 @@ fn names_read<'t>(args: impl Iterator<Item = &'t Token>) -> Vec<String> {
 /// The variables a builtin assigns from what the guard cannot see. None when a
 /// name is not plain text, so it can be any variable.
 fn assigned_by(head: &str, args: &[&Item]) -> Option<Vec<String>> {
-    // shuck reads a word with an expansion, or a quoted `"x=b"`, as a dynamic
-    // operand whose name is decided when it runs.
-    let mut names = tokens(args).filter(|word| !word.value.starts_with('-'));
-    if DECLARERS.contains(&head) && names.any(|word| !is_identifier(&word.value)) {
-        return None;
-    }
-    if (READERS.contains(&head) || head == "let")
-        && tokens(args).any(|word| any_piece(&word.pieces, &expands))
-    {
-        return None;
-    }
-    if READERS.contains(&head) {
-        return Some(names_read(tokens(args)));
-    }
-    if head == "let" {
-        // `let` takes arithmetic in plain words, which shuck does not parse.
-        return Some(tokens(args).flat_map(|w| identifiers(&w.text)).collect());
-    }
     let letter = match head {
         "printf" => 'v',
         "wait" => 'p',
-        _ => return Some(Vec::new()),
+        _ if !READERS.contains(&head) && head != "let" => return Some(Vec::new()),
+        _ if tokens(args).any(|word| any_piece(&word.pieces, &expands)) => return None,
+        // `let` takes arithmetic in plain words, which shuck does not parse.
+        "let" => return Some(tokens(args).flat_map(|w| identifiers(&w.text)).collect()),
+        _ => return Some(names_read(tokens(args))),
     };
     // The name follows the letter, in the same word or the next: `-vx`, `-np x`.
     // Option letters are the builtin's own syntax: shuck gives only the words.
@@ -1211,14 +1209,9 @@ fn assigned_by(head: &str, args: &[&Item]) -> Option<Vec<String>> {
         let Some((_, name)) = flags.split_once(letter) else {
             continue;
         };
-        let word = match name.is_empty() {
-            true => *words.get(at + 1)?,
-            false => *word,
-        };
-        let name = if name.is_empty() {
-            word.value.as_str()
-        } else {
-            name
+        let (word, name) = match name.is_empty() {
+            true => (*words.get(at + 1)?, words[at + 1].value.as_str()),
+            false => (*word, name),
         };
         let plain = !any_piece(&word.pieces, &expands) && is_identifier(name);
         return plain.then(|| vec![name.to_owned()]);
