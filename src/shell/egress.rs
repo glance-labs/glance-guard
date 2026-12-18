@@ -221,7 +221,7 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
                 continue;
             };
             let start = pipeline.raw.as_ptr().addr() - command.as_ptr().addr();
-            places.push(start..start + pipeline.raw.len());
+            places.push((start..start + pipeline.raw.len(), connects.1));
             if seen.insert((key(pipeline.raw), connects.clone())) {
                 channels.push(channel(pipeline.raw, &text, connects));
             }
@@ -244,15 +244,19 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
             return;
         }
         for (at, commands) in &line.pipelines {
-            let before = covered.partition_point(|one| one.start <= at.start);
-            let is_covered = |before: usize| covered[before].end >= at.end;
-            if is_top && before.checked_sub(1).is_some_and(is_covered) {
+            let before = covered.partition_point(|(one, _)| one.start <= at.start);
+            let cover = before.checked_sub(1).map(|one| &covered[one]);
+            let cover = cover.filter(|(one, _)| is_top && one.end >= at.end);
+            if cover.is_some_and(|(_, certain)| *certain) {
                 continue;
             }
             let commands = line.commands[commands.clone()].iter();
             let found = most_certain(
                 commands.filter_map(|command| connects(command.name(), &command.args)),
             );
+            // Under an uncertain send the scan found, only a certain one counts. The scan
+            // does not look inside `timeout 5 curl …` or `{ curl …; }`.
+            let found = found.filter(|(_, certain)| *certain || cover.is_none());
             if let Some(connects) = found {
                 let text = &text[at.clone()];
                 if seen.insert((key(text), connects.clone())) {

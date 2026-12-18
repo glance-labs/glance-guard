@@ -217,15 +217,12 @@ fn takes_next(option: &str, wrapper: &Wrapper) -> bool {
     if wrapper.valued.contains(&option) {
         return true;
     }
-    let Some(letters) = letters(option) else {
-        return false;
-    };
-    let mut letters = letters.chars();
-    while let Some(letter) = letters.next() {
-        if has_letter(wrapper.valued, letter) {
-            return letters.next().is_none();
+    let letters = letters(option).unwrap_or_default();
+    for (at, letter) in letters.char_indices() {
+        if takes_value(letter, wrapper) {
+            return names_letter(wrapper.valued, letter) && at + 1 == letters.len();
         }
-        if wrapper.glued.contains(letter) || !wrapper.switches.contains(letter) {
+        if !wrapper.switches.contains(letter) {
             return false;
         }
     }
@@ -238,13 +235,11 @@ fn option_starts_shell(option: &str, wrapper: &Wrapper) -> bool {
     if wrapper.shell.contains(&option) {
         return true;
     }
-    let takes_value =
-        |letter: &char| has_letter(wrapper.valued, *letter) || wrapper.glued.contains(*letter);
     let mut switches = letters(option)
         .unwrap_or_default()
         .chars()
-        .take_while(|l| !takes_value(l));
-    switches.any(|letter| has_letter(wrapper.shell, letter))
+        .take_while(|letter| !takes_value(*letter, wrapper));
+    switches.any(|letter| names_letter(wrapper.shell, letter))
 }
 
 /// The letters of a short option, as `Es` in `-Es`.
@@ -254,8 +249,13 @@ fn letters(option: &str) -> Option<&str> {
         .filter(|rest| !rest.starts_with('-'))
 }
 
+/// Whether `letter` takes the rest of its word, or the next word, as its value.
+fn takes_value(letter: char, wrapper: &Wrapper) -> bool {
+    names_letter(wrapper.valued, letter) || wrapper.glued.contains(letter)
+}
+
 /// Whether `options` holds the one-letter option `-letter`.
-fn has_letter(options: &[&str], letter: char) -> bool {
+fn names_letter(options: &[&str], letter: char) -> bool {
     options
         .iter()
         .any(|one| one.strip_prefix('-') == Some(letter.encode_utf8(&mut [0; 4])))
@@ -263,12 +263,12 @@ fn has_letter(options: &[&str], letter: char) -> bool {
 
 /// `-v` or `-V`, also behind other letters.
 fn looks_up(option: &str) -> bool {
-    let letters = option.trim_start_matches('-');
-    option.len() == letters.len() + 1
-        && letters
+    letters(option).is_some_and(|letters| {
+        letters
             .chars()
             .take_while(char::is_ascii_alphabetic)
             .any(|c| matches!(c, 'v' | 'V'))
+    })
 }
 
 #[cfg(test)]

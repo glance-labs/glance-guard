@@ -342,8 +342,9 @@ impl Walk {
                 let file = self.file(words, word);
                 self.run(file);
                 // `source <(echo '…')` runs what the body prints.
-                let body = words.substitutions[word].filter(|one| one.is_file);
-                if let Some(body) = body.filter(|_| nested::runs_printed(program)) {
+                let body = words.substitutions[word]
+                    .filter(|one| one.is_file && nested::runs_printed(program));
+                if let Some(body) = body {
                     for text in line::printed_text(body.script, self.budget.chars_left()) {
                         let next = self.nested(&text, Input::default());
                         prints = self.join(prints, next);
