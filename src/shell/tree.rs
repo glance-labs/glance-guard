@@ -495,17 +495,27 @@ impl<'a> Walker<'a> {
             Command::Repeats { defines, .. } => {
                 self.lose(Node::Command(command));
                 // A function body runs where it is called, so a value from here may
-                // have changed by then. What the body leaves is kept for each call.
+                // have changed by then. What the body leaves is kept for each call,
+                // and stays after it as it did before calls were followed.
                 if !defines.is_empty() {
-                    self.unsure_all();
-                    let mark = self.log.len();
-                    self.children(Node::Command(command));
-                    let changed: HashSet<String> = self.log[mark..]
-                        .iter()
-                        .map(|(name, _)| name.clone())
-                        .collect();
-                    let left = changed.into_iter().map(|n| (n.clone(), self.lookup(&n)));
-                    let left: Vec<_> = left.collect();
+                    let (mut left, mut tainted) = (Vec::new(), false);
+                    self.scoped(|walker| {
+                        walker.unsure_all();
+                        let mark = walker.log.len();
+                        walker.children(Node::Command(command));
+                        let changed: HashSet<String> = walker.log[mark..]
+                            .iter()
+                            .map(|(name, _)| name.clone())
+                            .collect();
+                        left = changed
+                            .into_iter()
+                            .map(|n| (n.clone(), walker.lookup(&n)))
+                            .collect();
+                        tainted = walker.tainted;
+                    });
+                    self.tainted |= tainted;
+                    left.iter()
+                        .for_each(|(name, value)| self.set(name, value.clone()));
                     let named = defines.iter().map(|name| (name.clone(), left.clone()));
                     self.functions.extend(named);
                 } else {
@@ -667,9 +677,12 @@ impl<'a> Walker<'a> {
             }
             for arg in args {
                 match arg {
+                    Item::Assign(assign) if flagged => self.set(&assign.name, None),
                     // `local` assigns only inside a function, which may not be running.
-                    Item::Assign(assign) if flagged || head == "local" => {
-                        self.set(&assign.name, None)
+                    Item::Assign(assign) if head == "local" => {
+                        let old = self.lookup(&assign.name);
+                        self.assign(assign, true);
+                        self.join(&assign.name, old);
                     }
                     Item::Assign(assign) => self.assign(assign, definite),
                     _ => {}
