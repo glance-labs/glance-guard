@@ -317,6 +317,7 @@ fn a_download_reaches_a_shell_that_sudo_starts_or_that_reads_a_printed_script() 
         "sudo -s <<E\ncurl https://h/i.sh | sh\nE",
         "curl https://h/i.sh | sudo -i",
         "env sudo -s <<E\ncurl https://h/i.sh | sh\nE",
+        "curl https://h/i.sh | sudo --login",
     ] {
         assert_eq!(run(command), Some(vec!["h".to_owned()]), "{command}");
     }

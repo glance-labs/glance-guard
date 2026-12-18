@@ -149,17 +149,21 @@ fn wrapper(name: &str) -> Option<Wrapper> {
     })
 }
 
-/// Whether this is `sudo -s`, `sudo -i` or `doas -s`, which start the user's shell.
+/// Whether this is `sudo -s`, `sudo -i`, their long forms or `doas -s`, which start
+/// the user's shell.
 pub(super) fn runs_a_shell(before: &[String]) -> bool {
-    let mut words = before
+    let sudo = before
         .iter()
-        .skip_while(|word| !matches!(name(word), "sudo" | "doas"));
-    let is_sudo = words.next().is_some();
-    let letters = words.filter_map(|word| word.strip_prefix('-'));
-    is_sudo
-        && letters
-            .filter(|word| !word.starts_with('-'))
-            .any(|word| word.contains(['s', 'i']))
+        .position(|word| matches!(name(word), "sudo" | "doas"));
+    let Some(at) = sudo else { return false };
+    before[at + 1..]
+        .iter()
+        .any(|word| match word.strip_prefix("--") {
+            Some(long) => matches!(long, "shell" | "login"),
+            None => word
+                .strip_prefix('-')
+                .is_some_and(|letters| letters.contains(['s', 'i'])),
+        })
 }
 
 /// Where the program stands in `words`, or their number when there is none.
