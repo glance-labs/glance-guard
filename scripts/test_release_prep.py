@@ -25,7 +25,7 @@ def check(what: str, got: object, want: object) -> None:
 def run(
     bump: str, changelog: str = CHANGELOG, current: str = "0.2.1", **files: str
 ) -> tuple[int, str, dict[str, str]]:
-    """The exit status, the version printed, and each file after the run. `files`
+    """The exit status, the version printed or the error, and each file after the run. `files`
     replaces `Cargo.toml` or `Cargo.lock` by name, with `_` for the `.`."""
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
@@ -35,7 +35,7 @@ def run(
         arguments = [bump, root] if bump else []
         done = subprocess.run([sys.executable, SCRIPT, *arguments], capture_output=True, text=True)
         after = {name: (root / name).read_text() for name in ("Cargo.toml", "Cargo.lock", "CHANGELOG.md")}
-        return done.returncode, done.stdout.strip(), after
+        return done.returncode, done.stdout.strip() or done.stderr.strip(), after
 
 
 # Each bump, and what it moves.
@@ -130,5 +130,13 @@ for why, (status, _, files), manifest in [
 ]:
     check(f"{why}: exit", status, 1)
     check(f"{why}: Cargo.toml", files["Cargo.toml"], manifest)
+
+# An error names what is wrong, in the words that were typed.
+for bump, changelog, want in [
+    ("minor-rc.01", CHANGELOG, "'minor-rc.01'"),
+    ("minor", EMPTY, "release candidates are empty"),
+]:
+    _, error, _ = run(bump, changelog)
+    check(f"{bump} error", want in error, True)
 
 sys.exit(1 if failed else 0)

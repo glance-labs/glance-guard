@@ -26,14 +26,16 @@ def fail(message: str) -> NoReturn:
     sys.exit(1)
 
 
-def parse(text: str) -> Version:
-    """A version, with `rc.N` as its only pre-release form."""
+def parse(text: str, typed: str | None = None) -> Version:
+    """A version, with `rc.N` as its only pre-release form. `typed` is what the
+    error quotes, when that is not `text`."""
+    quoted = repr(typed or text)
     try:
         version = Version.parse(text.removeprefix("v"))
     except ValueError:
-        fail(f"{text!r} is not patch, minor, major or X.Y.Z, with an optional -rc.N")
+        fail(f"{quoted} is not patch, minor, major or X.Y.Z, with an optional -rc.N")
     if version.build or (version.prerelease and not re.fullmatch(r"rc\.\d+", version.prerelease)):
-        fail(f"{text!r} has a pre-release other than -rc.N")
+        fail(f"{quoted} has a pre-release other than -rc.N")
     return version
 
 
@@ -41,9 +43,9 @@ def bumped(current: Version, bump: str) -> Version:
     keyword, has_rc, rc = bump.partition("-rc.")
     if keyword not in ("patch", "minor", "major"):
         return parse(bump)
-    # From a release candidate, any keyword finishes that release, as npm's does.
+    # From a release candidate, any keyword finishes that release.
     release = current.finalize_version() if current.prerelease else current.next_version(keyword)
-    return parse(f"{release}-rc.{rc}") if has_rc else release
+    return parse(f"{release}-rc.{rc}", bump) if has_rc else release
 
 
 def section(notes: str, heading: str) -> re.Match[str] | None:
