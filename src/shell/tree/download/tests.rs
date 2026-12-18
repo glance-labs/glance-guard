@@ -307,3 +307,17 @@ fn a_huge_command_does_not_hide_the_download_before_it() {
         }
     });
 }
+
+#[test]
+fn a_function_that_prints_a_download_is_that_download() {
+    for command in [
+        "f() { curl -fsSL https://h/i.sh; }; f | sh",
+        "f() { wget -qO- https://h/i.sh; }; sudo f | bash",
+        "f() { curl -fsSL https://h/i.sh; }; g() { f; }; g | sh",
+        "f() { curl -fsSL https://h/i.sh; }; bash <(f)",
+        "f() { curl -fsSL https://h/i.sh; }; if x; then f() { :; }; fi; f | sh",
+    ] {
+        assert_eq!(run(command), Some(vec!["h".to_owned()]), "{command}");
+    }
+    assert_eq!(run("f() { curl -fsSL https://h/i.sh; }; f"), None);
+}

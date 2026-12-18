@@ -42,6 +42,7 @@ pub(in crate::shell) fn find(command: &str, hosts: &[String], limit: Size) -> Fo
         paths: Paths::new(),
         dir: START,
         may_not_run: false,
+        functions: HashMap::new(),
     };
     walk.read(command, Input::default());
     if let Some(hosts) = &mut walk.found.run {
@@ -77,6 +78,8 @@ struct Walk {
     dir: PathId,
     /// In a part that may not run, so a file it writes may also be as it was.
     may_not_run: bool,
+    /// The download each function defined so far prints, in any of its definitions.
+    functions: HashMap<String, Id>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -217,6 +220,12 @@ impl Walk {
                     walk.script(body, shared)
                 });
                 self.paths.forget(true);
+                for name in names {
+                    let known = self.functions.get(&name.value).copied();
+                    if let Some(id) = self.join(known, prints) {
+                        self.functions.insert(name.value.clone(), id);
+                    }
+                }
                 prints
             }
             Command::Repeats { inside, .. } | Command::Branches(inside) => {
@@ -308,6 +317,8 @@ impl Walk {
             _ => !input.is_shared && lines.is_empty(),
         };
         prints = self.join(input.download.filter(|_| reads), prints);
+        let called = self.functions.get(program).copied();
+        prints = self.join(prints, called);
         let language = language(program);
         let code = match program {
             "cd" | "pushd" | "popd" => {
