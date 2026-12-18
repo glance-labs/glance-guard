@@ -139,7 +139,7 @@ fn shell_hit(case: &Case) -> Option<Hit> {
             let bare_name = uploads && host.contains('.') && ipv4(&host).is_none();
             (short_address || bare_name).then_some(host)
         };
-        let mut hosts = words.iter().filter_map(|&word| {
+        let mut hosts = words.iter().chain(&operands).filter_map(|&word| {
             host_of(word, false)
                 .or_else(|| bare(word))
                 .or_else(|| positional(word))
@@ -187,16 +187,14 @@ fn flags(tool: &str) -> Option<&'static Flags> {
     }
 }
 
-/// Positional operands of a curl or wget invocation (skipping options and their values).
-/// `--url` names the destination, so its value stays an operand.
+/// Destination operands of a curl or wget invocation: words that are not options,
+/// plus the value of `--url` or `--url=`. The value of an upload-file or header
+/// option is left out, since a file or header can look like a host. Other option
+/// values stay in: a number or a decimal is no host and no two-dot address.
 fn operands<'a>(args: &'a [String], tool: &str) -> Vec<&'a str> {
-    const CURL_SHORT: &str = "EKCbcdDFHomxQreXtzTuAwYyPhU";
-    const CURL_LONG: &str = "--cert --config --continue-at --cookie --cookie-jar --data         --dump-header --form --header --output --max-time --proxy --quote --range --referer         --request --telnet-option --time-cond --upload-file --user --user-agent --write-out         --speed-limit --speed-time --ftp-port --help --abstract-unix-socket --alt-svc         --aws-sigv4 --cacert --capath --cert-type --ciphers --connect-timeout --connect-to         --create-file-mode --crlfile --curves --data-ascii --data-binary --data-raw         --data-urlencode --delegation --dns-interface --dns-ipv4-addr --dns-ipv6-addr         --dns-servers --doh-url --ech --egd-file --engine --etag-compare --etag-save         --expect100-timeout --form-string --ftp-account --ftp-alternative-to-user         --ftp-method --ftp-ssl-ccc-mode --happy-eyeballs-timeout-ms --haproxy-clientip         --hostpubmd5 --hostpubsha256 --hsts --httpsig-algo --httpsig-headers --httpsig-key         --httpsig-keyid --interface --ip-tos --ipfs-gateway --json --keepalive-cnt         --keepalive-time --key --key-type --knownhosts --krb --libcurl --limit-rate         --local-port --login-options --mail-auth --mail-from --mail-rcpt --max-filesize         --max-redirs --netrc-file --noproxy --oauth2-bearer --output-dir --parallel-max         --parallel-max-host --pass --pinnedpubkey --preproxy --proto --proto-default         --proto-redir --proxy-cacert --proxy-capath --proxy-cert --proxy-cert-type         --proxy-ciphers --proxy-crlfile --proxy-header --proxy-key --proxy-key-type         --proxy-pass --proxy-pinnedpubkey --proxy-service-name --proxy-tls13-ciphers         --proxy-tlsauthtype --proxy-tlspassword --proxy-tlsuser --proxy-user --proxy1.0         --pubkey --random-file --rate --request-target --resolve --retry --retry-delay         --retry-max-time --sasl-authzid --service-name --sigalgs --socks4 --socks4a         --socks5 --socks5-gssapi-service --socks5-hostname --ssl-sessions --stderr         --tftp-blksize --tls-max --tls13-ciphers --tlsauthtype --tlspassword --tlsuser         --trace --trace-ascii --trace-config --unix-socket --upload-flags --url-query         --variable --vlan-priority";
-    const WGET_SHORT: &str = "eoaiBtOTwQPUlARDIX";
-    const WGET_LONG: &str = "--execute --output-file --append-output --report-speed         --input-file --base --config --rejected-log --tries --retry-on-http-error         --output-document --start-pos --progress --timeout --dns-timeout --connect-timeout         --read-timeout --wait --waitretry --quota --bind-address --limit-rate         --restrict-file-names --prefer-family --user --password --use-askpass         --local-encoding --remote-encoding --directory-prefix --cut-dirs --http-user         --http-password --default-page --header --compression --proxy-user --proxy-password         --referer --user-agent --load-cookies --save-cookies --post-data --post-file         --method --body-data --body-file --secure-protocol --certificate --certificate-type         --private-key --private-key-type --ca-certificate --ca-directory --crl-file         --pinnedpubkey --ciphers --ftp-user --ftp-password --warc-file --warc-header         --warc-max-size --warc-dedup --warc-tempdir --level --backups --accept --reject         --accept-regex --reject-regex --regex-type --domains --exclude-domains         --follow-tags --ignore-tags --include-directories --exclude-directories";
-    let (short, long) = match tool {
-        "curl" => (CURL_SHORT, CURL_LONG),
-        _ => (WGET_SHORT, WGET_LONG),
+    let (short, long): (&str, &[&str]) = match tool {
+        "curl" => ("THo", &["--upload-file", "--header", "--output"]),
+        _ => ("O", &["--output-document", "--header"]),
     };
     let mut out = Vec::new();
     let mut rest = args.iter();
@@ -204,19 +202,24 @@ fn operands<'a>(args: &'a [String], tool: &str) -> Vec<&'a str> {
     while let Some(word) = rest.next() {
         if options && word == "--" {
             options = false;
+        } else if let Some(url) = word.strip_prefix("--url=") {
+            out.push(url);
+        } else if options && word == "--url" {
+            out.extend(rest.next().map(String::as_str));
+        } else if options && word.starts_with("--") {
+            let name = word.split_once('=').map_or(word.as_str(), |(name, _)| name);
+            if long.contains(&name) && !word.contains('=') {
+                rest.next();
+            }
         } else if options && word.starts_with('-') && word.len() > 1 {
-            // Short clusters are read left to right: the first valued letter takes the
-            // rest of the cluster (as in `-Tfile.txt`), or the next word if nothing follows.
-            let takes_next = if word.starts_with("--") {
-                !word.contains('=') && long.split_whitespace().any(|flag| flag == word)
-            } else {
-                let letters = &word[1..];
-                letters
-                    .char_indices()
-                    .find(|(_, letter)| short.contains(*letter))
-                    .is_some_and(|(at, letter)| at + letter.len_utf8() == letters.len())
-            };
-            if takes_next {
+            // Short letters are read left to right. The first that takes a value takes
+            // the rest of the cluster, or the next word when nothing follows it.
+            let letters = &word[1..];
+            let last = letters
+                .char_indices()
+                .find(|(_, letter)| short.contains(*letter))
+                .is_some_and(|(at, letter)| at + letter.len_utf8() == letters.len());
+            if last {
                 rest.next();
             }
         } else {

@@ -318,6 +318,7 @@ fn the_value_of_a_curl_or_wget_option_is_no_upload_destination() {
     for (command, host) in [
         ("curl -T f --limit-rate 1.5 a.example", "a.example"),
         ("curl -T f --url a.example", "a.example"),
+        ("curl -T f --url=a.example", "a.example"),
         ("curl -T f 1.2.3", "1.2.3"),
         ("curl --retry 3 -T f 1.2.3", "1.2.3"),
     ] {
