@@ -495,15 +495,16 @@ impl<'a> Walker<'a> {
                 self.script(body, false);
             }
             // A function body runs where it is called, so a value from here may have
-            // changed by then. What the body leaves is kept for each call, and after
-            // the definition.
-            Command::Function { names, .. } => {
+            // changed by then. What the body leaves joins each value at a call, and
+            // right after the definition too.
+            Command::Function { names, body } => {
                 self.may_run(Node::Command(command));
                 let (mut left, mut tainted) = (Vec::new(), false);
                 self.scoped(|walker| {
                     walker.unsure_all();
                     let mark = walker.log.len();
-                    walker.children(Node::Command(command));
+                    // Once called, the body runs in order.
+                    walker.script(body, true);
                     let changed: HashSet<String> = walker.log[mark..]
                         .iter()
                         .map(|(name, _)| name.clone())
@@ -516,7 +517,7 @@ impl<'a> Walker<'a> {
                 });
                 self.tainted |= tainted;
                 left.iter()
-                    .for_each(|(name, value)| self.set(name, value.clone()));
+                    .for_each(|(name, value)| self.join(name, value.clone()));
                 self.functions
                     .extend(names.iter().map(|name| name.value.clone()));
                 self.left.extend(left);
@@ -635,9 +636,7 @@ impl<'a> Walker<'a> {
             // A call runs the body of a function defined on the line, which can call
             // any other. What a body leaves joins the value from here.
             if self.functions.contains(head) {
-                for (name, left) in self.left.clone() {
-                    self.join(&name, left);
-                }
+                self.call();
             }
             self.effects(head, args, definite);
         }
@@ -910,11 +909,21 @@ impl<'a> Walker<'a> {
 
     /// Follows what `node` changes when it may run, without walking it.
     fn may_run(&mut self, node: Node) {
-        let (lost, maybe) = changed_in(node);
+        let (lost, maybe, calls) = changed_in(node, &self.functions);
         self.forget(lost);
         match maybe {
             Some(names) => self.unsure(names),
             None => self.unsure_all(),
+        }
+        if calls {
+            self.call();
+        }
+    }
+
+    /// What any function body leaves joins each value, since a call can run any.
+    fn call(&mut self) {
+        for (name, left) in self.left.clone() {
+            self.join(&name, left);
         }
     }
 
@@ -1262,9 +1271,15 @@ fn expands(piece: &Piece) -> bool {
 
 /// What `node` changes: the names it assigns, whose value is lost, and the names
 /// a builtin or `${x:=…}` may change, whose value stays possible. None for the
-/// second when a builtin takes a name that is not plain, so it may be any.
-fn changed_in(node: Node) -> (HashSet<String>, Option<HashSet<String>>) {
-    fn collect(node: Node, lost: &mut HashSet<String>, maybe: &mut Option<HashSet<String>>) {
+/// second when a builtin takes a name that is not plain, so it may be any. Last,
+/// whether it calls one of `functions`.
+fn changed_in(
+    node: Node,
+    functions: &HashSet<String>,
+) -> (HashSet<String>, Option<HashSet<String>>, bool) {
+    type Found = (HashSet<String>, Option<HashSet<String>>, bool);
+    fn collect(node: Node, functions: &HashSet<String>, found: &mut Found) {
+        let (lost, maybe, calls) = found;
         let mut may = |names: Option<Vec<String>>| match (names, maybe.as_mut()) {
             (Some(names), Some(maybe)) => maybe.extend(names),
             (None, _) => *maybe = None,
@@ -1294,18 +1309,20 @@ fn changed_in(node: Node) -> (HashSet<String>, Option<HashSet<String>>) {
                     None => (None, &args[..]),
                 };
                 let head = program.map(|word| command_name(&word.text));
-                match assigned_by(simple, &head.unwrap_or_default(), rest) {
+                let head = head.unwrap_or_default();
+                *calls |= functions.contains(&head);
+                match assigned_by(simple, &head, rest) {
                     Some(names) if READERS.contains(&name.as_str()) => lost.extend(names),
                     names => may(names),
                 }
             }
             _ => {}
         }
-        node.children(&mut |child| collect(child, lost, maybe));
+        node.children(&mut |child| collect(child, functions, found));
     }
-    let (mut lost, mut maybe) = (HashSet::new(), Some(HashSet::new()));
-    collect(node, &mut lost, &mut maybe);
-    (lost, maybe)
+    let mut found = (HashSet::new(), Some(HashSet::new()), false);
+    collect(node, functions, &mut found);
+    found
 }
 
 #[cfg(test)]
