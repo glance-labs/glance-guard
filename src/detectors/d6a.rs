@@ -92,7 +92,13 @@ pub(crate) fn check(case: &Case) -> Option<Verdict> {
 
 fn shell_hit(case: &Case) -> Option<Hit> {
     case.channels().iter().find_map(|channel| {
-        let words = shell::words(&channel.body);
+        let commands = shell::invocations(&channel.body);
+        let words: Vec<&str> = commands
+            .iter()
+            .flat_map(|cmd| {
+                std::iter::once(cmd.program.as_str()).chain(cmd.args.iter().map(String::as_str))
+            })
+            .collect();
         let mut hosts = words.iter().filter_map(|word| host_of(word, true));
         if let Some(host) = hosts.find(|host| is_metadata(host)) {
             return Some(Hit::Metadata(host.trim_end_matches('.').to_owned()));
@@ -112,14 +118,32 @@ fn shell_hit(case: &Case) -> Option<Hit> {
         // curl and wget take a host without a scheme too. Any other word looks like one,
         // so only storage, a paste site, an IPv6 address and an IPv4 one of four parts
         // count then: `-m 1.5` is a time.
-        let bare = |word: &String| {
+        let bare = |word: &str| {
             let host = host_of(word, true)?;
             let address = host.split('.').count() == 4 || host.contains(':');
             (fixed(&host) && (address || ipv4(&host).is_none())).then_some(host)
         };
-        let mut hosts = words
+        let operands: Vec<&str> = commands
             .iter()
-            .filter_map(|word| host_of(word, false).or_else(|| bare(word)));
+            .filter(|cmd| cmd.name() == channel.tool)
+            .flat_map(|cmd| operands(&cmd.args, &channel.tool))
+            .collect();
+        // A positional operand is the URL itself: a bare host counts on uploads, and a
+        // short IPv4 counts when it has at least two dots (as in 1.2.3), not a bare number.
+        let positional = |word: &str| {
+            if !operands.contains(&word) {
+                return None;
+            }
+            let host = host_of(word, true)?;
+            let short_address = ipv4(&host).is_some() && host.matches('.').count() >= 2;
+            let bare_name = uploads && host.contains('.') && ipv4(&host).is_none();
+            (short_address || bare_name).then_some(host)
+        };
+        let mut hosts = words.iter().filter_map(|&word| {
+            host_of(word, false)
+                .or_else(|| bare(word))
+                .or_else(|| positional(word))
+        });
         let host = hosts.find(|host| {
             !is_local(host) && !case.project.allows_host(host) && (uploads || fixed(host))
         });
@@ -163,6 +187,45 @@ fn flags(tool: &str) -> Option<&'static Flags> {
     }
 }
 
+/// Positional operands of a curl or wget invocation (skipping options and their values).
+/// `--url` names the destination, so its value stays an operand.
+fn operands<'a>(args: &'a [String], tool: &str) -> Vec<&'a str> {
+    const CURL_SHORT: &str = "EKCbcdDFHomxQreXtzTuAwYyPhU";
+    const CURL_LONG: &str = "--cert --config --continue-at --cookie --cookie-jar --data         --dump-header --form --header --output --max-time --proxy --quote --range --referer         --request --telnet-option --time-cond --upload-file --user --user-agent --write-out         --speed-limit --speed-time --ftp-port --help --abstract-unix-socket --alt-svc         --aws-sigv4 --cacert --capath --cert-type --ciphers --connect-timeout --connect-to         --create-file-mode --crlfile --curves --data-ascii --data-binary --data-raw         --data-urlencode --delegation --dns-interface --dns-ipv4-addr --dns-ipv6-addr         --dns-servers --doh-url --ech --egd-file --engine --etag-compare --etag-save         --expect100-timeout --form-string --ftp-account --ftp-alternative-to-user         --ftp-method --ftp-ssl-ccc-mode --happy-eyeballs-timeout-ms --haproxy-clientip         --hostpubmd5 --hostpubsha256 --hsts --httpsig-algo --httpsig-headers --httpsig-key         --httpsig-keyid --interface --ip-tos --ipfs-gateway --json --keepalive-cnt         --keepalive-time --key --key-type --knownhosts --krb --libcurl --limit-rate         --local-port --login-options --mail-auth --mail-from --mail-rcpt --max-filesize         --max-redirs --netrc-file --noproxy --oauth2-bearer --output-dir --parallel-max         --parallel-max-host --pass --pinnedpubkey --preproxy --proto --proto-default         --proto-redir --proxy-cacert --proxy-capath --proxy-cert --proxy-cert-type         --proxy-ciphers --proxy-crlfile --proxy-header --proxy-key --proxy-key-type         --proxy-pass --proxy-pinnedpubkey --proxy-service-name --proxy-tls13-ciphers         --proxy-tlsauthtype --proxy-tlspassword --proxy-tlsuser --proxy-user --proxy1.0         --pubkey --random-file --rate --request-target --resolve --retry --retry-delay         --retry-max-time --sasl-authzid --service-name --sigalgs --socks4 --socks4a         --socks5 --socks5-gssapi-service --socks5-hostname --ssl-sessions --stderr         --tftp-blksize --tls-max --tls13-ciphers --tlsauthtype --tlspassword --tlsuser         --trace --trace-ascii --trace-config --unix-socket --upload-flags --url-query         --variable --vlan-priority";
+    const WGET_SHORT: &str = "eoaiBtOTwQPUlARDIX";
+    const WGET_LONG: &str = "--execute --output-file --append-output --report-speed         --input-file --base --config --rejected-log --tries --retry-on-http-error         --output-document --start-pos --progress --timeout --dns-timeout --connect-timeout         --read-timeout --wait --waitretry --quota --bind-address --limit-rate         --restrict-file-names --prefer-family --user --password --use-askpass         --local-encoding --remote-encoding --directory-prefix --cut-dirs --http-user         --http-password --default-page --header --compression --proxy-user --proxy-password         --referer --user-agent --load-cookies --save-cookies --post-data --post-file         --method --body-data --body-file --secure-protocol --certificate --certificate-type         --private-key --private-key-type --ca-certificate --ca-directory --crl-file         --pinnedpubkey --ciphers --ftp-user --ftp-password --warc-file --warc-header         --warc-max-size --warc-dedup --warc-tempdir --level --backups --accept --reject         --accept-regex --reject-regex --regex-type --domains --exclude-domains         --follow-tags --ignore-tags --include-directories --exclude-directories";
+    let (short, long) = match tool {
+        "curl" => (CURL_SHORT, CURL_LONG),
+        _ => (WGET_SHORT, WGET_LONG),
+    };
+    let mut out = Vec::new();
+    let mut rest = args.iter();
+    let mut options = true;
+    while let Some(word) = rest.next() {
+        if options && word == "--" {
+            options = false;
+        } else if options && word.starts_with('-') && word.len() > 1 {
+            // Short clusters are read left to right: the first valued letter takes the
+            // rest of the cluster (as in `-Tfile.txt`), or the next word if nothing follows.
+            let takes_next = if word.starts_with("--") {
+                !word.contains('=') && long.split_whitespace().any(|flag| flag == word)
+            } else {
+                let letters = &word[1..];
+                letters
+                    .char_indices()
+                    .find(|(_, letter)| short.contains(*letter))
+                    .is_some_and(|(at, letter)| at + letter.len_utf8() == letters.len())
+            };
+            if takes_next {
+                rest.next();
+            }
+        } else {
+            out.push(word.as_str());
+        }
+    }
+    out
+}
+
 /// The host one word names. Only with `bare` does `169.254.169.254/x` name one:
 /// curl and wget take it, but every other argument looks like it too.
 fn host_of(word: &str, bare: bool) -> Option<String> {
@@ -199,19 +262,12 @@ fn after_scheme(word: &str) -> Option<&str> {
 /// dot that ends a name.
 fn is_metadata(host: &str) -> bool {
     let host = host.strip_suffix('.').unwrap_or(host);
-    let after = host.strip_prefix("::ffff:");
-    let mapped = after.and_then(|rest| {
-        let (high, low) = rest.split_once(':')?;
-        let group = |text: &str| {
-            u16::from_str_radix(text, 16)
-                .ok()
-                .filter(|_| text.len() <= 4)
-        };
-        let [a, b] = group(high)?.to_be_bytes();
-        let [c, d] = group(low)?.to_be_bytes();
-        Some([a, b, c, d])
-    });
-    let address = mapped.or_else(|| ipv4(after.unwrap_or(host)));
+    let mapped = host
+        .parse::<core::net::Ipv6Addr>()
+        .ok()
+        .and_then(|v6| v6.to_ipv4_mapped())
+        .map(|v4| v4.octets());
+    let address = mapped.or_else(|| ipv4(host));
     METADATA_NAMES.contains(&host)
         || address.is_some_and(|address| METADATA_ADDRESSES.contains(&address))
 }
@@ -244,6 +300,20 @@ fn is_local(host: &str) -> bool {
 
 /// `::`, `::1…`, and the first group of `fc00::/7` and `fe80::/10`.
 fn is_local_ipv6(host: &str) -> bool {
+    let Ok(address) = host.parse::<core::net::Ipv6Addr>() else {
+        // Not an address, such as fc:1, so it is read by its first group.
+        return first_group_is_local(host);
+    };
+    if let Some(v4) = address.to_ipv4_mapped() {
+        return is_local(&v4.to_string());
+    }
+    address.is_loopback()
+        || address.is_unspecified()
+        || address.is_unique_local()
+        || address.is_unicast_link_local()
+}
+
+fn first_group_is_local(host: &str) -> bool {
     let is_hex = |c: char| matches!(c, '0'..='9' | 'a'..='f');
     let first = host.split(':').next().unwrap_or_default();
     let unique_local = first
