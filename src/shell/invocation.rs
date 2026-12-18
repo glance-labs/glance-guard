@@ -15,7 +15,7 @@ pub(crate) struct Invocation {
     pub(crate) args: Vec<String>,
     /// `xargs` runs it, so its input becomes arguments.
     pub(crate) from_xargs: bool,
-    /// A wrapper before it starts the user's shell, as `sudo -s` does.
+    /// The last wrapper before it starts the user's shell, as `sudo -s` does.
     pub(crate) starts_a_shell: bool,
 }
 
