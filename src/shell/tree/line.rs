@@ -4,7 +4,7 @@
 //! The syntax tree says so. The parser can take commands for a heredoc, and some
 //! text does not parse, so then the text is split by its quotes as well (ADR-0026).
 
-use super::lower::{Command, Flow, Item, Node, Piece, Redirect, Simple, Token};
+use super::lower::{Command, Flow, Inside, Item, Node, Piece, Redirect, Simple, Token};
 use super::{MAX_DEPTH, download};
 use crate::shell::invocation::{Invocation, name};
 use crate::shell::nested::{SHELLS, echo, in_words, pipes_to_shell, printf, substitutions};
@@ -155,6 +155,17 @@ struct Reader {
     /// Text that a shell further on in this pipeline can read as its input.
     fed: Vec<String>,
     in_pipeline: bool,
+    /// Text printed by simple function definitions, emitted when invoked.
+    functions: HashMap<String, Vec<String>>,
+    /// Simple literal variable assignments for expanding `$x`/`${x}`.
+    vars: HashMap<String, String>,
+    /// Heredoc bodies written to a file, fed as code if a later command runs that file.
+    written_bodies: HashMap<String, String>,
+    /// Inside a part that may not run, or that runs in a subshell: assignments there
+    /// are not kept.
+    may_not_assign: bool,
+    /// Names assigned in a branch, which may or may not have run.
+    branch_assigns: Option<Vec<String>>,
 }
 
 impl Reader {
@@ -164,7 +175,20 @@ impl Reader {
             chars,
             fed: Vec::new(),
             in_pipeline,
+            functions: HashMap::new(),
+            vars: HashMap::new(),
+            written_bodies: HashMap::new(),
+            may_not_assign: false,
+            branch_assigns: None,
         }
+    }
+
+    /// Runs a part whose assignments do not outlive it, or may not happen.
+    fn uncertain<T>(&mut self, visit: impl FnOnce(&mut Self) -> T) -> T {
+        let outer = std::mem::replace(&mut self.may_not_assign, true);
+        let done = visit(self);
+        self.may_not_assign = outer;
+        done
     }
 
     fn visit(&mut self, node: Node) {
@@ -172,7 +196,11 @@ impl Reader {
             Node::Script(script) => {
                 for statement in &script.0 {
                     let mark = self.fed.len();
-                    self.visit(Node::Command(&statement.command));
+                    // A background statement runs in a subshell.
+                    match statement.background {
+                        true => self.uncertain(|r| r.visit(Node::Command(&statement.command))),
+                        false => self.visit(Node::Command(&statement.command)),
+                    }
                     if !self.in_pipeline {
                         self.fed.truncate(mark);
                     }
@@ -183,12 +211,57 @@ impl Reader {
                 let outer = std::mem::replace(&mut self.in_pipeline, true);
                 match command {
                     Command::Simple(simple) => self.simple(simple),
+                    // Each stage of a pipeline runs in a subshell.
+                    Command::Pipeline(stages) if stages.len() > 1 => {
+                        self.uncertain(|reader| node.children(&mut |stage| reader.visit(stage)));
+                    }
                     _ => node.children(&mut |stage| self.visit(stage)),
                 }
                 self.in_pipeline = outer;
                 if !outer && let Some(at) = place(node) {
                     let commands = first..self.line.commands.len();
                     self.line.pipelines.push((at, commands));
+                }
+            }
+            Node::Command(Command::Repeats {
+                binds: None,
+                inside,
+            }) if matches!(inside.first(), Some(Inside::Token(_))) => {
+                let mut names = Vec::new();
+                for part in inside {
+                    match part {
+                        Inside::Token(token) => names.push(value(token)),
+                        Inside::Script(script) => {
+                            let mark = self.fed.len();
+                            let outer = std::mem::replace(&mut self.in_pipeline, true);
+                            // Defining a function runs nothing.
+                            self.uncertain(|r| r.visit(Node::Script(script)));
+                            self.in_pipeline = outer;
+                            let printed: Vec<String> = self.fed.drain(mark..).collect();
+                            if !printed.is_empty() {
+                                for name in &names {
+                                    self.functions.insert(name.clone(), printed.clone());
+                                }
+                            }
+                        }
+                        Inside::Pieces(_) => node.children(&mut |child| self.visit(child)),
+                    }
+                }
+            }
+            Node::Command(Command::Subshell(_)) => {
+                self.uncertain(|reader| node.children(&mut |child| reader.visit(child)));
+            }
+            Node::Command(Command::Chain(_) | Command::Branches(_)) => {
+                let outer = self.branch_assigns.replace(Vec::new());
+                self.uncertain(|reader| node.children(&mut |child| reader.visit(child)));
+                let assigned = std::mem::replace(&mut self.branch_assigns, outer);
+                // An assignment that may not have run leaves the name unknown, unless
+                // an outer branch tracks it too.
+                for name in assigned.iter().flatten() {
+                    self.vars.remove(name);
+                    if let Some(outer) = &mut self.branch_assigns {
+                        outer.push(name.clone());
+                    }
                 }
             }
             Node::Command(Command::Redirected(command, redirects)) => {
@@ -215,6 +288,12 @@ impl Reader {
 
     fn simple(&mut self, simple: &Simple) {
         let mut words = Vec::new();
+        let records_vars = simple.name.as_ref().is_none_or(|name| {
+            matches!(
+                name.value.as_str(),
+                "export" | "local" | "declare" | "typeset" | "readonly"
+            )
+        });
         let name = simple.name.iter();
         let before = simple.before.iter().map(Item::node);
         let nodes = before.chain(name.map(Node::Token));
@@ -224,26 +303,55 @@ impl Reader {
                     self.redirect(redirect);
                     continue;
                 }
-                Node::Token(token) => words.push(value(token)),
-                Node::Assign(assign) => words.push(match &assign.value {
-                    Some(value) => format!("{}={}", assign.name, value.value),
-                    None => assign.text.clone(),
-                }),
+                Node::Token(token) => words.extend(expand(token, &self.vars)),
+                Node::Assign(assign) => {
+                    if let Some(assigned) = &mut self.branch_assigns {
+                        assigned.push(assign.name.clone());
+                    }
+                    if records_vars && !self.may_not_assign {
+                        match &assign.value {
+                            Some(token) if is_literal_token(token) => {
+                                self.vars.insert(assign.name.clone(), value(token));
+                            }
+                            _ => {
+                                self.vars.remove(&assign.name);
+                            }
+                        }
+                    }
+                    words.push(match &assign.value {
+                        Some(value) => format!("{}={}", assign.name, value.value),
+                        None => assign.text.clone(),
+                    });
+                }
                 _ => {}
             }
             self.visit(node);
         }
+        self.record_written_bodies(simple);
         if words.is_empty() {
             return;
         }
         let strings = in_words(&words);
         let command = Invocation::without_redirects(words);
         let args = &command.args;
+        if command.name() == "unset" && !self.may_not_assign {
+            for name in args.iter().filter(|word| !word.starts_with('-')) {
+                self.vars.remove(name);
+            }
+        }
         if !command.program.is_empty() {
-            let program = &command.program;
+            let raw_program = &command.program;
+            let written = write_targets(basename(raw_program), args);
+            if basename(raw_program) == "tee" && !self.fed.is_empty() {
+                let body = self.fed.join("\n");
+                for target in &written {
+                    self.written_bodies
+                        .insert(norm_script_path(target).to_owned(), body.clone());
+                }
+            }
             let targets = &mut self.line.targets;
-            targets.extend(write_targets(basename(program), args));
-            targets.extend(delete_targets(basename(program), args));
+            targets.extend(written);
+            targets.extend(delete_targets(basename(raw_program), args));
             let program = command.name();
             // `eval "$(cat <<EOF …)"` and `bash <(cat <<EOF …)` run what it prints.
             if matches!(program, "eval" | "source" | ".") || SHELLS.contains(&program) {
@@ -253,11 +361,26 @@ impl Reader {
                 });
                 words.for_each(|word| self.printed(word));
             }
-            if download::reads_code(program, args) {
+            if let Some(body) = self.written_bodies.get(norm_script_path(raw_program)) {
+                self.line.strings.push(body.clone());
+            } else if (matches!(program, "source" | ".") || SHELLS.contains(&program))
+                && let Some(file) = args.iter().find(|word| !word.starts_with('-'))
+                && let Some(body) = self.written_bodies.get(norm_script_path(file))
+            {
+                self.line.strings.push(body.clone());
+            }
+            let git_execs = git_exec_values(program, args);
+            // A shell given code of its own reads its input only if that code runs it.
+            let reads_input = strings.is_empty() || strings.iter().any(|code| runs_stdin(code));
+            if download::reads_code(program, args)
+                || (SHELLS.contains(&program) && reads_input)
+                || !git_execs.is_empty()
+            {
                 self.line.strings.append(&mut self.fed);
-            } else if SHELLS.contains(&program) && strings.is_empty() {
-                // An operand can be empty or name the shell's input, as in `| sh $OPTIONS`.
-                self.line.strings.append(&mut self.fed);
+            }
+            self.line.strings.extend(git_execs);
+            if let Some(printed) = self.functions.get(program) {
+                self.fed.extend(printed.iter().cloned());
             }
             self.fed.extend(prints(program, args, self.chars));
         } else if runs_a_shell(&command.before) {
@@ -266,6 +389,33 @@ impl Reader {
         }
         self.line.strings.extend(strings);
         self.line.commands.push(command);
+    }
+
+    /// Remembers a here-document or here-string that a command writes to a file.
+    fn record_written_bodies(&mut self, simple: &Simple) {
+        let items = simple.before.iter().chain(&simple.after);
+        let redirects = items.filter_map(|item| match item {
+            Item::Redirect(redirect) => Some(redirect),
+            _ => None,
+        });
+        let mut body: Option<String> = None;
+        let mut outputs: Vec<String> = Vec::new();
+        for redirect in redirects {
+            if let Some(target) = redirect.target.as_ref().filter(|_| redirect.writes) {
+                outputs.push(target.value.clone());
+            }
+            match (&redirect.flow, &redirect.target) {
+                (Flow::Body(text), _) => body = Some(text.clone()),
+                (Flow::Text, Some(text)) => body = Some(text.value.clone()),
+                _ => {}
+            }
+        }
+        if let Some(body) = body {
+            for target in outputs {
+                self.written_bodies
+                    .insert(norm_script_path(&target).to_owned(), body.clone());
+            }
+        }
     }
 
     fn redirect(&mut self, redirect: &Redirect) {
@@ -331,5 +481,133 @@ fn place(node: Node) -> Option<Range<usize>> {
     place
 }
 
+/// Whether a shell that is given this code also runs what arrives on its input: the
+/// code runs a shell that reads its input, or eval of what it reads.
+fn runs_stdin(code: &str) -> bool {
+    const INPUT: [&str; 4] = ["-", "/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"];
+    if INPUT[1..]
+        .iter()
+        .chain(&["$(cat)"])
+        .any(|input| code.contains(input))
+    {
+        return true;
+    }
+    read(code, 0).commands.iter().any(|command| {
+        let program = command.name();
+        let args: Vec<&str> = command.args.iter().map(String::as_str).collect();
+        if program == "eval" {
+            return args
+                .iter()
+                .any(|word| word.contains("cat") || word.contains("/dev/"));
+        }
+        if !(SHELLS.contains(&program) || matches!(program, "source" | ".")) {
+            return false;
+        }
+        let mut rest = args.iter().skip_while(|arg| arg.starts_with(['-', '+']));
+        match rest.next() {
+            None => !args.iter().any(|arg| arg.starts_with('-')),
+            Some(script) if args.contains(&"-c") => runs_stdin(script),
+            Some(file) => INPUT.contains(file),
+        }
+    })
+}
+
+fn norm_script_path(path: &str) -> &str {
+    path.strip_prefix("./")
+        .filter(|rest| !rest.is_empty())
+        .unwrap_or(path)
+}
+
+fn git_exec_values(program: &str, args: &[String]) -> Vec<String> {
+    if program != "git" {
+        return Vec::new();
+    }
+    const FLAGS: [&str; 3] = ["--exec", "--upload-pack", "--receive-pack"];
+    let mut values = Vec::new();
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        if FLAGS.contains(&arg.as_str()) {
+            if let Some(val) = iter.next() {
+                values.push(val.clone());
+            }
+        } else if let Some((flag, val)) = arg.split_once('=')
+            && FLAGS.contains(&flag)
+        {
+            values.push(val.to_owned());
+        }
+    }
+    values
+}
+
+fn is_literal_token(token: &Token) -> bool {
+    token.pieces.iter().all(is_literal_piece)
+}
+
+fn is_literal_piece(piece: &Piece) -> bool {
+    match piece {
+        Piece::Literal { .. } | Piece::Quoted(_) => true,
+        Piece::Double(inner) => inner.iter().all(is_literal_piece),
+        _ => false,
+    }
+}
+
+fn simple_param_name(text: &str) -> Option<&str> {
+    let name = text.strip_prefix("${")?.strip_suffix('}')?;
+    (!name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
+        .then_some(name)
+}
+
+/// The words a token becomes: its variables replaced by known literal values, and an
+/// unquoted comma brace expanded, as the shell does before it runs the command.
+fn expand(token: &Token, vars: &HashMap<String, String>) -> Vec<String> {
+    let pieces = &token.pieces;
+    let comma = |piece: &Piece| matches!(piece, Piece::Literal { value, .. } if value == ",");
+    let brace = pieces
+        .iter()
+        .position(|piece| matches!(piece, Piece::Brace { inside, .. } if inside.iter().any(comma)));
+    let unchanged = || vec![value(token)];
+    match brace {
+        Some(at) => {
+            let Piece::Brace { inside, .. } = &pieces[at] else {
+                unreachable!()
+            };
+            let mut words = Vec::new();
+            for alt in inside.split(comma) {
+                let parts = pieces[..at].iter().chain(alt).chain(&pieces[at + 1..]);
+                match expand_pieces(parts, vars) {
+                    Some(word) => words.push(word),
+                    None => return unchanged(),
+                }
+            }
+            words
+        }
+        None if vars.is_empty() => unchanged(),
+        None => expand_pieces(pieces.iter(), vars).map_or_else(unchanged, |word| vec![word]),
+    }
+}
+
+/// The text of these pieces with known variables replaced. None when a piece is not
+/// literal text, a quote, a brace or a known variable.
+fn expand_pieces<'a>(
+    pieces: impl Iterator<Item = &'a Piece>,
+    vars: &HashMap<String, String>,
+) -> Option<String> {
+    let mut out = String::new();
+    for piece in pieces {
+        let known = |name: Option<&str>| name.and_then(|name| vars.get(name));
+        match piece {
+            Piece::Literal { value, .. } | Piece::Brace { text: value, .. } => out.push_str(value),
+            Piece::Quoted(text) if text.starts_with("$'") => out.push_str(&tokenize(text).concat()),
+            Piece::Quoted(text) => out.push_str(text.trim_matches('\'')),
+            Piece::Double(inner) => out.push_str(&expand_pieces(inner.iter(), vars)?),
+            Piece::Variable(text) => out.push_str(known(text.strip_prefix('$')).unwrap_or(text)),
+            Piece::Parameter { text, .. } => {
+                out.push_str(known(simple_param_name(text)).unwrap_or(text));
+            }
+            _ => return None,
+        }
+    }
+    Some(out)
+}
 #[cfg(test)]
 mod tests;

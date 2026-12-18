@@ -117,3 +117,48 @@ fn a_line_printf_would_make_too_long_is_cut_past_the_limit() {
     };
     assert!((101..200).contains(&line.len()), "{}", line.len());
 }
+
+#[test]
+fn shell_receives_fed_input_even_with_inline_code() {
+    assert_eq!(nested("echo rm a | sh -c 'sh'"), ["rm a", "sh"]);
+    assert_eq!(nested("sh -c 'bash' <<E\nrm a\nE"), ["rm a\n", "bash"]);
+}
+
+#[test]
+fn function_printed_text_flows_into_pipeline() {
+    assert_eq!(nested("f() { echo rm a; }; f | sh"), ["rm a"]);
+}
+
+#[test]
+fn git_exec_flags_feed_inline_and_piped_strings() {
+    assert!(nested("echo rm a | git push --exec=sh . :b").contains(&"rm a".to_owned()));
+    assert!(
+        nested("git clone --upload-pack 'rm a' repo")
+            .iter()
+            .any(|s| s == "rm a")
+    );
+    assert!(
+        nested("git push --receive-pack=cmd . :b")
+            .iter()
+            .any(|s| s == "cmd")
+    );
+}
+
+#[test]
+fn literal_variable_assignments_expand_in_simple_words() {
+    let line = read("x=allow-host; glance-guard $x h.invalid", 0);
+    assert_eq!(line.commands[1].name(), "glance-guard");
+    assert_eq!(line.commands[1].args, ["allow-host", "h.invalid"]);
+
+    let line2 = read("c=curl; ${c} https://h.invalid/x", 0);
+    assert_eq!(line2.commands[1].name(), "curl");
+}
+
+#[test]
+fn heredoc_written_to_file_feeds_strings_when_executed() {
+    for run in ["sh s.sh", "./s.sh", "source s.sh", ". ./s.sh"] {
+        let cmd = format!("cat <<EOF > s.sh\nrm a\nEOF\n{run}");
+        assert!(nested(&cmd).iter().any(|s| s.contains("rm a")), "{cmd}");
+    }
+    assert!(nested("cat <<EOF > notes.md\nrm a\nEOF").is_empty());
+}
