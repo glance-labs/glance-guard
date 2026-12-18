@@ -105,6 +105,44 @@ fn long_and_extended_wrapper_options_skip_their_values() {
 }
 
 #[test]
+fn only_an_option_of_sudo_or_doas_itself_starts_a_shell() {
+    let starts = |line: &str| invocation(line).starts_a_shell;
+    for line in [
+        "sudo -s",
+        "sudo -Hiu root",
+        "sudo -u root -s",
+        "sudo --user root --shell",
+        "sudo --login",
+        "env sudo -i",
+        "sudo sudo -s",
+        "doas -u root -s",
+        "sudo -Ns",
+        "sudo -Xs",
+    ] {
+        assert!(starts(line), "{line}");
+    }
+    for line in [
+        "sudo",
+        "sudo -l",
+        "sudo -usis",
+        "sudo -ui",
+        "sudo -hs",
+        "sudo env -i",
+        "env -u sudo -i",
+        "doas -i",
+        "sudo -s env",
+        "sudo -s xargs",
+    ] {
+        assert!(!starts(line), "{line}");
+    }
+}
+
+#[test]
+fn sudos_n_takes_no_value() {
+    assert_eq!(invocation("sudo -Nu root sh").name(), "sh");
+}
+
+#[test]
 fn xargs_runs_the_program_after_any_option_that_takes_a_value() {
     for line in [
         "xargs -R 1 npm i",
