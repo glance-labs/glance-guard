@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       bump:
-        description: 'patch, minor, major or [v]X.Y.Z'
+        description: 'patch, minor, major or [v]X.Y.Z, with an optional -rc.N (minor-rc.1)'
         required: true
         type: string
       dry-run:
@@ -64,7 +64,7 @@ jobs:
           BUMP: ${{ inputs.bump }}
         run: |
           set -euo pipefail
-          VERSION=$(python3 scripts/release_prep.py "$BUMP" | tail -n 1)
+          VERSION=$(python3 scripts/release_prep.py "$BUMP")
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           {
             echo "## v$VERSION"
