@@ -78,7 +78,7 @@ check("a release after its rcs", (status, version), (0, "0.3.0"))
 check(
     "a release after its rcs: CHANGELOG.md",
     files["CHANGELOG.md"],
-    "# Changelog\n\n## Unreleased\n\n## 0.3.0\n\n- Last.\n\n- Second.\n\n- First.\n\n## 0.2.1\n\n- Older.\n",
+    "# Changelog\n\n## Unreleased\n\n## 0.3.0\n\n- Last.\n- Second.\n- First.\n\n## 0.2.1\n\n- Older.\n",
 )
 status, version, _ = run("minor", WITH_RC.replace("- Last.\n\n", ""), current="0.3.0-rc.2")
 check("a release with entries only in its rcs", (status, version), (0, "0.3.0"))

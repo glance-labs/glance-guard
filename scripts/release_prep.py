@@ -109,8 +109,12 @@ def main() -> None:
     entries = [entry for entry in entries if entry]
     # A release candidate or a patch may ship nothing worth an entry.
     if not entries and new.rc is None and new.raises_minor():
-        fail("'## Unreleased' is empty, and a minor or major release needs entries")
-    body = "".join(f"{entry}\n\n" for entry in entries)
+        fail(
+            "'## Unreleased' and the release candidates are empty, "
+            "and a minor or major release needs entries"
+        )
+    # One list, as the CHANGELOG writes it.
+    body = "\n".join(entries) + "\n\n" if entries else ""
     notes = rest.replace("## Unreleased\n\n", f"## Unreleased\n\n## {new}\n\n{body}", 1)
 
     entry = re.compile(rf'(\[\[package\]\]\nname = "{re.escape(CRATE)}"\nversion = )"[^"]+"')
