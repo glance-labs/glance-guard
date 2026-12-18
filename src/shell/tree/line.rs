@@ -183,6 +183,14 @@ impl Reader {
         }
     }
 
+    /// Runs a part in a subshell: its assignments do not outlive it.
+    fn subshell<T>(&mut self, visit: impl FnOnce(&mut Self) -> T) -> T {
+        let saved = self.vars.clone();
+        let done = self.uncertain(visit);
+        self.vars = saved;
+        done
+    }
+
     /// Runs a part whose assignments do not outlive it, or may not happen.
     fn uncertain<T>(&mut self, visit: impl FnOnce(&mut Self) -> T) -> T {
         let outer = std::mem::replace(&mut self.may_not_assign, true);
@@ -198,7 +206,7 @@ impl Reader {
                     let mark = self.fed.len();
                     // A background statement runs in a subshell.
                     match statement.background {
-                        true => self.uncertain(|r| r.visit(Node::Command(&statement.command))),
+                        true => self.subshell(|r| r.visit(Node::Command(&statement.command))),
                         false => self.visit(Node::Command(&statement.command)),
                     }
                     if !self.in_pipeline {
@@ -213,7 +221,7 @@ impl Reader {
                     Command::Simple(simple) => self.simple(simple),
                     // Each stage of a pipeline runs in a subshell.
                     Command::Pipeline(stages) if stages.len() > 1 => {
-                        self.uncertain(|reader| node.children(&mut |stage| reader.visit(stage)));
+                        self.subshell(|reader| node.children(&mut |stage| reader.visit(stage)));
                     }
                     _ => node.children(&mut |stage| self.visit(stage)),
                 }
@@ -235,7 +243,7 @@ impl Reader {
                             let mark = self.fed.len();
                             let outer = std::mem::replace(&mut self.in_pipeline, true);
                             // Defining a function runs nothing.
-                            self.uncertain(|r| r.visit(Node::Script(script)));
+                            self.subshell(|r| r.visit(Node::Script(script)));
                             self.in_pipeline = outer;
                             let printed: Vec<String> = self.fed.drain(mark..).collect();
                             if !printed.is_empty() {
@@ -267,7 +275,7 @@ impl Reader {
                 self.forget_branch(outer);
             }
             Node::Command(Command::Subshell(_)) => {
-                self.uncertain(|reader| node.children(&mut |child| reader.visit(child)));
+                self.subshell(|reader| node.children(&mut |child| reader.visit(child)));
             }
             Node::Command(Command::Chain(_) | Command::Branches(_)) => {
                 let outer = self.branch_assigns.replace(Vec::new());
@@ -300,9 +308,7 @@ impl Reader {
     /// not run here. A branch around it drops them afterwards.
     fn forget<I: IntoIterator<Item = String>>(&mut self, names: I) {
         for name in names {
-            if !self.may_not_assign {
-                self.vars.remove(&name);
-            }
+            self.vars.remove(&name);
             if let Some(branch) = &mut self.branch_assigns {
                 branch.push(name.clone());
             }
@@ -337,7 +343,10 @@ impl Reader {
                     if let Some(assigned) = &mut self.branch_assigns {
                         assigned.push(assign.name.clone());
                     }
-                    if records_vars && !self.may_not_assign {
+                    if records_vars && self.may_not_assign {
+                        // The assignment may change the name, but its new value is not known.
+                        self.vars.remove(&assign.name);
+                    } else if records_vars {
                         match &assign.value {
                             Some(token) if is_literal_token(token) => {
                                 self.vars.insert(assign.name.clone(), value(token));
@@ -537,19 +546,29 @@ fn runs_stdin(code: &str) -> bool {
                 .iter()
                 .any(|word| word.contains("cat") || word.contains("/dev/"));
         }
-        if !(SHELLS.contains(&program) || matches!(program, "source" | ".")) {
+        let shell = SHELLS.contains(&program);
+        if !(shell || matches!(program, "source" | ".")) {
             return false;
         }
         let mut rest = args
             .iter()
             .skip_while(|arg| arg.starts_with(['-', '+']) && !matches!(**arg, "-" | "--"));
+        // `-s` reads the input only while it is still a shell option, before the script.
+        let reads_stdin_option = shell
+            && args
+                .iter()
+                .take_while(|arg| arg.starts_with(['-', '+']) && **arg != "--")
+                .any(|arg| arg.starts_with('-') && !arg.starts_with("--") && arg.contains('s'));
+        if reads_stdin_option {
+            return true;
+        }
         match rest.next() {
             // `sh -s` reads its input, and so does a shell with no operand.
-            None => args.contains(&"-s") || !args.iter().any(|arg| arg.starts_with('-')),
-            Some(script) if args.contains(&"-c") => runs_stdin(script),
+            None => !args.iter().any(|arg| arg.starts_with('-')),
+            Some(script) if shell && args.contains(&"-c") => runs_stdin(script),
             // After `--`, no operand or a stdin operand reads the input.
             Some(&"--") => rest.next().is_none_or(|file| INPUT.contains(file)),
-            Some(file) => INPUT.contains(file) || args.contains(&"-s"),
+            Some(file) => INPUT.contains(file),
         }
     })
 }
