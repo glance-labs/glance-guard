@@ -1,0 +1,2 @@
+# What scripts/release_prep.py needs: pip install --require-hashes -r scripts/requirements.txt
+semver==3.2.2 --hash=sha256:7ae23e812c4c274ddc842d5a4283b24d0da11418c2957ffb0c29220c4c36012c
