@@ -654,7 +654,11 @@ impl Lowering<'_> {
                 Command::Arithmetic(self.slice(at).to_owned(), inside)
             }
             CompoundCommand::Time(node) => {
-                let timed = node.command.iter().map(|stmt| self.statement(stmt));
+                let timed = node.command.iter().map(|stmt| {
+                    let mut command = self.statement(stmt);
+                    drop_time_separator(&mut command);
+                    command
+                });
                 Command::Pipeline(timed.collect())
             }
             CompoundCommand::Conditional(node) => {
@@ -1297,6 +1301,45 @@ fn in_place(part: &WordPart, text: &str) -> bool {
     }
 }
 
+/// The parser drops the `time` keyword and its `-p`, but leaves a `--` after
+/// them as the first word of the timed command. Bash takes that `--` only when
+/// it is written unquoted and nothing stands before it.
+fn drop_time_separator(command: &mut Command) {
+    match command {
+        Command::Simple(simple)
+            if simple.before.is_empty()
+                && simple.name.as_ref().is_some_and(|name| name.text == "--") =>
+        {
+            simple.name = None;
+            let mut after = Vec::new();
+            let mut rest = std::mem::take(&mut simple.after).into_iter();
+            for item in rest.by_ref() {
+                match item {
+                    Item::Redirect(_) => after.push(item),
+                    Item::Assign(_) => simple.before.push(item),
+                    Item::Token(word) if word.value == "!" => {}
+                    Item::Token(word) if crate::shell::words::is_assignment(&word.value) => {
+                        simple.before.push(Item::Token(word));
+                    }
+                    Item::Token(word) => {
+                        simple.name = Some(word);
+                        break;
+                    }
+                }
+            }
+            simple.after = after;
+            simple.after.extend(rest);
+        }
+        // One stage is `!`, which ends the keyword's options.
+        Command::Pipeline(stages) if stages.len() > 1 => {
+            if let Some(first) = stages.first_mut() {
+                drop_time_separator(first);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn plain(text: &str, at: Option<Range<usize>>) -> Token {
     Token {
         text: text.to_owned(),
@@ -1346,3 +1389,6 @@ fn opens_code(bytes: &[u8], at: usize) -> bool {
         _ => false,
     }
 }
+
+#[cfg(test)]
+mod tests;
