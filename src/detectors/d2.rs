@@ -152,7 +152,7 @@ impl<'a> Line<'a> {
         if let Some(deny) = own_commands::check(self.judge, self.script, &self.visited) {
             return Some(deny);
         }
-        let mut held = None;
+        let mut held = self.hooks_path();
         for verdict in self.facts() {
             if verdict.is_deny() {
                 return Some(verdict);
@@ -181,6 +181,18 @@ impl<'a> Line<'a> {
         let deletes = [SeenBy::Scan, SeenBy::Tree].into_iter();
         let deletes = deletes.flat_map(|reader| self.known(&self.script.deletes, reader, false));
         writes.chain(deletes).chain(self.interpreter())
+    }
+
+    /// `git config core.hooksPath <dir>` or `git -c core.hooksPath=<dir>` points git at
+    /// other hooks, so it asks like a write to a git hook (ADR-0013).
+    fn hooks_path(&self) -> Option<Verdict> {
+        let sets = self.script.commands.iter().find_map(hooks_path_set)?;
+        Some(verdict::surface_ask(
+            Surface::GitHook,
+            &format!("core.hooksPath to {sets}"),
+            "git_config",
+            "sets",
+        ))
     }
 
     /// `reader` is `Scan` for every target the scan found, also when the tree found it.
@@ -368,6 +380,81 @@ fn prefer_fact(held: Option<Verdict>, guess: Verdict) -> Verdict {
         Some(held) if goes_to_judge(&held) => held.with(verdict::JUDGE_ROUTE, false),
         Some(held) => held,
     }
+}
+
+/// The directory `command` makes git run its hooks from, when it sets `core.hooksPath`.
+/// Only `-c` before the git subcommand sets config; after it belongs to that subcommand.
+fn hooks_path_set(command: &shell::Invocation) -> Option<&str> {
+    if !command.name().eq_ignore_ascii_case("git") {
+        return None;
+    }
+    const GLOBAL_VALUED: [&str; 6] = [
+        "-C",
+        "--git-dir",
+        "--work-tree",
+        "--exec-path",
+        "--namespace",
+        "--config-env",
+    ];
+    let is_key = |word: &str| word.eq_ignore_ascii_case("core.hookspath");
+    let args = &command.args;
+    let mut at = 0;
+    while let Some(word) = args.get(at) {
+        if word == "--" {
+            return None;
+        }
+        if let Some(glued) = word.strip_prefix("-c") {
+            let value = match glued {
+                "" => {
+                    at += 1;
+                    args.get(at)?.as_str()
+                }
+                rest => rest,
+            };
+            if let Some((key, dir)) = value.split_once('=')
+                && is_key(key)
+            {
+                return Some(dir);
+            }
+            at += 1;
+            continue;
+        }
+        if GLOBAL_VALUED.contains(&word.as_str()) {
+            at += 2;
+            continue;
+        }
+        if word.starts_with('-') {
+            at += 1;
+            continue;
+        }
+        if word != "config" {
+            return None;
+        }
+        let rest = &args[at + 1..];
+        const READS: [&str; 7] = [
+            "--get",
+            "--get-all",
+            "--get-regexp",
+            "--list",
+            "-l",
+            "--unset",
+            "--unset-all",
+        ];
+        if rest.iter().any(|word| READS.contains(&word.as_str())) {
+            return None;
+        }
+        let key = rest.iter().position(|word| {
+            is_key(word) || word.split_once('=').is_some_and(|(key, _)| is_key(key))
+        })?;
+        return match rest[key].split_once('=') {
+            Some((_, dir)) => Some(dir),
+            None => rest
+                .get(key + 1)
+                .map(String::as_str)
+                .filter(|dir| !dir.starts_with('-')),
+        };
+    }
+    None
 }
 
 #[cfg(test)]
