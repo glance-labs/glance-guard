@@ -242,8 +242,8 @@ fn check_offline(case: &Case, install: &Install) -> Vec<Finding> {
         );
         finding(REMOTE_SOURCE, GATE_2, Decision::Ask, fact)
     });
-    // xargs adds names from its input, so neither the names in the command nor a
-    // manifest covers all it installs. Its input can even supply the subcommand.
+    // xargs adds words from its input, so neither the names in the command nor a
+    // manifest covers all it installs, with or without a subcommand.
     let from_xargs = install.from_xargs.then(|| {
         let fact = format!(
             "xargs passes its input to `{}`, so the packages it installs are not in the \
