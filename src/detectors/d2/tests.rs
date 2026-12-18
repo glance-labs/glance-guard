@@ -349,3 +349,20 @@ fn a_value_the_walk_cannot_follow_still_counts_as_possible() {
         );
     }
 }
+
+#[test]
+fn another_agents_rules_in_git_hooks_are_a_git_hook() {
+    let place = Place::new();
+    for path in [".git/hooks/.cursorrules", ".husky/.cursorrules"] {
+        for (verdict, channel) in [
+            (place.write(path, "x"), "file_write"),
+            (place.run(&format!("rm {path}")), "shell_delete"),
+        ] {
+            assert_eq!(shown(verdict.clone()), format!("ask {channel} {path}"));
+            assert!(
+                reason(verdict).contains(Surface::GitHook.describe()),
+                "{path}"
+            );
+        }
+    }
+}

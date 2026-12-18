@@ -239,3 +239,10 @@ fn a_transcript_that_cannot_be_read_is_empty() {
         assert!(found.history.is_empty() && !found.fetched);
     }
 }
+
+#[test]
+fn a_notebook_edit_in_the_history_names_its_notebook() {
+    let edit = ("NotebookEdit", json!({ "notebook_path": "nb.ipynb" }));
+    let found = scan(&[owner("go"), agent(&[edit])]);
+    assert_eq!(summaries(&found), ["NotebookEdit: nb.ipynb"]);
+}
