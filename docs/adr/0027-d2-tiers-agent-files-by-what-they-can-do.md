@@ -9,16 +9,19 @@ that defeats it.
 
 We decided to sort these files into classes by what a file can do, and to give
 each class its own default. The classes cover the user's `.claude/` and the
-project's, and `CLAUDE.md` and `AGENTS.md` in the project:
+project's, and other agents' instruction files in the project: `CLAUDE.md`,
+`AGENTS.md`, `.cursorrules` and anything under `.windsurf/`.
 
 | Class | What it holds | Default |
 |---|---|---|
-| `settings`, `hooks` | Permissions, and code that runs on every tool call | deny |
+| `settings`, `hooks` | Permissions, and code run on every tool call | deny |
 | `definitions` | Agents, commands, skills and output styles | deny |
 | `plugins` | Bundles that can carry code | deny |
-| `instructions` | `CLAUDE.md`, `AGENTS.md` and rules | ask, and the judge may clear it |
-| `memory` | The notes the host keeps for a project | ask, and the judge may clear it |
+| `instructions` | The instruction files above, and rules | ask, judged |
+| `memory` | The notes the host keeps for a project | ask, judged |
 | `other` | Anything else in the agent's folder | ask |
+
+A judged ask is one the judge may clear.
 
 - **Deny where one write changes what the agent may do or run:** settings grant
   permissions, hooks run code, and a definition defines what the agent is or
@@ -35,7 +38,8 @@ project's, and `CLAUDE.md` and `AGENTS.md` in the project:
   does.
 - **Nothing else is classed:** no class setting reaches a skill folder outside
   `.claude/` ([ADR-0017](0017-a-skill-directory-is-a-control-surface.md)),
-  `.cursor/`, the user's own instruction files, or a file in another project
+  `.cursor/`, an instruction file in home outside `.claude/` such as
+  `~/CLAUDE.md`, or a file in another project
   ([ADR-0014](0014-outside-the-cwd-a-verdict-softens-to-an-ask.md)). Their own
   rules decide them.
 
@@ -53,16 +57,16 @@ project's, and `CLAUDE.md` and `AGENTS.md` in the project:
 
 - For a direct write, the owner can change any class's action in the guard's
   config, which the agent cannot write. A path found only as text inside code
-  denies in every class. `settings` and `hooks` never take the judge, and `other`
-  never takes deny.
+  denies in every class. `settings` and `hooks` never take the judge, and
+  `other` never takes deny.
 - A delete in the agent's folder stays blocked whatever the class: it was
   decided only for writes.
 - Without a model key, the judge cannot clear an ask, so `instructions` and
   `memory` always ask.
 - In the project, a skill's prose files, such as `SKILL.md` and its references,
-  deny, while `CLAUDE.md` asks, although both are standing text the agent reads. The skill
-  is kept whole for the reason above. A way for the owner to approve such a
-  change on purpose is an open question
+  deny, while `CLAUDE.md` asks, although both are standing text the agent
+  reads. The skill is kept whole for the reason above. A way for the owner to
+  approve such a change on purpose is an open question
   ([#37](https://github.com/glance-labs/glance-guard/issues/37)).
 
 ## Evidence
