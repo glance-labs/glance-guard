@@ -151,3 +151,10 @@ fn calling_functions_that_double_their_output_stays_bounded() {
     assert!(found.contains(&"rm a".to_owned()));
     assert!(found.concat().len() <= command.len());
 }
+
+#[test]
+fn a_function_keeps_every_body_it_may_have() {
+    let command = "f() { echo rm a; }; if x; then f() { echo hi; }; fi; f | sh";
+    assert_eq!(nested(command), ["rm a", "hi"]);
+    assert_eq!(nested("{ f() { echo rm a; }; } | true; f | sh"), ["rm a"]);
+}

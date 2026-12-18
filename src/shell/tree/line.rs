@@ -43,8 +43,7 @@ pub(in crate::shell) struct Line {
 /// Reads `command`. What `printf` writes is cut off once it is longer than
 /// `chars`, so a line that was cut always overruns the budget that is left.
 pub(in crate::shell) fn read(command: &str, chars: usize) -> Line {
-    let mut reader = Reader::new(chars, false);
-    reader.copies = command.len();
+    let mut reader = Reader::new(chars, false, command.len());
     let parsed = super::with_syntax(command, |syntax| {
         reader.visit(Node::Script(&syntax.script));
     });
@@ -156,9 +155,9 @@ struct Reader {
     /// Text that a shell further on in this pipeline can read as its input.
     fed: Vec<String>,
     in_pipeline: bool,
-    /// What the statements read so far print outside a pipeline.
-    output: Vec<String>,
-    /// What each function defined so far prints.
+    /// What the statements of the function body being read print outside a pipeline.
+    output: Option<Vec<String>>,
+    /// What each function defined so far prints, in any of its definitions.
     functions: HashMap<String, Vec<String>>,
     /// How much text calls to functions may still copy, so that calling one
     /// again and again cannot fill the memory.
@@ -166,15 +165,15 @@ struct Reader {
 }
 
 impl Reader {
-    fn new(chars: usize, in_pipeline: bool) -> Self {
+    fn new(chars: usize, in_pipeline: bool, copies: usize) -> Self {
         Self {
             line: Line::default(),
             chars,
             fed: Vec::new(),
             in_pipeline,
-            output: Vec::new(),
+            output: None,
             functions: HashMap::new(),
-            copies: 0,
+            copies,
         }
     }
 
@@ -186,7 +185,9 @@ impl Reader {
                     self.visit(Node::Command(&statement.command));
                     if !self.in_pipeline {
                         let printed = self.fed.split_off(mark);
-                        self.output.extend(printed);
+                        self.output
+                            .iter_mut()
+                            .for_each(|out| out.extend_from_slice(&printed));
                     }
                 }
             }
@@ -208,12 +209,16 @@ impl Reader {
                 binds: None,
                 inside,
             }) if matches!(inside.first(), Some(Inside::Token(_))) => {
-                let outer = std::mem::take(&mut self.output);
+                let mark = self.fed.len();
+                let outer = self.output.replace(Vec::new());
                 node.children(&mut |child| self.visit(child));
-                let printed = std::mem::replace(&mut self.output, outer);
+                let mut printed = std::mem::replace(&mut self.output, outer).unwrap_or_default();
+                // In a pipeline the body's text stays in `fed`, though defining runs nothing.
+                printed.append(&mut self.fed.split_off(mark));
                 for part in inside {
                     if let Inside::Token(name) = part {
-                        self.functions.insert(value(name), printed.clone());
+                        let known = self.functions.entry(value(name)).or_default();
+                        known.extend_from_slice(&printed);
                     }
                 }
             }
@@ -298,19 +303,17 @@ impl Reader {
     /// Adds what `program` prints if it is a function. Past the budget its text is
     /// handed to a shell once and forgotten, so that it is still checked.
     fn call(&mut self, program: &str) {
-        let Some(printed) = self.functions.get(program) else {
+        let Some(printed) = self.functions.remove(program) else {
             return;
         };
         let size = printed.iter().map(String::len).sum();
         match self.copies.checked_sub(size) {
             Some(left) => {
                 self.copies = left;
-                self.fed.extend(printed.iter().cloned());
+                self.fed.extend_from_slice(&printed);
+                self.functions.insert(program.to_owned(), printed);
             }
-            None => {
-                let printed = self.functions.remove(program).unwrap_or_default();
-                self.line.strings.extend(printed);
-            }
+            None => self.line.strings.extend(printed),
         }
     }
 
@@ -333,7 +336,7 @@ impl Reader {
         while let Some(piece) = pieces.pop() {
             pieces.extend(piece.pieces());
             if let Piece::Commands { script, .. } = piece {
-                let mut inside = Reader::new(self.chars, true);
+                let mut inside = Reader::new(self.chars, true, 0);
                 inside.visit(Node::Script(script));
                 self.line.strings.append(&mut inside.fed);
             }
