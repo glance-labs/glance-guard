@@ -514,15 +514,13 @@ impl Lowering<'_> {
                 let (mut reference, mut named) = (false, false);
                 let operands = decl.operands.iter().map(|operand| match operand {
                     ast::DeclOperand::Flag(word) => {
-                        // Option letters are the builtin's own syntax, not words.
-                        match ast::static_word_text(word, self.parsed) {
-                            Some(text) => {
-                                let letters = text.strip_prefix('-');
-                                decl_of.flagged |= letters.is_some();
-                                reference |= letters.is_some_and(|l| l.contains('n'));
-                            }
-                            None => decl_of.dynamic = true,
-                        }
+                        // Option letters are the builtin's own syntax, not words. The
+                        // parser calls an operand a flag only when it is one literal
+                        // word, so its text is always there.
+                        let text = ast::static_word_text(word, self.parsed);
+                        let letters = text.as_deref().and_then(|t| t.strip_prefix('-'));
+                        decl_of.flagged |= letters.is_some();
+                        reference |= letters.is_some_and(|letters| letters.contains('n'));
                         self.item(word)
                     }
                     ast::DeclOperand::Dynamic(word) => {
@@ -593,7 +591,7 @@ impl Lowering<'_> {
             name: name.map(|(_, name)| name),
             before: items(args),
             after: items(after),
-            ..Simple::default()
+            decl: None,
         })
     }
 

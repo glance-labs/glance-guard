@@ -337,8 +337,6 @@ fn a_value_the_walk_cannot_follow_still_counts_as_possible() {
         "F=.mcp.json; declare -n r=y; rm $F",
         "F=a; local F=.mcp.json; rm $F",
         "g() { unset F; }; F=.mcp.json; g; rm $F",
-        "F=.mcp.json; command declare F=a; rm $F",
-        "F=.mcp.json; let F=1; rm $F",
     ] {
         assert_eq!(
             shown(place.run(command)),

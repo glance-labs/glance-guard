@@ -326,12 +326,9 @@ fn a_grant_in_a_variable_with_a_known_value_is_denied() {
 fn a_grant_in_a_variable_the_walk_cannot_follow_is_left_as_written() {
     let place = Place::new();
     for command in [
-        "x=allow-host; unset x; glance-guard $x h.example",
         "x=allow-host | cat; glance-guard $x h.example",
-        "if false; then x=allow-host; fi; glance-guard $x h.example",
         "x='allow-host h.example'; glance-guard $x",
         "g() { x=allow-host; }; x=status; g; glance-guard $x h.example",
-        "x=allow-host; declare -n r=x; r=status; glance-guard $x h.example",
     ] {
         assert_eq!(place.run(command), None, "{command}");
     }

@@ -134,6 +134,7 @@ fn with_syntax<T>(command: &str, read: impl FnOnce(&lower::Syntax) -> T) -> Opti
 /// is one known string. `$PWD` stays as written.
 fn expansions(script: &Script) -> HashMap<Range<usize>, String> {
     let mut budget = Budget::new(LIMIT);
+    // The directory is its own text here, so a `$PWD` word expands to itself.
     let mut walker = Walker::new("$PWD", &mut budget, 0);
     walker.expansions = Some(HashMap::new());
     walker.script(script, true);
@@ -404,10 +405,13 @@ struct Walker<'a> {
     functions: HashSet<String>,
     /// What their bodies change, since a call can run any of them. None: one of
     /// them can change any name.
-    changed_by_calls: Option<HashSet<String>>,
+    changed_by_calls: Option<Vec<String>>,
     /// What each word with a variable expands to, by its place, when that is one
     /// known string. Kept only for [`line`].
     expansions: Option<HashMap<Range<usize>, String>>,
+    /// Whether the walk is inside a function body, whose words expand where the
+    /// function is called, with values this walk does not have.
+    in_body: bool,
     cwd: &'a str,
     budget: &'a mut Budget,
     depth: usize,
@@ -423,8 +427,9 @@ impl<'a> Walker<'a> {
             moved: None,
             references: false,
             functions: HashSet::new(),
-            changed_by_calls: Some(HashSet::new()),
+            changed_by_calls: Some(Vec::new()),
             expansions: None,
+            in_body: false,
             cwd,
             budget,
             depth,
@@ -455,7 +460,7 @@ impl<'a> Walker<'a> {
                     .lookup(name)
                     .is_some_and(|words| words.iter().all(full))
                 {
-                    self.join(name, None);
+                    self.keep_either(name, None);
                 }
                 self.children(node);
             }
@@ -502,7 +507,9 @@ impl<'a> Walker<'a> {
             Command::Function { names, body } => {
                 let changed = changed_in(Node::Script(body), &self.functions);
                 self.may_run(changed.clone());
+                let outer = std::mem::replace(&mut self.in_body, true);
                 self.children(Node::Command(command));
+                self.in_body = outer;
                 self.functions
                     .extend(names.iter().map(|name| name.value.clone()));
                 self.changed_by_calls = match (self.changed_by_calls.take(), changed) {
@@ -573,7 +580,7 @@ impl<'a> Walker<'a> {
     /// Runs `walk` in a child shell: what it assigns is gone afterwards.
     fn scoped(&mut self, walk: impl FnOnce(&mut Self)) {
         let mark = self.log.len();
-        let tainted = self.tainted;
+        let (tainted, references) = (self.tainted, self.references);
         walk(self);
         while self.log.len() > mark
             && let Some((name, old)) = self.log.pop()
@@ -583,7 +590,7 @@ impl<'a> Walker<'a> {
                 None => self.vars.remove(&name),
             };
         }
-        self.tainted = tainted;
+        (self.tainted, self.references) = (tainted, references);
     }
 
     fn simple(&mut self, command: &Simple, definite: bool) {
@@ -618,7 +625,7 @@ impl<'a> Walker<'a> {
         let (program, args) = unwrapped(name, &args);
         let heads = program.map_or_else(Vec::new, |word| self.command_names(word));
         // A `bash -c` or `eval` string is a line of its own, read without these values.
-        if self.expansions.is_some() && self.depth == 0 {
+        if self.expansions.is_some() && self.depth == 0 && !self.in_body {
             let words: Vec<&Item> = items().collect();
             let words = command.name.iter().chain(tokens(&words));
             words.for_each(|word| self.expand(word));
@@ -657,7 +664,7 @@ impl<'a> Walker<'a> {
                     Item::Assign(assign) if head == "local" => {
                         let old = self.lookup(&assign.name);
                         self.assign(assign, true);
-                        self.join(&assign.name, old);
+                        self.keep_either(&assign.name, old);
                     }
                     Item::Assign(assign) => self.assign(assign, definite),
                     _ => {}
@@ -719,7 +726,7 @@ impl<'a> Walker<'a> {
         };
         let known = values.iter().filter(|value| value.is_known());
         let mut names: Vec<String> = known.map(plain).collect();
-        if names.len() == values.len() && names.len() <= MAX_VALUES {
+        if values.iter().all(Word::is_known) && names.len() <= MAX_VALUES {
             return distinct(names);
         }
         names.truncate(MAX_VALUES);
@@ -908,7 +915,7 @@ impl<'a> Walker<'a> {
 
     /// Follows a body that may run, without walking it: a name it assigns is
     /// unknown afterwards, unless it can assign one the walk cannot name.
-    fn may_run(&mut self, names: Option<HashSet<String>>) {
+    fn may_run(&mut self, names: Option<Vec<String>>) {
         match names {
             Some(names) => self.forget(names),
             None => self.unsure(None),
@@ -917,14 +924,14 @@ impl<'a> Walker<'a> {
 
     /// Where a change is not followed: each name keeps its value beside one that
     /// is not known, so a check that matched it still matches. None is any name.
-    fn unsure(&mut self, names: Option<HashSet<String>>) {
+    fn unsure(&mut self, names: Option<Vec<String>>) {
         let names = names.unwrap_or_else(|| self.vars.keys().cloned().collect());
-        names.iter().for_each(|name| self.join(name, None));
+        names.iter().for_each(|name| self.keep_either(name, None));
     }
 
     /// Keeps the value of `name` possible beside `other`, or beside one that is
     /// not known when `other` is None, so a check that matched it still matches.
-    fn join(&mut self, name: &str, other: Value) {
+    fn keep_either(&mut self, name: &str, other: Value) {
         let other = other.or_else(|| Some(vec![unknown(true)].into()));
         let old = self.lookup(name);
         let either = self.widen(&old, &other);
@@ -1243,7 +1250,10 @@ fn named_after(args: &[&Item], letter: char) -> Option<Vec<String>> {
             continue;
         };
         let (word, name) = match glued {
-            "" => (*words.get(at + 1)?, words.get(at + 1)?.value.as_str()),
+            "" => {
+                let next = *words.get(at + 1)?;
+                (next, next.value.as_str())
+            }
             name => (*word, name),
         };
         let plain = !any_piece(&word.pieces, &expands) && is_identifier(name);
@@ -1263,8 +1273,8 @@ fn expands(piece: &Piece) -> bool {
 /// The names `node` changes when it runs, read without walking it. None when it
 /// can change any: a builtin can take a name that is not plain text, and a call
 /// or a string run as code can change anything.
-fn changed_in(node: Node, functions: &HashSet<String>) -> Option<HashSet<String>> {
-    fn collect(node: Node, functions: &HashSet<String>, found: &mut Option<HashSet<String>>) {
+fn changed_in(node: Node, functions: &HashSet<String>) -> Option<Vec<String>> {
+    fn collect(node: Node, functions: &HashSet<String>, found: &mut Option<Vec<String>>) {
         let names = match node {
             Node::Assign(assign) => Some(vec![assign.name.clone()]),
             Node::Command(Command::For { name, .. }) => Some(vec![name.clone()]),
@@ -1280,7 +1290,7 @@ fn changed_in(node: Node, functions: &HashSet<String>) -> Option<HashSet<String>
         }
         node.children(&mut |child| collect(child, functions, found));
     }
-    let mut found = Some(HashSet::new());
+    let mut found = Some(Vec::new());
     collect(node, functions, &mut found);
     found
 }
