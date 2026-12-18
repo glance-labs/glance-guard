@@ -297,6 +297,7 @@ fn an_option_value_is_no_upload_destination_and_a_boolean_flag_hides_none() {
         ("curl -T f -s a.example -o out.txt", upload("a.example")),
         ("curl -T f -LO b.example", upload("b.example")),
         ("wget --method PUT -q f.example -T 5", upload("f.example")),
+        ("curl -T f --limit-rate 1.5 localhost", None),
     ] {
         assert_eq!(asked(&world, command), want, "{command}");
     }

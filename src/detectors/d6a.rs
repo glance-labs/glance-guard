@@ -188,95 +188,76 @@ fn flags(tool: &str) -> Option<&'static Flags> {
 }
 
 /// Destination operands of a curl or wget invocation: the positional words, plus
-/// the value of `--url` or `--url=`. Only the common options that take a value
-/// are known, and their value is skipped, whether it is the next word or, for a
-/// short option, the rest of its cluster. Every other option, such as a boolean
-/// `-s` or an unknown one, leaves the next word alone.
+/// the value of `--url` or `--url=`. An option is taken to have a value unless it
+/// is a known no-value one, and that value is skipped, whether it is the next
+/// word or, for a short option, the rest of its cluster.
 fn operands<'a>(args: &'a [String], tool: &str) -> Vec<&'a str> {
+    // No-value long options, and the short letters that take no value.
+    let (long, short): (&[&str], &str) = match tool {
+        "curl" => (
+            &[
+                "silent",
+                "show-error",
+                "location",
+                "fail",
+                "insecure",
+                "include",
+                "head",
+                "verbose",
+                "remote-name",
+                "remote-header-name",
+                "compressed",
+                "no-buffer",
+                "globoff",
+                "ipv4",
+                "ipv6",
+            ],
+            "sSLfkiIvOJNg46",
+        ),
+        "wget" => (
+            &[
+                "quiet",
+                "verbose",
+                "no-verbose",
+                "continue",
+                "timestamping",
+                "recursive",
+                "no-check-certificate",
+                "spider",
+                "server-response",
+            ],
+            "qvcrNkpS",
+        ),
+        _ => return Vec::new(),
+    };
     let mut out = Vec::new();
     let mut rest = args.iter().map(String::as_str);
     let mut options = true;
     while let Some(word) = rest.next() {
         let flag = options && word.starts_with('-') && word.len() > 1;
+        let cluster = &word[1.min(word.len())..];
+        let takes_next = if let Some(name) = word.strip_prefix("--") {
+            !name.contains('=') && !long.contains(&name)
+        } else if tool == "wget" && word == "-nv" {
+            false
+        } else {
+            // Short options are read left to right. The first that can take a value
+            // takes the rest of the cluster, or the next word when nothing follows it.
+            cluster.find(|c| !short.contains(c)) == Some(cluster.len().saturating_sub(1))
+        };
         if options && word == "--" {
             options = false;
         } else if let Some(url) = word.strip_prefix("--url=").filter(|_| options) {
             out.push(url);
         } else if flag && word == "--url" {
             out.extend(rest.next());
-        } else if flag && takes_value(word, tool) {
+        } else if flag && takes_next {
             rest.next();
         } else if !flag {
             out.push(word);
         }
     }
     out
-}
-
-/// Whether an option takes the next word as its value.
-fn takes_value(word: &str, tool: &str) -> bool {
-    let curl = tool == "curl";
-    if let Some(long) = word.strip_prefix("--") {
-        // `--name=value` carries its value.
-        return !long.contains('=')
-            && if curl {
-                matches!(
-                    long,
-                    "user-agent"
-                        | "header"
-                        | "output"
-                        | "max-time"
-                        | "connect-timeout"
-                        | "cookie"
-                        | "cookie-jar"
-                        | "user"
-                        | "proxy"
-                        | "referer"
-                        | "write-out"
-                        | "config"
-                        | "cert"
-                        | "cacert"
-                        | "range"
-                        | "request"
-                        | "data"
-                        | "data-raw"
-                        | "data-binary"
-                        | "data-urlencode"
-                        | "data-ascii"
-                        | "form"
-                        | "form-string"
-                        | "upload-file"
-                )
-            } else {
-                matches!(
-                    long,
-                    "output-document"
-                        | "output-file"
-                        | "append-output"
-                        | "user-agent"
-                        | "timeout"
-                        | "tries"
-                        | "directory-prefix"
-                        | "wait"
-                        | "method"
-                        | "header"
-                        | "post-file"
-                        | "body-file"
-                        | "post-data"
-                        | "body-data"
-                )
-            };
-    }
-    // Short letters are read left to right. The first that takes a value takes the
-    // rest of the cluster, or the next word when nothing follows it.
-    let valued = |c: char| {
-        if curl {
-            "AHomobcuUxwKeErXDdFT".contains(c)
-        } else {
-            "OoOaAUtTtw".contains(c)
-        }
-    };
-    word[1..].chars().position(valued) == Some(word[1..].chars().count() - 1)
 }
 
 /// The host one word names. Only with `bare` does `169.254.169.254/x` name one:
