@@ -18,8 +18,9 @@ pub(crate) use risk::{Risk, name_risk};
 use crate::config::DirClass;
 use crate::machine::{self, Machine};
 use names::{
-    CLAUDE_DIR, CURSOR_DIR, DEFINITION_DIRS, GIT_DIR, HOOKS_DIR, HUSKY_DIR, NameKind, SCRIPTS,
-    WORKTREES_DIR, below, has_extension, is_dot_folder, is_skill_dir, is_under, same, segments,
+    CLAUDE_DIR, CURSOR_DIR, DEFINITION_DIRS, GIT_DIR, HOME_CONFIG_FILES, HOOKS_DIR, HUSKY_DIR,
+    NameKind, SCRIPTS, WINDSURF_DIR, WORKTREES_DIR, below, has_extension, is_dot_folder,
+    is_skill_dir, is_under, same, segments,
 };
 use std::path::Path;
 
@@ -140,7 +141,9 @@ impl<'a> Surfaces<'a> {
     /// only softens the answer: outside it, the project may be the owner's own work.
     pub(crate) fn at(&self, path: &str) -> Option<Surface> {
         let names = segments(path);
-        if (self.executable.iter()).any(|file| below(&names, file).is_some_and(<[_]>::is_empty)) {
+        if (self.executable.iter()).any(|file| below(&names, file).is_some_and(<[_]>::is_empty))
+            || names::end_in_guard_program(&names)
+        {
             return Some(Surface::GuardInstall);
         }
         if is_under(&names, &self.machine.glance_home) {
@@ -163,7 +166,17 @@ impl<'a> Surfaces<'a> {
         let from_cwd = below(&names, &self.real_cwd);
         let in_project = from_cwd
             .is_some_and(|names| names.first().is_none_or(|first| !first.starts_with("..")));
-        let surface = self.in_its_project(path, &names, checkout, in_project)?;
+        // Other agents' rules are read last, so any class a path has already wins.
+        let instructions = || {
+            let base = names.last().copied().unwrap_or_default();
+            let by_name =
+                names::surface_file(base).is_some_and(|(_, kind)| kind == NameKind::Rules);
+            let in_checkout = below_worktree(checkout.unwrap_or(&names));
+            (by_name || names::is_one_of(WINDSURF_DIR, in_checkout))
+                .then_some(Surface::AgentDir(DirClass::Instructions))
+        };
+        let surface =
+            (self.in_its_project(path, &names, checkout, in_project)).or_else(instructions)?;
         if matches!(from_home, [dir, skills, ..] if is_dot_folder(dir) && is_skill_dir(skills)) {
             return Some(Surface::HomeConfig);
         }
@@ -361,7 +374,9 @@ fn is_home_config_file(from_home: &[&str]) -> bool {
         [dir, name] if is_dot_folder(dir) => name,
         _ => return false,
     };
-    names::kind_in_any_case(name).is_some_and(|kind| kind != NameKind::Settings)
+    // Names of a resolved path, not shell text: compared name by name.
+    (HOME_CONFIG_FILES.iter()).any(|file| below(from_home, file).is_some_and(<[_]>::is_empty))
+        || names::kind_in_any_case(name).is_some_and(|kind| kind != NameKind::Settings)
 }
 
 fn has_git(dir: &Path) -> bool {

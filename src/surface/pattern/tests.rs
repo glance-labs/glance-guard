@@ -135,3 +135,9 @@ fn only_a_glob_fits_another_name() {
         assert!(!glob_fits(text, "glance-guard"), "{text}");
     }
 }
+
+#[test]
+fn a_glob_can_name_the_windsurf_folder() {
+    let rules = [glob(".winds*"), lit("/rules/a.md")];
+    assert_eq!(surface(&rules), Some(".windsurf"));
+}

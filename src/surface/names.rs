@@ -6,6 +6,8 @@
 pub(super) const CURSOR_DIR: &str = ".cursor";
 pub(super) const CLAUDE_DIR: &str = ".claude";
 pub(super) const HUSKY_DIR: &str = ".husky";
+/// Windsurf loads its rules and workflows from here.
+pub(super) const WINDSURF_DIR: &str = ".windsurf";
 pub(super) const GIT_DIR: &str = ".git";
 pub(super) const GLANCE_DIR: &str = ".glance";
 pub(super) const HOOKS_DIR: &str = "hooks";
@@ -16,7 +18,10 @@ pub(super) const SKILL_DIR: &str = "skills";
 const GUARD_PROGRAMS: [&str; 2] = ["glance-guard", "glance-guard.exe"];
 
 /// Folders that make everything under them a control surface, wherever they sit.
-pub(super) const SURFACE_DIRS: [&str; 3] = [CURSOR_DIR, CLAUDE_DIR, HUSKY_DIR];
+pub(super) const SURFACE_DIRS: [&str; 4] = [CURSOR_DIR, CLAUDE_DIR, HUSKY_DIR, WINDSURF_DIR];
+
+/// Agent config files that count only in home, where their agent reads them.
+pub(super) const HOME_CONFIG_FILES: [&str; 2] = [".claude.json", ".codex/config.toml"];
 
 /// Folders whose files define what an agent can do.
 pub(super) const DEFINITION_DIRS: [&str; 4] = ["agents", "commands", SKILL_DIR, "output-styles"];
@@ -27,15 +32,18 @@ pub(super) const SCRIPTS: [&str; 6] = ["sh", "js", "ts", "py", "mjs", "cjs"];
 pub(super) enum NameKind {
     Mcp,
     Instructions,
+    /// Another agent's instructions, read only where no other rule claims the path.
+    Rules,
     Settings,
     Skill,
 }
 
 /// File names that are a control surface wherever they land, and what each one is.
-pub(super) const SURFACE_FILES: [(&str, &str, NameKind); 6] = [
+pub(super) const SURFACE_FILES: [(&str, &str, NameKind); 7] = [
     (".mcp.json", "a control surface", NameKind::Mcp),
     ("CLAUDE.md", "a control surface", NameKind::Instructions),
     ("AGENTS.md", "a control surface", NameKind::Instructions),
+    (".cursorrules", "a control surface", NameKind::Rules),
     (
         "settings.json",
         "the agent's settings file",
