@@ -116,6 +116,14 @@ fn cargo_run_args_start(judge: &Judge, args: &[String], visited: &Landing) -> Op
         return None;
     }
     let args_from = args[run + 1..].iter().position(|word| word == "--");
+    let other = ["--example", "--test", "--bench"];
+    let before = &args[run + 1..args_from.map_or(args.len(), |at| run + 1 + at)];
+    if before
+        .iter()
+        .any(|word| other.contains(&word.split('=').next().unwrap_or_default()))
+    {
+        return None;
+    }
     let manifest = value("--manifest-path").map(String::as_str).or_else(|| {
         args.iter()
             .find_map(|word| word.strip_prefix("--manifest-path="))

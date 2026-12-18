@@ -248,21 +248,31 @@ impl Reader {
                     }
                 }
             }
+            // A loop body may run any number of times, and a `for` binds its variable.
+            Node::Command(Command::For { .. } | Command::Repeats { .. })
+                if !matches!(node, Node::Command(Command::Repeats { binds: None, inside })
+                    if matches!(inside.first(), Some(Inside::Token(_)))) =>
+            {
+                if let Node::Command(Command::For { name, .. }) = node {
+                    self.forget(Some(name.clone()));
+                }
+                if let Node::Command(Command::Repeats {
+                    binds: Some(name), ..
+                }) = node
+                {
+                    self.forget(Some(name.clone()));
+                }
+                let outer = self.branch_assigns.replace(Vec::new());
+                self.uncertain(|reader| node.children(&mut |child| reader.visit(child)));
+                self.forget_branch(outer);
+            }
             Node::Command(Command::Subshell(_)) => {
                 self.uncertain(|reader| node.children(&mut |child| reader.visit(child)));
             }
             Node::Command(Command::Chain(_) | Command::Branches(_)) => {
                 let outer = self.branch_assigns.replace(Vec::new());
                 self.uncertain(|reader| node.children(&mut |child| reader.visit(child)));
-                let assigned = std::mem::replace(&mut self.branch_assigns, outer);
-                // An assignment that may not have run leaves the name unknown, unless
-                // an outer branch tracks it too.
-                for name in assigned.iter().flatten() {
-                    self.vars.remove(name);
-                    if let Some(outer) = &mut self.branch_assigns {
-                        outer.push(name.clone());
-                    }
-                }
+                self.forget_branch(outer);
             }
             Node::Command(Command::Redirected(command, redirects)) => {
                 redirects
@@ -284,6 +294,25 @@ impl Reader {
             }
             _ => node.children(&mut |child| self.visit(child)),
         }
+    }
+
+    /// Names a command or loop may have set become unknown, unless the command may
+    /// not run here. A branch around it drops them afterwards.
+    fn forget<I: IntoIterator<Item = String>>(&mut self, names: I) {
+        for name in names {
+            if !self.may_not_assign {
+                self.vars.remove(&name);
+            }
+            if let Some(branch) = &mut self.branch_assigns {
+                branch.push(name.clone());
+            }
+        }
+    }
+
+    /// Ends a branch or loop: names assigned in it become unknown afterwards.
+    fn forget_branch(&mut self, outer: Option<Vec<String>>) {
+        let assigned = std::mem::replace(&mut self.branch_assigns, outer).unwrap_or_default();
+        self.forget(assigned);
     }
 
     fn simple(&mut self, simple: &Simple) {
@@ -334,10 +363,21 @@ impl Reader {
         let strings = in_words(&words);
         let command = Invocation::without_redirects(words);
         let args = &command.args;
-        if command.name() == "unset" && !self.may_not_assign {
-            for name in args.iter().filter(|word| !word.starts_with('-')) {
-                self.vars.remove(name);
+        // These commands set variables from their input or from code they run.
+        let mut operands = args.iter().filter(|word| !word.starts_with('-'));
+        match command.name() {
+            "unset" | "read" | "mapfile" | "readarray" => self.forget(operands.cloned()),
+            "printf" if args.iter().any(|word| word == "-v") => {
+                let target = args.iter().skip_while(|word| *word != "-v").nth(1);
+                self.forget(target.cloned());
             }
+            "getopts" => self.forget(operands.nth(1).cloned()),
+            name @ ("eval" | "source" | ".")
+                if operands.clone().next().is_some() || name == "eval" =>
+            {
+                self.forget(self.vars.keys().cloned().collect::<Vec<_>>());
+            }
+            _ => {}
         }
         if !command.program.is_empty() {
             let raw_program = &command.program;
@@ -485,16 +525,13 @@ fn place(node: Node) -> Option<Range<usize>> {
 /// code runs a shell that reads its input, or eval of what it reads.
 fn runs_stdin(code: &str) -> bool {
     const INPUT: [&str; 4] = ["-", "/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"];
-    if INPUT[1..]
-        .iter()
-        .chain(&["$(cat)"])
-        .any(|input| code.contains(input))
-    {
-        return true;
-    }
     read(code, 0).commands.iter().any(|command| {
         let program = command.name();
         let args: Vec<&str> = command.args.iter().map(String::as_str).collect();
+        // `$(cat)` as the command runs what arrives on the input.
+        if command.program == "$(cat)" {
+            return true;
+        }
         if program == "eval" {
             return args
                 .iter()
@@ -503,11 +540,16 @@ fn runs_stdin(code: &str) -> bool {
         if !(SHELLS.contains(&program) || matches!(program, "source" | ".")) {
             return false;
         }
-        let mut rest = args.iter().skip_while(|arg| arg.starts_with(['-', '+']));
+        let mut rest = args
+            .iter()
+            .skip_while(|arg| arg.starts_with(['-', '+']) && !matches!(**arg, "-" | "--"));
         match rest.next() {
-            None => !args.iter().any(|arg| arg.starts_with('-')),
+            // `sh -s` reads its input, and so does a shell with no operand.
+            None => args.contains(&"-s") || !args.iter().any(|arg| arg.starts_with('-')),
             Some(script) if args.contains(&"-c") => runs_stdin(script),
-            Some(file) => INPUT.contains(file),
+            // After `--`, no operand or a stdin operand reads the input.
+            Some(&"--") => rest.next().is_none_or(|file| INPUT.contains(file)),
+            Some(file) => INPUT.contains(file) || args.contains(&"-s"),
         }
     })
 }
