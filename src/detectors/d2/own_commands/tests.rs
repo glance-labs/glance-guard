@@ -316,6 +316,8 @@ fn a_grant_in_a_variable_with_a_known_literal_value_is_denied() {
         "export x=allow-host; glance-guard $x h.example",
         "x=allow-host; (unset x); glance-guard $x h.example",
         "x=allow-host; if true; then echo; fi; glance-guard $x h.example",
+        "x=allow-host && glance-guard $x h.example",
+        "c=glance-guard; $c allow-host h.example",
     ] {
         let verdict = shown(place.run(command));
         assert_eq!(verdict, "deny self_approval allow-host", "{command}");
@@ -337,6 +339,8 @@ fn a_variable_is_expanded_only_while_its_value_is_known() {
         "while false; do x=allow-host; done; glance-guard $x h.example",
         "x=allow-host; read x <<< status && glance-guard $x h.example",
         "x=allow-host; x=status && glance-guard $x h.example",
+        "x=allow-host; IFS=-; glance-guard $x h.example",
+        "x='allow-host h.example'; glance-guard $x",
     ] {
         assert_eq!(place.run(command), None, "{command}");
     }

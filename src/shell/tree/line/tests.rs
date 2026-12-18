@@ -117,3 +117,32 @@ fn a_line_printf_would_make_too_long_is_cut_past_the_limit() {
     };
     assert!((101..200).contains(&line.len()), "{}", line.len());
 }
+
+/// The words of the last command in `command`.
+fn last_words(command: &str) -> Vec<String> {
+    let line = read(command, 0);
+    line.commands.last().expect("a command").args.clone()
+}
+
+#[test]
+fn a_variable_is_expanded_only_to_the_one_value_bash_gives_it() {
+    for (command, words) in [
+        ("x=a; echo $x", ["a"]),
+        (r#"x='a b'; echo "${x}""#, ["a b"]),
+        ("x=a; (x=b); echo $x", ["a"]),
+        ("x=a && echo $x", ["a"]),
+        ("x=a; echo ${x:-b}", ["${x:-b}"]),
+        ("x='a b'; echo $x", ["$x"]),
+        ("x=a; IFS=-; echo $x", ["$x"]),
+        ("x=a; g() { echo $x; }", ["$x"]),
+        ("x=a; g() { :; }; g; echo $x", ["$x"]),
+        ("x=a; let x=1; echo $x", ["$x"]),
+        ("x=a; declare -n r=x; r=b; echo $x", ["$x"]),
+        ("x=b; local x=a; echo $x", ["$x"]),
+        ("x=; : ${x:=a}; echo $x", ["$x"]),
+        ("x=a; wait -p x; echo $x", ["$x"]),
+        ("echo $PWD", ["$PWD"]),
+    ] {
+        assert_eq!(last_words(command), words, "{command}");
+    }
+}

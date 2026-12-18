@@ -4,7 +4,7 @@
 //! The syntax tree says so. The parser can take commands for a heredoc, and some
 //! text does not parse, so then the text is split by its quotes as well (ADR-0026).
 
-use super::lower::{Command, Flow, Inside, Item, Node, Piece, Redirect, Simple, Token};
+use super::lower::{Command, Flow, Item, Node, Piece, Redirect, Simple, Token};
 use super::{MAX_DEPTH, download};
 use crate::shell::invocation::{Invocation, name};
 use crate::shell::nested::{SHELLS, echo, in_words, pipes_to_shell, printf, substitutions};
@@ -45,6 +45,7 @@ pub(in crate::shell) struct Line {
 pub(in crate::shell) fn read(command: &str, chars: usize) -> Line {
     let mut reader = Reader::new(chars, false);
     let parsed = super::with_syntax(command, |syntax| {
+        reader.expansions = super::expansions(&syntax.script);
         reader.visit(Node::Script(&syntax.script));
     });
     let mut line = reader.line;
@@ -155,16 +156,8 @@ struct Reader {
     /// Text that a shell further on in this pipeline can read as its input.
     fed: Vec<String>,
     in_pipeline: bool,
-    /// Literal values of variables assigned so far, for expanding `$x` and `${x}`.
-    vars: HashMap<String, String>,
-    /// Inside a part that may not run, or that runs in a subshell.
-    may_not_assign: bool,
-    /// Names assigned in a branch, which may or may not have run.
-    branch_assigns: Option<Vec<String>>,
-    /// Names of functions defined on this line.
-    functions: Vec<String>,
-    /// Names declared as name references, which assign another variable.
-    namerefs: Vec<String>,
+    /// What a word with a variable expands to, by its place.
+    expansions: HashMap<Range<usize>, String>,
 }
 
 impl Reader {
@@ -174,28 +167,8 @@ impl Reader {
             chars,
             fed: Vec::new(),
             in_pipeline,
-            vars: HashMap::new(),
-            may_not_assign: false,
-            branch_assigns: None,
-            functions: Vec::new(),
-            namerefs: Vec::new(),
+            expansions: HashMap::new(),
         }
-    }
-
-    /// Runs a part in a subshell: its assignments do not outlive it.
-    fn subshell<T>(&mut self, visit: impl FnOnce(&mut Self) -> T) -> T {
-        let saved = self.vars.clone();
-        let done = self.uncertain(visit);
-        self.vars = saved;
-        done
-    }
-
-    /// Runs a part whose assignments may not happen.
-    fn uncertain<T>(&mut self, visit: impl FnOnce(&mut Self) -> T) -> T {
-        let outer = std::mem::replace(&mut self.may_not_assign, true);
-        let done = visit(self);
-        self.may_not_assign = outer;
-        done
     }
 
     fn visit(&mut self, node: Node) {
@@ -203,11 +176,7 @@ impl Reader {
             Node::Script(script) => {
                 for statement in &script.0 {
                     let mark = self.fed.len();
-                    // A background statement runs in a subshell.
-                    match statement.background {
-                        true => self.subshell(|r| r.visit(Node::Command(&statement.command))),
-                        false => self.visit(Node::Command(&statement.command)),
-                    }
+                    self.visit(Node::Command(&statement.command));
                     if !self.in_pipeline {
                         self.fed.truncate(mark);
                     }
@@ -218,10 +187,6 @@ impl Reader {
                 let outer = std::mem::replace(&mut self.in_pipeline, true);
                 match command {
                     Command::Simple(simple) => self.simple(simple),
-                    // Each stage of a pipeline runs in a subshell.
-                    Command::Pipeline(stages) if stages.len() > 1 => {
-                        self.subshell(|reader| node.children(&mut |stage| reader.visit(stage)));
-                    }
                     _ => node.children(&mut |stage| self.visit(stage)),
                 }
                 self.in_pipeline = outer;
@@ -229,47 +194,6 @@ impl Reader {
                     let commands = first..self.line.commands.len();
                     self.line.pipelines.push((at, commands));
                 }
-            }
-            // A function body runs only when the function is called.
-            Node::Command(Command::Repeats {
-                binds: None,
-                inside,
-            }) if matches!(inside.first(), Some(Inside::Token(_))) => {
-                let names = inside.iter().filter_map(|part| match part {
-                    Inside::Token(token) => Some(value(token)),
-                    _ => None,
-                });
-                self.functions.extend(names);
-                let saved = self.vars.clone();
-                node.children(&mut |child| self.visit(child));
-                self.vars = saved;
-            }
-            // A loop body may run any number of times, and a `for` or `select` binds
-            // its variable.
-            Node::Command(Command::For { .. } | Command::Repeats { .. }) => {
-                if let Node::Command(Command::For { name, .. }) = node {
-                    self.forget(Some(name.clone()));
-                }
-                if let Node::Command(Command::Repeats {
-                    binds: Some(name), ..
-                }) = node
-                {
-                    self.forget(Some(name.clone()));
-                }
-                let outer = self.branch_assigns.replace(Vec::new());
-                self.uncertain(|reader| node.children(&mut |child| reader.visit(child)));
-                self.forget_branch(outer);
-            }
-            Node::Command(Command::Arithmetic(..)) => {
-                self.forget(self.vars.keys().cloned().collect::<Vec<_>>());
-            }
-            Node::Command(Command::Subshell(_)) => {
-                self.subshell(|reader| node.children(&mut |child| reader.visit(child)));
-            }
-            Node::Command(Command::Chain(_) | Command::Branches(_)) => {
-                let outer = self.branch_assigns.replace(Vec::new());
-                self.uncertain(|reader| node.children(&mut |child| reader.visit(child)));
-                self.forget_branch(outer);
             }
             Node::Command(Command::Redirected(command, redirects)) => {
                 redirects
@@ -293,31 +217,8 @@ impl Reader {
         }
     }
 
-    /// Names a command or loop may have set become unknown. A branch around it drops
-    /// them afterwards too.
-    fn forget<I: IntoIterator<Item = String>>(&mut self, names: I) {
-        for name in names {
-            self.vars.remove(&name);
-            if let Some(branch) = &mut self.branch_assigns {
-                branch.push(name.clone());
-            }
-        }
-    }
-
-    /// Ends a branch or loop: names assigned in it become unknown afterwards.
-    fn forget_branch(&mut self, outer: Option<Vec<String>>) {
-        let assigned = std::mem::replace(&mut self.branch_assigns, outer).unwrap_or_default();
-        self.forget(assigned);
-    }
-
     fn simple(&mut self, simple: &Simple) {
         let mut words = Vec::new();
-        let records_vars = simple.name.as_ref().is_none_or(|name| {
-            matches!(
-                name.value.as_str(),
-                "export" | "declare" | "typeset" | "readonly"
-            )
-        });
         let name = simple.name.iter();
         let before = simple.before.iter().map(Item::node);
         let nodes = before.chain(name.map(Node::Token));
@@ -327,32 +228,14 @@ impl Reader {
                     self.redirect(redirect);
                     continue;
                 }
-                Node::Token(token) => words.push(expand(token, &self.vars)),
-                Node::Assign(assign) => {
-                    if self.namerefs.contains(&assign.name) {
-                        self.forget(self.vars.keys().cloned().collect::<Vec<_>>());
-                    }
-                    if let Some(assigned) = &mut self.branch_assigns {
-                        assigned.push(assign.name.clone());
-                    }
-                    if records_vars && self.may_not_assign {
-                        // The assignment may change the name, but its new value is not known.
-                        self.vars.remove(&assign.name);
-                    } else if records_vars {
-                        match &assign.value {
-                            Some(token) if is_literal_token(token) => {
-                                self.vars.insert(assign.name.clone(), value(token));
-                            }
-                            _ => {
-                                self.vars.remove(&assign.name);
-                            }
-                        }
-                    }
-                    words.push(match &assign.value {
-                        Some(value) => format!("{}={}", assign.name, value.value),
-                        None => assign.text.clone(),
-                    })
+                Node::Token(token) => {
+                    let expanded = token.at.as_ref().and_then(|at| self.expansions.get(at));
+                    words.push(expanded.cloned().unwrap_or_else(|| value(token)));
                 }
+                Node::Assign(assign) => words.push(match &assign.value {
+                    Some(value) => format!("{}={}", assign.name, value.value),
+                    None => assign.text.clone(),
+                }),
                 _ => {}
             }
             self.visit(node);
@@ -363,35 +246,6 @@ impl Reader {
         let strings = in_words(&words);
         let command = Invocation::without_redirects(words);
         let args = &command.args;
-        // These commands set variables from their input or from code they run.
-        let mut operands = args.iter().filter(|word| !word.starts_with('-'));
-        match command.name() {
-            "unset" | "read" | "mapfile" | "readarray" => self.forget(operands.cloned()),
-            "printf" if args.iter().any(|word| word == "-v") => {
-                let target = args.iter().skip_while(|word| *word != "-v").nth(1);
-                self.forget(target.cloned());
-            }
-            "getopts" => self.forget(operands.nth(1).cloned()),
-            // `let` can change any variable.
-            "let" => self.forget(self.vars.keys().cloned().collect::<Vec<_>>()),
-            "declare" | "typeset"
-                if args
-                    .iter()
-                    .any(|word| word.starts_with('-') && word.contains('n')) =>
-            {
-                let names = operands.map(|word| word.split('=').next().unwrap_or(word));
-                self.namerefs.extend(names.map(str::to_owned));
-            }
-            name if self.functions.contains(&name.to_owned()) => {
-                self.forget(self.vars.keys().cloned().collect::<Vec<_>>());
-            }
-            name @ ("eval" | "source" | ".")
-                if operands.clone().next().is_some() || name == "eval" =>
-            {
-                self.forget(self.vars.keys().cloned().collect::<Vec<_>>());
-            }
-            _ => {}
-        }
         if !command.program.is_empty() {
             let program = &command.program;
             let targets = &mut self.line.targets;
@@ -482,56 +336,6 @@ fn place(node: Node) -> Option<Range<usize>> {
         };
     });
     place
-}
-
-fn is_literal_token(token: &Token) -> bool {
-    token.pieces.iter().all(is_literal_piece)
-}
-
-fn is_literal_piece(piece: &Piece) -> bool {
-    match piece {
-        Piece::Literal { .. } | Piece::Quoted(_) => true,
-        Piece::Double(inner) => inner.iter().all(is_literal_piece),
-        _ => false,
-    }
-}
-
-fn simple_param_name(text: &str) -> Option<&str> {
-    let name = text.strip_prefix("${")?.strip_suffix('}')?;
-    (!name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
-        .then_some(name)
-}
-
-/// The word with its `$x` and `${x}` replaced by known literal values.
-fn expand(token: &Token, vars: &HashMap<String, String>) -> String {
-    if vars.is_empty() {
-        return value(token);
-    }
-    expand_pieces(token.pieces.iter(), vars).unwrap_or_else(|| value(token))
-}
-
-/// The text of these pieces with known variables replaced. None when a piece is not
-/// literal text, a quote, a brace or a known variable.
-fn expand_pieces<'a>(
-    pieces: impl Iterator<Item = &'a Piece>,
-    vars: &HashMap<String, String>,
-) -> Option<String> {
-    let mut out = String::new();
-    for piece in pieces {
-        let known = |name: Option<&str>| name.and_then(|name| vars.get(name));
-        match piece {
-            Piece::Literal { value, .. } | Piece::Brace { text: value, .. } => out.push_str(value),
-            Piece::Quoted(text) if text.starts_with("$'") => out.push_str(&tokenize(text).concat()),
-            Piece::Quoted(text) => out.push_str(text.trim_matches('\'')),
-            Piece::Double(inner) => out.push_str(&expand_pieces(inner.iter(), vars)?),
-            Piece::Variable(text) => out.push_str(known(text.strip_prefix('$')).unwrap_or(text)),
-            Piece::Parameter { text, .. } => {
-                out.push_str(known(simple_param_name(text)).unwrap_or(text));
-            }
-            _ => return None,
-        }
-    }
-    Some(out)
 }
 
 #[cfg(test)]

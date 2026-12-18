@@ -17,7 +17,7 @@ mod lower;
 use super::words::{WRAPPERS, basename, delete_targets, pattern, strip_quotes, write_targets};
 use super::{Dirs, Part, SeenBy, Target, Unread, Word, size};
 use crate::text;
-use lower::{Assign, Command, Item, Node, Piece, Redirect, Script, Simple, Token};
+use lower::{Assign, Command, Inside, Item, Node, Piece, Redirect, Script, Simple, Token};
 use regex::Regex;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -128,6 +128,16 @@ fn with_syntax<T>(command: &str, read: impl FnOnce(&lower::Syntax) -> T) -> Opti
         return None;
     }
     lower::parse(command).as_ref().as_ref().ok().map(read)
+}
+
+/// What each word with a variable in `script` expands to, by its place, when that
+/// is one known string. `$PWD` stays as written.
+fn expansions(script: &Script) -> HashMap<Range<usize>, String> {
+    let mut budget = Budget::new(LIMIT);
+    let mut walker = Walker::new("$PWD", &mut budget, 0);
+    walker.expansions = Some(HashMap::new());
+    walker.script(script, true);
+    walker.expansions.unwrap_or_default()
 }
 
 /// Where each heredoc body in `command` is, in order. None when the command does
@@ -388,6 +398,11 @@ struct Walker<'a> {
     tainted: bool,
     /// Where the command just walked goes, if it was a `cd` that ran for certain.
     moved: Option<Value>,
+    /// Functions defined so far. A call runs code that is not followed.
+    functions: HashSet<String>,
+    /// What each word with a variable expands to, by its place, when that is one
+    /// known string. Kept only for [`line`].
+    expansions: Option<HashMap<Range<usize>, String>>,
     cwd: &'a str,
     budget: &'a mut Budget,
     depth: usize,
@@ -401,6 +416,8 @@ impl<'a> Walker<'a> {
             log: Vec::new(),
             tainted: false,
             moved: None,
+            functions: HashSet::new(),
+            expansions: None,
             cwd,
             budget,
             depth,
@@ -419,6 +436,16 @@ impl<'a> Walker<'a> {
             }
             Node::Piece(Piece::Arithmetic { text, .. }) => {
                 self.forget(identifiers(text));
+                self.children(node);
+            }
+            // `${x:=default}` and `${x=default}` assign `x`.
+            Node::Piece(Piece::Parameter { text, .. }) => {
+                let inner = text.strip_prefix("${").unwrap_or_default();
+                let name = identifiers(inner).into_iter().next().unwrap_or_default();
+                let rest = inner.strip_prefix(name.as_str()).unwrap_or_default();
+                if rest.starts_with(":=") || rest.starts_with('=') {
+                    self.forget([name]);
+                }
                 self.children(node);
             }
             _ => self.children(node),
@@ -460,9 +487,18 @@ impl<'a> Walker<'a> {
                 self.script(body, false);
             }
             // What the body assigns is unknown everywhere after this point.
-            Command::Repeats { .. } => {
+            Command::Repeats { binds, inside } => {
                 self.forget(assigned_in(Node::Command(command)));
-                self.children(Node::Command(command));
+                // A function body runs where it is called, so no value from here holds.
+                if let (None, Some(Inside::Token(name))) = (binds, inside.first()) {
+                    self.functions.insert(command_name(&name.text));
+                    self.scoped(|walker| {
+                        walker.tainted = true;
+                        walker.children(Node::Command(command));
+                    });
+                } else {
+                    self.children(Node::Command(command));
+                }
             }
             Command::Arithmetic(text, _) => {
                 self.forget(identifiers(text));
@@ -570,6 +606,14 @@ impl<'a> Walker<'a> {
             args = rest;
         }
         let heads = program.map_or_else(Vec::new, |word| self.command_names(word));
+        if self.expansions.is_some() && self.depth == 0 {
+            let items: Vec<&Item> = items().collect();
+            command
+                .name
+                .iter()
+                .chain(tokens(&items))
+                .for_each(|w| self.expand(w));
+        }
         for head in &heads {
             self.effects(head, args, definite);
         }
@@ -584,17 +628,27 @@ impl<'a> Walker<'a> {
         };
         if DECLARERS.contains(&head) {
             let flagged = tokens(args).any(|word| word.text.starts_with('-'));
+            // Through a name reference, an assignment changes another variable.
+            self.tainted |=
+                tokens(args).any(|word| word.text.starts_with('-') && word.text.contains('n'));
             for arg in args {
                 match arg {
-                    Item::Assign(assign) if flagged => self.set(&assign.name, None),
+                    // `local` outside a function fails and assigns nothing.
+                    Item::Assign(assign) if flagged || head == "local" => {
+                        self.set(&assign.name, None)
+                    }
                     Item::Assign(assign) => self.assign(assign, definite),
                     _ => {}
                 }
             }
         } else if READERS.contains(&head) {
             self.forget(names_read(tokens(args)));
-        } else if head == "printf" {
-            let flag = args.iter().position(|arg| arg.text() == "-v");
+        } else if head == "let" {
+            self.forget(tokens(args).flat_map(|word| identifiers(&word.text)));
+        } else if head == "printf" || head == "wait" {
+            let flag = args
+                .iter()
+                .position(|arg| matches!(arg.text(), "-v" | "-p"));
             if let Some(name) = flag.and_then(|at| args.get(at + 1)) {
                 self.set(name.text(), None);
             }
@@ -712,6 +766,8 @@ impl<'a> Walker<'a> {
             self.unread("`source` runs a file the guard cannot read", false);
         } else if head == "alias" {
             self.unread("an alias can redefine any later command", true);
+        } else if self.functions.contains(head) {
+            self.tainted = true;
         }
     }
 
@@ -871,6 +927,20 @@ impl<'a> Walker<'a> {
         let values: Vec<_> = words.iter().flat_map(|w| self.resolve(w, false)).collect();
         let splits = values.iter().any(Word::can_split);
         (!splits).then(|| self.capped(values)).flatten()
+    }
+
+    /// Keeps what `word` expands to, when it has a variable and one known value.
+    fn expand(&mut self, word: &Token) {
+        let variable =
+            |piece: &Piece| matches!(piece, Piece::Variable(_) | Piece::Parameter { .. });
+        let Some(at) = word.at.clone() else { return };
+        if !any_piece(&word.pieces, &variable) {
+            return;
+        }
+        if let Some([value]) = self.known_strings(word, false).as_deref() {
+            let value = value.clone();
+            self.expansions.get_or_insert_default().insert(at, value);
+        }
     }
 
     /// The strings a word can be, when every one is fully known.
