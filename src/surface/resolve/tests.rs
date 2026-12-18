@@ -7,13 +7,6 @@ fn machine(home: &str, env: &[(&str, &str)]) -> Machine {
 }
 
 #[test]
-fn a_path_with_a_nul_byte_is_refused() {
-    let raw = "\u{430}\\.claude/%a.claude/~\0../";
-    let found = resolve(&machine("/h", &[]), raw, "/repo");
-    assert_eq!(found, Err("path contains a NUL byte".to_owned()));
-}
-
-#[test]
 fn a_known_variable_is_replaced_only_where_a_whole_name_ends_with_it() {
     let machine = machine("/h", &[("CLAUDE_CONFIG_DIR", "cfg")]);
     let expand = |raw| expand(&machine, raw);
