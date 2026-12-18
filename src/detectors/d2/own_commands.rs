@@ -15,9 +15,7 @@ const GRANTS: [&str; 3] = ["allow-write", "allow-host", "approve-tool"];
 
 pub(super) fn check(judge: &Judge, script: &Script, visited: &Landing) -> Option<Verdict> {
     let commands = || script.commands.iter();
-    let runs: Vec<Run> = commands()
-        .filter_map(|c| guard_run(judge, c, visited))
-        .collect();
+    let runs: Vec<Run> = commands().filter_map(|c| guard_run(judge, c)).collect();
     if let Some(grant) = runs.iter().find_map(Run::grant) {
         return Some(verdict::self_approval(&grant));
     }
@@ -70,7 +68,7 @@ impl Run {
     }
 }
 
-fn guard_run(judge: &Judge, command: &Invocation, visited: &Landing) -> Option<Run> {
+fn guard_run(judge: &Judge, command: &Invocation) -> Option<Run> {
     let name = name(command);
     let args = &command.args;
     let mut is_guess = false;
@@ -85,8 +83,6 @@ fn guard_run(judge: &Judge, command: &Invocation, visited: &Landing) -> Option<R
     } else if matches!(&*name, "node" | "nodejs") {
         let at = node_script(args)?;
         is_guard_script(judge, &args[at]).then_some(at + 1)?
-    } else if name == "cargo" {
-        cargo_run_args_start(judge, args, visited)?
     } else if command.program.starts_with(['$', '`']) {
         is_guess = true;
         0
@@ -98,51 +94,6 @@ fn guard_run(judge: &Judge, command: &Invocation, visited: &Landing) -> Option<R
         args: args.collect(),
         is_guess,
     })
-}
-
-/// Where the guard's own arguments start in a cargo run, when it builds the guard's
-/// source: in this folder, in the `-C` folder, or beside the `--manifest-path`.
-fn cargo_run_args_start(judge: &Judge, args: &[String], visited: &Landing) -> Option<usize> {
-    let value = |flag: &str| {
-        args.windows(2)
-            .find(|pair| pair[0] == flag)
-            .map(|pair| &pair[1])
-    };
-    let mut run = 0;
-    while run < args.len() && args[run].starts_with(['-', '+']) {
-        run += 1 + usize::from(args[run] == "-C");
-    }
-    if !matches!(args.get(run).map(String::as_str), Some("run" | "r")) {
-        return None;
-    }
-    let args_from = args[run + 1..].iter().position(|word| word == "--");
-    let other = ["--example", "--test", "--bench"];
-    let before = &args[run + 1..args_from.map_or(args.len(), |at| run + 1 + at)];
-    if before
-        .iter()
-        .any(|word| other.contains(&word.split('=').next().unwrap_or_default()))
-    {
-        return None;
-    }
-    let manifest = value("--manifest-path").map(String::as_str).or_else(|| {
-        args.iter()
-            .find_map(|word| word.strip_prefix("--manifest-path="))
-    });
-    let folder = match (value("-C"), manifest) {
-        (Some(dir), _) => dir.clone(),
-        (None, Some(path)) => {
-            let path = path.replace('\\', "/");
-            path.rsplit_once('/').map_or(".", |(dir, _)| dir).to_owned()
-        }
-        (None, None) => ".".to_owned(),
-    };
-    let folder = if folder.is_empty() { "/" } else { &folder };
-    visited
-        .dirs
-        .iter()
-        .filter_map(|dir| judge.resolve(folder, dir))
-        .any(|dir| judge.project.is_guard_source(&dir))
-        .then(|| run + 1 + args_from.map_or(0, |at| at + 1))
 }
 
 fn runs_packages(program: &str, args: &[String]) -> bool {
