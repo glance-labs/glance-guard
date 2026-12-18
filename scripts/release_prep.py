@@ -47,7 +47,7 @@ def bumped(current: tuple[int, int, int, int | None], bump: str) -> tuple[int, i
     keyword, has_rc, rc = bump.partition("-rc.")
     if keyword not in ("patch", "minor", "major"):
         return parse(bump)
-    if has_rc and not rc.isdigit():
+    if has_rc and not (rc.isascii() and rc.isdecimal()):
         fail(f"{bump!r} has no number after -rc.")
     major, minor, patch, current_rc = current
     # From a candidate for the same kind of release, that release comes next.

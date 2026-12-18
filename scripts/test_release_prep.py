@@ -67,7 +67,7 @@ check("the next rc", (status, version), (0, "0.3.0-rc.2"))
 for bump, want in [("major", "1.0.0"), ("patch", "0.3.1")]:
     status, version, _ = run(bump, current="0.3.0-rc.1")
     check(f"{bump} after a minor rc", (status, version), (0, want))
-# A release with no entries of its own takes those of its release candidates.
+# A release with no entries of its own may ship when one of its release candidates has some.
 WITH_RC = "# Changelog\n\n## Unreleased\n\n## 0.3.0-rc.1\n\n- A change.\n\n## 0.2.1\n\n- Older.\n"
 status, version, _ = run("minor", WITH_RC, current="0.3.0-rc.1")
 check("a release after an rc with entries", (status, version), (0, "0.3.0"))
@@ -91,6 +91,7 @@ for bump, changelog, why in [
     ("next", CHANGELOG, "not a version"),
     ("minor-rc.x", CHANGELOG, "no rc number"),
     ("minor-rc.", CHANGELOG, "an empty rc number"),
+    ("minor-rc.²", CHANGELOG, "an rc number that is no decimal"),
     ("minor", EMPTY, "a minor release with no entries"),
     ("0.3.0", EMPTY, "an explicit minor release with no entries"),
     ("1.0.0", EMPTY, "an explicit major release with no entries"),

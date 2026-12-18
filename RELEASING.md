@@ -33,8 +33,8 @@ and `Cargo.lock`, and moves the entries under `## Unreleased` to a new
 one. A minor or major release needs entries, under `## Unreleased` or under one
 of its release candidates. A patch or a release candidate may have none. It
 then pushes `release/vX.Y.Z`, opens the pull request `chore: Release vX.Y.Z`,
-and starts CI and Build on the branch, with macOS. If `release/vX.Y.Z` already exists, it
-stops without changing anything.
+and starts CI and Build on the branch, with macOS. If `release/vX.Y.Z` already
+exists, it stops without changing anything.
 
 Merge the pull request once CI and Build are green. Merging publishes nothing.
 
