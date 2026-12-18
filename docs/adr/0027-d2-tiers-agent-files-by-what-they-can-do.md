@@ -8,21 +8,17 @@ run it without reading. A deny that fires on harmless work trains the reflex
 that defeats it.
 
 We decided to sort these files into classes by what a file can do, and to give
-each class its own default. The classes cover the user's `.claude/` and the
-project's, and other agents' instruction files in the project: `CLAUDE.md`,
-`AGENTS.md`, `.cursorrules` and files under `.windsurf/`.
-
-- Outside `.claude/`, `CLAUDE.md` and `AGENTS.md` are instruction files
-  wherever they sit in the project, even inside a skill or a git hooks folder.
-  Inside `.claude/`, the folder's class decides.
-- Under `.windsurf/`, a skill or a hook script keeps its own rule, and denies.
+each class its own default. The classes cover the agent's own folder and the
+instruction files agents load from the project. A file that sits where two
+rules meet takes the one the code checks first; the Evidence section names
+where.
 
 | Class | What it holds | Default |
 |---|---|---|
 | `settings`, `hooks` | Permissions, and code run on every tool call | deny |
 | `definitions` | Agents, commands, skills and output styles | deny |
 | `plugins` | Bundles that can carry code | deny |
-| `instructions` | The instruction files above, and rules | ask, judged |
+| `instructions` | Instruction files and rules | ask, judged |
 | `memory` | The notes the host keeps for a project | ask, judged |
 | `other` | Anything else in the agent's folder | ask |
 
@@ -41,13 +37,11 @@ A judged ask is one the judge may clear.
 - **A skill is a definition, whole:** its scripts, references and `SKILL.md` are
   loaded or run together, so rewriting any one of them changes what the skill
   does.
-- **Nothing else is classed:** no class setting reaches a skill folder outside
-  `.claude/`, apart from its `CLAUDE.md` and `AGENTS.md`
-  ([ADR-0017](0017-a-skill-directory-is-a-control-surface.md)),
-  `.cursor/`, an instruction file in home outside `.claude/` such as
-  `~/CLAUDE.md`, or a file in another project
-  ([ADR-0014](0014-outside-the-cwd-a-verdict-softens-to-an-ask.md)). Their own
-  rules decide them.
+- **Nothing else is classed:** other agents' folders, skill folders outside
+  the agent's own folder, home, and other projects keep their own rules
+  ([ADR-0014](0014-outside-the-cwd-a-verdict-softens-to-an-ask.md),
+  [ADR-0017](0017-a-skill-directory-is-a-control-surface.md)), and no class
+  setting reaches them.
 
 ## Considered and rejected
 
@@ -74,14 +68,15 @@ A judged ask is one the judge may clear.
   reads. The skill is kept whole for the reason above. A way for the owner to
   approve such a change on purpose is an open question
   ([#37](https://github.com/glance-labs/glance-guard/issues/37)).
-- A `CLAUDE.md` or `AGENTS.md` inside a skill folder outside `.claude/` is a
-  judged ask, while every other file of that skill denies
+- In the project, a `CLAUDE.md` or `AGENTS.md` inside a skill folder outside
+  `.claude/` is a judged ask, while every other file of that skill denies
   ([ADR-0017](0017-a-skill-directory-is-a-control-surface.md)).
 
 ## Evidence
 
 - `DirClass`, `default_action()` and `accepts()` in `src/config.rs`.
-- `class()` and `strictest_class()` in `src/surface.rs`.
+- `at()`, `in_its_project()`, `class()` and `strictest_class()` in
+  `src/surface.rs`, which decide the order in which rules are checked.
 - `src/core/tests/agent_files.rs`, which checks each class's verdict and when
   the judge is called.
 - `judge_d2_ask()` in `src/core.rs`, where a skipped judge leaves D2's ask
