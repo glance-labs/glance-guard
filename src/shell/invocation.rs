@@ -150,20 +150,42 @@ fn wrapper(name: &str) -> Option<Wrapper> {
 }
 
 /// Whether this is `sudo -s`, `sudo -i`, their long forms or `doas -s`, which start
-/// the user's shell.
+/// the user's shell. Only the options of `sudo` itself count, not those of `env -i` after it.
 pub(super) fn runs_a_shell(before: &[String]) -> bool {
     let sudo = before
         .iter()
         .position(|word| matches!(name(word), "sudo" | "doas"));
     let Some(at) = sudo else { return false };
-    before[at + 1..]
-        .iter()
-        .any(|word| match word.strip_prefix("--") {
-            Some(long) => matches!(long, "shell" | "login"),
-            None => word
-                .strip_prefix('-')
-                .is_some_and(|letters| letters.contains(['s', 'i'])),
-        })
+    let program = name(&before[at]);
+    let Some(wrapper) = wrapper(program) else {
+        return false;
+    };
+    let shells = if program == "doas" { "s" } else { "si" };
+    let mut words = before[at + 1..].iter();
+    while let Some(word) = words.next() {
+        let Some(option) = word.strip_prefix('-') else {
+            break;
+        };
+        if let Some(long) = option.strip_prefix('-') {
+            if program == "sudo" && matches!(long, "shell" | "login") {
+                return true;
+            }
+        } else {
+            for letter in option.chars() {
+                if shells.contains(letter) {
+                    return true;
+                }
+                // The rest of the word is its value, as in `-uroot`.
+                if wrapper.valued.contains(&&*format!("-{letter}")) {
+                    break;
+                }
+            }
+        }
+        if takes_next(word, &wrapper) {
+            words.next();
+        }
+    }
+    false
 }
 
 /// Where the program stands in `words`, or their number when there is none.

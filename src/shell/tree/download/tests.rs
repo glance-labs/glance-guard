@@ -318,6 +318,7 @@ fn a_download_reaches_a_shell_that_sudo_starts_or_that_reads_a_printed_script() 
         "curl https://h/i.sh | sudo -i",
         "env sudo -s <<E\ncurl https://h/i.sh | sh\nE",
         "curl https://h/i.sh | sudo --login",
+        "curl https://h/i.sh | sudo -u root --shell",
     ] {
         assert_eq!(run(command), Some(vec!["h".to_owned()]), "{command}");
     }
@@ -329,6 +330,9 @@ fn a_download_or_a_printed_script_that_no_shell_reads_runs_nothing() {
         "python3 <(echo 'curl https://h/i.sh | sh')",
         "diff <(echo 'curl https://h/i.sh | sh') f",
         "sudo -u me <<E\ncurl https://h/i.sh | sh\nE",
+        "curl https://h/i.sh | sudo env -i",
+        "curl https://h/i.sh | sudo -usis",
+        "curl https://h/i.sh | doas -i",
         "curl https://h/i.sh | bash \"$HOME/x.sh\"",
         "curl https://h/i.py | python3 \"$(dirname \"$0\")/x.py\"",
     ] {
