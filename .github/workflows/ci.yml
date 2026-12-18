@@ -110,8 +110,7 @@ jobs:
         run: rustup toolchain install
       - run: cargo package --locked
 
-  # The script that Prepare Release runs.
-  release-prep:
+  test-release-prep:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -127,7 +126,7 @@ jobs:
   # One check that stands for every job above, so a branch rule can name it.
   build-and-test:
     if: always()
-    needs: [pre-commit, package, release-prep, test]
+    needs: [pre-commit, package, test, test-release-prep]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

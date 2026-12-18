@@ -10,33 +10,22 @@ Releases are the maintainers' decision.
 ## 1. Prepare the release pull request
 
 Every user-visible change should already be under `## Unreleased` in
-`CHANGELOG.md`. If one is missing, add it on `main` first.
-
-Run **Actions → Prepare Release**, or:
+`CHANGELOG.md`. Then run **Actions → Prepare Release**, or:
 
 ```
 gh workflow run prepare-release.yml --repo glance-labs/glance-guard -f bump=minor
 ```
 
-`bump` is `patch`, `minor`, `major` or a version such as `0.3.0`, each with an
-optional `-rc.N` for a release candidate, as in `minor-rc.1`. From a release
-candidate, any keyword gives its release: from `0.3.0-rc.1`, `minor` gives
-`0.3.0`. The first release names its version,
-`bump=0.3.0`, because `minor` from `0.0.0` would give `0.1.0`. With `dry-run`
-set, the run summary shows the change, and nothing is pushed. Only a member of
-the `maintainers` team can run it: the workflow checks the team with the
-`MAINTAINERS_READ_TOKEN` organization secret.
+`bump` is `patch`, `minor`, `major` or a version such as `0.3.0`, with an
+optional `-rc.N`, as in `minor-rc.1`. From a release candidate, any keyword
+gives its release. `dry-run` shows the change without pushing it. Only the
+`maintainers` team can run it.
 
-The workflow runs `scripts/release_prep.py`. It sets `version` in `Cargo.toml`
-and `Cargo.lock`, and moves the entries under `## Unreleased` to a new
-`## X.Y.Z` heading. A release also takes in the sections of its own release
-candidates, newest first, so the CHANGELOG has one section per release. It
-refuses a version that is not greater than the current one. A minor or major
-release needs entries, under `## Unreleased` or under one of its release
-candidates. A patch or a release candidate may have none. It
-then pushes `release/vX.Y.Z`, opens the pull request `chore: Release vX.Y.Z`,
-and starts CI and Build on the branch, with macOS. If `release/vX.Y.Z` already
-exists, it stops without changing anything.
+The workflow sets the version in `Cargo.toml` and `Cargo.lock`, and moves the
+entries under `## Unreleased`, and those of the release's candidates, to
+`## X.Y.Z`. It refuses a version that isn't greater, and a minor or major
+release with no entries. It opens the pull request `chore: Release vX.Y.Z`, and
+starts CI and Build on it, macOS included.
 
 Merge the pull request once CI and Build are green. Merging publishes nothing.
 
@@ -55,7 +44,7 @@ Publishing starts `.github/workflows/release.yml`:
 | `ci` | All of `ci.yml`, on the tag |
 | `build` | All of `build.yml`: builds the four binaries, runs each one, adds the two license files, and writes `SHA256SUMS` |
 | `attach` | Uploads the binaries, the license files and `SHA256SUMS` to the release |
-| `publish` | Publishes the crate to crates.io, once [that is set up](#setting-up-cratesio) |
+| `publish` | Publishes the crate to crates.io |
 
 The release has no binaries until `attach` finishes.
 
@@ -82,16 +71,3 @@ be yanked, but never replaced or deleted.
 
 To rehearse the build on any branch, run
 `gh workflow run build.yml --ref <branch>`.
-
-## Setting up crates.io
-
-The `glance-guard` crate exists on crates.io already, from a placeholder that a
-maintainer published by hand, so the workflow can publish every version. Once:
-
-1. In the crate's settings on crates.io, under Trusted Publishing, add the
-   GitHub repository `glance-labs/glance-guard` with the workflow file
-   `release.yml`.
-2. Turn the `publish` job on:
-   `gh variable set PUBLISH_CRATE --body true --repo glance-labs/glance-guard`.
-
-Until both are done, a release gets its binaries but no crate.
