@@ -1308,9 +1308,16 @@ fn changed_in(
                     Some(word) => unwrapped(word, &args),
                     None => (None, &args[..]),
                 };
-                let head = program.map(|word| command_name(&word.text));
+                let head = program.map(|word| command_name(&word.value));
                 let head = head.unwrap_or_default();
-                *calls |= functions.contains(&head);
+                // A name that expands, or a string run as code, can call any function
+                // and change any variable.
+                let hidden = program.is_some_and(|word| any_piece(&word.pieces, &expands))
+                    || ["eval", "source", "."].contains(&head.as_str());
+                *calls |= hidden || functions.contains(&head);
+                if hidden {
+                    may(None);
+                }
                 match assigned_by(simple, &head, rest) {
                     Some(names) if READERS.contains(&name.as_str()) => lost.extend(names),
                     names => may(names),

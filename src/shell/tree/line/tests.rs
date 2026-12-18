@@ -237,6 +237,11 @@ fn a_variable_is_expanded_only_to_the_one_value_bash_gives_it() {
         ("x=a; g() { x=b; }; echo $x", ["$x"]),
         ("g() { x=b; echo $x; }", ["b"]),
         ("f() { x=b; }; x=a; while c; do echo $x; f; done", ["$x"]),
+        (
+            r#"f() { x=b; }; x=a; while c; do echo $x; \f; done"#,
+            ["$x"],
+        ),
+        ("x=a; while c; do echo $x; eval x=b; done", ["$x"]),
         ("x=a; builtin -- printf -v x b; echo $x", ["$x"]),
         (r#"x=a; "declare" x=b; echo $x"#, ["$x"]),
         (r#"x=a; \export x=b; echo $x"#, ["$x"]),
