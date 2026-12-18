@@ -87,7 +87,8 @@ jobs:
           set -euo pipefail
           BRANCH="release/v$VERSION"
           # Stop rather than replace the branch: it may hold a maintainer's edits.
-          if git ls-remote --exit-code --heads origin "$BRANCH" > /dev/null; then
+          ORIGIN="https://x-access-token:$GH_TOKEN@github.com/$REPO.git"
+          if git ls-remote --exit-code --heads "$ORIGIN" "$BRANCH" > /dev/null; then
             echo "::error::$BRANCH already exists. Edit its PR, or close the PR and delete the branch, then run this again."
             exit 1
           fi
@@ -95,8 +96,8 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git switch -c "$BRANCH"
           git commit -am "chore: Release v$VERSION"
-          # The checkout keeps no credentials, so the token is given to this push only.
-          git push "https://x-access-token:$GH_TOKEN@github.com/$REPO.git" "$BRANCH"
+          # The checkout keeps no credentials, so the token goes in the URL each time.
+          git push "$ORIGIN" "$BRANCH"
           printf 'Bumps the version to %s and moves its CHANGELOG entries. Opened by a [Prepare Release](%s) run. Merging does not publish anything; [RELEASING.md](%s) has the next steps.\n' \
             "$VERSION" "$RUN_URL" "$DOC_URL" > "$RUNNER_TEMP/body.md"
           gh pr create --repo "$REPO" --base main --head "$BRANCH" \
