@@ -109,6 +109,7 @@ jobs:
       - name: Install the toolchain from rust-toolchain.toml
         run: rustup toolchain install
       - run: cargo package --locked
+      - run: python3 scripts/test_release_prep.py
 
   # One check that stands for every job above, so a branch rule can name it.
   build-and-test:
