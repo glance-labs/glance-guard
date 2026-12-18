@@ -58,10 +58,20 @@ pub(crate) fn scan(command: &str) -> Scan<'_> {
 }
 
 /// The words of every command in `text`, in order.
+#[cfg(test)]
 pub(crate) fn words(text: &str) -> Vec<String> {
     words::commands(&words::mask_heredocs(text).text)
         .flatten()
         .collect()
+}
+
+/// Each command in `text`, parsed through the syntax tree with wrappers unwrapped.
+pub(crate) fn invocations(text: &str) -> Vec<Invocation> {
+    let mut commands = Vec::new();
+    tree::line::walk(text, |_, line| {
+        commands.extend(line.commands.iter().cloned())
+    });
+    commands
 }
 
 pub(crate) struct Scan<'a> {

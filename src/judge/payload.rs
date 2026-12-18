@@ -45,7 +45,7 @@ pub(super) fn build(call: &Call, evidence: &Evidence) -> Result<Value, &'static 
                 Origin::Subagent { .. } => "subagent",
             },
             "args_redacted": args,
-            "destination": hosts.first(),
+            "destination": hosts.first().and_then(|host| clean(host, SUMMARY_MAX)),
             "on_allowlist": (!hosts.is_empty())
                 .then(|| hosts.iter().all(|host| (evidence.is_allowed)(host))),
         },
