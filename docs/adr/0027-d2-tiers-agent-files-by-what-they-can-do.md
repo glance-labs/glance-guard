@@ -12,17 +12,17 @@ each class its own default. The classes cover the agent's own folder and the
 instruction files agents load from the project. Where a file sits under two
 rules, the code decides which wins, and the Evidence section names where.
 
-A file takes the first class, top to bottom, whose test it meets, so the
-classes don't overlap:
+Within one agent folder, a file takes the first class, top to bottom, whose
+test it meets, so the classes don't overlap:
 
 | Class | A file is in it when it | Examples | Default |
 |---|---|---|---|
 | `settings` | is named `settings.json` or `settings.local.json` | `.claude/settings.json` | deny |
-| `hooks` | sits under a `hooks/` folder, at any depth | `.claude/hooks/check.sh` | deny |
+| `hooks` | sits under a `hooks/` folder at any depth in the agent's folder | `.claude/hooks/check.sh` | deny |
 | `plugins` | sits under the agent folder's `plugins/` | `.claude/plugins/x/plugin.json` | deny |
 | `definitions` | sits under the agent folder's `agents/`, `commands/`, `skills/` or `output-styles/` | `.claude/agents/reviewer.md`, `.claude/commands/deploy.md`, `.claude/skills/pdf/SKILL.md` | deny |
-| `instructions` | is an instruction file by name, or sits under the agent folder's `rules/` | `CLAUDE.md`, `AGENTS.md`, `.claude/rules/style.md` | ask, judged |
-| `memory` | is a note the host keeps for a project | `~/.claude/projects/<project>/memory/MEMORY.md` | ask, judged |
+| `instructions` | is named `CLAUDE.md`, `AGENTS.md` or `.cursorrules`, sits under `.windsurf/`, or sits under the agent folder's `rules/` | `CLAUDE.md`, `.windsurf/rules/a.md`, `.claude/rules/style.md` | ask, judged |
+| `memory` | sits directly in `projects/<project>/memory/` of the user's own agent folder | `~/.claude/projects/<project>/memory/MEMORY.md` | ask, judged |
 | `other` | is anywhere else in the agent's folder | `.claude/launch.json` | ask |
 
 A judged ask is one the judge may clear.
