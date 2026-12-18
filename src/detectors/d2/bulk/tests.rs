@@ -105,3 +105,62 @@ fn a_protected_file_after_a_thousand_operands_is_still_judged() {
         );
     }
 }
+
+#[test]
+fn tar_with_an_archive_named_o_glued_after_f_still_asks_beside_the_program() {
+    use crate::detectors::d2::tests::{Place, shown};
+    let place = Place::new();
+    for command in [
+        "cd ~/bin && tar -xfO",
+        "cd ~/bin && tar -xvfO",
+        "cd ~/bin && tar -x -fO",
+        "cd ~/bin && tar -xzfO",
+        "cd ~/bin && tar -xf /tmp/O.tar",
+    ] {
+        assert_eq!(shown(place.run(command)), "ask shell_write .", "{command}");
+    }
+    for command in [
+        "cd ~/bin && tar -xOzf /tmp/old.tgz",
+        "cd ~/bin && tar -xOf /tmp/old.tar",
+        "cd ~/bin && tar -O -xf /tmp/old.tar",
+        "cd ~/bin && tar --to-stdout -xf /tmp/old.tar",
+    ] {
+        assert_eq!(place.run(command), None, "{command}");
+    }
+}
+
+#[test]
+fn unzip_into_a_folder_glued_after_d_in_a_cluster_is_a_bulk_destination() {
+    use crate::detectors::d2::tests::{Place, shown};
+    let place = Place::new();
+    for command in [
+        "cd ~/bin && unzip -od. /tmp/old.zip",
+        "cd ~/bin && unzip -qd. /tmp/old.zip",
+        "cd ~/bin && unzip -d. /tmp/old.zip",
+    ] {
+        assert_eq!(shown(place.run(command)), "ask shell_write .", "{command}");
+    }
+    for command in [
+        "unzip -od ~/bin/ /tmp/old.zip",
+        "unzip -d ~/bin/ /tmp/old.zip",
+    ] {
+        assert_eq!(
+            shown(place.run(command)),
+            "ask shell_write ~/bin/",
+            "{command}"
+        );
+    }
+    assert_eq!(
+        shown(place.run("unzip -od~/bin/ /tmp/old.zip")),
+        shown(place.run("unzip -d~/bin/ /tmp/old.zip"))
+    );
+    assert_eq!(
+        shown(place.run("unzip -od~/bin/ /tmp/old.zip")),
+        "ask shell_write ~/bin/"
+    );
+    assert_eq!(
+        place.run("cd ~/bin && unzip -od/tmp/out /tmp/old.zip"),
+        None
+    );
+    assert_eq!(place.run("unzip -od/tmp/out /tmp/old.zip"), None);
+}

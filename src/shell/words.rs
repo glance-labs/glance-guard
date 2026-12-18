@@ -767,71 +767,91 @@ fn edited_in_place(program: &str, args: &[String]) -> Vec<String> {
 /// names none. `Some(None)` when the folder is the next word, as in `-d <dir>`
 /// and `-od <dir>`. `Some(Some(dir))` when it is glued on, as in `-d<dir>`,
 /// `-od<dir>` and `-do<dir>`, where the letters after `d` are the folder.
-fn unzip_directory(word: &str) -> Option<Option<String>> {
+fn unzip_directory(word: &str) -> Option<Option<&str>> {
     let cluster = word.strip_prefix('-').filter(|c| !c.starts_with('-'))?;
     let at = cluster.find('d')?;
     let rest = &cluster[at + 1..];
-    Some((!rest.is_empty()).then(|| strip_quotes(rest)))
+    Some((!rest.is_empty()).then_some(rest))
+}
+
+/// The folder `unzip` unpacks into, as written. `None` when it only lists or
+/// tests the archive.
+pub(crate) fn unzip_destination(args: &[String]) -> Option<&str> {
+    let mut directory = None;
+    let mut args = args.iter();
+    while let Some(word) = args.next() {
+        if let Some(found) = unzip_directory(word) {
+            match found.or_else(|| args.next().map(String::as_str)) {
+                Some(dir) => directory = Some(dir),
+                None => continue,
+            }
+        } else if has_letter(word, "lptvzZ") {
+            return None;
+        }
+    }
+    Some(directory.unwrap_or("."))
+}
+
+/// One of `wanted` among the letters that open a `-abc` word.
+fn has_letter(word: &str, wanted: &str) -> bool {
+    let cluster = word.strip_prefix('-').unwrap_or_default().chars();
+    let mut letters = cluster.take_while(char::is_ascii_alphabetic);
+    letters.any(|letter| wanted.contains(letter))
+}
+
+/// Whether `tar` with `args` extracts to standard output. In a dashed cluster,
+/// `-f` takes the rest of the cluster as the archive name, so only an `O`
+/// before `f` counts. Old-style options take the archive as the next word, so
+/// any `O` in the first word counts.
+fn tar_to_stdout(args: &[String]) -> bool {
+    args.iter().enumerate().any(|(at, word)| {
+        if word == "--to-stdout" {
+            return true;
+        }
+        let options = match word.strip_prefix('-') {
+            Some(cluster) => {
+                return !cluster.starts_with('-')
+                    && cluster.chars().take_while(|&c| c != 'f').any(|c| c == 'O');
+            }
+            None if at == 0 => word.as_str(),
+            None => return false,
+        };
+        options.contains('O')
+    })
+}
+
+/// The folder `tar` with `args` unpacks into, as written. `None` unless it
+/// extracts, and when it extracts to standard output.
+pub(crate) fn tar_destination(args: &[String]) -> Option<&str> {
+    let old_style = |word: &String| !word.starts_with('-') && word.contains('x');
+    let unpacks = args.first().is_some_and(old_style)
+        || args
+            .iter()
+            .any(|w| has_letter(w, "x") || w == "--extract" || w == "--get");
+    if !unpacks || tar_to_stdout(args) {
+        return None;
+    }
+    let dir = args.iter().enumerate().find_map(|(at, word)| {
+        let next = args.get(at + 1).map(String::as_str);
+        let long = word.strip_prefix("--directory=");
+        let named = word == "-C" || word == "--directory";
+        let attached = word
+            .strip_prefix("-C")
+            .filter(|value| !value.starts_with(ends_line) && !value.is_empty());
+        next.filter(|_| named).or(long).or(attached)
+    });
+    Some(dir.unwrap_or("."))
 }
 
 /// The folder `tar -x … -C <dir>` or `unzip … -d <dir>` unpacks into. Only
 /// unpacking writes: `tar -c -C <dir>` reads that folder, and `unzip -l` lists.
 fn unpacked_into(program: &str, args: &[String]) -> Option<String> {
-    // One of `wanted` among the letters that open a `-abc` word.
-    let has_letter = |word: &str, wanted: &str| {
-        let cluster = word.strip_prefix('-').unwrap_or_default().chars();
-        let mut letters = cluster.take_while(char::is_ascii_alphabetic);
-        letters.any(|letter| wanted.contains(letter))
-    };
-    let attached = |word: &str, flag: &str| {
-        let value = word.strip_prefix(flag)?;
-        (!value.starts_with(ends_line) && !value.is_empty()).then(|| strip_quotes(value))
-    };
-    match program {
-        "tar" | "bsdtar" | "gtar" => {
-            let old_style = |word: &String| !word.starts_with('-') && word.contains('x');
-            let unpacks = args.first().is_some_and(old_style)
-                || args
-                    .iter()
-                    .any(|w| has_letter(w, "x") || w == "--extract" || w == "--get");
-            let to_stdout = args.iter().any(|word| {
-                word == "--to-stdout"
-                    || match word.strip_prefix('-') {
-                        Some(cluster) if !cluster.starts_with('-') => cluster.contains('O'),
-                        Some(_) => false,
-                        None => args.first() == Some(word) && word.contains('O'),
-                    }
-            });
-            if !unpacks || to_stdout {
-                return None;
-            }
-            let dir = args.iter().enumerate().find_map(|(at, word)| {
-                let next = args.get(at + 1).map(|next| strip_quotes(next));
-                let long = word.strip_prefix("--directory=").map(strip_quotes);
-                let named = word == "-C" || word == "--directory";
-                next.filter(|_| named)
-                    .or(long)
-                    .or_else(|| attached(word, "-C"))
-            });
-            Some(dir.unwrap_or_else(|| ".".to_owned()))
-        }
-        "unzip" => {
-            let mut directory = None;
-            let mut args = args.iter();
-            while let Some(word) = args.next() {
-                if let Some(found) = unzip_directory(word) {
-                    match found.or_else(|| args.next().map(|next| strip_quotes(next))) {
-                        Some(dir) => directory = Some(dir),
-                        None => continue,
-                    }
-                } else if has_letter(word, "lptvzZ") {
-                    return None;
-                }
-            }
-            Some(directory.unwrap_or_else(|| ".".to_owned()))
-        }
+    let destination = match program {
+        "tar" | "bsdtar" | "gtar" => tar_destination(args),
+        "unzip" => unzip_destination(args),
         _ => None,
-    }
+    };
+    destination.map(strip_quotes)
 }
 
 #[cfg(test)]

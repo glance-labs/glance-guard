@@ -330,3 +330,18 @@ fn tar_extraction_to_standard_output_writes_no_file() {
     }
     assert_eq!(writes("tar xzf a.tgz --overwrite"), ["."]);
 }
+
+#[test]
+fn tar_reads_an_archive_name_glued_after_f_and_not_as_standard_output() {
+    for line in ["tar -xfO", "tar -xvfO", "tar -x -fO", "tar -xzfO"] {
+        assert_eq!(writes(line), ["."], "{line}");
+    }
+    for line in [
+        "tar -xOzf a.tgz",
+        "tar -xOf a.tar",
+        "tar -O -xf a.tar",
+        "tar --to-stdout -xf a.tar",
+    ] {
+        assert!(writes(line).is_empty(), "{line}");
+    }
+}

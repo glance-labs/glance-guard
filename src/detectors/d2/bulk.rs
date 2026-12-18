@@ -1,6 +1,6 @@
 //! Commands that put many files in one folder and do not name each one.
 
-use crate::shell::{Invocation, Script};
+use crate::shell::{self, Invocation, Script};
 use std::collections::HashSet;
 
 pub(super) fn destinations(script: &Script) -> HashSet<&str> {
@@ -8,38 +8,20 @@ pub(super) fn destinations(script: &Script) -> HashSet<&str> {
     for command in script.commands.iter().filter(|command| is_bulk(command)) {
         let words = command.args.iter().map(String::as_str);
         found.extend(words.flat_map(|word| [Some(word), glued(word)]).flatten());
-        // Unpacking without a folder writes the current one, which no word names.
-        if matches!(command.name(), "tar" | "bsdtar" | "gtar" | "unzip")
-            && !names_folder(command.name(), &command.args)
-            && !to_stdout(command)
-        {
-            found.insert(".");
-        }
+        // The folder an extraction unpacks into, which a glued `unzip -od.` names
+        // inside the word, or `.` when no word names it. Standard output is none.
+        let unpacked = match command.name() {
+            "tar" | "bsdtar" | "gtar" => shell::tar_destination(&command.args),
+            "unzip" => shell::unzip_destination(&command.args),
+            _ => None,
+        };
+        found.extend(unpacked);
         // A glob source copied into a folder is not one named file there.
         if matches!(command.name(), "cp" | "scp") {
             found.extend(glob_copy_into(command));
         }
     }
     found
-}
-
-fn names_folder(program: &str, args: &[String]) -> bool {
-    // `unzip -d` also sits inside a cluster of short options, as in `-od <dir>`.
-    let unzip_cluster = |word: &str| {
-        program == "unzip"
-            && word
-                .strip_prefix('-')
-                .is_some_and(|cluster| !cluster.starts_with('-') && cluster.contains('d'))
-    };
-    args.iter().any(|word| {
-        unzip_cluster(word)
-            || word == "-C"
-            || word == "-d"
-            || word == "--directory"
-            || word.starts_with("--directory=")
-            || (word.starts_with("-C") && word.len() > 2)
-            || (word.starts_with("-d") && word.len() > 2 && !word.starts_with("--"))
-    })
 }
 
 fn glob_copy_into(command: &Invocation) -> Option<&str> {
@@ -52,22 +34,6 @@ fn glob_copy_into(command: &Invocation) -> Option<&str> {
     let (&into, sources) = operands.split_last()?;
     let glob = sources.iter().any(|word| word.contains(['*', '?', '[']));
     (glob && into.ends_with('/')).then_some(into)
-}
-
-/// `tar -O` and `--to-stdout` print the members instead of writing them.
-fn to_stdout(command: &Invocation) -> bool {
-    if !matches!(command.name(), "tar" | "bsdtar" | "gtar") {
-        return false;
-    }
-    let args = &command.args;
-    args.iter().enumerate().any(|(at, word)| {
-        word == "--to-stdout"
-            || match word.strip_prefix('-') {
-                Some(cluster) if !cluster.starts_with('-') => cluster.contains('O'),
-                Some(_) => false,
-                None => at == 0 && word.contains('O'),
-            }
-    })
 }
 
 fn is_bulk(command: &Invocation) -> bool {
