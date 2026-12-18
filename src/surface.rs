@@ -169,8 +169,7 @@ impl<'a> Surfaces<'a> {
         // Instructions are read last, so a skill folder around them still denies.
         let instructions = || {
             let base = names.last().copied().unwrap_or_default();
-            let by_name =
-                names::surface_file(base).is_some_and(|(_, kind)| kind == NameKind::Instructions);
+            let by_name = names::is_instructions(base);
             let in_checkout = below_worktree(checkout.unwrap_or(&names));
             (by_name || names::is_one_of(WINDSURF_DIR, in_checkout))
                 .then_some(Surface::AgentDir(DirClass::Instructions))
@@ -300,9 +299,9 @@ impl<'a> Surfaces<'a> {
         }
         if names::under_git_hooks(names) || holds(HUSKY_DIR) {
             // An instruction file there keeps its own class: deleting one denies.
-            return Some(match names::surface_file(base) {
-                Some((_, NameKind::Instructions)) => Surface::AgentDir(DirClass::Instructions),
-                _ => Surface::GitHook,
+            return Some(match names::is_instructions(base) {
+                true => Surface::AgentDir(DirClass::Instructions),
+                false => Surface::GitHook,
             });
         }
 
@@ -352,6 +351,12 @@ impl<'a> Surfaces<'a> {
             || outer.any(|&(_, at)| is_skills(names[..folders(names)].get(at)));
         in_skills.then_some(Surface::Skill)
     }
+}
+
+/// Is this in git's hooks, a submodule's, or `.husky/`? Git runs what lands there.
+pub(crate) fn is_in_git_hooks(path: &str) -> bool {
+    let names = segments(path);
+    names::under_git_hooks(&names) || names.iter().any(|name| same(name, HUSKY_DIR))
 }
 
 /// Is this a script in a `hooks/` folder, at any depth? For a delete only.

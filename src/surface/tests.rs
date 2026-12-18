@@ -503,6 +503,11 @@ fn the_rules_and_config_other_agents_load_are_surfaces() {
         ("skills/a/.cursorrules", Some(Surface::Skill)),
         (".git/hooks/.cursorrules", instructions),
         (".husky/CLAUDE.md", instructions),
+        // Only Claude Code's own instruction files are instructions under `.claude/`.
+        (
+            ".claude/.cursorrules",
+            Some(Surface::AgentDir(DirClass::Other)),
+        ),
         (".vscode/settings.json", None),
         (".claude.json", None),
         // A stricter class around it still wins.

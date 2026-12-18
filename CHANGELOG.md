@@ -34,9 +34,10 @@ Notable changes to the Rust version of Glance guard. Newest first.
   as it already did for a path the guard cannot resolve.
 - `.cursorrules` and anything under `.windsurf/` are standing instructions, so a
   write asks. `~/.claude.json` and `~/.codex/config.toml` are home agent config.
-  Inside `.claude/`, a `.cursorrules` is instructions, as `CLAUDE.md` there is.
 - An instruction file by name, such as `CLAUDE.md`, in a skill folder is part of
   the skill, so a write denies.
+- A write to an agent file in a git hooks folder or `.husky/` always asks, as a
+  write to a git hook does, and the judge does not clear it.
 - A `NotebookEdit` that names no other path is judged by its `notebook_path`.
   0.2.0 found no path in it and asked about every one.
 - A redirect anywhere in a command hides none of its words, so the guard stops

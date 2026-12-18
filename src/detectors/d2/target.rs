@@ -257,7 +257,14 @@ impl<'a> Judge<'a> {
         let Surface::AgentDir(class) = hit.surface else {
             return Some(self.deny_write(hit, channel, unknown_dir));
         };
-        let judge_route = match self.config.d2_agent_dir.get(class) {
+        // In git hooks a write asks at least as one to a git hook does: never unasked or judged.
+        let action = match self.config.d2_agent_dir.get(class) {
+            DirAction::Allow | DirAction::AskJudge if surface::is_in_git_hooks(&hit.path) => {
+                DirAction::AlwaysAsk
+            }
+            action => action,
+        };
+        let judge_route = match action {
             DirAction::Allow => return None,
             DirAction::Deny => return Some(self.deny_write(hit, channel, unknown_dir)),
             DirAction::AskJudge => true,

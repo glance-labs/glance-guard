@@ -329,3 +329,33 @@ fn setting_the_directory_git_runs_its_hooks_from_asks() {
         assert_eq!(shown(place.run(command)), "none", "{command}");
     }
 }
+
+#[test]
+fn an_agent_file_in_git_hooks_asks_at_least_as_a_git_hook_does() {
+    let judged = |verdict: &Option<Verdict>| {
+        let route = verdict
+            .as_ref()
+            .and_then(|v| v.detail.get(verdict::JUDGE_ROUTE));
+        route == Some(&Value::Bool(true))
+    };
+    for setting in ["ask_judge", "allow"] {
+        let mut place = Place::new();
+        place.config = Config::from_owner(&json!({ "d2_agent_dir": { "instructions": setting } }));
+        for path in [
+            ".git/hooks/.cursorrules",
+            ".git/hooks/CLAUDE.md",
+            ".husky/AGENTS.md",
+        ] {
+            let written = place.write(path, "x");
+            assert!(
+                shown(written.clone()).starts_with("ask file_write"),
+                "{path} {setting}"
+            );
+            assert!(!judged(&written), "{path} {setting}");
+            assert!(
+                shown(place.run(&format!("rm {path}"))).starts_with("deny"),
+                "{path}"
+            );
+        }
+    }
+}
