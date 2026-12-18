@@ -68,8 +68,8 @@ fn text_that_no_shell_runs_is_no_line() {
     ] {
         assert_eq!(nested(command), [""; 0], "{command}");
     }
-    // `sh -c` can read its input via a nested shell, so piped input is kept alongside `-c`.
-    assert_eq!(nested("echo rm a | sh -c ls"), ["rm a", "ls"]);
+    // `sh -c` reads its own string and not its input.
+    assert_eq!(nested("echo rm a | sh -c ls"), ["ls"]);
 }
 
 #[test]

@@ -48,7 +48,7 @@ fn every_recorded_command_reads_as_it_did() {
                 "requirementFiles": [], "remoteRequirement": false,
             }]);
         }
-        // `chmod` modifies target file permissions.
+        // ADR-0005: `chmod` changes the mode of each file it names, so those files are write targets.
         if command == "chmod +x scripts/run.sh" {
             assert_eq!(expected["writeTargets"], json!([]), "{command}");
             expected["writeTargets"] = json!(["scripts/run.sh"]);

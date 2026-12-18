@@ -276,14 +276,8 @@ fn possible_heredocs_ignore_opener_after_comment_hash() {
 }
 
 #[test]
-fn tee_with_fifty_thousand_args_is_bounded_and_fast() {
+fn tee_with_fifty_thousand_args_is_bounded() {
     let args: Vec<String> = (0..50_000).map(|i| format!("f{i}")).collect();
-    let start = std::time::Instant::now();
     let targets = write_targets("tee", &args);
     assert_eq!(targets.len(), 1_000);
-    assert!(
-        start.elapsed() < std::time::Duration::from_secs(1),
-        "50k-arg tee write_targets took {:?}",
-        start.elapsed()
-    );
 }

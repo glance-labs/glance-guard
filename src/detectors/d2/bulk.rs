@@ -4,12 +4,45 @@ use crate::shell::{Invocation, Script};
 use std::collections::HashSet;
 
 pub(super) fn destinations(script: &Script) -> HashSet<&str> {
-    let bulk = script.commands.iter().filter(|command| is_bulk(command));
-    let words = bulk.flat_map(|command| &command.args).map(String::as_str);
-    words
-        .flat_map(|word| [Some(word), glued(word)])
-        .flatten()
-        .collect()
+    let mut found = HashSet::new();
+    for command in script.commands.iter().filter(|command| is_bulk(command)) {
+        let words = command.args.iter().map(String::as_str);
+        found.extend(words.flat_map(|word| [Some(word), glued(word)]).flatten());
+        // Unpacking without a folder writes the current one, which no word names.
+        if matches!(command.name(), "tar" | "bsdtar" | "gtar" | "unzip")
+            && !names_folder(&command.args)
+        {
+            found.insert(".");
+        }
+        // A glob source copied into a folder is not one named file there.
+        if matches!(command.name(), "cp" | "scp") {
+            found.extend(glob_copy_into(command));
+        }
+    }
+    found
+}
+
+fn names_folder(args: &[String]) -> bool {
+    args.iter().any(|word| {
+        word == "-C"
+            || word == "-d"
+            || word == "--directory"
+            || word.starts_with("--directory=")
+            || (word.starts_with("-C") && word.len() > 2)
+            || (word.starts_with("-d") && word.len() > 2 && !word.starts_with("--"))
+    })
+}
+
+fn glob_copy_into(command: &Invocation) -> Option<&str> {
+    let operands: Vec<&str> = command
+        .args
+        .iter()
+        .map(String::as_str)
+        .filter(|word| !word.starts_with('-'))
+        .collect();
+    let (&into, sources) = operands.split_last()?;
+    let glob = sources.iter().any(|word| word.contains(['*', '?', '[']));
+    (glob && into.ends_with('/')).then_some(into)
 }
 
 fn is_bulk(command: &Invocation) -> bool {
@@ -17,7 +50,9 @@ fn is_bulk(command: &Invocation) -> bool {
         // The shell module names their destination only when they unpack.
         "tar" | "bsdtar" | "gtar" | "unzip" => true,
         "rsync" | "ditto" => true,
-        "cp" | "scp" => command.args.iter().any(|word| is_recursive(word)),
+        "cp" | "scp" => {
+            command.args.iter().any(|word| is_recursive(word)) || glob_copy_into(command).is_some()
+        }
         _ => false,
     }
 }

@@ -16,7 +16,7 @@ const GRANTS: [&str; 3] = ["allow-write", "allow-host", "approve-tool"];
 pub(super) fn check(judge: &Judge, script: &Script, visited: &Landing) -> Option<Verdict> {
     let commands = || script.commands.iter();
     let runs: Vec<Run> = commands()
-        .filter_map(|c| guard_run(judge, c, visited))
+        .filter_map(|c| guard_run(judge, c, visited, &script.text))
         .collect();
     if let Some(grant) = runs.iter().find_map(Run::grant) {
         return Some(verdict::self_approval(&grant));
@@ -70,7 +70,7 @@ impl Run {
     }
 }
 
-fn guard_run(judge: &Judge, command: &Invocation, visited: &Landing) -> Option<Run> {
+fn guard_run(judge: &Judge, command: &Invocation, visited: &Landing, text: &str) -> Option<Run> {
     let name = name(command);
     let args = &command.args;
     let mut is_guess = false;
@@ -95,14 +95,15 @@ fn guard_run(judge: &Judge, command: &Invocation, visited: &Landing) -> Option<R
     };
     let args = args[after..]
         .iter()
-        .flat_map(|word| expand_braces(&word.to_lowercase()))
+        .flat_map(|word| expand_braces(&word.to_lowercase(), text))
         .collect();
     Some(Run { args, is_guess })
 }
 
-/// Expands a simple comma brace token such as `{allow-host,h.example}` or
-/// `allow-{host,write}` into its constituent words.
-fn expand_braces(word: &str) -> Vec<String> {
+/// Expands a simple comma brace token, such as a grant name and a host in braces or
+/// a prefix before braces, into its words. Only an unquoted brace expands: quotes
+/// and backslashes are gone from the words.
+fn expand_braces(word: &str, text: &str) -> Vec<String> {
     let Some(open) = word.find('{') else {
         return vec![word.to_owned()];
     };
@@ -111,7 +112,7 @@ fn expand_braces(word: &str) -> Vec<String> {
         return vec![word.to_owned()];
     };
     let inside = &rest[..rel_close];
-    if !inside.contains(',') || inside.contains('{') {
+    if !inside.contains(',') || inside.contains('{') || !unquoted_brace(word, text) {
         return vec![word.to_owned()];
     }
     let prefix = &word[..open];
@@ -121,6 +122,43 @@ fn expand_braces(word: &str) -> Vec<String> {
         .take(64)
         .map(|part| format!("{prefix}{part}{suffix}"))
         .collect()
+}
+
+/// Whether the lowercased word is written in the text with its braces outside
+/// quotes and not escaped, in any place it stands.
+fn unquoted_brace(word: &str, text: &str) -> bool {
+    let lower = text.to_lowercase();
+    let bytes = lower.as_bytes();
+    let open = word.find('{').unwrap_or(0);
+    let close = word[open..]
+        .find('}')
+        .map_or(word.len(), |at| open + at + 1);
+    let (prefix, braces, suffix) = (&word[..open], &word[open..close], &word[close..]);
+    let mut single = false;
+    let mut double = false;
+    let mut i = 0;
+    while i < bytes.len() {
+        let byte = bytes[i];
+        if byte == b'\\' && !single {
+            i += 2;
+            continue;
+        }
+        if byte == b'\'' && !double {
+            single = !single;
+        } else if byte == b'"' && !single {
+            double = !double;
+        } else if byte == b'{'
+            && !single
+            && !double
+            && lower[i..].starts_with(braces)
+            && lower[..i].ends_with(prefix)
+            && lower[i + braces.len()..].starts_with(suffix)
+        {
+            return true;
+        }
+        i += 1;
+    }
+    false
 }
 
 /// When `cargo run` targets the guard source tree, returns the index in `args`

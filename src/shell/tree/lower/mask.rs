@@ -60,7 +60,9 @@ pub(super) fn mask(source: &str) -> Option<String> {
                 for heredoc in heredocs.drain(..) {
                     let end = heredoc.end(source.as_bytes(), i + 1);
                     mask_escapes(&mut bytes[i + 1..end]);
-                    in_words += count_heredoc_opens(&bytes[i + 1..end]);
+                    if !heredoc.quoted {
+                        in_words += unclosed_opens(&bytes[i + 1..end]);
+                    }
                     if in_words > MAX_COUNT {
                         return None;
                     }
@@ -159,23 +161,25 @@ pub(super) fn mask(source: &str) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
-/// Counts `${` and `(` inside a here-document body so deeply nested or
-/// unclosed expansions stay within [`MAX_COUNT`].
-fn count_heredoc_opens(body: &[u8]) -> usize {
-    let mut count = 0;
+fn unclosed_opens(body: &[u8]) -> usize {
+    let mut braces = 0_usize;
+    let mut parens = 0_usize;
     let mut i = 0;
     while i < body.len() {
         if body[i] == b'$' && body.get(i + 1) == Some(&b'{') {
-            count += 1;
+            braces += 1;
             i += 2;
-        } else if body[i] == b'(' {
-            count += 1;
-            i += 1;
-        } else {
-            i += 1;
+            continue;
         }
+        match body[i] {
+            b'}' => braces = braces.saturating_sub(1),
+            b'(' => parens += 1,
+            b')' => parens = parens.saturating_sub(1),
+            _ => {}
+        }
+        i += 1;
     }
-    count
+    braces + parens
 }
 
 /// Masks what a backslash quotes in the body of a here-document.
@@ -195,6 +199,8 @@ struct Heredoc {
     delimiter: Vec<u8>,
     /// `<<-`, which drops the tabs that start a line.
     indented: bool,
+    /// The delimiter is quoted, so the body is not expanded.
+    quoted: bool,
 }
 
 impl Heredoc {
@@ -207,11 +213,16 @@ impl Heredoc {
         }
         let mut delimiter = Vec::new();
         let mut quote = None;
+        let mut quoted = false;
         while let Some(&byte) = bytes.get(i) {
             match byte {
                 _ if quote == Some(byte) => quote = None,
-                b'\'' | b'"' if quote.is_none() => quote = Some(byte),
+                b'\'' | b'"' if quote.is_none() => {
+                    quoted = true;
+                    quote = Some(byte);
+                }
                 b'\\' if quote != Some(b'\'') => {
+                    quoted = true;
                     i += 1;
                     delimiter.extend(bytes.get(i));
                 }
@@ -223,6 +234,7 @@ impl Heredoc {
         let heredoc = Self {
             delimiter,
             indented,
+            quoted,
         };
         (heredoc, i.min(bytes.len()))
     }

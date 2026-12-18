@@ -162,9 +162,10 @@ const MAILERS: [&str; 4] = ["mail", "mailx", "sendmail", "mutt"];
 
 /// The program that makes a command a channel, and whether that is certain.
 /// Network-send API substrings in inline Python or Node.js code.
-const INLINE_NETWORK_APIS: [&str; 8] = [
+const INLINE_NETWORK_APIS: [&str; 9] = [
     "requests.",
-    "urllib",
+    "urllib.request",
+    "urllib.urlopen",
     "http.client",
     "httpx",
     "fetch(",

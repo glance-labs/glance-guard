@@ -161,6 +161,11 @@ struct Reader {
     vars: HashMap<String, String>,
     /// Heredoc bodies written to a file, fed as code if a later command runs that file.
     written_bodies: HashMap<String, String>,
+    /// Inside a part that may not run, or that runs in a subshell: assignments there
+    /// are not kept.
+    may_not_assign: bool,
+    /// Names assigned in a branch, which may or may not have run.
+    branch_assigns: Option<Vec<String>>,
 }
 
 impl Reader {
@@ -173,7 +178,17 @@ impl Reader {
             functions: HashMap::new(),
             vars: HashMap::new(),
             written_bodies: HashMap::new(),
+            may_not_assign: false,
+            branch_assigns: None,
         }
+    }
+
+    /// Runs a part whose assignments do not outlive it, or may not happen.
+    fn uncertain<T>(&mut self, visit: impl FnOnce(&mut Self) -> T) -> T {
+        let outer = std::mem::replace(&mut self.may_not_assign, true);
+        let done = visit(self);
+        self.may_not_assign = outer;
+        done
     }
 
     fn visit(&mut self, node: Node) {
@@ -192,6 +207,10 @@ impl Reader {
                 let outer = std::mem::replace(&mut self.in_pipeline, true);
                 match command {
                     Command::Simple(simple) => self.simple(simple),
+                    // Each stage of a pipeline runs in a subshell.
+                    Command::Pipeline(stages) if stages.len() > 1 => {
+                        self.uncertain(|reader| node.children(&mut |stage| reader.visit(stage)));
+                    }
                     _ => node.children(&mut |stage| self.visit(stage)),
                 }
                 self.in_pipeline = outer;
@@ -223,6 +242,22 @@ impl Reader {
                         Inside::Pieces(pieces) => {
                             pieces.iter().for_each(|p| self.visit(Node::Piece(p)));
                         }
+                    }
+                }
+            }
+            Node::Command(Command::Subshell(_)) => {
+                self.uncertain(|reader| node.children(&mut |child| reader.visit(child)));
+            }
+            Node::Command(Command::Chain(_) | Command::Branches(_)) => {
+                let outer = self.branch_assigns.replace(Vec::new());
+                self.uncertain(|reader| node.children(&mut |child| reader.visit(child)));
+                let assigned = std::mem::replace(&mut self.branch_assigns, outer);
+                // An assignment that may not have run leaves the name unknown, unless
+                // an outer branch tracks it too.
+                for name in assigned.iter().flatten() {
+                    self.vars.remove(name);
+                    if let Some(outer) = &mut self.branch_assigns {
+                        outer.push(name.clone());
                     }
                 }
             }
@@ -270,7 +305,10 @@ impl Reader {
                 }
                 Node::Token(token) => words.push(expand_token(token, &self.vars)),
                 Node::Assign(assign) => {
-                    if records_vars {
+                    if let Some(assigned) = &mut self.branch_assigns {
+                        assigned.push(assign.name.clone());
+                    }
+                    if records_vars && !self.may_not_assign {
                         match &assign.value {
                             Some(token) if is_literal_token(token) => {
                                 self.vars.insert(assign.name.clone(), value(token));
@@ -296,6 +334,11 @@ impl Reader {
         let strings = in_words(&words);
         let command = Invocation::without_redirects(words);
         let args = &command.args;
+        if command.name() == "unset" && !self.may_not_assign {
+            for name in args.iter().filter(|word| !word.starts_with('-')) {
+                self.vars.remove(name);
+            }
+        }
         if !command.program.is_empty() {
             let raw_program = &command.program;
             let written = write_targets(basename(raw_program), args);
@@ -327,8 +370,10 @@ impl Reader {
                 self.line.strings.push(body.clone());
             }
             let git_execs = git_exec_values(program, args);
+            // A shell given code of its own reads its input only if that code runs it.
+            let reads_input = strings.is_empty() || strings.iter().any(|code| runs_stdin(code));
             if download::reads_code(program, args)
-                || SHELLS.contains(&program)
+                || (SHELLS.contains(&program) && reads_input)
                 || !git_execs.is_empty()
             {
                 self.line.strings.append(&mut self.fed);
@@ -428,6 +473,47 @@ fn place(node: Node) -> Option<Range<usize>> {
         };
     });
     place
+}
+
+/// Whether a shell that is given this code also runs what arrives on its input: the
+/// code runs a shell that reads its input, or eval of what it reads.
+fn runs_stdin(code: &str) -> bool {
+    const INPUT: [&str; 4] = ["/dev/stdin", "/dev/fd/0", "/proc/self/fd/0", "$(cat)"];
+    if INPUT.iter().any(|input| code.contains(input)) {
+        return true;
+    }
+    let line = read(code, 0);
+    line.commands.iter().any(|command| {
+        let program = command.name();
+        if program == "eval" {
+            let reads = |word: &String| word.contains("cat") || word.contains("/dev/");
+            return command.args.iter().any(reads);
+        }
+        if !(SHELLS.contains(&program) || matches!(program, "source" | ".")) {
+            return false;
+        }
+        let mut args = command.args.iter().map(String::as_str);
+        while let Some(arg) = args.next() {
+            if arg == "--" || arg == "-" {
+                return args.next().is_none_or(is_stdin_word);
+            }
+            let short = arg
+                .strip_prefix('-')
+                .filter(|letters| !letters.starts_with('-'));
+            if arg == "-c" || short.is_some_and(|letters| letters.contains('c')) {
+                return args.next().is_some_and(runs_stdin);
+            }
+            if arg.starts_with('-') || arg.starts_with('+') {
+                continue;
+            }
+            return is_stdin_word(arg);
+        }
+        true
+    })
+}
+
+fn is_stdin_word(word: &str) -> bool {
+    matches!(word, "-" | "/dev/stdin" | "/dev/fd/0" | "/proc/self/fd/0")
 }
 
 fn norm_script_path(path: &str) -> &str {

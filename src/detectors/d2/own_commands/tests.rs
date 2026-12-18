@@ -337,3 +337,86 @@ fn cargo_run_in_guard_source_is_checked_as_own_cli() {
     assert_eq!(place.run("cd guard-src && cargo run -- --help"), None);
     assert_eq!(place.run("cargo run -- allow-host h.example"), None);
 }
+
+#[test]
+fn a_grant_in_data_that_a_shell_string_only_reads_is_not_run() {
+    let place = Place::new();
+    let grant = "glance-guard allow-host h.example";
+    for command in [
+        format!("echo '{grant}' | sh -c 'cat'"),
+        format!("echo '{grant}' | sh -c 'echo hi'"),
+        format!("printf '{grant}\\n' | bash -c 'read x; echo $x'"),
+        format!("echo '{grant}' | sh -c 'cat > /tmp/x'"),
+    ] {
+        assert_eq!(place.run(&command), None, "{command}");
+    }
+    for command in [
+        format!("echo '{grant}' | sh -c 'sh'"),
+        format!("echo '{grant}' | sh -c 'bash'"),
+        format!("sh -c 'bash' <<E\n{grant}\nE"),
+        format!("echo '{grant}' | sh -c 'sh /dev/stdin'"),
+    ] {
+        let verdict = shown(place.run(&command));
+        assert_eq!(verdict, "deny self_approval allow-host", "{command}");
+    }
+}
+
+#[test]
+fn a_variable_set_where_it_does_not_persist_is_not_expanded() {
+    let place = Place::new();
+    for command in [
+        "x=status; (x=allow-host); glance-guard $x",
+        "x=allow-host | cat; glance-guard $x h.example",
+        "x=allow-host; unset x; glance-guard $x h.example",
+        "if false; then x=allow-host; fi; glance-guard $x h.example",
+        "x=allow-host; if true; then x=status; fi; glance-guard $x h.example",
+        "false && x=allow-host; glance-guard $x h.example",
+    ] {
+        assert_eq!(place.run(command), None, "{command}");
+    }
+    for command in [
+        "x=allow-host; glance-guard $x h.example",
+        "x=allow-host; (x=status); glance-guard $x h.example",
+        "x=allow-host; if true; then echo; fi; glance-guard $x h.example",
+    ] {
+        let verdict = shown(place.run(command));
+        assert_eq!(verdict, "deny self_approval allow-host", "{command}");
+    }
+}
+
+#[test]
+fn a_quoted_or_escaped_brace_word_is_not_expanded() {
+    let place = Place::new();
+    for command in [
+        "glance-guard '{allow-host,h.example}'",
+        "glance-guard \"{allow-host,h.example}\"",
+        "glance-guard \\{allow-host,h.example\\}",
+        "glance-guard 'allow-{host,write}' h.example",
+    ] {
+        assert_eq!(place.run(command), None, "{command}");
+    }
+}
+
+#[test]
+fn unpacking_or_copying_a_glob_into_the_current_folder_beside_the_program_asks() {
+    let place = Place::new();
+    for (command, verdict) in [
+        ("cd ~/bin && tar xzf /tmp/old.tgz", "ask shell_write ."),
+        ("cd ~/bin && unzip /tmp/old.zip", "ask shell_write ."),
+        ("cp /tmp/package/* ~/bin/", "ask shell_write ~/bin/"),
+    ] {
+        assert_eq!(shown(place.run(command)), verdict, "{command}");
+        let reason = place.run(command).and_then(|v| v.reason).expect(command);
+        assert!(
+            reason.ends_with("rule: D2 bulk write beside the guard."),
+            "{command}: {reason}"
+        );
+    }
+    for command in [
+        "tar xzf /tmp/old.tgz",
+        "unzip /tmp/old.zip",
+        "cp /tmp/package/* ~/bin",
+    ] {
+        assert_eq!(place.run(command), None, "{command}");
+    }
+}
