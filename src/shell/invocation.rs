@@ -164,13 +164,13 @@ pub(super) fn start(words: &[String]) -> usize {
 }
 
 /// Whether a wrapper among `words` starts the user's shell, as `sudo -s` and `doas -s` do.
-pub(super) fn runs_a_shell(words: &[String]) -> bool {
+pub(super) fn starts_a_shell(words: &[String]) -> bool {
     walk(words).1
 }
 
 /// Where the program stands, and whether a wrapper before it starts a shell.
 fn walk(words: &[String]) -> (usize, bool) {
-    let mut starts_shell = false;
+    let mut starts_a_shell = false;
     let mut at = 0;
     while let Some(word) = words.get(at) {
         if is_assignment(word) {
@@ -190,9 +190,9 @@ fn walk(words: &[String]) -> (usize, bool) {
             if argument.starts_with('-') && argument.len() > 1 {
                 // `command -v` only looks a name up.
                 if word == "command" && looks_up(argument) {
-                    return (at, starts_shell);
+                    return (at, starts_a_shell);
                 }
-                starts_shell |= option_starts_shell(argument, &wrapper);
+                starts_a_shell |= option_starts_a_shell(argument, &wrapper);
                 next += usize::from(takes_next(argument, &wrapper));
             } else if !is_assignment(argument) {
                 if operands == 0 {
@@ -204,7 +204,7 @@ fn walk(words: &[String]) -> (usize, bool) {
         }
         at = next.min(words.len());
     }
-    (at, starts_shell)
+    (at, starts_a_shell)
 }
 
 /// Whether `option` takes the next word as its value.
@@ -231,7 +231,7 @@ fn takes_next(option: &str, wrapper: &Wrapper) -> bool {
 
 /// Whether `option` starts the wrapper's shell, also among other letters as in `-Es`.
 /// A letter that takes a value ends them, so `-usis` names the user `sis`.
-fn option_starts_shell(option: &str, wrapper: &Wrapper) -> bool {
+fn option_starts_a_shell(option: &str, wrapper: &Wrapper) -> bool {
     if wrapper.shell.contains(&option) {
         return true;
     }

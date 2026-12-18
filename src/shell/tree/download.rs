@@ -8,7 +8,7 @@ use super::lower::{
     self, Command, Flow, Inside, Item, Node, Piece, Redirect, Script, Simple, Token,
 };
 use super::{Budget, MAX_DEPTH, READERS, line};
-use crate::shell::invocation::{name, runs_a_shell, start};
+use crate::shell::invocation::{name, start, starts_a_shell};
 use crate::shell::nested::{self, SHELLS};
 use crate::shell::{Size, scan};
 use crate::text::{self, pattern};
@@ -285,7 +285,7 @@ impl Walk {
         }
         let Some((program, args)) = rest.split_first() else {
             // `sudo -s` starts a shell, which reads its input.
-            if runs_a_shell(before) {
+            if starts_a_shell(before) {
                 let next = self.run_shell_input(input);
                 prints = self.join(prints, next);
             }

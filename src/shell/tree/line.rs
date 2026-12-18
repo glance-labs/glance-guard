@@ -6,7 +6,7 @@
 
 use super::lower::{Command, Flow, Item, Node, Piece, Redirect, Script, Simple, Token};
 use super::{MAX_DEPTH, download};
-use crate::shell::invocation::{Invocation, runs_a_shell};
+use crate::shell::invocation::{Invocation, starts_a_shell};
 use crate::shell::nested::{
     SHELLS, echo, in_words, pipes_to_shell, printf, runs_printed, substitutions,
 };
@@ -262,7 +262,7 @@ impl Reader {
                 self.line.strings.append(&mut self.fed);
             }
             self.fed.extend(prints(program, args, self.chars));
-        } else if runs_a_shell(&command.before) {
+        } else if starts_a_shell(&command.before) {
             // With no command, `sudo -s` reads commands from its input.
             self.line.strings.append(&mut self.fed);
         }
