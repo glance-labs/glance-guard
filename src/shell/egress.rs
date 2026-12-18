@@ -168,7 +168,7 @@ fn connects(program: &str, args: &[String]) -> Option<(String, bool)> {
     // ponytail: code that names a URL may send to it, as in `python3 -c 'urlopen("https://…")'`.
     // A URL in a comment counts too, at the cost of an ask, and one built from pieces
     // does not. Parse the language if either shows up in a real call.
-    if scan::code_words(program, args).any(|code| !scan::hosts(code).is_empty()) {
+    if scan::code_words(program, args).any(|code| scan::url_hosts(code).next().is_some()) {
         return Some((program.to_owned(), false));
     }
     let client = client(program)?;

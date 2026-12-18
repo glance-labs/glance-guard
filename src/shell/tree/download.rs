@@ -8,7 +8,7 @@ use super::lower::{
     self, Command, Flow, Inside, Item, Node, Piece, Redirect, Script, Simple, Token,
 };
 use super::{Budget, MAX_DEPTH, READERS, line};
-use crate::shell::invocation::{name, start, starts_a_shell};
+use crate::shell::invocation::{name, unwrap_wrappers};
 use crate::shell::nested::{self, SHELLS};
 use crate::shell::{Size, scan};
 use crate::text::{self, pattern};
@@ -271,10 +271,10 @@ impl Walk {
     }
 
     fn program(&mut self, words: &Words, mut input: Input) -> Option<Id> {
-        let at = start(&words.values);
-        let (before, rest) = words.values.split_at(at);
-        // It hands its input over as arguments.
-        if before.iter().any(|word| name(word) == "xargs") {
+        let unwrapped = unwrap_wrappers(&words.values);
+        let at = unwrapped.at;
+        let rest = &words.values[at..];
+        if unwrapped.from_xargs {
             input = Input::default();
         }
         let mut prints = None;
@@ -285,7 +285,7 @@ impl Walk {
         }
         let Some((program, args)) = rest.split_first() else {
             // `sudo -s` starts a shell, which reads its input.
-            if starts_a_shell(before) {
+            if unwrapped.starts_a_shell {
                 let next = self.run_shell_input(input);
                 prints = self.join(prints, next);
             }

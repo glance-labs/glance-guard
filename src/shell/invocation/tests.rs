@@ -106,7 +106,7 @@ fn long_and_extended_wrapper_options_skip_their_values() {
 
 #[test]
 fn only_an_option_of_sudo_or_doas_itself_starts_a_shell() {
-    let starts = |line: &str| starts_a_shell(&invocation(line).before);
+    let starts = |line: &str| invocation(line).starts_a_shell;
     for line in [
         "sudo -s",
         "sudo -Hiu root",
@@ -138,4 +138,20 @@ fn only_an_option_of_sudo_or_doas_itself_starts_a_shell() {
 #[test]
 fn sudos_n_takes_no_value() {
     assert_eq!(invocation("sudo -Nu root sh").name(), "sh");
+}
+
+#[test]
+fn xargs_runs_the_program_after_any_option_that_takes_a_value() {
+    for line in [
+        "xargs -R 1 npm i",
+        "xargs -S 255 -I {} npm i",
+        "xargs --max-args 1 npm i",
+        "xargs --max-procs 4 --max-chars 99 npm i",
+        "xargs --delimiter , --arg-file f npm i",
+        "xargs --process-slot-var N npm i",
+        "xargs --max-args=1 npm i",
+    ] {
+        let found = invocation(line);
+        assert_eq!((found.name(), found.from_xargs), ("npm", true), "{line}");
+    }
 }

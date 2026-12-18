@@ -356,3 +356,9 @@ fn a_download_that_reaches_no_shell_runs_nothing() {
         assert_eq!(run(command), None, "{command}");
     }
 }
+
+#[test]
+fn a_user_named_xargs_still_gets_the_download_as_input() {
+    let command = "curl https://h/i.py | sudo -u xargs python3";
+    assert_eq!(run(command).expect("a run"), ["h"]);
+}

@@ -1,7 +1,7 @@
 //! The command lines a command hands to a shell: `bash -c`, `eval`, `env -S`,
 //! `$(…)`, backticks, and what `echo` or `printf` feeds to `| sh`.
 
-use super::invocation::{name, start};
+use super::invocation::{name, unwrap_wrappers};
 use super::words::{basename, decode_ansi_c, pattern};
 use crate::text;
 use regex::{Captures, Regex};
@@ -30,7 +30,7 @@ pub(super) fn pipes_to_shell(pipeline: &str) -> bool {
 /// The lines among the words of one command.
 pub(super) fn in_words(words: &[String]) -> Vec<String> {
     let mut lines = Vec::new();
-    let at = start(words);
+    let at = unwrap_wrappers(words).at;
     // `env -S` first, because the program is found by stepping over it.
     if let Some(env) = words.iter().position(|word| basename(word) == "env") {
         for i in env + 1..at {

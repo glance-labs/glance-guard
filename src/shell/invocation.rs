@@ -13,6 +13,10 @@ pub(crate) struct Invocation {
     pub(crate) program: String,
     /// Its arguments, without redirects.
     pub(crate) args: Vec<String>,
+    /// `xargs` runs it, so its input becomes arguments.
+    pub(crate) from_xargs: bool,
+    /// A wrapper before it starts the user's shell, as `sudo -s` does.
+    pub(crate) starts_a_shell: bool,
 }
 
 impl Invocation {
@@ -28,7 +32,8 @@ impl Invocation {
 
     /// From the words of a command that has no redirects left in it.
     pub(super) fn without_redirects(mut words: Vec<String>) -> Self {
-        let mut args = words.split_off(start(&words));
+        let unwrapped = unwrap_wrappers(&words);
+        let mut args = words.split_off(unwrapped.at);
         let program = match args.is_empty() {
             true => String::new(),
             false => args.remove(0),
@@ -37,6 +42,8 @@ impl Invocation {
             before: words,
             program,
             args,
+            from_xargs: unwrapped.from_xargs,
+            starts_a_shell: unwrapped.starts_a_shell,
         }
     }
 
@@ -150,7 +157,25 @@ fn wrapper(name: &str) -> Option<Wrapper> {
         ),
         "caffeinate" => options(&["-t", "-w"], "", ""),
         "xargs" => options(
-            &["-n", "-I", "-J", "-L", "-P", "-d", "-s", "-E", "-a"],
+            &[
+                "-n",
+                "-I",
+                "-J",
+                "-L",
+                "-P",
+                "-R",
+                "-S",
+                "-d",
+                "-s",
+                "-E",
+                "-a",
+                "--max-args",
+                "--max-procs",
+                "--max-chars",
+                "--delimiter",
+                "--arg-file",
+                "--process-slot-var",
+            ],
             "0oprtx",
             "iel",
         ),
@@ -158,28 +183,32 @@ fn wrapper(name: &str) -> Option<Wrapper> {
     })
 }
 
-/// Where the program stands in `words`, or their number when there is none.
-pub(super) fn start(words: &[String]) -> usize {
-    walk(words).0
+/// What the wrappers before a program say about it.
+pub(super) struct Unwrapped {
+    /// Where the program stands in the words, or their number when there is none.
+    pub(super) at: usize,
+    /// `xargs` runs it, which hands its input over as arguments.
+    pub(super) from_xargs: bool,
+    /// A wrapper starts the user's shell, as `sudo -s` and `doas -s` do.
+    pub(super) starts_a_shell: bool,
 }
 
-/// Whether a wrapper among `words` starts the user's shell, as `sudo -s` and `doas -s` do.
-pub(super) fn starts_a_shell(words: &[String]) -> bool {
-    walk(words).1
-}
-
-/// Where the program stands, and whether a wrapper before it starts a shell.
-fn walk(words: &[String]) -> (usize, bool) {
+/// Steps over the assignments and wrappers before the program. `sudo -u xargs` names a
+/// user, not a wrapper.
+pub(super) fn unwrap_wrappers(words: &[String]) -> Unwrapped {
     let mut starts_a_shell = false;
     let mut at = 0;
+    let mut from_xargs = false;
     while let Some(word) = words.get(at) {
         if is_assignment(word) {
             at += 1;
             continue;
         }
-        let Some(wrapper) = wrapper(name(word)) else {
+        let program = name(word);
+        let Some(wrapper) = wrapper(program) else {
             break;
         };
+        from_xargs |= program == "xargs";
         let mut operands = wrapper.operands;
         let mut next = at + 1;
         while let Some(argument) = words.get(next) {
@@ -190,7 +219,11 @@ fn walk(words: &[String]) -> (usize, bool) {
             if argument.starts_with('-') && argument.len() > 1 {
                 // `command -v` only looks a name up.
                 if word == "command" && looks_up(argument) {
-                    return (at, starts_a_shell);
+                    return Unwrapped {
+                        at,
+                        from_xargs,
+                        starts_a_shell,
+                    };
                 }
                 starts_a_shell |= option_starts_a_shell(argument, &wrapper);
                 next += usize::from(takes_next(argument, &wrapper));
@@ -204,7 +237,11 @@ fn walk(words: &[String]) -> (usize, bool) {
         }
         at = next.min(words.len());
     }
-    (at, starts_a_shell)
+    Unwrapped {
+        at,
+        from_xargs,
+        starts_a_shell,
+    }
 }
 
 /// Whether `option` takes the next word as its value.
