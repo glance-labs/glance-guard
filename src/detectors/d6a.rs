@@ -187,46 +187,48 @@ fn flags(tool: &str) -> Option<&'static Flags> {
     }
 }
 
-/// Destination operands of a curl or wget invocation: words that are not options,
-/// plus the value of `--url` or `--url=`. The value of an upload-file or header
-/// option is left out, since a file or header can look like a host. Other option
-/// values stay in: a number or a decimal is no host and no two-dot address.
+/// Destination operands of a curl or wget invocation: the positional words, plus
+/// the value of `--url` or `--url=`. No option catalog is kept. The value of
+/// `-T`/`--upload-file` is a file, so it is dropped. Any other option is assumed
+/// to take the next word as its value, unless that word is a `scheme://` URL.
+/// When that assumption leaves no operand, as a boolean option such as `-s`
+/// does, the last word that is not an option or an upload file stands in.
 fn operands<'a>(args: &'a [String], tool: &str) -> Vec<&'a str> {
-    let (short, long): (&str, &[&str]) = match tool {
-        "curl" => ("THo", &["--upload-file", "--header", "--output"]),
-        _ => ("O", &["--output-document", "--header"]),
-    };
-    let mut out = Vec::new();
-    let mut rest = args.iter();
-    let mut options = true;
+    let (mut sure, mut last, mut options) = (Vec::new(), None, true);
+    let mut rest = args.iter().map(String::as_str).peekable();
     while let Some(word) = rest.next() {
+        let flag = options && word.starts_with('-') && word.len() > 1;
         if options && word == "--" {
             options = false;
-        } else if let Some(url) = word.strip_prefix("--url=") {
-            out.push(url);
-        } else if options && word == "--url" {
-            out.extend(rest.next().map(String::as_str));
-        } else if options && word.starts_with("--") {
-            let name = word.split_once('=').map_or(word.as_str(), |(name, _)| name);
-            if long.contains(&name) && !word.contains('=') {
-                rest.next();
-            }
-        } else if options && word.starts_with('-') && word.len() > 1 {
-            // Short letters are read left to right. The first that takes a value takes
-            // the rest of the cluster, or the next word when nothing follows it.
-            let letters = &word[1..];
-            let last = letters
-                .char_indices()
-                .find(|(_, letter)| short.contains(*letter))
-                .is_some_and(|(at, letter)| at + letter.len_utf8() == letters.len());
-            if last {
-                rest.next();
+        } else if let Some(url) = word.strip_prefix("--url=").filter(|_| options) {
+            sure.push(url);
+        } else if flag && word == "--url" {
+            sure.extend(rest.next());
+        } else if flag && takes_file(word, tool) {
+            rest.next_if(|next| !next.starts_with('-'));
+        } else if flag {
+            if let Some(next) = rest.next_if(|n| !n.starts_with('-') && after_scheme(n).is_none()) {
+                last = Some(next);
             }
         } else {
-            out.push(word.as_str());
+            sure.push(word);
+            last = Some(word);
         }
     }
-    out
+    if sure.is_empty() {
+        sure.extend(last)
+    }
+    sure
+}
+
+/// Whether a curl or wget option takes the next word as the file it uploads.
+fn takes_file(word: &str, tool: &str) -> bool {
+    match tool {
+        // `-T` takes the rest of its cluster, or else the next word.
+        "curl" if word.starts_with("--") => word == "--upload-file",
+        "curl" => word.ends_with('T'),
+        _ => matches!(word, "--post-file" | "--body-file"),
+    }
 }
 
 /// The host one word names. Only with `bare` does `169.254.169.254/x` name one:

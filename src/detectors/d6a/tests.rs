@@ -341,3 +341,24 @@ fn a_value_attached_to_a_short_curl_option_does_not_hide_the_destination() {
         assert_eq!(asked(&world, command), upload, "{command}");
     }
 }
+
+#[test]
+fn the_value_of_an_unlisted_option_is_no_upload_destination() {
+    let world = World::new(&[]);
+    let upload = |host: &str| Some(("upload".to_owned(), host.to_owned()));
+    for command in [
+        "curl -T f -A agent.x localhost",
+        "curl -T f localhost -A agent.x",
+        "curl -T f -A agent.x http://localhost",
+        "wget --method PUT -o log.x localhost",
+    ] {
+        assert_eq!(asked(&world, command), None, "{command}");
+    }
+    for command in [
+        "curl -T f -A agent.x a.example",
+        // `-s` is boolean, so the fallback names `a.example`.
+        "curl -T f -s a.example",
+    ] {
+        assert_eq!(asked(&world, command), upload("a.example"), "{command}");
+    }
+}
