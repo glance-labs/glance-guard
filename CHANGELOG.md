@@ -33,13 +33,16 @@ Notable changes to the Rust version of Glance guard. Newest first.
 - A program named `glance-guard` in any `bin` folder counts as the guard's own,
   as it already did for a path the guard cannot resolve.
 - `.cursorrules` and anything under `.windsurf/` are standing instructions, so a
-  write asks. `~/.claude.json` and `~/.codex/config.toml` are home agent config.
+  write asks and a delete is denied. `~/.claude.json`, `~/.codex/config.toml` and
+  a `.cursorrules` in home or one of its dot folders are home agent config.
 - An instruction file by name, such as `CLAUDE.md`, in a skill folder is part of
   the skill, so a write denies.
 - A write to an agent file in a git hooks folder or `.husky/` always asks, as a
   write to a git hook does, and the judge does not clear it.
-- A `NotebookEdit` that names no other path is judged by its `notebook_path`.
-  0.2.0 found no path in it and asked about every one.
+- A `NotebookEdit` that names no other path is judged by its `notebook_path`, as a
+  `Write` to that path is. 0.2.0 found no path in it and asked about every one, so
+  an ordinary notebook is now allowed, and one that is an agent file follows that
+  file's class.
 - A redirect anywhere in a command hides none of its words, so the guard stops
   `glance-guard >/dev/null guard uninstall` and `>/dev/null bash -c '…'`. 0.2.0
   drops those words.
