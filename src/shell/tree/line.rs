@@ -184,7 +184,7 @@ impl Reader {
                     let mark = self.fed.len();
                     self.visit(Node::Command(&statement.command));
                     if !self.in_pipeline {
-                        let printed = self.fed.split_off(mark);
+                        let printed = self.fed_since(mark);
                         if let Some(output) = &mut self.output {
                             output.extend(printed);
                         }
@@ -214,7 +214,7 @@ impl Reader {
                 node.children(&mut |child| self.visit(child));
                 let mut printed = std::mem::replace(&mut self.output, outer).unwrap_or_default();
                 // Defining runs nothing, so in a pipeline the body's text leaves `fed`.
-                printed.append(&mut self.fed.split_off(mark));
+                printed.append(&mut self.fed_since(mark));
                 let known = self.functions.entry(value(name)).or_default();
                 known.extend(printed);
             }
@@ -294,6 +294,11 @@ impl Reader {
         }
         self.line.strings.extend(strings);
         self.line.commands.push(command);
+    }
+
+    /// What was fed from `mark` on. A shell in between may have read more than that.
+    fn fed_since(&mut self, mark: usize) -> Vec<String> {
+        self.fed.split_off(mark.min(self.fed.len()))
     }
 
     /// Adds what `program` prints if it is a function. Past the budget its text is

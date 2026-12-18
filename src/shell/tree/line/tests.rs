@@ -170,3 +170,15 @@ fn a_function_called_in_a_substitution_is_read_past_the_budget_too() {
         assert!(nested(command).contains(&"rm a".to_owned()), "{command}");
     }
 }
+
+#[test]
+fn a_shell_in_a_block_reads_the_text_it_is_given() {
+    assert_eq!(nested("{ sh; } <<EOF\nrm a\nEOF"), ["rm a\n"]);
+    for command in [
+        "{ sh; } <<< 'rm a'",
+        "f() { sh; } <<< 'rm a'",
+        "echo rm a | f() { sh; }",
+    ] {
+        assert_eq!(nested(command), ["rm a"], "{command}");
+    }
+}
