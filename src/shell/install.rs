@@ -3,6 +3,7 @@
 //! What is not a registry name, such as a path or a git URL, is left out. No
 //! registry can be asked about one, and asking would give a false block.
 
+use super::invocation::name;
 use super::words::strip_quotes;
 use crate::text::trim;
 use std::iter::Peekable;
@@ -23,6 +24,8 @@ pub(crate) struct Install {
     pub(crate) remote_requirement: bool,
     /// It installs from a URL or a repository, which no registry vouches for.
     pub(crate) remote_source: bool,
+    /// `xargs` runs it, so the packages can come from the input and not from the text.
+    pub(crate) from_xargs: bool,
 }
 
 /// The subcommands that install by name. `None` for any other program, so
@@ -32,7 +35,7 @@ fn install_subcommands(program: &str) -> Option<&'static [&'static str]> {
         "npm" | "pnpm" => &["install", "i", "add", "ci", "create", "dlx", "exec"],
         "yarn" => &["install", "add", "create", "dlx", "exec"],
         "bun" => &["install", "i", "add", "create", "x"],
-        "uv" => &["install", "add", "pip", "tool"],
+        "uv" => &["install", "add", "pip", "tool", "run"],
         "poetry" | "pdm" => &["add"],
         "cargo" => &["add", "install"],
         "go" => &["get", "install"],
@@ -44,8 +47,9 @@ fn install_subcommands(program: &str) -> Option<&'static [&'static str]> {
     })
 }
 
-/// The flags of a JavaScript package manager that take a value and can come before
-/// its subcommand, as in `npm --prefix d i x`. To pnpm, `-w` and `--workspace` take none.
+/// The flags before a JavaScript package manager's subcommand whose value is always skipped,
+/// even one named like a subcommand, as in `npm --prefix i i x`. Any other flag's value is
+/// skipped only when it is no subcommand. To pnpm, `-w` and `--workspace` take none.
 fn before_subcommand(program: &str) -> &'static [&'static str] {
     match program {
         "npm" => &["--prefix", "-C", "--registry", "--workspace", "-w"],
@@ -179,17 +183,29 @@ fn read_one(program: &str, words: &mut Words) -> Option<(Install, Option<String>
         // With no subcommand it installs from the lockfile, as a bare `yarn` does. A
         // flag before it can take a value, as in `npm --prefix d i x`.
         let mut subcommand = "";
+        let (mut after_flag, mut took_value) = (false, false);
         while let Some(word) = words.next() {
             if !word.starts_with('-') {
-                subcommand = alias(program, word);
+                let named = alias(program, word);
+                // An unlisted flag's value, as in `apt-get -o a=b install x`.
+                if after_flag && !subcommands.contains(&named) {
+                    (after_flag, took_value) = (false, true);
+                    continue;
+                }
+                subcommand = named;
                 break;
             }
+            // `--flag=value` is the program's syntax, not the shell's: the parser hands it over
+            // as one word.
+            after_flag = !word.contains('=');
             if before_subcommand(program).contains(&word.as_str()) {
                 words.next();
+                after_flag = false;
             }
         }
         if subcommand.is_empty() {
-            return Some((install, None));
+            // The word taken for a value was the subcommand, as in `yarn -s build`.
+            return (!took_value).then_some((install, None));
         }
         if !subcommands.contains(&subcommand) {
             return None;
@@ -226,11 +242,7 @@ fn read_names(install: &mut Install, words: &mut Words) {
             None => None,
         };
         if let Some(file) = requirement {
-            if scheme_end(file).is_some_and(|rest| rest.starts_with("//")) {
-                install.remote_requirement = true;
-            } else {
-                install.requirement_files.push(strip_quotes(file));
-            }
+            install.add_requirement(file);
         } else if word.starts_with('-') {
             // `--git=https://…`, `--editable=git+https://…` and uv's `--with=git+…`.
             let names_source = |flag: &str| match flag {
@@ -252,14 +264,16 @@ fn read_names(install: &mut Install, words: &mut Words) {
 }
 
 /// The package of `npx -y a b`, and the command it runs. The words after that are its own,
-/// unless it has a subcommand other than `pipx run` and they can be an install too. Then
-/// every word counts.
+/// unless its subcommand is not `run`, as with `npm exec`, and they can be an install too.
+/// Then every word counts.
 fn read_run(install: &mut Install, words: &mut Words) -> Option<String> {
     let program = install.manager.clone();
     let mut named_by_flag = false;
     // Whether the next bare word is the command. If not, each word can be the package.
     let mut sure = true;
-    let rest_can_install = !install.subcommand.is_empty() && program != "pipx";
+    // `uv run` runs a file or a project's command, and installs only what `--with` names.
+    let runs_local = program == "uv" && install.subcommand == "run";
+    let rest_can_install = !matches!(&*install.subcommand, "" | "run");
     let is_plain = |word: &str| !has_operator(word) && !(rest_can_install && names_installer(word));
     while let Some(word) = words.next() {
         if word == "--" {
@@ -276,12 +290,21 @@ fn read_run(install: &mut Install, words: &mut Words) -> Option<String> {
                 sure = false;
                 continue;
             }
-            // `npx`, `bunx`, `uvx` and `pipx run` take no flags after the command, and the
-            // caller reads on when that is an installer.
+            // `npx`, `bunx`, `uvx`, `pipx run` and `uv run` take no flags after the command,
+            // and the caller reads on when that is an installer.
             let is_plain_run = !names_installer(word) && are_arguments(words);
             sure &= !rest_can_install || is_plain_run;
             if is_remote(word, &program) {
                 install.remote_source = true;
+                continue;
+            }
+            // What `uv run` runs is no package. Past a flag it does not list, an installer is
+            // still the command, as in `uv run --frozen /usr/bin/npm i x`. The word is a path
+            // the parser has already unquoted, not shell.
+            if runs_local {
+                if sure || names_installer(word) {
+                    return Some(name(word).to_owned());
+                }
                 continue;
             }
             let Some(name) = package_name(word, &program) else {
@@ -293,10 +316,9 @@ fn read_run(install: &mut Install, words: &mut Words) -> Option<String> {
             if !(sure && (named_by_flag || interpreter)) {
                 install.packages.push(name.clone());
             }
-            if !sure {
-                continue;
+            if sure {
+                return Some(name);
             }
-            return Some(name);
         }
         let (flag, attached) = match word.split_once('=') {
             Some((flag, value)) => (flag, Some(value)),
@@ -350,11 +372,13 @@ fn read_run(install: &mut Install, words: &mut Words) -> Option<String> {
             named_by_flag |= added && sure && install.subcommand != "create";
         } else if names_extra && is_remote(value, &program) {
             install.remote_source = true;
+        } else if python && flag == "--with-requirements" {
+            install.add_requirement(value);
         } else if names_extra && !value.contains(':') {
             // The commas of a URL would separate nothing.
             let names = without_extras(value);
             names.split(',').for_each(|name| install.add(name));
-        } else if !sure {
+        } else if !sure && !runs_local {
             install.add(value);
         }
     }
@@ -419,6 +443,16 @@ impl Install {
             self.packages.extend(package_name(word, &self.manager));
         }
     }
+
+    /// A file of requirements, which can name any package at all when it is a URL. A URL is
+    /// not shell, so a string test reads it.
+    fn add_requirement(&mut self, file: &str) {
+        if scheme_end(file).is_some_and(|rest| rest.starts_with("//")) {
+            self.remote_requirement = true;
+        } else {
+            self.requirement_files.push(file.to_owned());
+        }
+    }
 }
 
 /// `>`, `2>&1` and the like, with or without a file.
@@ -429,6 +463,10 @@ fn is_redirect(word: &str) -> bool {
 
 fn listed(flags: &str, flag: &str) -> bool {
     flags.split_ascii_whitespace().any(|one| one == flag)
+}
+
+fn is_javascript(program: &str) -> bool {
+    matches!(program, "npm" | "pnpm" | "yarn" | "bun" | "npx" | "bunx")
 }
 
 fn is_python(program: &str) -> bool {
@@ -474,8 +512,7 @@ fn is_remote(word: &str, program: &str) -> bool {
         let scheme = scheme.to_ascii_lowercase();
         return url || matches!(&*scheme, "github" | "gitlab" | "bitbucket" | "gist");
     }
-    let javascript = matches!(program, "npm" | "pnpm" | "yarn" | "bun" | "npx" | "bunx");
-    javascript
+    is_javascript(program)
         && word.split_once('/').is_some_and(|(owner, repo)| {
             !owner.is_empty()
                 && !word.starts_with(['.', '~', '@', '/'])
@@ -492,6 +529,14 @@ fn package_name(word: &str, program: &str) -> Option<String> {
     let word = strip_quotes(word);
     let word = trim(&word);
     let archive = |suffix| word.to_ascii_lowercase().ends_with(suffix);
+    // `x@npm:@s/y` installs `@s/y` under the name `x`, and its `/` is no path. A package
+    // spec is not shell, so a string split reads it.
+    if let Some((alias, spec)) = word.split_once("@npm:")
+        && !alias.is_empty()
+        && is_javascript(program)
+    {
+        return package_name(spec, program);
+    }
     if word.starts_with(['.', '~', '/'])
         || (word.contains('/') && !word.starts_with('@') && !go)
         || scheme_end(word).is_some()
