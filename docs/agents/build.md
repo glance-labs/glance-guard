@@ -7,13 +7,17 @@ cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
 ```
 
-Run all four before you push. CI runs the same checks on Linux and Windows.
+Run all four before you push. CI runs the same checks on Linux and Windows. If
+you change `scripts/release_prep.py`, also run
+`python3 scripts/test_release_prep.py`, once its one dependency is installed:
+`pip install --require-hashes -r scripts/requirements.txt`.
 For now, while GitHub is short of macOS runners, a pull request gets macOS only
 with the `ci-macos` label. `main` and releases always run macOS.
 
 - **Add `ci-macos`** when the diff touches behavior that differs on macOS, such
   as paths, symlinks or the file system, unless you ran the tests on a Mac. A
-  release pull request always takes it.
+  release pull request needs no label: Prepare Release starts CI and Build on
+  it, and those runs include macOS.
 - **Do not wait for a macOS job** on any other change.
 
 Run `pre-commit install` once per clone. The hooks cover formatting, Clippy,

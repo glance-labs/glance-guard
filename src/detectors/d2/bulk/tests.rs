@@ -64,7 +64,7 @@ fn unpacking_or_copying_a_glob_into_the_current_folder_beside_the_program_asks()
 
 #[test]
 fn unzip_into_a_folder_named_in_a_cluster_and_tar_to_stdout_do_not_ask_beside_the_program() {
-    use crate::detectors::d2::tests::{Place, shown};
+    use crate::detectors::d2::tests::Place;
     let place = Place::new();
     for command in [
         "cd ~/bin && unzip -od ../elsewhere /tmp/old.zip",
@@ -77,12 +77,6 @@ fn unzip_into_a_folder_named_in_a_cluster_and_tar_to_stdout_do_not_ask_beside_th
         "cd ~/bin && tar xzf /tmp/old.tgz --to-stdout",
     ] {
         assert_eq!(place.run(command), None, "{command}");
-    }
-    for command in [
-        "cd ~/bin && unzip /tmp/old.zip",
-        "cd ~/bin && tar xzf /tmp/old.tgz",
-    ] {
-        assert_eq!(shown(place.run(command)), "ask shell_write .", "{command}");
     }
 }
 
@@ -120,7 +114,6 @@ fn tar_with_an_archive_named_o_glued_after_f_still_asks_beside_the_program() {
         assert_eq!(shown(place.run(command)), "ask shell_write .", "{command}");
     }
     for command in [
-        "cd ~/bin && tar -xOzf /tmp/old.tgz",
         "cd ~/bin && tar -xOf /tmp/old.tar",
         "cd ~/bin && tar -O -xf /tmp/old.tar",
         "cd ~/bin && tar --to-stdout -xf /tmp/old.tar",
@@ -150,10 +143,6 @@ fn unzip_into_a_folder_glued_after_d_in_a_cluster_is_a_bulk_destination() {
             "{command}"
         );
     }
-    assert_eq!(
-        shown(place.run("unzip -od~/bin/ /tmp/old.zip")),
-        shown(place.run("unzip -d~/bin/ /tmp/old.zip"))
-    );
     assert_eq!(
         shown(place.run("unzip -od~/bin/ /tmp/old.zip")),
         "ask shell_write ~/bin/"

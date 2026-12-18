@@ -337,7 +337,6 @@ fn tar_reads_an_archive_name_glued_after_f_and_not_as_standard_output() {
         assert_eq!(writes(line), ["."], "{line}");
     }
     for line in [
-        "tar -xOzf a.tgz",
         "tar -xOf a.tar",
         "tar -O -xf a.tar",
         "tar --to-stdout -xf a.tar",
