@@ -298,7 +298,7 @@ fn read_run(install: &mut Install, words: &mut Words) -> Option<String> {
             // still the command, as in `uv run --frozen /usr/bin/npm i x`.
             if runs_local {
                 if sure || names_installer(word) {
-                    return Some(name(word).to_owned());
+                    return Some(name(&strip_quotes(word)).to_owned());
                 }
                 continue;
             }
