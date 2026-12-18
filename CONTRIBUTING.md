@@ -116,8 +116,7 @@ The full table is in [docs/agents/git.md](docs/agents/git.md). Fill in the pull
 request template: why, what changed, and how to verify it.
 
 Leave the `version` in `Cargo.toml` and `CHANGELOG.md` alone. Releases are the
-maintainers' decision, and a check fails a pull request from anyone else that
-changes either one.
+maintainers' decision.
 
 ## D5 is in shadow mode
 
