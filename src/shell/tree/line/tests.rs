@@ -141,7 +141,7 @@ fn a_function_body_keeps_its_pipelines() {
 
 #[test]
 fn calling_functions_that_double_their_output_stays_bounded() {
-    let mut command = "f0() { echo rm a; }; ".to_owned();
+    let mut command = "e() { echo; }; f0() { echo rm a; e; }; ".to_owned();
     for level in 1..64 {
         let below = level - 1;
         command += &format!("f{level}() {{ f{below}; f{below}; }}; ");
@@ -149,7 +149,7 @@ fn calling_functions_that_double_their_output_stays_bounded() {
     command += "f63 | sh";
     let found = nested(&command);
     assert!(found.contains(&"rm a".to_owned()));
-    assert!(found.concat().len() <= command.len());
+    assert!(found.len() <= command.len());
 }
 
 #[test]
@@ -157,4 +157,16 @@ fn a_function_keeps_every_body_it_may_have() {
     let command = "f() { echo rm a; }; if x; then f() { echo hi; }; fi; f | sh";
     assert_eq!(nested(command), ["rm a", "hi"]);
     assert_eq!(nested("{ f() { echo rm a; }; } | true; f | sh"), ["rm a"]);
+}
+
+#[test]
+fn a_function_called_in_a_substitution_is_read_past_the_budget_too() {
+    let call = "eval \"$(f() { echo rm a; }; f)\"";
+    let spent = format!(
+        "g() {{ echo {}; }}; g | cat; g | cat; {call}",
+        "x".repeat(100)
+    );
+    for command in [call, &spent] {
+        assert!(nested(command).contains(&"rm a".to_owned()), "{command}");
+    }
 }

@@ -185,9 +185,9 @@ impl Reader {
                     self.visit(Node::Command(&statement.command));
                     if !self.in_pipeline {
                         let printed = self.fed.split_off(mark);
-                        self.output
-                            .iter_mut()
-                            .for_each(|out| out.extend_from_slice(&printed));
+                        if let Some(output) = &mut self.output {
+                            output.extend(printed);
+                        }
                     }
                 }
             }
@@ -208,19 +208,15 @@ impl Reader {
             Node::Command(Command::Repeats {
                 binds: None,
                 inside,
-            }) if matches!(inside.first(), Some(Inside::Token(_))) => {
+            }) if let Some(Inside::Token(name)) = inside.first() => {
                 let mark = self.fed.len();
                 let outer = self.output.replace(Vec::new());
                 node.children(&mut |child| self.visit(child));
                 let mut printed = std::mem::replace(&mut self.output, outer).unwrap_or_default();
-                // In a pipeline the body's text stays in `fed`, though defining runs nothing.
+                // Defining runs nothing, so in a pipeline the body's text leaves `fed`.
                 printed.append(&mut self.fed.split_off(mark));
-                for part in inside {
-                    if let Inside::Token(name) = part {
-                        let known = self.functions.entry(value(name)).or_default();
-                        known.extend_from_slice(&printed);
-                    }
-                }
+                let known = self.functions.entry(value(name)).or_default();
+                known.extend(printed);
             }
             Node::Command(Command::Redirected(command, redirects)) => {
                 redirects
@@ -301,19 +297,23 @@ impl Reader {
     }
 
     /// Adds what `program` prints if it is a function. Past the budget its text is
-    /// handed to a shell once and forgotten, so that it is still checked.
+    /// handed to a shell once and the function forgotten, so that it is still checked.
     fn call(&mut self, program: &str) {
         let Some(printed) = self.functions.remove(program) else {
             return;
         };
-        let size = printed.iter().map(String::len).sum();
+        // An empty line costs one, so that doubling `echo` with no words stays bounded.
+        let size = printed.iter().map(|text| text.len() + 1).sum();
         match self.copies.checked_sub(size) {
             Some(left) => {
                 self.copies = left;
                 self.fed.extend_from_slice(&printed);
                 self.functions.insert(program.to_owned(), printed);
             }
-            None => self.line.strings.extend(printed),
+            None => {
+                self.copies = 0;
+                self.line.strings.extend(printed);
+            }
         }
     }
 
@@ -336,9 +336,14 @@ impl Reader {
         while let Some(piece) = pieces.pop() {
             pieces.extend(piece.pieces());
             if let Piece::Commands { script, .. } = piece {
-                let mut inside = Reader::new(self.chars, true, 0);
+                let mut inside = Reader::new(self.chars, true, self.copies);
                 inside.visit(Node::Script(script));
                 self.line.strings.append(&mut inside.fed);
+                // Past the budget, what its functions print is only in its strings.
+                self.copies = inside.copies;
+                if self.copies == 0 {
+                    self.line.strings.append(&mut inside.line.strings);
+                }
             }
         }
     }
