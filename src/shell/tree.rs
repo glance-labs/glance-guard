@@ -398,9 +398,10 @@ struct Walker<'a> {
     tainted: bool,
     /// Where the command just walked goes, if it was a `cd` that ran for certain.
     moved: Option<Value>,
-    /// Functions defined so far, with what each one's body assigns. None when
-    /// that is not known, as after an `eval`.
-    functions: HashMap<String, Option<HashSet<String>>>,
+    /// After `declare -n`, an assignment can change another variable.
+    references: bool,
+    /// Functions defined so far, with the values their body leaves.
+    functions: HashMap<String, Vec<(String, Value)>>,
     /// What each word with a variable expands to, by its place, when that is one
     /// known string. Kept only for [`line`].
     expansions: Option<HashMap<Range<usize>, String>>,
@@ -417,6 +418,7 @@ impl<'a> Walker<'a> {
             log: Vec::new(),
             tainted: false,
             moved: None,
+            references: false,
             functions: HashMap::new(),
             expansions: None,
             cwd,
@@ -447,7 +449,7 @@ impl<'a> Walker<'a> {
                 let value = self.lookup(name);
                 let full = |word: &Word| word.is_known() && !word.render().is_empty();
                 if !value.is_some_and(|words| words.iter().all(full)) {
-                    self.forget([name.clone()]);
+                    self.unsure([name.clone()]);
                 }
                 self.children(node);
             }
@@ -485,6 +487,7 @@ impl<'a> Walker<'a> {
                 name, words, body, ..
             } => {
                 self.forget(assigned_in(Node::Script(body)));
+                self.unsure(changed_in(Node::Script(body)));
                 let values = words.as_ref().and_then(|words| self.loop_values(words));
                 self.set(name, values);
                 self.script(body, false);
@@ -492,18 +495,20 @@ impl<'a> Walker<'a> {
             // What the body assigns is unknown everywhere after this point.
             Command::Repeats { defines, .. } => {
                 self.forget(assigned_in(Node::Command(command)));
-                // A function body runs where it is called, so no value from here holds.
+                self.unsure(changed_in(Node::Command(command)));
+                // A function body runs where it is called, so a value from here may
+                // have changed by then. What the body leaves is kept for each call.
                 if !defines.is_empty() {
-                    let mut assigned = None;
-                    self.scoped(|walker| {
-                        walker.forget(walker.vars.keys().cloned().collect::<Vec<_>>());
-                        let mark = walker.log.len();
-                        walker.children(Node::Command(command));
-                        // What the body changed, through the functions it calls too.
-                        let changed = walker.log[mark..].iter().map(|(name, _)| name.clone());
-                        assigned = (!walker.tainted).then(|| changed.collect::<HashSet<_>>());
-                    });
-                    let named = defines.iter().map(|name| (name.clone(), assigned.clone()));
+                    self.unsure(self.vars.keys().cloned().collect::<Vec<_>>());
+                    let mark = self.log.len();
+                    self.children(Node::Command(command));
+                    let changed: HashSet<String> = self.log[mark..]
+                        .iter()
+                        .map(|(name, _)| name.clone())
+                        .collect();
+                    let left = changed.into_iter().map(|n| (n.clone(), self.lookup(&n)));
+                    let left: Vec<_> = left.collect();
+                    let named = defines.iter().map(|name| (name.clone(), left.clone()));
                     self.functions.extend(named);
                 } else {
                     self.children(Node::Command(command));
@@ -623,10 +628,10 @@ impl<'a> Walker<'a> {
         }
         for head in &heads {
             // A call runs the body of a function defined on the line.
-            match self.functions.get(head) {
-                Some(Some(assigned)) => self.forget(assigned.clone()),
-                Some(None) => self.tainted = true,
-                None => {}
+            for (name, left) in self.functions.get(head).cloned().unwrap_or_default() {
+                let here = self.lookup(&name);
+                let either = self.widen(&here, &left);
+                self.set(&name, either);
             }
             self.effects(head, args, definite);
         }
@@ -640,8 +645,9 @@ impl<'a> Walker<'a> {
             _ => "",
         };
         match assigned_by(head, args) {
-            Some(names) => self.forget(names),
-            None => self.tainted = true,
+            Some(names) if READERS.contains(&head) => self.forget(names),
+            Some(names) => self.unsure(names),
+            None => self.unsure(self.vars.keys().cloned().collect::<Vec<_>>()),
         }
         if DECLARERS.contains(&head) {
             // A literal word that starts with `-` is what shuck calls a flag operand.
@@ -652,7 +658,10 @@ impl<'a> Walker<'a> {
             let names = args.len() > flags.len();
             // Through a name reference, an assignment changes another variable.
             let reference = flags.iter().any(|letters| letters.contains('n'));
-            self.tainted |= head != "export" && reference && names;
+            if head != "export" && reference && names {
+                self.references = true;
+                self.unsure(self.vars.keys().cloned().collect::<Vec<_>>());
+            }
             for arg in args {
                 match arg {
                     // `local` assigns only inside a function, which may not be running.
@@ -886,6 +895,11 @@ impl<'a> Walker<'a> {
             value = self.widen(&old, &value);
         }
         self.set(&assign.name, value);
+        // Through a name reference, an assignment can change any other variable.
+        if self.references {
+            let others = self.vars.keys().filter(|name| **name != assign.name);
+            self.unsure(others.cloned().collect::<Vec<_>>());
+        }
     }
 
     fn set(&mut self, name: &str, value: Value) {
@@ -895,6 +909,17 @@ impl<'a> Walker<'a> {
 
     fn forget(&mut self, names: impl IntoIterator<Item = String>) {
         names.into_iter().for_each(|name| self.set(&name, None));
+    }
+
+    /// Where a change is not followed: each value stays possible, beside one that
+    /// is not known, so a check that matched the old value still does.
+    fn unsure(&mut self, names: impl IntoIterator<Item = String>) {
+        let unknown: Value = Some(vec![unknown(true)].into());
+        for name in names {
+            let old = self.lookup(&name);
+            let either = self.widen(&old, &unknown);
+            self.set(&name, either);
+        }
     }
 
     fn lookup(&self, name: &str) -> Value {
@@ -1209,6 +1234,27 @@ fn expands(piece: &Piece) -> bool {
     )
 }
 
+/// What a builtin or `${x:=…}` in `node` can change, outside of what
+/// [`assigned_in`] finds.
+fn changed_in(node: Node) -> HashSet<String> {
+    fn collect(node: Node, names: &mut HashSet<String>) {
+        match node {
+            Node::Piece(Piece::Parameter { assigns, .. }) => names.extend(assigns.clone()),
+            Node::Command(Command::Simple(simple)) => {
+                let name = simple.name.as_ref().map(|name| command_name(&name.text));
+                let name = name.unwrap_or_default();
+                let args: Vec<&Item> = simple.after.iter().collect();
+                names.extend(assigned_by(&name, &args).unwrap_or_default());
+            }
+            _ => {}
+        }
+        node.children(&mut |child| collect(child, names));
+    }
+    let mut names = HashSet::new();
+    collect(node, &mut names);
+    names
+}
+
 fn assigned_in(node: Node) -> HashSet<String> {
     fn collect(node: Node, names: &mut HashSet<String>) {
         match node {
@@ -1220,12 +1266,13 @@ fn assigned_in(node: Node) -> HashSet<String> {
             }
             Node::Command(Command::Repeats { binds, .. }) => names.extend(binds.clone()),
             Node::Command(Command::Arithmetic(text, _)) => names.extend(identifiers(text)),
-            Node::Piece(Piece::Parameter { assigns, .. }) => names.extend(assigns.clone()),
             Node::Command(Command::Simple(simple)) => {
                 let name = simple.name.as_ref().map(|name| command_name(&name.text));
                 let name = name.unwrap_or_default();
-                let args: Vec<&Item> = simple.after.iter().collect();
-                names.extend(assigned_by(&name, &args).unwrap_or_default());
+                if READERS.contains(&name.as_str()) {
+                    let args: Vec<&Item> = simple.after.iter().collect();
+                    names.extend(names_read(tokens(&args)));
+                }
                 if CHANGES_DIR.contains(&name.as_str()) {
                     names.insert(CWD.to_owned());
                 }

@@ -156,7 +156,7 @@ fn a_variable_is_expanded_only_to_the_one_value_bash_gives_it() {
         (r#"x=a; y=z; printf -v "$y" b; echo $x"#, ["$x"]),
         (r#"x=a; declare "-n" r=x; r=b; echo $x"#, ["$x"]),
         ("x=a; wait -np x; echo $x", ["$x"]),
-        ("x=a; g() { y=b; }; g; echo $x", ["a"]),
+        ("x=a; g() { y=b; }; g; echo $x", ["$x"]),
         ("h() { x=b; }; g() { h; }; x=a; g; echo $x", ["$x"]),
         ("g() { : ${x:=b}; }; x=; g; echo $x", ["$x"]),
         ("x=; while c; do echo $x; : ${x:=b}; done", ["$x"]),

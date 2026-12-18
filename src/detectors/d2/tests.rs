@@ -329,3 +329,21 @@ fn setting_the_directory_git_runs_its_hooks_from_asks() {
         assert_eq!(shown(place.run(command)), "none", "{command}");
     }
 }
+
+#[test]
+fn a_value_the_walk_cannot_follow_still_counts_as_possible() {
+    let place = Place::new();
+    for command in [
+        "F=.mcp.json; let F=1; rm $F",
+        "F=.mcp.json; declare -n r=y; rm $F",
+        "F=.mcp.json; g() { rm $F; }; g",
+        "F=a; g() { eval F=.mcp.json; }; g; rm $F",
+        "F=.mcp.json; g() { : ${F:=a}; }; g; rm $F",
+    ] {
+        assert_eq!(
+            shown(place.run(command)),
+            "deny shell_delete_resolved .mcp.json",
+            "{command}"
+        );
+    }
+}
