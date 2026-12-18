@@ -1302,10 +1302,14 @@ fn in_place(part: &WordPart, text: &str) -> bool {
 }
 
 /// The parser drops the `time` keyword and its `-p`, but leaves a `--` after
-/// them as the first word of the timed command.
+/// them as the first word of the timed command. Bash takes that `--` only when
+/// it is written unquoted and nothing stands before it.
 fn drop_time_separator(command: &mut Command) {
     match command {
-        Command::Simple(simple) if simple.name.as_ref().is_some_and(|name| name.value == "--") => {
+        Command::Simple(simple)
+            if simple.before.is_empty()
+                && simple.name.as_ref().is_some_and(|name| name.text == "--") =>
+        {
             simple.name = None;
             let mut after = Vec::new();
             let mut rest = std::mem::take(&mut simple.after).into_iter();
@@ -1326,12 +1330,12 @@ fn drop_time_separator(command: &mut Command) {
             simple.after = after;
             simple.after.extend(rest);
         }
-        Command::Pipeline(stages) => {
+        // One stage is `!`, which ends the keyword's options.
+        Command::Pipeline(stages) if stages.len() > 1 => {
             if let Some(first) = stages.first_mut() {
                 drop_time_separator(first);
             }
         }
-        Command::Redirected(inner, _) => drop_time_separator(inner),
         _ => {}
     }
 }

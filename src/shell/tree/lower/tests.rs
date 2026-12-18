@@ -63,7 +63,6 @@ fn a_timed_command_writes_what_it_writes_untimed() {
         ),
         ("time -- ! tee AGENTS.md", "tee AGENTS.md"),
         ("time -- A=1 tee AGENTS.md", "A=1 tee AGENTS.md"),
-        ("time > out.txt -- tee AGENTS.md", "> out.txt tee AGENTS.md"),
         ("time -- tee AGENTS.md | cat", "tee AGENTS.md | cat"),
         (
             "time cp x .claude/settings.json",
@@ -115,8 +114,21 @@ fn a_word_the_time_keyword_does_not_take_is_not_skipped() {
         "time --format %e tee AGENTS.md",
         "time -- -- tee .claude/settings.json",
         "time -pv rm .claude/settings.json",
+        "time '--' tee .claude/settings.json",
+        "time \"--\" tee .claude/settings.json",
+        "time \\-- tee .claude/settings.json",
+        "time > out.txt -- tee AGENTS.md",
+        "time 2> err.txt -- tee .claude/settings.json",
+        "time A=1 -- tee .claude/settings.json",
+        "time ! -- tee .claude/settings.json",
     ] {
-        assert_eq!(targets(command), (vec![], vec![]), "{command}");
+        let (writes, deletes) = targets(command);
+        for target in writes.iter().chain(&deletes) {
+            assert!(
+                !["AGENTS.md", ".claude/settings.json"].contains(&target.as_str()),
+                "{command}: {target}"
+            );
+        }
     }
 }
 
