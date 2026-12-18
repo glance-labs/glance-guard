@@ -656,7 +656,7 @@ impl Lowering<'_> {
             CompoundCommand::Time(node) => {
                 let timed = node.command.iter().map(|stmt| {
                     let mut command = self.statement(stmt);
-                    prepend_time(&mut command);
+                    drop_time_options(&mut command);
                     command
                 });
                 Command::Pipeline(timed.collect())
@@ -1301,21 +1301,114 @@ fn in_place(part: &WordPart, text: &str) -> bool {
     }
 }
 
-fn prepend_time(command: &mut Command) {
+/// The parser keeps the `time` keyword's own `-p`, but leaves any other option
+/// of `time`, such as `-pv` or `-f %e`, as the first word of the timed command.
+fn drop_time_options(command: &mut Command) {
     match command {
         Command::Simple(simple) => {
-            if let Some(old) = simple.name.replace(plain("time", None)) {
-                simple.after.insert(0, Item::Token(old));
+            if !simple
+                .name
+                .as_ref()
+                .is_some_and(|name| is_time_option(&name.value))
+            {
+                return;
             }
+            let mut words = Vec::new();
+            words.extend(simple.name.take().map(Item::Token));
+            words.append(&mut simple.after);
+            let mut words = words.into_iter().peekable();
+            let mut before = Vec::new();
+            while let Some(item) = words.next() {
+                let Item::Token(word) = item else {
+                    before.push(item);
+                    continue;
+                };
+                if word.value == "--" {
+                    loop {
+                        match words.peek() {
+                            Some(Item::Token(next)) if next.value == "!" => {
+                                words.next();
+                            }
+                            Some(Item::Token(next))
+                                if crate::shell::words::is_assignment(&next.value) =>
+                            {
+                                before.extend(words.next());
+                            }
+                            Some(Item::Token(_)) => {
+                                if let Some(Item::Token(program)) = words.next() {
+                                    simple.name = Some(program);
+                                }
+                                break;
+                            }
+                            Some(_) => before.extend(words.next()),
+                            None => break,
+                        }
+                    }
+                    break;
+                }
+                if !is_time_option(&word.value) {
+                    // `!` after the options negates the timed command.
+                    if word.value == "!" && simple.name.is_none() {
+                        continue;
+                    }
+                    // An assignment after the options goes in front of the program.
+                    if crate::shell::words::is_assignment(&word.value) && simple.name.is_none() {
+                        before.push(Item::Token(word));
+                        continue;
+                    }
+                    simple.name = Some(word);
+                    break;
+                }
+                let next_is_word = matches!(words.peek(), Some(Item::Token(_)));
+                if takes_time_value(&word.value) && next_is_word {
+                    words.next();
+                }
+            }
+            // Assignments before the program belong in front of it.
+            let in_front = |item: &Item| match item {
+                Item::Assign(_) => true,
+                Item::Token(word) => crate::shell::words::is_assignment(&word.value),
+                Item::Redirect(_) => false,
+            };
+            let (assigns, kept): (Vec<Item>, Vec<Item>) = before.into_iter().partition(in_front);
+            simple.before.extend(assigns);
+            simple.after = kept;
+            simple.after.extend(words);
         }
         Command::Pipeline(stages) => {
             if let Some(first) = stages.first_mut() {
-                prepend_time(first);
+                drop_time_options(first);
             }
         }
-        Command::Redirected(inner, _) => prepend_time(inner),
+        Command::Redirected(inner, _) => drop_time_options(inner),
         _ => {}
     }
+}
+
+/// `-p`, and the options of the external `time`: `-a`, `-q`, `-v`, and `-f`
+/// and `-o` with a value, alone or in a cluster, or `--format` and `--output`.
+fn is_time_option(word: &str) -> bool {
+    if let Some(long) = word.strip_prefix("--") {
+        let name = long.split_once('=').map_or(long, |(name, _)| name);
+        return long.is_empty() || name == "format" || name == "output";
+    }
+    let Some(letters) = word.strip_prefix('-').filter(|letters| !letters.is_empty()) else {
+        return false;
+    };
+    let flags = letters.split(['f', 'o']).next().unwrap_or(letters);
+    flags.chars().all(|c| "apqv".contains(c))
+        && letters[flags.len()..]
+            .chars()
+            .take(1)
+            .all(|c| "fo".contains(c))
+}
+
+/// `-f` and `-o`, and their long forms, take the next word unless the value is attached.
+fn takes_time_value(option: &str) -> bool {
+    if option.starts_with("--") {
+        return option == "--format" || option == "--output";
+    }
+    option.ends_with(['f', 'o'])
 }
 
 fn plain(text: &str, at: Option<Range<usize>>) -> Token {
