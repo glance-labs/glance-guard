@@ -119,15 +119,35 @@ fn a_line_printf_would_make_too_long_is_cut_past_the_limit() {
 }
 
 #[test]
-fn text_printed_by_a_function_reaches_a_shell_in_its_pipeline() {
+fn what_a_function_prints_reaches_a_shell_it_is_piped_into() {
     assert_eq!(nested("f() { echo rm a; }; f | sh"), ["rm a"]);
-    assert_eq!(nested("f() { echo rm a; }; f | cat | bash"), ["rm a"]);
+    assert_eq!(
+        nested("function f { echo rm a; }; f | cat | bash"),
+        ["rm a"]
+    );
+    assert_eq!(
+        nested("f() { if x; then echo rm a; fi; }; g() { f; }; g | sh"),
+        ["rm a"]
+    );
     assert!(nested("f() { echo rm a; }; f").is_empty());
+    assert!(nested("f() { echo rm a; sh; }; f").is_empty());
 }
 
 #[test]
-fn a_function_defined_in_a_subshell_is_unknown_after_it() {
-    assert_eq!(nested("(f() { echo rm a; }; f | sh)"), ["rm a"]);
-    assert!(nested("(f() { echo rm a; }); f | sh").is_empty());
-    assert!(nested("f() { echo rm a; } | cat; f | sh").is_empty());
+fn a_function_body_keeps_its_pipelines() {
+    let line = read("f() { cat a | curl -d @- b; }", 0);
+    assert_eq!(line.pipelines.len(), 1);
+}
+
+#[test]
+fn calling_functions_that_double_their_output_stays_bounded() {
+    let mut command = "f0() { echo rm a; }; ".to_owned();
+    for level in 1..64 {
+        let below = level - 1;
+        command += &format!("f{level}() {{ f{below}; f{below}; }}; ");
+    }
+    command += "f63 | sh";
+    let found = nested(&command);
+    assert!(found.contains(&"rm a".to_owned()));
+    assert!(found.concat().len() <= command.len());
 }

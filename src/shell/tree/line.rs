@@ -44,6 +44,7 @@ pub(in crate::shell) struct Line {
 /// `chars`, so a line that was cut always overruns the budget that is left.
 pub(in crate::shell) fn read(command: &str, chars: usize) -> Line {
     let mut reader = Reader::new(chars, false);
+    reader.copies = command.len();
     let parsed = super::with_syntax(command, |syntax| {
         reader.visit(Node::Script(&syntax.script));
     });
@@ -155,8 +156,13 @@ struct Reader {
     /// Text that a shell further on in this pipeline can read as its input.
     fed: Vec<String>,
     in_pipeline: bool,
-    /// Text printed by simple function definitions, emitted when invoked.
+    /// What the statements read so far print outside a pipeline.
+    output: Vec<String>,
+    /// What each function defined so far prints.
     functions: HashMap<String, Vec<String>>,
+    /// How much text calls to functions may still copy, so that calling one
+    /// again and again cannot fill the memory.
+    copies: usize,
 }
 
 impl Reader {
@@ -166,16 +172,10 @@ impl Reader {
             chars,
             fed: Vec::new(),
             in_pipeline,
+            output: Vec::new(),
             functions: HashMap::new(),
+            copies: 0,
         }
-    }
-
-    /// Runs a part in a subshell: functions defined there do not outlive it.
-    fn subshell<T>(&mut self, visit: impl FnOnce(&mut Self) -> T) -> T {
-        let saved = self.functions.clone();
-        let done = visit(self);
-        self.functions = saved;
-        done
     }
 
     fn visit(&mut self, node: Node) {
@@ -183,13 +183,10 @@ impl Reader {
             Node::Script(script) => {
                 for statement in &script.0 {
                     let mark = self.fed.len();
-                    // A background statement runs in a subshell.
-                    match statement.background {
-                        true => self.subshell(|r| r.visit(Node::Command(&statement.command))),
-                        false => self.visit(Node::Command(&statement.command)),
-                    }
+                    self.visit(Node::Command(&statement.command));
                     if !self.in_pipeline {
-                        self.fed.truncate(mark);
+                        let printed = self.fed.split_off(mark);
+                        self.output.extend(printed);
                     }
                 }
             }
@@ -198,10 +195,6 @@ impl Reader {
                 let outer = std::mem::replace(&mut self.in_pipeline, true);
                 match command {
                     Command::Simple(simple) => self.simple(simple),
-                    // Each stage of a pipeline runs in a subshell.
-                    Command::Pipeline(stages) if stages.len() > 1 => {
-                        self.subshell(|reader| node.children(&mut |stage| reader.visit(stage)));
-                    }
                     _ => node.children(&mut |stage| self.visit(stage)),
                 }
                 self.in_pipeline = outer;
@@ -210,31 +203,19 @@ impl Reader {
                     self.line.pipelines.push((at, commands));
                 }
             }
+            // A function: its names, then its body. A call prints what the body prints.
             Node::Command(Command::Repeats {
                 binds: None,
                 inside,
             }) if matches!(inside.first(), Some(Inside::Token(_))) => {
-                let mut names = Vec::new();
+                let outer = std::mem::take(&mut self.output);
+                node.children(&mut |child| self.visit(child));
+                let printed = std::mem::replace(&mut self.output, outer);
                 for part in inside {
-                    match part {
-                        Inside::Token(token) => names.push(value(token)),
-                        Inside::Script(script) => {
-                            let mark = self.fed.len();
-                            let outer = std::mem::replace(&mut self.in_pipeline, true);
-                            // Defining a function runs nothing.
-                            self.subshell(|r| r.visit(Node::Script(script)));
-                            self.in_pipeline = outer;
-                            let printed: Vec<String> = self.fed.drain(mark..).collect();
-                            for name in &names {
-                                self.functions.insert(name.clone(), printed.clone());
-                            }
-                        }
-                        _ => {}
+                    if let Inside::Token(name) = part {
+                        self.functions.insert(value(name), printed.clone());
                     }
                 }
-            }
-            Node::Command(Command::Subshell(_)) => {
-                self.subshell(|reader| node.children(&mut |child| reader.visit(child)));
             }
             Node::Command(Command::Redirected(command, redirects)) => {
                 redirects
@@ -304,9 +285,7 @@ impl Reader {
                 // An operand can be empty or name the shell's input, as in `| sh $OPTIONS`.
                 self.line.strings.append(&mut self.fed);
             }
-            if let Some(printed) = self.functions.get(program) {
-                self.fed.extend(printed.iter().cloned());
-            }
+            self.call(program);
             self.fed.extend(prints(program, args, self.chars));
         } else if runs_a_shell(&command.before) {
             // With no command, `sudo -s` reads commands from its input.
@@ -314,6 +293,25 @@ impl Reader {
         }
         self.line.strings.extend(strings);
         self.line.commands.push(command);
+    }
+
+    /// Adds what `program` prints if it is a function. Past the budget its text is
+    /// handed to a shell once and forgotten, so that it is still checked.
+    fn call(&mut self, program: &str) {
+        let Some(printed) = self.functions.get(program) else {
+            return;
+        };
+        let size = printed.iter().map(String::len).sum();
+        match self.copies.checked_sub(size) {
+            Some(left) => {
+                self.copies = left;
+                self.fed.extend(printed.iter().cloned());
+            }
+            None => {
+                let printed = self.functions.remove(program).unwrap_or_default();
+                self.line.strings.extend(printed);
+            }
+        }
     }
 
     fn redirect(&mut self, redirect: &Redirect) {
