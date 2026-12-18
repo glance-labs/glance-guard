@@ -400,8 +400,10 @@ struct Walker<'a> {
     moved: Option<Value>,
     /// After `declare -n`, an assignment can change another variable.
     references: bool,
-    /// Functions defined so far, with the values their body leaves.
-    functions: HashMap<String, Vec<(String, Value)>>,
+    /// The names of the functions defined so far.
+    functions: HashSet<String>,
+    /// The values their bodies leave. A call can run any of them.
+    left: Vec<(String, Value)>,
     /// What each word with a variable expands to, by its place, when that is one
     /// known string. Kept only for [`line`].
     expansions: Option<HashMap<Range<usize>, String>>,
@@ -419,7 +421,8 @@ impl<'a> Walker<'a> {
             tainted: false,
             moved: None,
             references: false,
-            functions: HashMap::new(),
+            functions: HashSet::new(),
+            left: Vec::new(),
             expansions: None,
             cwd,
             budget,
@@ -486,17 +489,17 @@ impl<'a> Walker<'a> {
             Command::For {
                 name, words, body, ..
             } => {
-                self.lose(Node::Script(body));
+                self.may_run(Node::Script(body));
                 let values = words.as_ref().and_then(|words| self.loop_values(words));
                 self.set(name, values);
                 self.script(body, false);
             }
             // What the body assigns is unknown everywhere after this point.
             Command::Repeats { defines, .. } => {
-                self.lose(Node::Command(command));
+                self.may_run(Node::Command(command));
                 // A function body runs where it is called, so a value from here may
                 // have changed by then. What the body leaves is kept for each call,
-                // and stays after it as it did before calls were followed.
+                // and after the definition.
                 if !defines.is_empty() {
                     let (mut left, mut tainted) = (Vec::new(), false);
                     self.scoped(|walker| {
@@ -516,8 +519,8 @@ impl<'a> Walker<'a> {
                     self.tainted |= tainted;
                     left.iter()
                         .for_each(|(name, value)| self.set(name, value.clone()));
-                    let named = defines.iter().map(|name| (name.clone(), left.clone()));
-                    self.functions.extend(named);
+                    self.functions.extend(defines.iter().cloned());
+                    self.left.extend(left);
                 } else {
                     self.children(Node::Command(command));
                 }
@@ -642,10 +645,10 @@ impl<'a> Walker<'a> {
         for head in &heads {
             // A call runs the body of a function defined on the line, which can call
             // any other. What a body leaves joins the value from here.
-            if self.functions.contains_key(head) {
-                let left: Vec<_> = self.functions.values().flatten().cloned().collect();
-                left.into_iter()
-                    .for_each(|(name, left)| self.join(&name, left));
+            if self.functions.contains(head) {
+                for (name, left) in self.left.clone() {
+                    self.join(&name, left);
+                }
             }
             self.effects(head, args, definite);
         }
@@ -664,13 +667,13 @@ impl<'a> Walker<'a> {
             None => self.unsure_all(),
         }
         if DECLARERS.contains(&head) {
-            let flagged = command.flags > 0;
+            let flagged = !command.options.is_empty();
             let names = args.len() > command.flags;
             // Behind `command` or `builtin`, its operands are plain words.
             let name = command.name.as_ref().map(|name| command_name(&name.text));
             let wrapped = name.is_some_and(|name| name != head);
             // Through a name reference, an assignment changes another variable.
-            let references = head != "export" && command.reference && names;
+            let references = head != "export" && command.options.contains('n') && names;
             self.references |= references;
             if wrapped || command.dynamic || references {
                 self.unsure_all();
@@ -923,7 +926,7 @@ impl<'a> Walker<'a> {
     }
 
     /// Follows what `node` changes when it may run, without walking it.
-    fn lose(&mut self, node: Node) {
+    fn may_run(&mut self, node: Node) {
         let [lost, maybe] = changed_in(node);
         self.forget(lost);
         self.unsure(maybe);
@@ -1259,13 +1262,14 @@ fn changed_in(node: Node) -> [HashSet<String>; 2] {
                 let name = simple.name.as_ref().map(|name| command_name(&name.text));
                 let name = name.unwrap_or_default();
                 let args: Vec<&Item> = simple.after.iter().collect();
-                if READERS.contains(&name.as_str()) {
-                    lost.extend(names_read(tokens(&args)));
-                }
                 if CHANGES_DIR.contains(&name.as_str()) {
                     lost.insert(CWD.to_owned());
                 }
-                maybe.extend(assigned_by(&name, &args).unwrap_or_default());
+                if READERS.contains(&name.as_str()) {
+                    lost.extend(names_read(tokens(&args)));
+                } else {
+                    maybe.extend(assigned_by(&name, &args).unwrap_or_default());
+                }
             }
             _ => {}
         }

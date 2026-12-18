@@ -78,8 +78,8 @@ pub(super) struct Simple {
     pub(super) after: Vec<Item>,
     /// How many option words `declare` and its like take.
     pub(super) flags: usize,
-    /// Whether an option makes each name a reference, as `declare -n` does.
-    pub(super) reference: bool,
+    /// The letters of the options it turns on, as `n` in `declare -n`.
+    pub(super) options: String,
     /// A `declare` operand that is a name or an assignment only once it runs,
     /// as in `declare $y=b` or `declare "x=b"`.
     pub(super) dynamic: bool,
@@ -495,13 +495,13 @@ impl Lowering<'_> {
                 });
                 let words = words.chain([decl.variant_span]);
                 self.check_words(decl.span, words, &decl.assignments, redirects);
-                let (mut flags, mut reference, mut dynamic) = (0, false, false);
+                let (mut flags, mut options, mut dynamic) = (0, String::new(), false);
                 let operands = decl.operands.iter().map(|operand| match operand {
                     ast::DeclOperand::Flag(word) => {
                         // The option letters are the builtin's own syntax.
                         let text = ast::static_word_text(word, self.parsed);
                         let letters = text.as_deref().and_then(|t| t.strip_prefix('-'));
-                        reference |= letters.is_some_and(|letters| letters.contains('n'));
+                        options.extend(letters.into_iter().flat_map(str::chars));
                         flags += 1;
                         self.item(word)
                     }
@@ -521,7 +521,7 @@ impl Lowering<'_> {
                 let mut command =
                     self.simple(Some((at.start, name)), &decl.assignments, args, redirects);
                 if let Command::Simple(simple) = &mut command {
-                    (simple.flags, simple.reference, simple.dynamic) = (flags, reference, dynamic);
+                    (simple.flags, simple.options, simple.dynamic) = (flags, options, dynamic);
                 }
                 return command;
             }
