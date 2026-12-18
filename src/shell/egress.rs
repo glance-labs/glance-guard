@@ -160,107 +160,33 @@ fn client(program: &str) -> Option<Client> {
 /// Programs that only send, so they need no subcommand to count.
 const MAILERS: [&str; 4] = ["mail", "mailx", "sendmail", "mutt"];
 
+/// The code that an interpreter runs from its arguments, as in `python3 -c '…'`.
+fn inline_script<'a>(program: &str, args: &'a [String]) -> Option<&'a str> {
+    let flags: &[&str] = match program {
+        "python" | "python3" => &["-c"],
+        "node" | "nodejs" | "bun" => &["-e", "--eval"],
+        "perl" => &["-e", "-E"],
+        "ruby" => &["-e"],
+        "php" => &["-r"],
+        "deno" if args.first().is_some_and(|arg| arg == "eval") => {
+            return args.get(1).map(String::as_str);
+        }
+        _ if program.starts_with("python3.") => &["-c"],
+        _ => return None,
+    };
+    let at = args.iter().position(|arg| flags.contains(&arg.as_str()))?;
+    args.get(at + 1).map(String::as_str)
+}
+
 /// The program that makes a command a channel, and whether that is certain.
-/// Network-send API substrings in inline Python or Node.js code.
-const INLINE_NETWORK_APIS: [&str; 9] = [
-    "requests.",
-    "urllib.request",
-    "urllib.urlopen",
-    "http.client",
-    "httpx",
-    "fetch(",
-    "http.request",
-    "https.request",
-    "axios",
-];
-
-/// Returns the inline code string of `python`/`python3`/`node`/`nodejs` when it
-/// contains a network-send API.
-fn inline_network_code<'a>(program: &str, args: &'a [String]) -> Option<&'a str> {
-    let is_python = matches!(program, "python" | "python3") || program.starts_with("python3.");
-    let is_node = matches!(program, "node" | "nodejs");
-    if !is_python && !is_node {
-        return None;
-    }
-    let mut iter = args.iter();
-    let mut code: Option<&'a str> = None;
-    while let Some(arg) = iter.next() {
-        if arg == "--" {
-            break;
-        }
-        if is_python {
-            if arg == "-c" {
-                code = iter.next().map(String::as_str);
-                break;
-            }
-            if let Some(rest) = arg.strip_prefix("-c")
-                && !rest.is_empty()
-            {
-                code = Some(rest);
-                break;
-            }
-            if arg.starts_with('-') && !arg.starts_with("--") && arg.ends_with('c') {
-                code = iter.next().map(String::as_str);
-                break;
-            }
-        } else if is_node {
-            if matches!(arg.as_str(), "-e" | "--eval") {
-                code = iter.next().map(String::as_str);
-                break;
-            }
-            if let Some(rest) = arg.strip_prefix("--eval=") {
-                code = Some(rest);
-                break;
-            }
-        }
-    }
-    code.filter(|text| {
-        INLINE_NETWORK_APIS.iter().any(|api| text.contains(api))
-            || ((text.contains("require(\"http") || text.contains("require('http"))
-                && text.contains(".request("))
-    })
-}
-
-/// The quoted paths that inline code reads with `open(`, `readFile…(` or `Path(`.
-fn read_paths(code: &str) -> Vec<String> {
-    const READS: [&str; 3] = ["open(", "readFile", "Path("];
-    let mut out = Vec::new();
-    for call in READS {
-        for (at, _) in code.match_indices(call) {
-            let rest = &code[at + call.len()..];
-            // `readFileSync(` and the like: on to the parenthesis.
-            let args = match call.ends_with('(') {
-                true => rest,
-                false => match rest.split_once('(') {
-                    Some((_, args)) => args,
-                    None => continue,
-                },
-            }
-            .trim_start();
-            let Some(quote) = args
-                .chars()
-                .next()
-                .filter(|c| matches!(c, '\'' | '"' | '`'))
-            else {
-                continue;
-            };
-            if let Some(path) = args[1..]
-                .split(quote)
-                .next()
-                .filter(|path| !path.is_empty())
-            {
-                out.push(path.to_owned());
-            }
-        }
-    }
-    out
-}
-
 fn connects(program: &str, args: &[String]) -> Option<(String, bool)> {
-    if NETWORK_PROGRAMS.contains(&program) || MAILERS.contains(&program) {
-        return Some((program.to_owned(), true));
+    // Inline code that names a URL may send to it. That is not certain.
+    if let Some(code) = inline_script(program, args)
+        && !scan::hosts(code).is_empty()
+    {
+        return Some((program.to_owned(), false));
     }
-    if inline_network_code(program, args).is_some() {
+    if NETWORK_PROGRAMS.contains(&program) || MAILERS.contains(&program) {
         return Some((program.to_owned(), true));
     }
     let client = client(program)?;
@@ -395,8 +321,17 @@ pub(super) fn opened_files(command: &str) -> String {
     parts.extend(line.in_data);
     parts.extend(line.inputs);
     for command in &line.commands {
-        if let Some(code) = inline_network_code(command.name(), &command.args) {
-            parts.extend(read_paths(code));
+        // A credentials file named in inline code counts as opened.
+        if let Some(code) = inline_script(command.name(), &command.args) {
+            let tokens = code.split(|c: char| {
+                c.is_whitespace()
+                    || ['\'', '"', '`', '(', ')', '{', '}', ',', ';', '='].contains(&c)
+            });
+            parts.extend(
+                tokens
+                    .filter(|token| !token.contains("://") && holds_credentials(token))
+                    .map(str::to_owned),
+            );
         }
         parts.extend(command.args.iter().flat_map(|word| file_words(word)));
     }

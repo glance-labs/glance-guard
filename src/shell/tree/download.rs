@@ -42,7 +42,6 @@ pub(in crate::shell) fn find(command: &str, hosts: &[String], limit: Size) -> Fo
         paths: Paths::new(),
         dir: START,
         may_not_run: false,
-        vars: HashMap::new(),
     };
     walk.read(command, Input::default());
     if let Some(hosts) = &mut walk.found.run {
@@ -78,8 +77,6 @@ struct Walk {
     dir: PathId,
     /// In a part that may not run, so a file it writes may also be as it was.
     may_not_run: bool,
-    /// Literal values of variables assigned earlier on the line, for `$c` in a program word.
-    vars: HashMap<String, String>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -257,19 +254,10 @@ impl Walk {
             // Before a program it is only for that program.
             if let (Item::Assign(assign), None) = (item, &simple.name) {
                 self.paths.assign(&assign.name);
-                match &assign.value {
-                    Some(token) if is_literal(token) => {
-                        self.vars.insert(assign.name.clone(), token.value.clone());
-                    }
-                    _ => {
-                        self.vars.remove(&assign.name);
-                    }
-                }
             }
         }
-        if let Some(word) = &simple.name {
-            let expanded = expand(word, &self.vars);
-            words.push(&expanded, self.token(word));
+        if let Some(name) = &simple.name {
+            words.push(&name.value, self.token(name));
         }
         for item in &simple.after {
             match item {
@@ -982,40 +970,6 @@ fn runs_a_shell(before: &[String]) -> bool {
             .any(|word| word.contains(['s', 'i']))
 }
 
-/// Whether a word is made of literal text only, so its value is what it spells.
-fn is_literal(token: &Token) -> bool {
-    fn literal(piece: &Piece) -> bool {
-        match piece {
-            Piece::Literal { .. } | Piece::Quoted(_) => true,
-            Piece::Double(inner) => inner.iter().all(literal),
-            _ => false,
-        }
-    }
-    token.pieces.iter().all(literal)
-}
-
-/// The value of a word that is one variable, `$c` or `${c}`, assigned a literal
-/// earlier. Any other word keeps its value.
-fn expand(token: &Token, vars: &HashMap<String, String>) -> String {
-    let whole = match token.pieces[..] {
-        [Piece::Variable(_) | Piece::Parameter { .. }] => true,
-        [Piece::Double(ref inner)] => {
-            matches!(inner[..], [Piece::Variable(_) | Piece::Parameter { .. }])
-        }
-        _ => false,
-    };
-    let text = token.value.as_str();
-    let var = text.strip_prefix('$').map(|name| {
-        name.strip_prefix('{')
-            .and_then(|n| n.strip_suffix('}'))
-            .unwrap_or(name)
-    });
-    match var.filter(|_| whole).and_then(|name| vars.get(name)) {
-        Some(value) => value.clone(),
-        None => token.value.clone(),
-    }
-}
-
 /// What a `<(…)` body prints, when it is `echo` or `printf` of literal words.
 fn printed(script: &Script) -> Option<String> {
     let mut out = Vec::new();
@@ -1026,6 +980,13 @@ fn printed(script: &Script) -> Option<String> {
         let Some(program) = &simple.name else {
             continue;
         };
+        // `echo '…' > /dev/null` prints nothing into the process substitution.
+        let redirected = simple.before.iter().chain(&simple.after).any(
+            |item| matches!(item, Item::Redirect(redirect) if matches!(redirect.flow, Flow::Output { .. })),
+        );
+        if redirected {
+            continue;
+        }
         let args: Vec<String> = simple
             .after
             .iter()
