@@ -395,7 +395,8 @@ fn read_run(install: &mut Install, words: &mut Words) -> Option<String> {
             // The commas of a URL would separate nothing.
             let names = without_extras(value);
             names.split(',').for_each(|name| install.add(name));
-        } else if !sure {
+        } else if !sure && !(program == "uv" && install.subcommand == "run") {
+            // Only `--with` installs for `uv run`, so no other option's value is a package.
             install.add(value);
         }
     }

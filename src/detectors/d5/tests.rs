@@ -371,3 +371,40 @@ fn an_install_that_xargs_feeds_from_its_input_asks() {
     let (decision, _) = decision_on("npm i", None, off, false, &registry);
     assert_eq!(decision, Decision::Allow);
 }
+
+#[test]
+fn xargs_in_front_of_a_call_that_installs_nothing_is_no_install() {
+    let registry = Fake::new(|_: &Package| panic!("no name to look up"));
+    let off = json!({ "d5_registry_check": false });
+    let decided = |command: &str| {
+        let scratch = Scratch::new();
+        let home = scratch.path().to_owned();
+        let call = call(&json!({ "kind": "shell", "cwd": home, "args": { "command": command } }));
+        let config = Config::from_owner(&off);
+        let machine = Machine::new(home.clone(), home, None, Vec::new(), NOW * 1000 + 999);
+        let project = Project::new(&machine, &call.cwd);
+        decide(&Case::new(&call, &config, &project), &registry)
+            .map(|d| (d.verdict.decision, text(&d.findings[0]["fact"]).to_owned()))
+    };
+    for command in [
+        "xargs npm --version",
+        "xargs npm -v",
+        "xargs npm",
+        "echo x | xargs pip --version",
+    ] {
+        let asks = decided(command).is_some_and(|(decision, _)| decision != Decision::Allow);
+        assert!(!asks, "{command}: {:?}", decided(command));
+    }
+    for command in [
+        "echo ghost | xargs npm i",
+        "xargs npm install",
+        "xargs pip install",
+    ] {
+        let (decision, fact) = decided(command).expect("an install");
+        assert_eq!(decision, Decision::Ask, "{command}");
+        assert!(
+            fact.starts_with("xargs passes names from its input"),
+            "{command}: {fact}"
+        );
+    }
+}

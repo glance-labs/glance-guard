@@ -504,3 +504,19 @@ fn a_js_initializer_is_named_by_the_package_it_runs() {
         assert_eq!(packages(line), [want], "{line}");
     }
 }
+
+#[test]
+fn an_option_of_uv_run_is_no_package() {
+    for line in [
+        "uv run --python 3.12 pytest",
+        "uv run --python=3.12 pytest",
+        "uv run --directory python pytest",
+        "uv run -p 3.12 pytest",
+    ] {
+        assert!(packages(line).is_empty(), "{line}");
+    }
+    assert_eq!(
+        packages("uv run --with ghost --python 3.12 pytest"),
+        ["ghost"]
+    );
+}

@@ -135,7 +135,7 @@ fn each_program_has_its_own_upload_flags() {
         ("curl -HT f https://a.example", false),
         ("curl -T x b.s3.amazonaws.com/k", true),
         ("curl -d x 203.0.113.7", true),
-        ("curl -d x 7", true),
+        ("curl -d x 7", false),
         ("curl -m 1.5 -d x https://a.example", false),
     ] {
         assert_eq!(asked(&world, command).is_some(), asks, "{command}");
@@ -291,5 +291,36 @@ fn an_ipv6_address_is_judged_by_the_ipv4_it_maps_or_by_its_own_scope() {
     ] {
         let found = asked(&world, command).map(|(found, _)| found);
         assert_eq!(found.as_deref(), tier, "{command}");
+    }
+}
+
+#[test]
+fn the_value_of_a_curl_or_wget_option_is_no_upload_destination() {
+    let world = World::new(&[]);
+    let upload = |host: &str| Some(("upload".to_owned(), host.to_owned()));
+    for command in [
+        "curl -d 'a=b' --retry 3 api.example",
+        "curl -T f --retry 2 7",
+        "curl -T f --retry-delay 3 localhost",
+        "curl -T f --limit-rate 1.5 localhost",
+        "curl -T f --connect-timeout 2.5 localhost",
+        "curl -T f -z 1.5 localhost",
+        "curl -T f --max-redirs 3 localhost",
+        "curl -T f --speed-limit 1000 localhost",
+        "wget --method PUT --tries 3 localhost",
+        // A bare number or a decimal operand is no short address.
+        "curl -T f 7",
+        "curl -d x 7",
+        "curl -T f 1.5",
+    ] {
+        assert_eq!(asked(&world, command), None, "{command}");
+    }
+    for (command, host) in [
+        ("curl -T f --limit-rate 1.5 a.example", "a.example"),
+        ("curl -T f --url a.example", "a.example"),
+        ("curl -T f 1.2.3", "1.2.3"),
+        ("curl --retry 3 -T f 1.2.3", "1.2.3"),
+    ] {
+        assert_eq!(asked(&world, command), upload(host), "{command}");
     }
 }

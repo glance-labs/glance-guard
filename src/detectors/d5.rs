@@ -246,7 +246,7 @@ fn check_offline(case: &Case, install: &Install) -> Vec<Finding> {
         return remote.into_iter().collect();
     }
     // The names come from the input, so no registry can be asked about them.
-    if install.from_xargs && install.packages.is_empty() {
+    if install.from_xargs && install.packages.is_empty() && installs_when_bare(install) {
         let fact = format!(
             "xargs passes names from its input to {}, so the packages it installs are not in the command and cannot be checked",
             text::trim(&command)
@@ -281,6 +281,13 @@ fn check_offline(case: &Case, install: &Install) -> Vec<Finding> {
     };
     let names = install.packages.iter().take(MAX_CHECKED + 1);
     remote.into_iter().chain(names.map(check)).collect()
+}
+
+/// Whether the install xargs runs installs at all: it has an install subcommand, or its
+/// manager installs with none, as a bare `yarn` or `npx` does. `npm --version` does not.
+fn installs_when_bare(install: &Install) -> bool {
+    const BARE: [&str; 7] = ["yarn", "pnpm", "bun", "npx", "pnpx", "bunx", "uvx"];
+    !install.subcommand.is_empty() || BARE.contains(&install.manager.as_str())
 }
 
 /// Gate 2, for the findings that reached it.
