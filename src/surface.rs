@@ -354,6 +354,8 @@ impl<'a> Surfaces<'a> {
 }
 
 /// Is this in git's hooks, a submodule's, or `.husky/`? Git runs what lands there.
+///
+/// `path` is a resolved file path, not shell text, so its names are split here.
 pub(crate) fn is_in_git_hooks(path: &str) -> bool {
     let names = segments(path);
     names::under_git_hooks(&names) || names.iter().any(|name| same(name, HUSKY_DIR))
@@ -379,6 +381,7 @@ fn is_home_config_file(from_home: &[&str]) -> bool {
         [dir, name] if is_dot_folder(dir) => name,
         _ => return false,
     };
+    // Names of a resolved path, not shell text: compared name by name.
     (HOME_CONFIG_FILES.iter()).any(|file| below(from_home, file).is_some_and(<[_]>::is_empty))
         || names::kind_in_any_case(name).is_some_and(|kind| kind != NameKind::Settings)
 }
