@@ -70,7 +70,7 @@ A judged ask is one the judge may clear.
 
 - `DirClass`, `default_action()` and `accepts()` in `src/config.rs`.
 - `at()`, `in_its_project()`, `class()` and `strictest_class()` in
-  `src/surface.rs`, which decide the order in which rules are checked.
+  `src/surface.rs`, which decide which rule applies.
 - `src/core/tests/agent_files.rs`, which checks each class's verdict and when
   the judge is called.
 - `judge_d2_ask()` in `src/core.rs`, where a skipped judge leaves D2's ask
