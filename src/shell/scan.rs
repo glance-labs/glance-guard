@@ -147,6 +147,16 @@ pub(super) fn kills(program: &str, args: &[String]) -> Vec<String> {
 
 /// The code an interpreter is given on its command line.
 pub(super) fn inline_code(program: &str, args: &[String]) -> Vec<String> {
+    code_words(program, args)
+        .map(|code| strip_quotes(code))
+        .collect()
+}
+
+/// The words that hold an interpreter's code, as written or as shuck unquoted them.
+pub(super) fn code_words<'a>(
+    program: &str,
+    args: &'a [String],
+) -> impl Iterator<Item = &'a String> {
     let flags: &[&str] = match program {
         "python" | "python3" => &["-c"],
         "node" => &["-e", "--eval", "-p", "--print"],
@@ -154,11 +164,11 @@ pub(super) fn inline_code(program: &str, args: &[String]) -> Vec<String> {
         "perl" => &["-e", "-E"],
         "php" => &["-r"],
         "deno" => &["eval"],
-        _ => return Vec::new(),
+        _ => &[],
     };
     let pairs = args.windows(2);
     let code = pairs.filter(|pair| flags.contains(&pair[0].as_str()));
-    code.map(|pair| strip_quotes(&pair[1])).collect()
+    code.map(|pair| &pair[1])
 }
 
 /// The first of each, in order.

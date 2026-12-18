@@ -168,8 +168,7 @@ fn connects(program: &str, args: &[String]) -> Option<(String, bool)> {
     // ponytail: code that names a URL may send to it, as in `python3 -c 'urlopen("https://…")'`.
     // A URL in a comment counts too, and one built from pieces does not. Parse the
     // language if either shows up in a real call.
-    let code = scan::inline_code(program, args);
-    if code.iter().any(|code| !scan::hosts(code).is_empty()) {
+    if scan::code_words(program, args).any(|code| !scan::hosts(code).is_empty()) {
         return Some((program.to_owned(), false));
     }
     let client = client(program)?;
@@ -220,8 +219,9 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
             let Some(connects) = found else {
                 continue;
             };
+            let (_, certain) = connects;
             let start = pipeline.raw.as_ptr().addr() - command.as_ptr().addr();
-            places.push((start..start + pipeline.raw.len(), connects.1));
+            places.push((start..start + pipeline.raw.len(), certain));
             if seen.insert((key(pipeline.raw), connects.clone())) {
                 channels.push(channel(pipeline.raw, &text, connects));
             }
@@ -244,9 +244,9 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
             return;
         }
         for (at, commands) in &line.pipelines {
-            let before = covered.partition_point(|(one, _)| one.start <= at.start);
+            let before = covered.partition_point(|(place, _)| place.start <= at.start);
             let cover = before.checked_sub(1).map(|one| &covered[one]);
-            let cover = cover.filter(|(one, _)| is_top && one.end >= at.end);
+            let cover = cover.filter(|(place, _)| is_top && place.end >= at.end);
             if cover.is_some_and(|(_, certain)| *certain) {
                 continue;
             }
@@ -317,7 +317,7 @@ pub(super) fn opened_files(command: &str) -> String {
     parts.extend(line.inputs);
     for command in &line.commands {
         // Code opens what it names, so all of it counts.
-        parts.extend(scan::inline_code(command.name(), &command.args));
+        parts.extend(scan::code_words(command.name(), &command.args).cloned());
         parts.extend(command.args.iter().flat_map(|word| file_words(word)));
     }
     parts.join("\n")

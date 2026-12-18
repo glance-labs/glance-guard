@@ -135,3 +135,8 @@ fn only_an_option_of_sudo_or_doas_itself_starts_a_shell() {
         assert!(!starts(line), "{line}");
     }
 }
+
+#[test]
+fn sudos_n_takes_no_value() {
+    assert_eq!(invocation("sudo -Nu root sh").name(), "sh");
+}

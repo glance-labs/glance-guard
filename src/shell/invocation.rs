@@ -65,7 +65,7 @@ struct Wrapper {
     /// Operands of its own before the command it runs, such as `timeout`'s duration.
     operands: usize,
     /// Options that start the user's shell, which then reads its input.
-    shell: &'static [&'static str],
+    shell_options: &'static [&'static str],
 }
 
 fn options(
@@ -78,14 +78,14 @@ fn options(
         switches,
         glued,
         operands: 0,
-        shell: &[],
+        shell_options: &[],
     }
 }
 
 fn wrapper(name: &str) -> Option<Wrapper> {
     Some(match name {
         "sudo" => Wrapper {
-            shell: &["-s", "-i", "--shell", "--login"],
+            shell_options: &["-s", "-i", "--shell", "--login"],
             ..options(
                 &[
                     "-u",
@@ -116,7 +116,7 @@ fn wrapper(name: &str) -> Option<Wrapper> {
             )
         },
         "doas" => Wrapper {
-            shell: &["-s"],
+            shell_options: &["-s"],
             ..options(&["-u", "-C", "-a"], "nsL", "")
         },
         "env" => options(
@@ -232,17 +232,18 @@ fn takes_next(option: &str, wrapper: &Wrapper) -> bool {
 /// Whether `option` starts the wrapper's shell, also among other letters as in `-Es`.
 /// A letter that takes a value ends them, so `-usis` names the user `sis`.
 fn option_starts_a_shell(option: &str, wrapper: &Wrapper) -> bool {
-    if wrapper.shell.contains(&option) {
+    if wrapper.shell_options.contains(&option) {
         return true;
     }
     let mut switches = letters(option)
         .unwrap_or_default()
         .chars()
         .take_while(|letter| !takes_value(*letter, wrapper));
-    switches.any(|letter| names_letter(wrapper.shell, letter))
+    switches.any(|letter| names_letter(wrapper.shell_options, letter))
 }
 
-/// The letters of a short option, as `Es` in `-Es`.
+/// The letters of a short option, as `Es` in `-Es`. They follow the program's own option
+/// syntax, not bash's, so shuck has no node for them.
 fn letters(option: &str) -> Option<&str> {
     option
         .strip_prefix('-')
