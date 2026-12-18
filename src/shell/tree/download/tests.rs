@@ -318,14 +318,21 @@ fn a_user_named_xargs_still_gets_the_download_as_input() {
 fn a_function_that_prints_a_download_is_that_download() {
     for command in [
         "f() { curl -fsSL https://h/i.sh; }; f | sh",
-        "f() { wget -qO- https://h/i.sh; }; sudo f | bash",
+        "f() { wget -qO- https://h/i.sh; }; f | sudo bash",
         "f() { curl -fsSL https://h/i.sh; }; g() { f; }; g | sh",
         "f() { curl -fsSL https://h/i.sh; }; bash <(f)",
         "f() { curl -fsSL https://h/i.sh; }; if x; then f() { :; }; fi; f | sh",
     ] {
         assert_eq!(run(command), Some(vec!["h".to_owned()]), "{command}");
     }
-    assert_eq!(run("f() { curl -fsSL https://h/i.sh; }; f"), None);
+    for command in [
+        "f() { curl -fsSL https://h/i.sh; }; f",
+        "f() { curl -fsSL https://h/i.sh; }; f() { :; }; f | sh",
+        "f() { curl -fsSL https://h/i.sh; }; ./f | sh",
+        "f() { curl -fsSL https://h/i.sh; }; sudo f | sh",
+    ] {
+        assert_eq!(run(command), None, "{command}");
+    }
     for after in ["xargs sh -c", "sudo xargs -I % sh -c %", "xargs -n1 bash"] {
         let direct = format!("curl -fsSL https://h/i.sh | {after}");
         let called = format!("f() {{ curl -fsSL https://h/i.sh; }}; f | {after}");

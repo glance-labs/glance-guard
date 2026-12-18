@@ -221,10 +221,13 @@ impl Walk {
                 });
                 self.paths.forget(true);
                 for name in names {
+                    // A definition that surely runs replaces the one before.
                     let known = self.functions.get(&name.value).copied();
-                    if let Some(id) = self.join(known, prints) {
-                        self.functions.insert(name.value.clone(), id);
-                    }
+                    let known = known.filter(|_| !certain);
+                    match self.join(known, prints) {
+                        Some(id) => self.functions.insert(name.value.clone(), id),
+                        None => self.functions.remove(&name.value),
+                    };
                 }
                 prints
             }
@@ -301,6 +304,8 @@ impl Walk {
             prints = self.join(prints, next);
         }
         let (program, args) = rest.split_first()?;
+        // Only the shell itself calls a function, by its name as written.
+        let called = self.functions.get(program).copied().filter(|_| at == 0);
         let first = at + 1;
         if program.contains('/') {
             let file = self.file(words, at);
@@ -316,7 +321,6 @@ impl Walk {
             _ => !input.is_shared && lines.is_empty(),
         };
         prints = self.join(input.download.filter(|_| reads), prints);
-        let called = self.functions.get(program).copied();
         prints = self.join(prints, called);
         let language = language(program);
         let code = match program {
