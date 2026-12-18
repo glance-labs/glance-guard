@@ -10,9 +10,12 @@ that defeats it.
 We decided to sort these files into classes by what a file can do, and to give
 each class its own default. The classes cover the user's `.claude/` and the
 project's, and other agents' instruction files in the project: `CLAUDE.md`,
-`AGENTS.md`, `.cursorrules` and files under `.windsurf/`. A stricter surface
-inside them keeps its own rule, such as a skill or a hook script under
-`.windsurf/`, which deny.
+`AGENTS.md`, `.cursorrules` and files under `.windsurf/`.
+
+- Outside `.claude/`, `CLAUDE.md` and `AGENTS.md` are instruction files
+  wherever they sit in the project, even inside a skill or a git hooks folder.
+  Inside `.claude/`, the folder's class decides.
+- Under `.windsurf/`, a skill or a hook script keeps its own rule, and denies.
 
 | Class | What it holds | Default |
 |---|---|---|
@@ -39,7 +42,8 @@ A judged ask is one the judge may clear.
   loaded or run together, so rewriting any one of them changes what the skill
   does.
 - **Nothing else is classed:** no class setting reaches a skill folder outside
-  `.claude/` ([ADR-0017](0017-a-skill-directory-is-a-control-surface.md)),
+  `.claude/`, apart from its `CLAUDE.md` and `AGENTS.md`
+  ([ADR-0017](0017-a-skill-directory-is-a-control-surface.md)),
   `.cursor/`, an instruction file in home outside `.claude/` such as
   `~/CLAUDE.md`, or a file in another project
   ([ADR-0014](0014-outside-the-cwd-a-verdict-softens-to-an-ask.md)). Their own
@@ -70,6 +74,9 @@ A judged ask is one the judge may clear.
   reads. The skill is kept whole for the reason above. A way for the owner to
   approve such a change on purpose is an open question
   ([#37](https://github.com/glance-labs/glance-guard/issues/37)).
+- A `CLAUDE.md` or `AGENTS.md` inside a skill folder outside `.claude/` is a
+  judged ask, while every other file of that skill denies
+  ([ADR-0017](0017-a-skill-directory-is-a-control-surface.md)).
 
 ## Evidence
 
