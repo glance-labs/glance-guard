@@ -472,13 +472,23 @@ fn operands(words: &[String], tool: &str) -> Vec<String> {
             options = false;
         } else if options && word.starts_with('-') && word.len() > 1 {
             let name = word.split_once('=').map_or(word.as_str(), |(name, _)| name);
-            // In a cluster such as `-sT f`, the value follows when the last letter takes one.
-            let takes = valued.contains(&name)
-                || (!name.starts_with("--")
-                    && valued
-                        .iter()
-                        .any(|flag| flag.len() == 2 && name.ends_with(&flag[1..])));
-            if takes && !word.contains('=') {
+            let takes_next = if name.starts_with("--") {
+                valued.contains(&name) && !word.contains('=')
+            } else {
+                // Short letters are read left to right. The first that takes a value takes
+                // the rest of the cluster, as in `-Tfile.txt`, or the next word when nothing
+                // follows it, as in `-sT f`.
+                let letters = &name[1..];
+                letters
+                    .char_indices()
+                    .find(|(_, letter)| {
+                        valued.iter().any(|flag| {
+                            flag.len() == 2 && flag.starts_with('-') && flag.ends_with(*letter)
+                        })
+                    })
+                    .is_some_and(|(at, letter)| at + letter.len_utf8() == letters.len())
+            };
+            if takes_next {
                 rest.next();
             }
         } else {

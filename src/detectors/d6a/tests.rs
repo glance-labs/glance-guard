@@ -324,3 +324,19 @@ fn the_value_of_a_curl_or_wget_option_is_no_upload_destination() {
         assert_eq!(asked(&world, command), upload(host), "{command}");
     }
 }
+
+#[test]
+fn a_value_attached_to_a_short_curl_option_does_not_hide_the_destination() {
+    let world = World::new(&[]);
+    let upload = Some(("upload".to_owned(), "a.example".to_owned()));
+    for command in [
+        "curl -Tfile.txt a.example",
+        "curl -sTfile.txt a.example",
+        "curl -T f -oout.txt a.example",
+        "curl -T f -Hx:y a.example",
+        "curl -sT f a.example",
+        "curl -dfoo a.example -T f",
+    ] {
+        assert_eq!(asked(&world, command), upload, "{command}");
+    }
+}
