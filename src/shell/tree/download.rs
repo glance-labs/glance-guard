@@ -102,7 +102,7 @@ struct Substitution<'t> {
 struct Words<'t> {
     values: Vec<String>,
     substitutions: Vec<Option<Substitution<'t>>>,
-    /// It opens with a variable or `$(…)`, so it can be an option, or nothing.
+    /// It is only variables and `$(…)`, so it can be an option, or nothing.
     may_be_option: Vec<bool>,
 }
 
@@ -346,9 +346,9 @@ impl Walk {
                 self.run(file);
                 // `source <(echo '…')` runs what the body prints.
                 let body = words.substitutions[word].filter(|one| one.is_file);
-                if let Some(body) = body.filter(|_| language.as_ref().is_none_or(|of| of.is_shell))
-                {
-                    for text in line::printed(body.script, self.budget.chars_left()) {
+                let reads_code = matches!(program, "source" | ".") || SHELLS.contains(&program);
+                if let Some(body) = body.filter(|_| reads_code) {
+                    for text in line::printed_text(body.script, self.budget.chars_left()) {
                         let next = self.nested(&text, Input::default());
                         prints = self.join(prints, next);
                     }
@@ -557,13 +557,20 @@ impl<'t> Words<'t> {
     }
 }
 
+/// Whether a word is variables and `$(…)` and no text, so it can be empty or an option.
 fn may_be_option(pieces: &[Piece]) -> bool {
-    match pieces.first() {
-        Some(Piece::Double(inside)) => may_be_option(inside),
-        Some(Piece::Commands { text, .. }) => !text.starts_with('<'),
-        Some(piece) => matches!(piece, Piece::Variable(_) | Piece::Parameter { .. }),
-        None => false,
+    let mut expands = false;
+    let mut words = pieces.iter().collect::<Vec<_>>();
+    while let Some(piece) = words.pop() {
+        match piece {
+            Piece::Double(inside) => words.extend(inside),
+            Piece::Literal { value, .. } | Piece::Quoted(value) if value.is_empty() => {}
+            Piece::Variable(_) | Piece::Parameter { .. } => expands = true,
+            Piece::Commands { text, .. } if !text.starts_with('<') => expands = true,
+            _ => return false,
+        }
     }
+    expands
 }
 
 /// Arithmetic that can change a variable.

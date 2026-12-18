@@ -287,7 +287,7 @@ impl Reader {
         while let Some(piece) = pieces.pop() {
             pieces.extend(piece.pieces());
             if let Piece::Commands { script, .. } = piece {
-                self.line.strings.extend(printed(script, self.chars));
+                self.line.strings.extend(printed_text(script, self.chars));
             }
         }
     }
@@ -295,7 +295,7 @@ impl Reader {
 
 /// The text that `script` prints with `echo`, `printf` or a here-document, as
 /// `bash <(echo '…')` reads it.
-pub(super) fn printed(script: &Script, chars: usize) -> Vec<String> {
+pub(super) fn printed_text(script: &Script, chars: usize) -> Vec<String> {
     let mut inside = Reader::new(chars, true);
     inside.visit(Node::Script(script));
     inside.fed

@@ -151,10 +151,11 @@ fn wrapper(name: &str) -> Option<Wrapper> {
 
 /// Whether this is `sudo -s`, `sudo -i` or `doas -s`, which start the user's shell.
 pub(super) fn runs_a_shell(before: &[String]) -> bool {
-    let is_sudo = before
-        .first()
-        .is_some_and(|word| matches!(name(word), "sudo" | "doas"));
-    let letters = before.iter().filter_map(|word| word.strip_prefix('-'));
+    let mut words = before
+        .iter()
+        .skip_while(|word| !matches!(name(word), "sudo" | "doas"));
+    let is_sudo = words.next().is_some();
+    let letters = words.filter_map(|word| word.strip_prefix('-'));
     is_sudo
         && letters
             .filter(|word| !word.starts_with('-'))

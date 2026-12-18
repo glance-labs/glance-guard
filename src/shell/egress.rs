@@ -193,6 +193,12 @@ fn connects(program: &str, args: &[String]) -> Option<(String, bool)> {
     Some((format!("{program} {shown}"), false))
 }
 
+/// The first certain channel, else the first one. A script that only names a URL
+/// must not hide the `curl` after it.
+fn most_certain(found: impl Iterator<Item = (String, bool)>) -> Option<(String, bool)> {
+    found.min_by_key(|(_, certain)| !certain)
+}
+
 pub(super) fn channels(command: &str) -> Vec<Channel> {
     // The split also cuts at what only looks like an operator.
     let key = |text: &str| {
@@ -205,10 +211,10 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
         let mut places = Vec::new();
         for pipeline in masked.pipelines(command) {
             let text = mask_possible_heredocs(pipeline.masked).text;
-            let found = commands(&text).find_map(|words| {
+            let found = most_certain(commands(&text).filter_map(|words| {
                 let (program, args) = program(&words);
                 connects(program, args)
-            });
+            }));
             let Some(connects) = found else {
                 continue;
             };
@@ -241,8 +247,10 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
             if is_top && before.checked_sub(1).is_some_and(is_covered) {
                 continue;
             }
-            let mut commands = line.commands[commands.clone()].iter();
-            let found = commands.find_map(|command| connects(command.name(), &command.args));
+            let commands = line.commands[commands.clone()].iter();
+            let found = most_certain(
+                commands.filter_map(|command| connects(command.name(), &command.args)),
+            );
             if let Some(connects) = found {
                 let text = &text[at.clone()];
                 if seen.insert((key(text), connects.clone())) {
