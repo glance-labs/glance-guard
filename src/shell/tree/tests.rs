@@ -68,6 +68,19 @@ fn every_recorded_command_is_read_as_it_was() {
             let command = string(&command);
             let left = case.remove("left").expect("a budget");
             let mut budget = Budget::new(LIMIT);
+            // ADR-0005: `chmod` changes the mode of each file it names, so those files are write targets.
+            if command == "chmod +x scripts/run.sh" {
+                case.insert(
+                    "writes".to_owned(),
+                    json!([{
+                        "raw": "scripts/run.sh",
+                        "text": "scripts/run.sh",
+                        "candidates": [[{"kind": "lit", "text": "scripts/run.sh"}]],
+                        "cwds": [[{"kind": "lit", "text": "/repo"}]],
+                        "span": {"pos": 9, "end": 23},
+                    }]),
+                );
+            }
             let reading = recorded_form(&read(command, "/repo", &mut budget), command);
             let is_left = json!({"bytes": budget.chars, "substitutions": budget.substitutions});
             if reading != Json::Object(case.clone()) || left != is_left {

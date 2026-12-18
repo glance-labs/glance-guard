@@ -113,16 +113,50 @@ fn possible_bodies(command: &str) -> Vec<Range<usize>> {
         let Some(opener) = OPENER.captures_at(command, from) else {
             break;
         };
+        let start = opener.get_match().start();
         let end = opener.get_match().end();
         let Some(line) = command[end..].find('\n').map(|at| end + at) else {
             break;
         };
+        let line_start = command[..start].rfind('\n').map_or(0, |at| at + 1);
+        if in_comment(&command[line_start..start]) {
+            from = line + 1;
+            continue;
+        }
         let delimiter = opener.iter().skip(1).flatten().next();
         let body = line + 1;
         from = body + terminator(&command[body..], delimiter.map_or("", |d| d.as_str()));
         bodies.push(body..from);
     }
     bodies
+}
+
+/// Whether `prefix` (the part of one line before an opener) already entered a
+/// `#` comment outside quotes.
+fn in_comment(prefix: &str) -> bool {
+    let bytes = prefix.as_bytes();
+    let mut single = false;
+    let mut double = false;
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\\' if !single => {
+                i += 2;
+                continue;
+            }
+            b'\'' if !double => single = !single,
+            b'"' if !single => double = !double,
+            b'#' if !single && !double => {
+                let starts_word = i == 0 || b" \t;&|()<>".contains(&bytes[i - 1]);
+                if starts_word {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    false
 }
 
 /// The parts of `found` that are in `parsed` too. Both are in order.
@@ -522,13 +556,24 @@ fn copy_tool(program: &str) -> Option<&'static CopyTool> {
     })
 }
 
+/// Bound on operands collected by [`write_targets`] so a command with tens of
+/// thousands of arguments stays fast.
+const MAX_WRITE_TARGETS: usize = 1_000;
+
 /// The files `program` writes when run with `args`, beyond redirects.
 /// `program` is a [`basename`].
 pub(super) fn write_targets(program: &str, args: &[String]) -> Vec<String> {
     let mut targets = Vec::new();
     let operands = || args.iter().filter(|word| !word.starts_with('-'));
     if WRITERS.contains(&program) {
-        targets.extend(operands().map(|word| strip_quotes(word)));
+        targets.extend(
+            operands()
+                .take(MAX_WRITE_TARGETS)
+                .map(|word| strip_quotes(word)),
+        );
+    }
+    if program == "chmod" {
+        targets.extend(chmod_targets(args));
     }
     if let Some(tool) = copy_tool(program) {
         let copy = read_copy(args, tool);
@@ -551,7 +596,48 @@ pub(super) fn write_targets(program: &str, args: &[String]) -> Vec<String> {
     targets.extend(unpacked_into(program, args));
     if program == "sed" && args.iter().any(|word| word.starts_with("-i")) {
         let script = |word: &str| ["s/", "s|", "s#"].iter().any(|s| word.starts_with(s));
-        targets.extend(operands().filter(|w| !script(w)).map(|w| strip_quotes(w)));
+        targets.extend(
+            operands()
+                .filter(|w| !script(w))
+                .take(MAX_WRITE_TARGETS)
+                .map(|w| strip_quotes(w)),
+        );
+    }
+    targets.truncate(MAX_WRITE_TARGETS);
+    targets
+}
+
+/// The file operands of `chmod`, skipping flags and the first mode operand.
+fn chmod_targets(args: &[String]) -> Vec<String> {
+    let mut targets = Vec::new();
+    let mut have_mode = false;
+    let mut only_operands = false;
+    for word in args {
+        if !only_operands && word == "--" {
+            only_operands = true;
+            continue;
+        }
+        if !only_operands && word.starts_with("--") {
+            if word.starts_with("--reference=") {
+                have_mode = true;
+            }
+            continue;
+        }
+        let is_flag = !only_operands
+            && word.starts_with('-')
+            && word.len() > 1
+            && word[1..].chars().all(|c| "RfvchHLP".contains(c));
+        if is_flag {
+            continue;
+        }
+        if !have_mode {
+            have_mode = true;
+            continue;
+        }
+        targets.push(strip_quotes(word));
+        if targets.len() >= MAX_WRITE_TARGETS {
+            break;
+        }
     }
     targets
 }
@@ -717,14 +803,15 @@ fn unpacked_into(program: &str, args: &[String]) -> Option<String> {
             if !unpacks {
                 return None;
             }
-            args.iter().enumerate().find_map(|(at, word)| {
+            let dir = args.iter().enumerate().find_map(|(at, word)| {
                 let next = args.get(at + 1).map(|next| strip_quotes(next));
                 let long = word.strip_prefix("--directory=").map(strip_quotes);
                 let named = word == "-C" || word == "--directory";
                 next.filter(|_| named)
                     .or(long)
                     .or_else(|| attached(word, "-C"))
-            })
+            });
+            Some(dir.unwrap_or_else(|| ".".to_owned()))
         }
         "unzip" => {
             let mut directory = None;
@@ -740,7 +827,7 @@ fn unpacked_into(program: &str, args: &[String]) -> Option<String> {
                     return None;
                 }
             }
-            directory
+            Some(directory.unwrap_or_else(|| ".".to_owned()))
         }
         _ => None,
     }

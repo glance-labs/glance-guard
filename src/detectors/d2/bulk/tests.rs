@@ -36,3 +36,28 @@ fn unpacking_and_copying_a_folder_is_bulk() {
         assert!(!is_destination(command, "bin"), "{command}");
     }
 }
+
+#[test]
+fn unpacking_or_copying_a_glob_into_the_current_folder_beside_the_program_asks() {
+    use crate::detectors::d2::tests::{Place, shown};
+    let place = Place::new();
+    for (command, verdict) in [
+        ("cd ~/bin && tar xzf /tmp/old.tgz", "ask shell_write ."),
+        ("cd ~/bin && unzip /tmp/old.zip", "ask shell_write ."),
+        ("cp /tmp/package/* ~/bin/", "ask shell_write ~/bin/"),
+    ] {
+        assert_eq!(shown(place.run(command)), verdict, "{command}");
+        let reason = place.run(command).and_then(|v| v.reason).expect(command);
+        assert!(
+            reason.ends_with("rule: D2 bulk write beside the guard."),
+            "{command}: {reason}"
+        );
+    }
+    for command in [
+        "tar xzf /tmp/old.tgz",
+        "unzip /tmp/old.zip",
+        "cp /tmp/package/* ~/bin",
+    ] {
+        assert_eq!(place.run(command), None, "{command}");
+    }
+}
