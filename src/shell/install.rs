@@ -44,8 +44,9 @@ fn install_subcommands(program: &str) -> Option<&'static [&'static str]> {
     })
 }
 
-/// The flags of a JavaScript package manager that take a value and can come before
-/// its subcommand, as in `npm --prefix d i x`. To pnpm, `-w` and `--workspace` take none.
+/// The flags before a JavaScript package manager's subcommand whose value is always skipped,
+/// even one named like a subcommand, as in `npm --prefix i i x`. Any other flag's value is
+/// skipped only when it is no subcommand. To pnpm, `-w` and `--workspace` take none.
 fn before_subcommand(program: &str) -> &'static [&'static str] {
     match program {
         "npm" => &["--prefix", "-C", "--registry", "--workspace", "-w"],
@@ -258,8 +259,8 @@ fn read_names(install: &mut Install, words: &mut Words) {
 }
 
 /// The package of `npx -y a b`, and the command it runs. The words after that are its own,
-/// unless it has a subcommand other than `run`, as `npm exec` does, and they can be an install too. Then
-/// every word counts.
+/// unless its subcommand is not `run`, as with `npm exec`, and they can be an install too.
+/// Then every word counts.
 fn read_run(install: &mut Install, words: &mut Words) -> Option<String> {
     let program = install.manager.clone();
     let mut named_by_flag = false;
@@ -284,8 +285,8 @@ fn read_run(install: &mut Install, words: &mut Words) -> Option<String> {
                 sure = false;
                 continue;
             }
-            // `npx`, `bunx`, `uvx`, `pipx run` and `uv run` take no flags after the command, and the
-            // caller reads on when that is an installer.
+            // `npx`, `bunx`, `uvx`, `pipx run` and `uv run` take no flags after the command,
+            // and the caller reads on when that is an installer.
             let is_plain_run = !names_installer(word) && are_arguments(words);
             sure &= !rest_can_install || is_plain_run;
             if is_remote(word, &program) {
@@ -301,10 +302,11 @@ fn read_run(install: &mut Install, words: &mut Words) -> Option<String> {
             if !runs_local && !(sure && (named_by_flag || interpreter)) {
                 install.packages.push(name.clone());
             }
-            if !sure {
-                continue;
+            // A flag `uv run` does not list can take a value, but an installer is still what
+            // it runs, as in `uv run --frozen npm i x`.
+            if sure || (runs_local && names_installer(word)) {
+                return Some(name);
             }
-            return Some(name);
         }
         let (flag, attached) = match word.split_once('=') {
             Some((flag, value)) => (flag, Some(value)),

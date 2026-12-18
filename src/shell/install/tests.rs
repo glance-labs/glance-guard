@@ -472,10 +472,17 @@ fn uv_run_installs_only_what_with_names() {
     }
     let install = install("uv run --with-requirements r.txt python").expect("an install");
     assert_eq!(install.requirement_files, ["r.txt"]);
-    // The command it runs can install.
-    let installs = installs("uv run npm i ghost");
-    assert_eq!(installs.len(), 2);
-    assert_eq!(installs[1].packages, ["ghost"]);
+    // The command it runs can install, past a flag it does not list too.
+    for line in [
+        "uv run npm i ghost",
+        "uv run --frozen npm i ghost",
+        "uv run --extra e npm i ghost",
+        "uv run -m pip install ghost",
+    ] {
+        let installs = installs(line);
+        assert_eq!(installs.len(), 2, "{line}");
+        assert_eq!(installs[1].packages, ["ghost"], "{line}");
+    }
 }
 
 #[test]
