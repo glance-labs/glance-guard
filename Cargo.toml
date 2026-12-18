@@ -9,9 +9,6 @@ repository = "https://github.com/glance-labs/glance-guard"
 keywords = ["ai-agents", "claude-code", "hooks", "security"]
 categories = ["command-line-utilities", "development-tools"]
 include = ["/src", "/CHANGELOG.md", "/LICENSE", "/README.md", "/THIRD_PARTY_NOTICES.md"]
-# A crates.io version can never be deleted, so this stops an early `cargo publish`.
-# RELEASING.md says when to remove it.
-publish = false
 
 [lints.rust]
 # `forbid`, not `deny`, so no `#[allow]` can turn it off in one place.

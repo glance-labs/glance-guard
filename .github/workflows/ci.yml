@@ -110,10 +110,23 @@ jobs:
         run: rustup toolchain install
       - run: cargo package --locked
 
+  test-release-prep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.12'
+      - run: pip install --require-hashes -r scripts/requirements.txt
+      - run: python3 scripts/test_release_prep.py
+
   # One check that stands for every job above, so a branch rule can name it.
   build-and-test:
     if: always()
-    needs: [pre-commit, package, test]
+    needs: [pre-commit, package, test, test-release-prep]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
