@@ -64,7 +64,9 @@ fn decision_on(
     let config = Config::from_owner(&config);
     let machine = Machine::new(home.clone(), home, None, Vec::new(), NOW * 1000 + 999);
     let project = Project::new(&machine, &call.cwd);
-    let decided = decide(&Case::new(&call, &config, &project), network).expect("an install");
+    let Some(decided) = decide(&Case::new(&call, &config, &project), network) else {
+        return (Decision::Allow, String::new());
+    };
     let fact = text(&decided.findings[0]["fact"]).to_owned();
     (decided.verdict.decision, fact)
 }
@@ -400,16 +402,32 @@ fn an_install_that_xargs_feeds_from_its_input_asks() {
         "echo x | xargs pip --version",
         "sudo -u xargs npm i",
     ] {
+        let (decision, _) = decision_on(command, None, off.clone(), false, &registry);
+        assert_eq!(decision, Decision::Allow, "{command}");
+    }
+}
+
+#[test]
+fn an_install_that_xargs_feeds_asks_even_when_the_named_package_is_pinned() {
+    let registry = Fake::new(|_: &Package| panic!("lodash is pinned"));
+    let off = json!({ "d5_registry_check": false });
+    for command in ["xargs npm i lodash", "xargs -I{} npm i lodash {}"] {
         let scratch = Scratch::new();
         let home = scratch.path().to_owned();
+        fs::write(
+            format!("{home}/package.json"),
+            r#"{"dependencies":{"lodash":"4.17.21"}}"#,
+        )
+        .expect("a manifest");
         let call = call(&json!({ "kind": "shell", "cwd": home, "args": { "command": command } }));
         let config = Config::from_owner(&off);
         let machine = Machine::new(home.clone(), home, None, Vec::new(), NOW * 1000 + 999);
         let project = Project::new(&machine, &call.cwd);
-        let decided = decide(&Case::new(&call, &config, &project), &registry);
-        let asks = decided
-            .as_ref()
-            .is_some_and(|d| d.verdict.decision != Decision::Allow);
-        assert!(!asks, "{command}");
+        let decided = decide(&Case::new(&call, &config, &project), &registry).expect("an install");
+        assert_eq!(decided.verdict.decision, Decision::Ask, "{command}");
     }
+    // A named package the registry does not have is still denied.
+    let absent = Fake::new(|_: &Package| Lookup::Absent);
+    let (decision, _) = decision_on("xargs npm i gone-pkg", None, json!({}), false, &absent);
+    assert_eq!(decision, Decision::Deny);
 }

@@ -245,13 +245,19 @@ fn check_offline(case: &Case, install: &Install) -> Vec<Finding> {
     if install.packages.is_empty() && remote.is_some() {
         return remote.into_iter().collect();
     }
-    // The names come from the input, so no registry can be asked about them.
-    if install.from_xargs && install.packages.is_empty() && installs_when_bare(install) {
+    // The names come from the input, so no registry can be asked about them. Named
+    // packages do not change that: xargs can still add more from its input.
+    let from_xargs = (install.from_xargs && installs_when_bare(install)).then(|| {
         let fact = format!(
             "xargs passes names from its input to {}, so the packages it installs are not in the command and cannot be checked",
             text::trim(&command)
         );
-        return vec![finding(FROM_XARGS, GATE_2, Decision::Ask, fact)];
+        finding(FROM_XARGS, GATE_2, Decision::Ask, fact)
+    });
+    if install.packages.is_empty()
+        && let Some(finding) = from_xargs
+    {
+        return vec![finding];
     }
     if install.packages.is_empty() {
         let fact = match install.requirement_files.first() {
@@ -280,7 +286,11 @@ fn check_offline(case: &Case, install: &Install) -> Vec<Finding> {
         finding(name, gate, Decision::Allow, fact)
     };
     let names = install.packages.iter().take(MAX_CHECKED + 1);
-    remote.into_iter().chain(names.map(check)).collect()
+    remote
+        .into_iter()
+        .chain(names.map(check))
+        .chain(from_xargs)
+        .collect()
 }
 
 /// Whether the install xargs runs installs at all: it has an install subcommand, or its
