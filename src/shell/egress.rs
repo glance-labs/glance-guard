@@ -162,15 +162,15 @@ const MAILERS: [&str; 4] = ["mail", "mailx", "sendmail", "mutt"];
 
 /// The program that makes a command a channel, and whether that is certain.
 fn connects(program: &str, args: &[String]) -> Option<(String, bool)> {
+    if NETWORK_PROGRAMS.contains(&program) || MAILERS.contains(&program) {
+        return Some((program.to_owned(), true));
+    }
     // ponytail: code that names a URL may send to it, as in `python3 -c 'urlopen("https://…")'`.
     // A URL in a comment counts too, and one built from pieces does not. Parse the
     // language if either shows up in a real call.
     let code = scan::inline_code(program, args);
     if code.iter().any(|code| !scan::hosts(code).is_empty()) {
         return Some((program.to_owned(), false));
-    }
-    if NETWORK_PROGRAMS.contains(&program) || MAILERS.contains(&program) {
-        return Some((program.to_owned(), true));
     }
     let client = client(program)?;
     let mut args = args.iter().map(String::as_str);

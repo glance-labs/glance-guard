@@ -286,7 +286,7 @@ impl Walk {
         let Some((program, args)) = rest.split_first() else {
             // `sudo -s` starts a shell, which reads its input.
             if runs_a_shell(before) {
-                let next = self.shell_reads(input);
+                let next = self.run_shell_input(input);
                 prints = self.join(prints, next);
             }
             return prints;
@@ -351,7 +351,7 @@ impl Walk {
                 }
             }
             Code::Stdin | Code::File(_) if SHELLS.contains(&program) => {
-                let next = self.shell_reads(input);
+                let next = self.run_shell_input(input);
                 prints = self.join(prints, next);
             }
             Code::Stdin | Code::File(_) => self.run(input.download),
@@ -383,7 +383,7 @@ impl Walk {
     }
 
     /// Runs the input of a shell, and returns what the code in its text prints.
-    fn shell_reads(&mut self, input: Input) -> Option<Id> {
+    fn run_shell_input(&mut self, input: Input) -> Option<Id> {
         self.run(input.download);
         let text = input.text?;
         self.nested(text, Input::default())

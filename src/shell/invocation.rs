@@ -192,7 +192,7 @@ fn walk(words: &[String]) -> (usize, bool) {
                 if word == "command" && looks_up(argument) {
                     return (at, starts_shell);
                 }
-                starts_shell |= starts_a_shell(argument, &wrapper);
+                starts_shell |= option_starts_shell(argument, &wrapper);
                 next += usize::from(takes_next(argument, &wrapper));
             } else if !is_assignment(argument) {
                 if operands == 0 {
@@ -217,10 +217,7 @@ fn takes_next(option: &str, wrapper: &Wrapper) -> bool {
     if wrapper.valued.contains(&option) {
         return true;
     }
-    let Some(letters) = option
-        .strip_prefix('-')
-        .filter(|rest| !rest.starts_with('-'))
-    else {
+    let Some(letters) = letters(option) else {
         return false;
     };
     let mut letters = letters.chars();
@@ -237,20 +234,24 @@ fn takes_next(option: &str, wrapper: &Wrapper) -> bool {
 
 /// Whether `option` starts the wrapper's shell, also among other letters as in `-Es`.
 /// A letter that takes a value ends them, so `-usis` names the user `sis`.
-fn starts_a_shell(option: &str, wrapper: &Wrapper) -> bool {
+fn option_starts_shell(option: &str, wrapper: &Wrapper) -> bool {
     if wrapper.shell.contains(&option) {
         return true;
     }
-    let letters = option
-        .strip_prefix('-')
-        .filter(|rest| !rest.starts_with('-'));
     let takes_value =
         |letter: &char| has_letter(wrapper.valued, *letter) || wrapper.glued.contains(*letter);
-    let mut switches = letters
+    let mut switches = letters(option)
         .unwrap_or_default()
         .chars()
         .take_while(|l| !takes_value(l));
     switches.any(|letter| has_letter(wrapper.shell, letter))
+}
+
+/// The letters of a short option, as `Es` in `-Es`.
+fn letters(option: &str) -> Option<&str> {
+    option
+        .strip_prefix('-')
+        .filter(|rest| !rest.starts_with('-'))
 }
 
 /// Whether `options` holds the one-letter option `-letter`.
