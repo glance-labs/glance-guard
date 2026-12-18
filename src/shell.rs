@@ -19,6 +19,7 @@ pub(crate) use install::Install;
 pub(crate) use invocation::Invocation;
 pub(crate) use scan::url_hosts;
 pub(crate) use tree::download::Found as RunsDownload;
+pub(crate) use words::{tar_destination, unzip_destination};
 
 use crate::text;
 use std::cell::OnceCell;

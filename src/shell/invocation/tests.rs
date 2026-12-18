@@ -71,3 +71,35 @@ fn a_value_glued_to_an_option_is_not_the_program() {
         assert_eq!(invocation(line).program, program, "{line}");
     }
 }
+
+#[test]
+fn long_and_extended_wrapper_options_skip_their_values() {
+    for (line, name, args) in [
+        ("sudo --user root rm a", "rm", "a"),
+        ("sudo --group wheel rm a", "rm", "a"),
+        ("sudo --prompt pw: rm a", "rm", "a"),
+        ("sudo --close-from 3 rm a", "rm", "a"),
+        ("sudo --chdir /tmp rm a", "rm", "a"),
+        ("sudo --host box rm a", "rm", "a"),
+        ("sudo --role r rm a", "rm", "a"),
+        ("sudo --type t rm a", "rm", "a"),
+        ("sudo --other-user bob rm a", "rm", "a"),
+        ("sudo --command-timeout 5 rm a", "rm", "a"),
+        ("sudo --chroot /mnt rm a", "rm", "a"),
+        ("sudo -R /mnt rm a", "rm", "a"),
+        ("xargs -J {} rm {}", "rm", "{}"),
+        ("doas -a style rm a", "rm", "a"),
+        ("env -a name rm a", "rm", "a"),
+        ("time -pv rm a", "rm", "a"),
+        ("time -f %e -o log rm a", "rm", "a"),
+        ("time --format %e --output log rm a", "rm", "a"),
+        ("time -af %e rm a", "rm", "a"),
+    ] {
+        let found = invocation(line);
+        assert_eq!(
+            (found.name(), &*found.args.join(" ")),
+            (name, args),
+            "{line}"
+        );
+    }
+}

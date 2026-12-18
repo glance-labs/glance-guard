@@ -54,17 +54,66 @@ pub(super) fn name(program: &str) -> &str {
     name.strip_prefix('\\').unwrap_or(name)
 }
 
-/// The options of a wrapper whose next word is a value, and how many operands of
-/// its own come before the command it runs.
-fn wrapper(name: &str) -> Option<(&'static [&'static str], usize)> {
+/// How a program that runs another command reads its own options.
+struct Wrapper {
+    /// Options whose next word is their value.
+    valued: &'static [&'static str],
+    /// Letters that take no value.
+    switches: &'static str,
+    /// Letters whose value can only be glued to them, as in `xargs -i{}`.
+    glued: &'static str,
+    /// Operands of its own before the command it runs, such as `timeout`'s duration.
+    operands: usize,
+}
+
+fn options(
+    valued: &'static [&'static str],
+    switches: &'static str,
+    glued: &'static str,
+) -> Wrapper {
+    Wrapper {
+        valued,
+        switches,
+        glued,
+        operands: 0,
+    }
+}
+
+fn wrapper(name: &str) -> Option<Wrapper> {
     Some(match name {
-        "sudo" => (
-            &["-u", "-g", "-p", "-C", "-D", "-h", "-r", "-t", "-U", "-T"],
-            0,
-        ),
-        "doas" => (&["-u", "-C"], 0),
-        "env" => (
+        "sudo" => options(
             &[
+                "-u",
+                "--user",
+                "-g",
+                "--group",
+                "-p",
+                "--prompt",
+                "-C",
+                "--close-from",
+                "-D",
+                "--chdir",
+                "-h",
+                "--host",
+                "-r",
+                "--role",
+                "-t",
+                "--type",
+                "-U",
+                "--other-user",
+                "-T",
+                "--command-timeout",
+                "-R",
+                "--chroot",
+            ],
+            "AbBEeHiKklnPSsVv",
+            "h",
+        ),
+        "doas" => options(&["-u", "-C", "-a"], "nsL", ""),
+        "env" => options(
+            &[
+                "-a",
+                "--argv0",
                 "-u",
                 "--unset",
                 "-C",
@@ -73,19 +122,29 @@ fn wrapper(name: &str) -> Option<(&'static [&'static str], usize)> {
                 "-S",
                 "--split-string",
             ],
-            0,
+            "i0v",
+            "",
         ),
-        "command" | "builtin" | "busybox" | "nohup" | "time" => (&[], 0),
-        "exec" => (&["-a"], 0),
-        "nice" => (&["-n", "--adjustment"], 0),
-        "timeout" => (&["-s", "--signal", "-k", "--kill-after"], 1),
-        "stdbuf" => (&["-i", "-o", "-e"], 0),
-        "watch" => (
+        "command" | "builtin" | "busybox" | "nohup" => options(&[], "", ""),
+        "time" => options(&["-f", "-o", "--format", "--output"], "apqv", ""),
+        "exec" => options(&["-a"], "", ""),
+        "nice" => options(&["-n", "--adjustment"], "", ""),
+        "timeout" => Wrapper {
+            operands: 1,
+            ..options(&["-s", "--signal", "-k", "--kill-after"], "", "")
+        },
+        "stdbuf" => options(&["-i", "-o", "-e"], "", ""),
+        "watch" => options(
             &["-n", "--interval", "-q", "--equexit", "-s", "--shotsdir"],
-            0,
+            "bcCefgprtwx",
+            "d",
         ),
-        "caffeinate" => (&["-t", "-w"], 0),
-        "xargs" => (&["-n", "-I", "-L", "-P", "-d", "-s", "-E", "-a"], 0),
+        "caffeinate" => options(&["-t", "-w"], "", ""),
+        "xargs" => options(
+            &["-n", "-I", "-J", "-L", "-P", "-d", "-s", "-E", "-a"],
+            "0oprtx",
+            "iel",
+        ),
         _ => return None,
     })
 }
@@ -98,9 +157,10 @@ pub(super) fn start(words: &[String]) -> usize {
             at += 1;
             continue;
         }
-        let Some((valued, mut operands)) = wrapper(name(word)) else {
+        let Some(wrapper) = wrapper(name(word)) else {
             break;
         };
+        let mut operands = wrapper.operands;
         let mut next = at + 1;
         while let Some(argument) = words.get(next) {
             if argument == "--" {
@@ -112,7 +172,7 @@ pub(super) fn start(words: &[String]) -> usize {
                 if word == "command" && looks_up(argument) {
                     return at;
                 }
-                next += usize::from(takes_next(argument, valued, name(word)));
+                next += usize::from(takes_next(argument, &wrapper));
             } else if !is_assignment(argument) {
                 if operands == 0 {
                     break;
@@ -132,8 +192,8 @@ pub(super) fn start(words: &[String]) -> usize {
 /// takes the rest of the word, or the next word if it is the last letter. So `sudo -iu
 /// me` takes `me`, and `sudo -uroot` takes nothing more. After a letter that the guard
 /// does not know, it reads the whole word as one option.
-fn takes_next(option: &str, valued: &[&str], wrapper: &str) -> bool {
-    if valued.contains(&option) {
+fn takes_next(option: &str, wrapper: &Wrapper) -> bool {
+    if wrapper.valued.contains(&option) {
         return true;
     }
     let Some(letters) = option
@@ -142,34 +202,20 @@ fn takes_next(option: &str, valued: &[&str], wrapper: &str) -> bool {
     else {
         return false;
     };
-    let (switches, glued) = letters_of(wrapper);
     let mut letters = letters.chars();
     while let Some(letter) = letters.next() {
-        if valued
+        if wrapper
+            .valued
             .iter()
             .any(|one| one.strip_prefix('-') == Some(letter.encode_utf8(&mut [0; 4])))
         {
             return letters.next().is_none();
         }
-        // This letter's value can only be glued to it, as in `xargs -i{}`.
-        if glued.contains(letter) || !switches.contains(letter) {
+        if wrapper.glued.contains(letter) || !wrapper.switches.contains(letter) {
             return false;
         }
     }
     false
-}
-
-/// The letters of `wrapper` that take no value, and the letters whose value must be
-/// glued to them.
-fn letters_of(wrapper: &str) -> (&'static str, &'static str) {
-    match wrapper {
-        "sudo" => ("AbBEeHiKklnPSsVv", "h"),
-        "doas" => ("nsL", ""),
-        "env" => ("i0v", ""),
-        "xargs" => ("0oprtx", "iel"),
-        "watch" => ("bcCefgprtwx", "d"),
-        _ => ("", ""),
-    }
 }
 
 /// `-v` or `-V`, also behind other letters.
