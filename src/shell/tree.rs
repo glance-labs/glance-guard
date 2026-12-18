@@ -639,18 +639,20 @@ impl<'a> Walker<'a> {
             [head] => head.as_str(),
             _ => "",
         };
-        let assigned = assigned_by(head, args);
-        // A name that is not plain text can be any variable.
-        self.tainted |= assigned.iter().any(|name| !is_identifier(name));
-        self.forget(assigned);
+        match assigned_by(head, args) {
+            Some(names) => self.forget(names),
+            None => self.tainted = true,
+        }
         if DECLARERS.contains(&head) {
-            let flags: String = tokens(args)
+            // A literal word that starts with `-` is what shuck calls a flag operand.
+            let flags: Vec<&str> = tokens(args)
                 .filter_map(|word| word.value.strip_prefix('-'))
                 .collect();
-            let flagged = tokens(args).any(|word| word.text.starts_with('-'));
-            let names = args.iter().any(|arg| !arg.text().starts_with('-'));
+            let flagged = !flags.is_empty();
+            let names = args.len() > flags.len();
             // Through a name reference, an assignment changes another variable.
-            self.tainted |= head != "export" && flags.contains('n') && names;
+            let reference = flags.iter().any(|letters| letters.contains('n'));
+            self.tainted |= head != "export" && reference && names;
             for arg in args {
                 match arg {
                     // `local` assigns only inside a function, which may not be running.
@@ -1144,48 +1146,67 @@ fn command_name(text: &str) -> String {
 fn names_read<'t>(args: impl Iterator<Item = &'t Token>) -> Vec<String> {
     let named = args.filter(|word| is_identifier(&word.value));
     let defaults = ["REPLY", "MAPFILE", "OPTARG"].map(str::to_owned);
-    let named = named.map(|word| word.text.clone());
+    let named = named.map(|word| word.value.clone());
     defaults.into_iter().chain(named).collect()
 }
 
-/// The variables a builtin assigns from what the guard cannot see.
-fn assigned_by(head: &str, args: &[&Item]) -> Vec<String> {
+/// The variables a builtin assigns from what the guard cannot see. None when a
+/// name is not plain text, so it can be any variable.
+fn assigned_by(head: &str, args: &[&Item]) -> Option<Vec<String>> {
+    // shuck reads a word with an expansion, or a quoted `"x=b"`, as a dynamic
+    // operand whose name is decided when it runs.
+    let mut names = tokens(args).filter(|word| !word.value.starts_with('-'));
+    if DECLARERS.contains(&head) && names.any(|word| !is_identifier(&word.value)) {
+        return None;
+    }
+    if (READERS.contains(&head) || head == "let")
+        && tokens(args).any(|word| any_piece(&word.pieces, &expands))
+    {
+        return None;
+    }
     if READERS.contains(&head) {
-        return names_read(tokens(args));
+        return Some(names_read(tokens(args)));
     }
     if head == "let" {
-        return tokens(args).flat_map(|w| identifiers(&w.text)).collect();
+        // `let` takes arithmetic in plain words, which shuck does not parse.
+        return Some(tokens(args).flat_map(|w| identifiers(&w.text)).collect());
     }
     let letter = match head {
         "printf" => 'v',
         "wait" => 'p',
-        _ => return Vec::new(),
+        _ => return Some(Vec::new()),
     };
     // The name follows the letter, in the same word or the next: `-vx`, `-np x`.
-    // A word with a variable in it keeps its `$`, so it is no plain name.
-    let expands = |piece: &Piece| {
-        !matches!(
-            piece,
-            Piece::Literal { .. } | Piece::Quoted(_) | Piece::Double(_)
-        )
-    };
-    let words: Vec<&str> = tokens(args)
-        .map(|word| match any_piece(&word.pieces, &expands) {
-            true => word.text.as_str(),
-            false => word.value.as_str(),
-        })
-        .collect();
+    // Option letters are the builtin's own syntax: shuck gives only the words.
+    let words: Vec<&Token> = tokens(args).collect();
     for (at, word) in words.iter().enumerate() {
-        let Some(flags) = word.strip_prefix('-').filter(|f| *f != "-") else {
+        let Some(flags) = word.value.strip_prefix('-').filter(|f| *f != "-") else {
             break;
         };
-        if let Some((_, name)) = flags.split_once(letter) {
-            let next = || words.get(at + 1).copied().unwrap_or_default();
-            let name = if name.is_empty() { next() } else { name };
-            return vec![name.to_owned()];
-        }
+        let Some((_, name)) = flags.split_once(letter) else {
+            continue;
+        };
+        let word = match name.is_empty() {
+            true => *words.get(at + 1)?,
+            false => *word,
+        };
+        let name = if name.is_empty() {
+            word.value.as_str()
+        } else {
+            name
+        };
+        let plain = !any_piece(&word.pieces, &expands) && is_identifier(name);
+        return plain.then(|| vec![name.to_owned()]);
     }
-    Vec::new()
+    Some(Vec::new())
+}
+
+/// Whether the shell expands the piece into something other than its text.
+fn expands(piece: &Piece) -> bool {
+    !matches!(
+        piece,
+        Piece::Literal { .. } | Piece::Quoted(_) | Piece::Double(_)
+    )
 }
 
 fn assigned_in(node: Node) -> HashSet<String> {
@@ -1204,7 +1225,7 @@ fn assigned_in(node: Node) -> HashSet<String> {
                 let name = simple.name.as_ref().map(|name| command_name(&name.text));
                 let name = name.unwrap_or_default();
                 let args: Vec<&Item> = simple.after.iter().collect();
-                names.extend(assigned_by(&name, &args));
+                names.extend(assigned_by(&name, &args).unwrap_or_default());
                 if CHANGES_DIR.contains(&name.as_str()) {
                     names.insert(CWD.to_owned());
                 }
