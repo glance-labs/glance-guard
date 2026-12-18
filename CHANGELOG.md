@@ -30,6 +30,16 @@ Notable changes to the Rust version of Glance guard. Newest first.
 - A `.env` that is a named pipe no longer makes the guard hang. It is not read.
 - Unpacking an archive or copying a folder into the folder that holds the program
   asks.
+- A program named `glance-guard` in any `bin` folder counts as the guard's own,
+  as it already did for a path the guard cannot resolve.
+- `.cursorrules` and anything under `.windsurf/` are standing instructions where no
+  other rule claims the path, so a write asks and a delete is denied.
+  `~/.claude.json`, `~/.codex/config.toml` and a `.cursorrules` in home or one of
+  its dot folders are home agent config.
+- A `NotebookEdit` that names no other path is judged by its `notebook_path`, as a
+  `Write` to that path is. 0.2.0 found no path in it and asked about every one, so
+  an ordinary notebook is now allowed, and one that is an agent file follows that
+  file's class. The judge's history of the session names the notebook too.
 - A redirect anywhere in a command hides none of its words, so the guard stops
   `glance-guard >/dev/null guard uninstall` and `>/dev/null bash -c '…'`. 0.2.0
   drops those words.

@@ -124,3 +124,29 @@ fn a_byte_that_is_not_utf8_does_not_hide_the_call() {
     let call = call(payload, &config()).expect("a call");
     assert_eq!(call.command(), "ls \u{fffd}");
 }
+
+#[test]
+fn a_notebook_edit_is_judged_by_its_notebook_path() {
+    let path = |input: Value| {
+        let call = read(payload("NotebookEdit", input)).expect("a call");
+        assert_eq!(call.kind, CallKind::FileWrite);
+        call.text("file_path").into_owned()
+    };
+    assert_eq!(path(json!({ "notebook_path": ["a.ipynb"] })), "a.ipynb");
+    // Any other path the call names is kept, even an empty one.
+    for (other, path_text) in [
+        (
+            json!({ "file_path": ".claude/settings.json" }),
+            ".claude/settings.json",
+        ),
+        (json!({ "file_path": "" }), ""),
+        (json!({ "file_path": null }), ""),
+    ] {
+        let mut input = other;
+        input["notebook_path"] = json!("a.ipynb");
+        assert_eq!(path(input), path_text);
+    }
+    let input = json!({ "path": ".claude/settings.json", "notebook_path": "a.ipynb" });
+    let call = read(payload("NotebookEdit", input)).expect("a call");
+    assert!(call.arg("file_path").is_none());
+}

@@ -487,3 +487,58 @@ fn the_guard_is_counted_in_names_below_a_folder_and_a_glob_counts_for_each_name(
         assert_eq!(depth(path), names, "{path}");
     }
 }
+
+#[test]
+fn the_rules_and_config_other_agents_load_are_surfaces() {
+    let place = Place::new();
+    let instructions = Some(Surface::AgentDir(DirClass::Instructions));
+    for (path, surface) in [
+        (".cursorrules", instructions),
+        ("docs/.cursorrules", instructions),
+        (".windsurf/rules/a.md", instructions),
+        (".windsurf/workflows/a.md", instructions),
+        (".windsurf/hooks/a.sh", Some(Surface::HookScript)),
+        (".windsurf/skills/a/a.md", Some(Surface::Skill)),
+        ("skills/.windsurf/a.md", Some(Surface::Skill)),
+        ("skills/a/.cursorrules", Some(Surface::Skill)),
+        (".git/hooks/.cursorrules", Some(Surface::GitHook)),
+        (".husky/.cursorrules", Some(Surface::GitHook)),
+        (".husky/CLAUDE.md", instructions),
+        // Only Claude Code's own instruction files are instructions under `.claude/`.
+        (
+            ".claude/.cursorrules",
+            Some(Surface::AgentDir(DirClass::Other)),
+        ),
+        (".vscode/settings.json", None),
+        (".claude.json", None),
+        // A class `main` already gives the path wins.
+        (
+            ".claude/commands/.windsurf/rules/a.md",
+            Some(Surface::AgentDir(DirClass::Definitions)),
+        ),
+    ] {
+        assert_eq!(place.in_repo(path), surface, "{path}");
+    }
+    for (path, surface) in [
+        ("home/.cursorrules", Some(Surface::HomeConfig)),
+        ("home/.claude.json", Some(Surface::HomeConfig)),
+        ("home/.codex/config.toml", Some(Surface::HomeConfig)),
+        ("home/.codex/other.toml", None),
+        ("home/proj/.claude.json", None),
+    ] {
+        assert_eq!(place.at("repo", path), surface, "{path}");
+    }
+}
+
+#[test]
+fn a_glance_guard_in_any_bin_folder_is_the_guard() {
+    let mut place = Place::new();
+    place.dir("home/.local/bin");
+    place.dir("cargo/bin");
+    place.executable = Some(place.path("cargo/bin/glance-guard"));
+    assert_eq!(
+        place.at("repo", "home/.local/bin/glance-guard"),
+        Some(Surface::GuardInstall)
+    );
+    assert_eq!(place.at("repo", "home/.local/bin/other"), None);
+}

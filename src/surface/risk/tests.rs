@@ -167,3 +167,14 @@ fn a_path_that_repeats_one_part_200_000_times_is_still_judged() {
         let _ = unresolved("/nowhere", &format!("{}$X/x", part.repeat(200_000)));
     }
 }
+
+#[test]
+fn a_windsurf_folder_is_a_surface_unresolved_or_by_name() {
+    let why = "it is under .windsurf/, a control surface";
+    let home = "/home/u";
+    assert_eq!(
+        unresolved(home, "$X/.windsurf/rules/a.md").as_deref(),
+        Some(why)
+    );
+    assert_eq!(name_risk("a/.windsurf/rules/a.md").as_deref(), Some(why));
+}
