@@ -135,7 +135,10 @@ fn installs(command: &str) -> Vec<Install> {
     let mut installs = Vec::new();
     tree::line::walk(command, |_, line| {
         for command in &line.commands {
-            installs.extend(install::read(command.name(), &command.args));
+            for mut install in install::read(command.name(), &command.args) {
+                install.from_xargs = command.from_xargs;
+                installs.push(install);
+            }
         }
     });
     installs

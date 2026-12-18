@@ -24,6 +24,8 @@ const RULE_DOWNLOAD: &str = "D5 remote-execute";
 const REMOTE_LIST: &str = "(remote requirements file)";
 /// Stands for what an install from a URL or a repository brings in.
 const REMOTE_SOURCE: &str = "(URL or repository)";
+/// Stands for the packages that xargs takes from its input.
+const FROM_XARGS: &str = "(from xargs)";
 
 /// How many packages of one command are checked and written to the trace.
 const MAX_CHECKED: usize = 100;
@@ -157,8 +159,7 @@ fn check_installs(case: &Case, network: &dyn Network, scan: &Scan) -> Option<Dec
         return None;
     }
     let fetched = has_fetched(case.call);
-    let installs = installs.iter();
-    let findings = installs.flat_map(|i| check_offline(case, i));
+    let findings = installs.iter().flat_map(|i| check_offline(case, i));
     let mut findings: Vec<Finding> = findings.take(MAX_CHECKED + 1).collect();
     let more = findings.split_off(findings.len().min(MAX_CHECKED));
     check_registry(case, network, fetched, &mut findings);
@@ -169,6 +170,8 @@ fn check_installs(case: &Case, network: &dyn Network, scan: &Scan) -> Option<Dec
         fact: format!("the command names more than the {MAX_CHECKED} packages checked at once"),
         ..finding
     }));
+    // After the cap, so that it never pushes a named package out of the lookup.
+    findings.extend(installs.iter().filter(|i| i.from_xargs).map(xargs_ask));
 
     let log: Value = findings.iter().map(Finding::to_json).collect();
     // The first of the strictest.
@@ -240,7 +243,8 @@ fn check_offline(case: &Case, install: &Install) -> Vec<Finding> {
         );
         finding(REMOTE_SOURCE, GATE_2, Decision::Ask, fact)
     });
-    if install.packages.is_empty() && remote.is_some() {
+    // xargs adds words from its input, so a manifest does not cover what it installs.
+    if install.packages.is_empty() && (remote.is_some() || install.from_xargs) {
         return remote.into_iter().collect();
     }
     if install.packages.is_empty() {
@@ -271,6 +275,24 @@ fn check_offline(case: &Case, install: &Install) -> Vec<Finding> {
     };
     let names = install.packages.iter().take(MAX_CHECKED + 1);
     remote.into_iter().chain(names.map(check)).collect()
+}
+
+/// The ask for an install that xargs runs, with or without a subcommand: the names
+/// in the command are not all it installs.
+fn xargs_ask(install: &Install) -> Finding {
+    let command = format!("{} {}", install.manager, install.subcommand);
+    Finding {
+        manager: install.manager.clone(),
+        package: FROM_XARGS.to_owned(),
+        gate: GATE_2,
+        decision: Decision::Ask,
+        fact: format!(
+            "xargs passes its input to `{}`, so the packages it installs are not in the \
+             command and cannot be checked",
+            text::trim(&command)
+        ),
+        registry: Map::new(),
+    }
 }
 
 /// Gate 2, for the findings that reached it.

@@ -369,3 +369,86 @@ fn an_install_from_a_url_or_a_repository_asks_without_naming_it() {
     assert_eq!(decision, Decision::Deny);
     assert_eq!(registry.asked.take().len(), 1);
 }
+
+#[test]
+fn an_install_that_xargs_runs_asks_whatever_the_command_names() {
+    let scratch = Scratch::new();
+    let home = scratch.path().to_owned();
+    let manifest = r#"{"dependencies":{"lodash":"4.17.21"}}"#;
+    fs::write(format!("{home}/package.json"), manifest).expect("a manifest");
+    let config = Config::from_owner(&json!({}));
+    let machine = Machine::new(
+        home.clone(),
+        home.clone(),
+        None,
+        Vec::new(),
+        NOW * 1000 + 999,
+    );
+    let project = Project::new(&machine, &home);
+    let absent = Fake::new(|_: &Package| Lookup::Absent);
+    let worst = |command: &str| {
+        let call = call(&json!({ "kind": "shell", "cwd": home, "args": { "command": command } }));
+        let decided = decide(&Case::new(&call, &config, &project), &absent).expect("an install");
+        let worst = decided.worst.expect("a finding");
+        (
+            decided.verdict.decision,
+            worst.package,
+            worst.gate,
+            worst.fact,
+        )
+    };
+    let from_xargs = |shown: &str| {
+        let fact = format!(
+            "xargs passes its input to `{shown}`, so the packages it installs are not in the \
+             command and cannot be checked"
+        );
+        (Decision::Ask, FROM_XARGS.to_owned(), GATE_2, fact)
+    };
+    for (command, shown) in [
+        ("echo x | xargs npm i", "npm i"),
+        ("bash -c 'xargs npm i'", "npm i"),
+        ("xargs sudo npm i", "npm i"),
+        ("xargs -J % npm i %", "npm i"),
+        ("xargs -n1 npm install", "npm install"),
+        ("xargs npm i lodash", "npm i"),
+        ("xargs -I{} npm i lodash {}", "npm i"),
+        ("xargs npm", "npm"),
+        ("xargs npm --version", "npm"),
+        ("xargs -I{} npm i", "npm i"),
+        ("xargs npm --prefix d", "npm"),
+        ("xargs pip", "pip"),
+        ("xargs pip install -r requirements.txt", "pip install"),
+    ] {
+        assert_eq!(worst(command), from_xargs(shown), "{command}");
+    }
+    // Without `xargs` in front, the same install takes what the manifest pins.
+    for command in ["npm i lodash", "sudo -u xargs npm i lodash"] {
+        let (decision, package, gate, _) = worst(command);
+        assert_eq!(
+            (decision, &*package, gate),
+            (Decision::Allow, "lodash", "gate1_project")
+        );
+    }
+    // A named package the registry does not have is still denied.
+    let (decision, package, gate, _) = worst("xargs npm i gone-pkg");
+    assert_eq!(
+        (decision, &*package, gate),
+        (Decision::Deny, "gone-pkg", GATE_2)
+    );
+    assert_eq!(absent.asked.take().len(), 1);
+}
+
+#[test]
+fn the_xargs_ask_does_not_take_a_named_package_out_of_the_lookup() {
+    let registry = Fake::new(|package: &Package| match package.name.as_str() {
+        "gone-pkg" => Lookup::Absent,
+        _ => Lookup::Present {
+            first_publish: Some(0),
+        },
+    });
+    let names: Vec<String> = (1..MAX_CHECKED).map(|i| format!("p{i}")).collect();
+    let command = format!("xargs npm i {}; xargs npm i gone-pkg", names.join(" "));
+    let (decision, fact) = decision_on(&command, None, json!({}), false, &registry);
+    assert_eq!(decision, Decision::Deny, "{fact}");
+    assert_eq!(registry.asked.take().len(), MAX_CHECKED);
+}

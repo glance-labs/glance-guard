@@ -103,3 +103,19 @@ fn long_and_extended_wrapper_options_skip_their_values() {
         );
     }
 }
+
+#[test]
+fn xargs_runs_the_program_after_any_option_that_takes_a_value() {
+    for line in [
+        "xargs -R 1 npm i",
+        "xargs -S 255 -I {} npm i",
+        "xargs --max-args 1 npm i",
+        "xargs --max-procs 4 --max-chars 99 npm i",
+        "xargs --delimiter , --arg-file f npm i",
+        "xargs --process-slot-var N npm i",
+        "xargs --max-args=1 npm i",
+    ] {
+        let found = invocation(line);
+        assert_eq!((found.name(), found.from_xargs), ("npm", true), "{line}");
+    }
+}
