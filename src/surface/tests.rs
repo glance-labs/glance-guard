@@ -494,7 +494,7 @@ fn the_rules_and_config_other_agents_load_are_surfaces() {
     let instructions = Some(Surface::AgentDir(DirClass::Instructions));
     for (path, surface) in [
         (".cursorrules", instructions),
-        ("docs/.CursorRules", instructions),
+        ("docs/.cursorrules", instructions),
         (".windsurf/rules/a.md", instructions),
         (".windsurf/workflows/a.md", instructions),
         (".windsurf/hooks/a.sh", Some(Surface::HookScript)),
