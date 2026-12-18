@@ -300,14 +300,25 @@ fn setting_the_directory_git_runs_its_hooks_from_asks() {
         let want = format!("ask git_config core.hooksPath to {dir}");
         assert_eq!(shown(place.run(command)), want, "{command}");
     }
-    // Reads, unsets, and `-c` after a git subcommand set no hooks path.
+    // Unsetting core.hooksPath turns custom repo hooks off, so it asks too.
+    for command in [
+        "git config --unset core.hooksPath",
+        "git config --unset-all core.hooksPath",
+        "git config --local --unset core.hooksPath",
+        "git config --global --unset-all core.hookspath",
+    ] {
+        let got = shown(place.run(command));
+        assert_eq!(got, "ask git_config core.hooksPath", "{command}");
+    }
+    // Reads, and `-c` after a git subcommand, change no hooks path.
     for command in [
         "git config --get core.hooksPath",
         "git config --get-all core.hooksPath",
         "git config --get-regexp core.hooksPath",
         "git config core.hooksPath",
-        "git config --unset core.hooksPath",
+        "git config --unset user.name",
         "git config --list",
+        "git config -l",
         "git commit -c core.hooksPath=.hooks",
         "git commit -c 'core.hooksPath=.hooks'",
         "git log -c core.hooksPath=.hooks",

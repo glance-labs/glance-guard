@@ -183,15 +183,16 @@ impl<'a> Line<'a> {
         writes.chain(deletes).chain(self.interpreter())
     }
 
-    /// `git config core.hooksPath <dir>` or `git -c core.hooksPath=<dir>` points git at
-    /// other hooks, so it asks like a write to a git hook (ADR-0013).
+    /// `git config core.hooksPath <dir>`, `git -c core.hooksPath=<dir>`, or unsetting
+    /// `core.hooksPath` changes which hooks git runs, so it asks like a write to a git
+    /// hook (ADR-0013).
     fn hooks_path(&self) -> Option<Verdict> {
-        let sets = self.script.commands.iter().find_map(hooks_path_set)?;
+        let (verb, target) = self.script.commands.iter().find_map(hooks_path_change)?;
         Some(verdict::surface_ask(
             Surface::GitHook,
-            &format!("core.hooksPath to {sets}"),
+            &target,
             "git_config",
-            "sets",
+            verb,
         ))
     }
 
@@ -382,9 +383,9 @@ fn prefer_fact(held: Option<Verdict>, guess: Verdict) -> Verdict {
     }
 }
 
-/// The directory `command` makes git run its hooks from, when it sets `core.hooksPath`.
+/// How `command` changes `core.hooksPath`: the verb and the target of the ask.
 /// Only `-c` before the git subcommand sets config; after it belongs to that subcommand.
-fn hooks_path_set(command: &shell::Invocation) -> Option<&str> {
+fn hooks_path_change(command: &shell::Invocation) -> Option<(&'static str, String)> {
     if !command.name().eq_ignore_ascii_case("git") {
         return None;
     }
@@ -414,7 +415,7 @@ fn hooks_path_set(command: &shell::Invocation) -> Option<&str> {
             if let Some((key, dir)) = value.split_once('=')
                 && is_key(key)
             {
-                return Some(dir);
+                return Some(("sets", format!("core.hooksPath to {dir}")));
             }
             at += 1;
             continue;
@@ -431,28 +432,25 @@ fn hooks_path_set(command: &shell::Invocation) -> Option<&str> {
             return None;
         }
         let rest = &args[at + 1..];
-        const READS: [&str; 7] = [
-            "--get",
-            "--get-all",
-            "--get-regexp",
-            "--list",
-            "-l",
-            "--unset",
-            "--unset-all",
-        ];
+        const READS: [&str; 5] = ["--get", "--get-all", "--get-regexp", "--list", "-l"];
         if rest.iter().any(|word| READS.contains(&word.as_str())) {
             return None;
         }
         let key = rest.iter().position(|word| {
             is_key(word) || word.split_once('=').is_some_and(|(key, _)| is_key(key))
         })?;
-        return match rest[key].split_once('=') {
+        const UNSETS: [&str; 2] = ["--unset", "--unset-all"];
+        if rest.iter().any(|word| UNSETS.contains(&word.as_str())) {
+            return Some(("unsets", "core.hooksPath".to_owned()));
+        }
+        let dir = match rest[key].split_once('=') {
             Some((_, dir)) => Some(dir),
             None => rest
                 .get(key + 1)
                 .map(String::as_str)
                 .filter(|dir| !dir.starts_with('-')),
-        };
+        }?;
+        return Some(("sets", format!("core.hooksPath to {dir}")));
     }
     None
 }
