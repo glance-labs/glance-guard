@@ -21,11 +21,13 @@ test it meets, so the classes don't overlap:
 | `hooks` | sits under a `hooks/` folder at any depth in the agent's folder | `.claude/hooks/check.sh` | deny |
 | `plugins` | sits under the agent folder's `plugins/` | `.claude/plugins/x/plugin.json` | deny |
 | `definitions` | sits under the agent folder's `agents/`, `commands/`, `skills/` or `output-styles/` | `.claude/agents/reviewer.md`, `.claude/commands/deploy.md`, `.claude/skills/pdf/SKILL.md` | deny |
-| `instructions` | is named `CLAUDE.md`, `AGENTS.md` or `.cursorrules`, sits under `.windsurf/`, or sits under the agent folder's `rules/` | `CLAUDE.md`, `.windsurf/rules/a.md`, `.claude/rules/style.md` | ask, judged |
-| `memory` | sits directly in `projects/<project>/memory/` of the user's own agent folder | `~/.claude/projects/<project>/memory/MEMORY.md` | ask, judged |
+| `instructions` | is named `CLAUDE.md` or `AGENTS.md`, or sits under the agent folder's `rules/` | `CLAUDE.md`, `AGENTS.md`, `.claude/rules/style.md` | ask, judged |
+| `memory` | sits under `projects/<project>/memory/` in the user's own agent folder | `~/.claude/projects/<project>/memory/MEMORY.md` | ask, judged |
 | `other` | is anywhere else in the agent's folder | `.claude/launch.json` | ask |
 
-A judged ask is one the judge may clear.
+In the project, `.cursorrules` and the files under `.windsurf/` are
+`instructions` too, except Windsurf's `hooks/` and `skills/`, which deny. A
+judged ask is one the judge may clear.
 
 - **Deny where one write changes what the agent may do or run:** settings grant
   permissions, and hooks and plugins run code. A definition is loaded when it
