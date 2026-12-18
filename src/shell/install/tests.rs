@@ -470,12 +470,16 @@ fn uv_run_installs_only_what_with_names() {
     ] {
         assert!(packages(line).is_empty(), "{line}");
     }
-    let install = install("uv run --with-requirements r.txt python").expect("an install");
-    assert_eq!(install.requirement_files, ["r.txt"]);
+    let local = install("uv run --with-requirements r.txt python").expect("an install");
+    assert_eq!(local.requirement_files, ["r.txt"]);
+    let remote = install("uvx --with-requirements https://h/r.txt x").expect("an install");
+    assert!(remote.remote_requirement);
     // The command it runs can install, past a flag it does not list too.
     for line in [
         "uv run npm i ghost",
         "uv run --frozen npm i ghost",
+        "uv run /usr/bin/npm i ghost",
+        "uv run --frozen ./node_modules/.bin/npm i ghost",
         "uv run --extra e npm i ghost",
         "uv run -m pip install ghost",
     ] {
@@ -489,4 +493,6 @@ fn uv_run_installs_only_what_with_names() {
 fn an_npm_alias_is_checked_by_the_package_it_installs() {
     assert_eq!(packages("npm i x@npm:@ghost/y"), ["@ghost/y"]);
     assert_eq!(packages("pnpm add x@npm:ghost@^1"), ["ghost"]);
+    // Only the JavaScript managers read the `npm:` protocol.
+    assert_eq!(packages("brew install x@npm:ghost"), ["x"]);
 }

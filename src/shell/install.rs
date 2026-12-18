@@ -3,6 +3,7 @@
 //! What is not a registry name, such as a path or a git URL, is left out. No
 //! registry can be asked about one, and asking would give a false block.
 
+use super::invocation::name;
 use super::words::strip_quotes;
 use crate::text::trim;
 use std::iter::Peekable;
@@ -180,13 +181,13 @@ fn read_one(program: &str, words: &mut Words) -> Option<(Install, Option<String>
         // With no subcommand it installs from the lockfile, as a bare `yarn` does. A
         // flag before it can take a value, as in `npm --prefix d i x`.
         let mut subcommand = "";
-        let (mut after_flag, mut skipped) = (false, false);
+        let (mut after_flag, mut took_value) = (false, false);
         while let Some(word) = words.next() {
             if !word.starts_with('-') {
                 let named = alias(program, word);
                 // An unlisted flag's value, as in `apt-get -o a=b install x`.
                 if after_flag && !subcommands.contains(&named) {
-                    (after_flag, skipped) = (false, true);
+                    (after_flag, took_value) = (false, true);
                     continue;
                 }
                 subcommand = named;
@@ -200,7 +201,7 @@ fn read_one(program: &str, words: &mut Words) -> Option<(Install, Option<String>
         }
         if subcommand.is_empty() {
             // The word taken for a value was the subcommand, as in `yarn -s build`.
-            return (!skipped).then_some((install, None));
+            return (!took_value).then_some((install, None));
         }
         if !subcommands.contains(&subcommand) {
             return None;
@@ -293,18 +294,24 @@ fn read_run(install: &mut Install, words: &mut Words) -> Option<String> {
                 install.remote_source = true;
                 continue;
             }
+            // What `uv run` runs is no package. Past a flag it does not list, an installer is
+            // still the command, as in `uv run --frozen /usr/bin/npm i x`.
+            if runs_local {
+                if sure || names_installer(word) {
+                    return Some(name(word).to_owned());
+                }
+                continue;
+            }
             let Some(name) = package_name(word, &program) else {
                 continue;
             };
             // `uvx python` only runs Python. `py` is a package.
             let interpreter =
                 matches!(program.as_str(), "uv" | "uvx") && name != "py" && is_interpreter(&name);
-            if !runs_local && !(sure && (named_by_flag || interpreter)) {
+            if !(sure && (named_by_flag || interpreter)) {
                 install.packages.push(name.clone());
             }
-            // A flag `uv run` does not list can take a value, but an installer is still what
-            // it runs, as in `uv run --frozen npm i x`.
-            if sure || (runs_local && names_installer(word)) {
+            if sure {
                 return Some(name);
             }
         }
@@ -452,6 +459,10 @@ fn listed(flags: &str, flag: &str) -> bool {
     flags.split_ascii_whitespace().any(|one| one == flag)
 }
 
+fn is_javascript(program: &str) -> bool {
+    matches!(program, "npm" | "pnpm" | "yarn" | "bun" | "npx" | "bunx")
+}
+
 fn is_python(program: &str) -> bool {
     matches!(
         program,
@@ -495,8 +506,7 @@ fn is_remote(word: &str, program: &str) -> bool {
         let scheme = scheme.to_ascii_lowercase();
         return url || matches!(&*scheme, "github" | "gitlab" | "bitbucket" | "gist");
     }
-    let javascript = matches!(program, "npm" | "pnpm" | "yarn" | "bun" | "npx" | "bunx");
-    javascript
+    is_javascript(program)
         && word.split_once('/').is_some_and(|(owner, repo)| {
             !owner.is_empty()
                 && !word.starts_with(['.', '~', '@', '/'])
@@ -516,7 +526,7 @@ fn package_name(word: &str, program: &str) -> Option<String> {
     // `x@npm:@s/y` installs `@s/y` under the name `x`, and its `/` is no path.
     if let Some((alias, spec)) = word.split_once("@npm:")
         && !alias.is_empty()
-        && !is_python(program)
+        && is_javascript(program)
     {
         return package_name(spec, program);
     }
