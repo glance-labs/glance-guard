@@ -98,9 +98,11 @@ fn arguments(input: Option<Value>, kind: CallKind) -> Map<String, Value> {
         _ => &[],
     };
     // NotebookEdit names its file `notebook_path`. A `file_path` beside it still wins,
-    // so no call is judged by a milder path than before.
+    // so the call is never judged by a milder path than the one it names first.
     if kind == CallKind::FileWrite
-        && args.get("file_path").is_none_or(Value::is_null)
+        && args
+            .get("file_path")
+            .is_none_or(|path| path.is_null() || path == "")
         && let Some(path) = args.get("notebook_path").cloned()
     {
         args.insert("file_path".to_owned(), path);

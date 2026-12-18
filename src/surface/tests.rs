@@ -497,6 +497,9 @@ fn the_rules_and_config_other_agents_load_are_surfaces() {
         ("docs/.CursorRules", instructions),
         (".windsurf/rules/a.md", instructions),
         (".windsurf/workflows/a.md", instructions),
+        (".windsurf/hooks/a.sh", Some(Surface::HookScript)),
+        (".windsurf/skills/a/a.md", Some(Surface::Skill)),
+        ("skills/.windsurf/a.md", Some(Surface::Skill)),
         (".vscode/settings.json", None),
         (".claude.json", None),
         // A stricter class around it still wins.

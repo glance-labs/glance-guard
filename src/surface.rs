@@ -166,7 +166,14 @@ impl<'a> Surfaces<'a> {
         let from_cwd = below(&names, &self.real_cwd);
         let in_project = from_cwd
             .is_some_and(|names| names.first().is_none_or(|first| !first.starts_with("..")));
-        let surface = self.in_its_project(path, &names, checkout, in_project)?;
+        // Windsurf's folder is read last, so a stricter class inside it still wins.
+        let in_windsurf = || {
+            let in_checkout = below_worktree(checkout.unwrap_or(&names));
+            names::is_one_of(WINDSURF_DIR, in_checkout)
+                .then_some(Surface::AgentDir(DirClass::Instructions))
+        };
+        let surface =
+            (self.in_its_project(path, &names, checkout, in_project)).or_else(in_windsurf)?;
         if matches!(from_home, [dir, skills, ..] if is_dot_folder(dir) && is_skill_dir(skills)) {
             return Some(Surface::HomeConfig);
         }
@@ -294,9 +301,6 @@ impl<'a> Surfaces<'a> {
         }
         if names::under_git_hooks(names) || holds(HUSKY_DIR) {
             return Some(Surface::GitHook);
-        }
-        if holds(WINDSURF_DIR) {
-            return Some(Surface::AgentDir(DirClass::Instructions));
         }
 
         let has_skills = names.iter().any(|name| is_skill_dir(name));
