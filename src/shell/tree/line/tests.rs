@@ -117,3 +117,17 @@ fn a_line_printf_would_make_too_long_is_cut_past_the_limit() {
     };
     assert!((101..200).contains(&line.len()), "{}", line.len());
 }
+
+#[test]
+fn text_printed_by_a_function_reaches_a_shell_in_its_pipeline() {
+    assert_eq!(nested("f() { echo rm a; }; f | sh"), ["rm a"]);
+    assert_eq!(nested("f() { echo rm a; }; f | cat | bash"), ["rm a"]);
+    assert!(nested("f() { echo rm a; }; f").is_empty());
+}
+
+#[test]
+fn a_function_defined_in_a_subshell_is_unknown_after_it() {
+    assert_eq!(nested("(f() { echo rm a; }; f | sh)"), ["rm a"]);
+    assert!(nested("(f() { echo rm a; }); f | sh").is_empty());
+    assert!(nested("f() { echo rm a; } | cat; f | sh").is_empty());
+}

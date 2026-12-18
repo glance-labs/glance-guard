@@ -4,7 +4,7 @@
 //! The syntax tree says so. The parser can take commands for a heredoc, and some
 //! text does not parse, so then the text is split by its quotes as well (ADR-0026).
 
-use super::lower::{Command, Flow, Item, Node, Piece, Redirect, Simple, Token};
+use super::lower::{Command, Flow, Inside, Item, Node, Piece, Redirect, Simple, Token};
 use super::{MAX_DEPTH, download};
 use crate::shell::invocation::{Invocation, name};
 use crate::shell::nested::{SHELLS, echo, in_words, pipes_to_shell, printf, substitutions};
@@ -155,6 +155,8 @@ struct Reader {
     /// Text that a shell further on in this pipeline can read as its input.
     fed: Vec<String>,
     in_pipeline: bool,
+    /// Text printed by simple function definitions, emitted when invoked.
+    functions: HashMap<String, Vec<String>>,
 }
 
 impl Reader {
@@ -164,7 +166,16 @@ impl Reader {
             chars,
             fed: Vec::new(),
             in_pipeline,
+            functions: HashMap::new(),
         }
+    }
+
+    /// Runs a part in a subshell: functions defined there do not outlive it.
+    fn subshell<T>(&mut self, visit: impl FnOnce(&mut Self) -> T) -> T {
+        let saved = self.functions.clone();
+        let done = visit(self);
+        self.functions = saved;
+        done
     }
 
     fn visit(&mut self, node: Node) {
@@ -172,7 +183,11 @@ impl Reader {
             Node::Script(script) => {
                 for statement in &script.0 {
                     let mark = self.fed.len();
-                    self.visit(Node::Command(&statement.command));
+                    // A background statement runs in a subshell.
+                    match statement.background {
+                        true => self.subshell(|r| r.visit(Node::Command(&statement.command))),
+                        false => self.visit(Node::Command(&statement.command)),
+                    }
                     if !self.in_pipeline {
                         self.fed.truncate(mark);
                     }
@@ -183,6 +198,10 @@ impl Reader {
                 let outer = std::mem::replace(&mut self.in_pipeline, true);
                 match command {
                     Command::Simple(simple) => self.simple(simple),
+                    // Each stage of a pipeline runs in a subshell.
+                    Command::Pipeline(stages) if stages.len() > 1 => {
+                        self.subshell(|reader| node.children(&mut |stage| reader.visit(stage)));
+                    }
                     _ => node.children(&mut |stage| self.visit(stage)),
                 }
                 self.in_pipeline = outer;
@@ -190,6 +209,32 @@ impl Reader {
                     let commands = first..self.line.commands.len();
                     self.line.pipelines.push((at, commands));
                 }
+            }
+            Node::Command(Command::Repeats {
+                binds: None,
+                inside,
+            }) if matches!(inside.first(), Some(Inside::Token(_))) => {
+                let mut names = Vec::new();
+                for part in inside {
+                    match part {
+                        Inside::Token(token) => names.push(value(token)),
+                        Inside::Script(script) => {
+                            let mark = self.fed.len();
+                            let outer = std::mem::replace(&mut self.in_pipeline, true);
+                            // Defining a function runs nothing.
+                            self.subshell(|r| r.visit(Node::Script(script)));
+                            self.in_pipeline = outer;
+                            let printed: Vec<String> = self.fed.drain(mark..).collect();
+                            for name in &names {
+                                self.functions.insert(name.clone(), printed.clone());
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            Node::Command(Command::Subshell(_)) => {
+                self.subshell(|reader| node.children(&mut |child| reader.visit(child)));
             }
             Node::Command(Command::Redirected(command, redirects)) => {
                 redirects
@@ -258,6 +303,9 @@ impl Reader {
             } else if SHELLS.contains(&program) && strings.is_empty() {
                 // An operand can be empty or name the shell's input, as in `| sh $OPTIONS`.
                 self.line.strings.append(&mut self.fed);
+            }
+            if let Some(printed) = self.functions.get(program) {
+                self.fed.extend(printed.iter().cloned());
             }
             self.fed.extend(prints(program, args, self.chars));
         } else if runs_a_shell(&command.before) {
