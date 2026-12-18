@@ -500,6 +500,8 @@ fn the_rules_and_config_other_agents_load_are_surfaces() {
         (".windsurf/hooks/a.sh", Some(Surface::HookScript)),
         (".windsurf/skills/a/a.md", Some(Surface::Skill)),
         ("skills/.windsurf/a.md", Some(Surface::Skill)),
+        ("skills/a/.cursorrules", Some(Surface::Skill)),
+        (".git/hooks/.cursorrules", Some(Surface::GitHook)),
         (".vscode/settings.json", None),
         (".claude.json", None),
         // A stricter class around it still wins.
