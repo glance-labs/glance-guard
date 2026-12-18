@@ -93,7 +93,7 @@ fn arguments(input: Option<Value>, kind: CallKind) -> Map<String, Value> {
     };
     let names: &[&str] = match kind {
         CallKind::Shell => &["command"],
-        CallKind::FileWrite => &["file_path", "path"],
+        CallKind::FileWrite => &["file_path", "path", "notebook_path"],
         CallKind::NetFetch => &["url"],
         _ => &[],
     };

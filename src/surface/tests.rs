@@ -487,3 +487,42 @@ fn the_guard_is_counted_in_names_below_a_folder_and_a_glob_counts_for_each_name(
         assert_eq!(depth(path), names, "{path}");
     }
 }
+
+#[test]
+fn the_rules_and_settings_other_agents_load_are_surfaces() {
+    let place = Place::new();
+    let instructions = Some(Surface::AgentDir(DirClass::Instructions));
+    for (path, surface) in [
+        (".cursorrules", instructions),
+        ("docs/.cursorrules", instructions),
+        (".windsurf/rules/a.md", instructions),
+        (".vscode/settings.json", instructions),
+        (".vscode/launch.json", None),
+        (".windsurf/notes.md", None),
+        (".claude.json", None),
+    ] {
+        assert_eq!(place.in_repo(path), surface, "{path}");
+    }
+    for (path, surface) in [
+        ("home/.cursorrules", Some(Surface::HomeConfig)),
+        ("home/.claude.json", Some(Surface::HomeConfig)),
+        ("home/.codex/config.toml", Some(Surface::HomeConfig)),
+        ("home/.codex/other.toml", None),
+        ("home/.vscode/settings.json", Some(Surface::OutsideCwd)),
+    ] {
+        assert_eq!(place.at("repo", path), surface, "{path}");
+    }
+}
+
+#[test]
+fn a_copy_of_the_guard_under_another_program_name_is_still_the_guard() {
+    let mut place = Place::new();
+    place.dir("home/.local/bin");
+    place.dir("cargo/bin");
+    place.executable = Some(place.path("cargo/bin/glance-guard"));
+    assert_eq!(
+        place.at("repo", "home/.local/bin/glance-guard"),
+        Some(Surface::GuardInstall)
+    );
+    assert_eq!(place.at("repo", "home/.local/bin/other"), None);
+}

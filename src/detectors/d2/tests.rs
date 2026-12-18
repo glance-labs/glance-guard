@@ -278,3 +278,22 @@ fn more_files_and_directories_than_the_guard_can_check_ask() {
         assert_eq!(shown(place.run(&denied)), "deny shell_delete .mcp.json");
     }
 }
+
+#[test]
+fn a_notebook_edit_is_judged_by_its_notebook_path() {
+    let place = Place::new();
+    for (path, want) in [
+        (
+            ".claude/settings.json",
+            "deny file_write .claude/settings.json",
+        ),
+        (
+            ".git/hooks/pre-commit",
+            "ask file_write .git/hooks/pre-commit",
+        ),
+    ] {
+        let args = json!({ "notebook_path": path, "new_source": "x" });
+        let verdict = place.ask(CallKind::FileWrite, args, check);
+        assert_eq!(shown(verdict), want, "{path}");
+    }
+}

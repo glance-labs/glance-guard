@@ -162,7 +162,11 @@ impl ToolUse<'_> {
 
     fn brings_in_text(&self) -> bool {
         match self.name.as_str() {
-            "Read" => is_document(&string(self.argument(["file_path", "path"]))),
+            "Read" => is_document(&string(self.argument([
+                "file_path",
+                "path",
+                "notebook_path",
+            ]))),
             "Bash" => downloads(&string(self.argument(["command"]))),
             _ => self.fetches(),
         }
@@ -170,7 +174,7 @@ impl ToolUse<'_> {
 
     /// One line that names the tool and what it was used on.
     fn record(&self) -> ActionRecord {
-        let names_file = ["file_path", "path"]
+        let names_file = ["file_path", "path", "notebook_path"]
             .iter()
             .any(|name| !string(&self.input[name]).is_empty());
         let target = if self.name == "Bash" {
@@ -178,7 +182,7 @@ impl ToolUse<'_> {
         } else if self.fetches() {
             string(self.argument(["url", "query"]))
         } else if names_file {
-            string(self.argument(["file_path", "path"]))
+            string(self.argument(["file_path", "path", "notebook_path"]))
         } else if self.input.is_null() {
             "{}".to_owned()
         } else {

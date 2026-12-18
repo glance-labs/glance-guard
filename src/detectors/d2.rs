@@ -33,7 +33,9 @@ pub(crate) fn check(case: &Case) -> Option<Verdict> {
 fn file_write(case: &Case) -> Option<Verdict> {
     const CHANNEL: &str = "file_write";
     let args = &case.call.args;
-    let path = ["file_path", "path"].iter().find_map(|key| args.get(*key));
+    let path = ["file_path", "path", "notebook_path"]
+        .iter()
+        .find_map(|key| args.get(*key));
     let path = path.and_then(Value::as_str).unwrap_or_default();
     let content = new_content(case);
     if bypass::sets(&content) {
