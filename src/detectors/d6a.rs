@@ -271,7 +271,7 @@ fn takes_value(word: &str, tool: &str) -> bool {
     // rest of the cluster, or the next word when nothing follows it.
     let valued = |c: char| {
         if curl {
-            "AHomOobcuUxwKeErXDdFT".contains(c)
+            "AHomobcuUxwKeErXDdFT".contains(c)
         } else {
             "OoOaAUtTtw".contains(c)
         }

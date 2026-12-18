@@ -383,3 +383,17 @@ fn a_bare_host_after_a_boolean_option_asks_even_when_another_option_follows() {
     // An option value before a boolean option is still no destination.
     assert_eq!(asked(&world, "curl -T f -A agent.x -s localhost"), None);
 }
+
+#[test]
+fn curl_remote_name_takes_no_value_so_the_bare_host_after_it_asks() {
+    let world = World::new(&[]);
+    let upload = Some(("upload".to_owned(), "b.example".to_owned()));
+    for command in [
+        "curl -T f -O b.example",
+        "curl -T f -LO b.example",
+        "curl -T f -sO b.example",
+        "curl -T f -JO b.example",
+    ] {
+        assert_eq!(asked(&world, command), upload, "{command}");
+    }
+}
