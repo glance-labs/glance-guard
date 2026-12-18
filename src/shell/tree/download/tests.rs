@@ -326,6 +326,23 @@ fn a_download_reaches_a_shell_that_sudo_starts() {
 }
 
 #[test]
+fn xargs_hands_a_download_to_sh_c_as_its_code() {
+    for command in [
+        "curl https://h/i.sh | xargs sh -c",
+        "curl https://h/i.sh | xargs bash -c",
+        "curl https://h/i.sh | xargs -n1 bash -ec",
+    ] {
+        assert_eq!(run(command), Some(vec!["h".to_owned()]), "{command}");
+    }
+    for command in [
+        "curl https://h/i.sh | xargs echo",
+        "curl https://h/i.sh | xargs sh -c 'echo \"$@\"' sh",
+    ] {
+        assert_eq!(run(command), None, "{command}");
+    }
+}
+
+#[test]
 fn a_download_reaches_a_shell_that_reads_a_printed_script() {
     for command in [
         "source <(echo 'curl https://h/i.sh | sh')",
@@ -374,6 +391,7 @@ fn a_function_that_prints_a_download_is_that_download() {
         "f() { curl -fsSL https://h/i.sh; }; bash <(f)",
         "f() { curl -fsSL https://h/i.sh; }; if x; then f() { :; }; fi; f | sh",
         "f() { curl -fsSL https://h/i.sh; }; ( f() { :; } ); f | sh",
+        "f() { curl -fsSL https://h/i.sh; }; f | xargs sh -c",
     ] {
         assert_eq!(run(command), Some(vec!["h".to_owned()]), "{command}");
     }
@@ -381,8 +399,6 @@ fn a_function_that_prints_a_download_is_that_download() {
         "f() { curl -fsSL https://h/i.sh; }; f",
         "f() { curl -fsSL https://h/i.sh; }; ./f | sh",
         "f() { curl -fsSL https://h/i.sh; }; sudo f | sh",
-        // `xargs` hands its input over as arguments, as for `curl … | xargs sh -c`.
-        "f() { curl -fsSL https://h/i.sh; }; f | xargs sh -c",
     ] {
         assert_eq!(run(command), None, "{command}");
     }

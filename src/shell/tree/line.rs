@@ -265,6 +265,10 @@ impl Reader {
         let strings = in_words(&words);
         let command = Invocation::without_redirects(words);
         let args = &command.args;
+        // `sudo -s` and `xargs sh -c` read commands from their input.
+        if command.starts_a_shell {
+            self.line.strings.append(&mut self.fed);
+        }
         if !command.program.is_empty() {
             let program = &command.program;
             let targets = &mut self.line.targets;
@@ -287,9 +291,6 @@ impl Reader {
             }
             self.call(program);
             self.fed.extend(prints(program, args, self.chars));
-        } else if command.starts_a_shell {
-            // With no command, `sudo -s` reads commands from its input.
-            self.line.strings.append(&mut self.fed);
         }
         self.line.strings.extend(strings);
         self.line.commands.push(command);

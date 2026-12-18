@@ -1,5 +1,6 @@
 //! Finds the program a command runs behind `sudo`, `env` and the like.
 
+use super::tree::download;
 use super::words::{basename, is_assignment, pattern};
 use regex::Regex;
 use std::sync::LazyLock;
@@ -15,7 +16,8 @@ pub(crate) struct Invocation {
     pub(crate) args: Vec<String>,
     /// `xargs` runs it, so its input becomes arguments.
     pub(crate) from_xargs: bool,
-    /// The last wrapper before it starts the user's shell, as `sudo -s` does.
+    /// A shell reads its input as code: the one `sudo -s` starts, or `sh -c` behind
+    /// `xargs`, whose code is the input.
     pub(crate) starts_a_shell: bool,
 }
 
@@ -189,7 +191,8 @@ pub(super) struct Unwrapped {
     pub(super) at: usize,
     /// `xargs` runs it, which hands its input over as arguments.
     pub(super) from_xargs: bool,
-    /// The last wrapper starts the user's shell, as `sudo -s` and `doas -s` do.
+    /// A shell reads its input as code: the one `sudo -s` starts, or `sh -c` behind
+    /// `xargs`, whose code is the input.
     pub(super) starts_a_shell: bool,
 }
 
@@ -239,6 +242,10 @@ pub(super) fn unwrap_wrappers(words: &[String]) -> Unwrapped {
         at = next.min(words.len());
         // Only the last one's shell reads the input: `sudo -s env` runs `env` in it.
         starts_a_shell = shell;
+    }
+    if let Some(program) = words.get(at) {
+        // `sudo -s ls` runs `ls`, not its input. `xargs sh -c` runs the first word of it.
+        starts_a_shell = from_xargs && download::lacks_code(name(program), &words[at + 1..]);
     }
     Unwrapped {
         at,
