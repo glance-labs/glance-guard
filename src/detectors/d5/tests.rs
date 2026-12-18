@@ -339,6 +339,23 @@ fn d5_has_no_opinion_when_it_is_off_or_nothing_is_installed() {
 }
 
 #[test]
+fn an_install_behind_a_program_that_runs_it_gets_the_same_decision() {
+    let registry = Fake::new(|_: &Package| Lookup::Absent);
+    let on = |command: &str| decision_on(command, None, json!({}), false, &registry);
+    for install in ["npm i x", "pip install x", "uvx x"] {
+        let alone = on(install);
+        assert_eq!(alone.0, Decision::Deny, "{install}");
+        for runner in ["time", "watch -n 5", "nice -n 5", "timeout 5", "xargs"] {
+            assert_eq!(
+                on(&format!("{runner} {install}")),
+                alone,
+                "{runner} {install}"
+            );
+        }
+    }
+}
+
+#[test]
 fn an_install_from_a_url_or_a_repository_asks_without_naming_it() {
     let registry = Fake::new(|_: &Package| Lookup::Absent);
     let command = "pip install git+https://user:tok3n@h.invalid/a.git";
