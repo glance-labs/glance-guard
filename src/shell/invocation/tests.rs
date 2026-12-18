@@ -138,6 +138,23 @@ fn only_an_option_of_sudo_or_doas_itself_starts_a_shell() {
 }
 
 #[test]
+fn a_shell_behind_xargs_reads_its_input_as_code_only_when_c_lacks_it() {
+    let starts = |line: &str| invocation(line).starts_a_shell;
+    for line in ["xargs sh -c", "xargs -n1 bash -ec", "xargs sudo sh -c"] {
+        assert!(starts(line), "{line}");
+    }
+    for line in [
+        "xargs sh",
+        "xargs sh -c id",
+        "xargs echo -c",
+        "sh -c",
+        "sudo -s ls",
+    ] {
+        assert!(!starts(line), "{line}");
+    }
+}
+
+#[test]
 fn sudos_n_takes_no_value() {
     assert_eq!(invocation("sudo -Nu root sh").name(), "sh");
 }

@@ -45,7 +45,7 @@ pub(in crate::shell) struct Line {
 /// Reads `command`. What `printf` writes is cut off once it is longer than
 /// `chars`, so a line that was cut always overruns the budget that is left.
 pub(in crate::shell) fn read(command: &str, chars: usize) -> Line {
-    let mut reader = Reader::new(chars, false);
+    let mut reader = Reader::new(chars, false, command.len());
     let parsed = super::with_syntax(command, |syntax| {
         reader.visit(Node::Script(&syntax.script));
     });
@@ -157,15 +157,25 @@ struct Reader {
     /// Text that a shell further on in this pipeline can read as its input.
     fed: Vec<String>,
     in_pipeline: bool,
+    /// What the statements of the function body being read print outside a pipeline.
+    output: Option<Vec<String>>,
+    /// What each function defined so far prints, in any of its definitions.
+    functions: HashMap<String, Vec<String>>,
+    /// How much text calls to functions may still copy, so that calling one
+    /// again and again cannot fill the memory.
+    copies: usize,
 }
 
 impl Reader {
-    fn new(chars: usize, in_pipeline: bool) -> Self {
+    fn new(chars: usize, in_pipeline: bool, copies: usize) -> Self {
         Self {
             line: Line::default(),
             chars,
             fed: Vec::new(),
             in_pipeline,
+            output: None,
+            functions: HashMap::new(),
+            copies,
         }
     }
 
@@ -176,7 +186,10 @@ impl Reader {
                     let mark = self.fed.len();
                     self.visit(Node::Command(&statement.command));
                     if !self.in_pipeline {
-                        self.fed.truncate(mark);
+                        let printed = self.fed_since(mark);
+                        if let Some(output) = &mut self.output {
+                            output.extend(printed);
+                        }
                     }
                 }
             }
@@ -192,6 +205,17 @@ impl Reader {
                     let commands = first..self.line.commands.len();
                     self.line.pipelines.push((at, commands));
                 }
+            }
+            // A call prints what the body prints.
+            Node::Command(Command::Function { names, .. }) if let Some(name) = names.first() => {
+                let mark = self.fed.len();
+                let outer = self.output.replace(Vec::new());
+                node.children(&mut |child| self.visit(child));
+                let mut printed = std::mem::replace(&mut self.output, outer).unwrap_or_default();
+                // Defining runs nothing, so in a pipeline the body's text leaves `fed`.
+                printed.append(&mut self.fed_since(mark));
+                let known = self.functions.entry(value(name)).or_default();
+                known.extend(printed);
             }
             Node::Command(Command::Redirected(command, redirects)) => {
                 redirects
@@ -261,6 +285,7 @@ impl Reader {
                 // An operand can be empty or name the shell's input, as in `| sh $OPTIONS`.
                 self.line.strings.append(&mut self.fed);
             }
+            self.call(program);
             self.fed.extend(prints(program, args, self.chars));
         } else if command.starts_a_shell {
             // With no command, `sudo -s` reads commands from its input.
@@ -268,6 +293,32 @@ impl Reader {
         }
         self.line.strings.extend(strings);
         self.line.commands.push(command);
+    }
+
+    /// What was fed from `mark` on. A shell in between may have read more than that.
+    fn fed_since(&mut self, mark: usize) -> Vec<String> {
+        self.fed.split_off(mark.min(self.fed.len()))
+    }
+
+    /// Adds what `program` prints if it is a function. Past the budget its text is
+    /// handed to a shell once and the function forgotten, so that it is still checked.
+    fn call(&mut self, program: &str) {
+        let Some(printed) = self.functions.remove(program) else {
+            return;
+        };
+        // An empty line costs one, so that doubling `echo` with no words stays bounded.
+        let size = printed.iter().map(|text| text.len() + 1).sum();
+        match self.copies.checked_sub(size) {
+            Some(left) => {
+                self.copies = left;
+                self.fed.extend_from_slice(&printed);
+                self.functions.insert(program.to_owned(), printed);
+            }
+            None => {
+                self.copies = 0;
+                self.line.strings.extend(printed);
+            }
+        }
     }
 
     fn redirect(&mut self, redirect: &Redirect) {
@@ -289,18 +340,25 @@ impl Reader {
         while let Some(piece) = pieces.pop() {
             pieces.extend(piece.pieces());
             if let Piece::Commands { script, .. } = piece {
-                self.line.strings.extend(printed_text(script, self.chars));
+                let text = printed_text(script, self.chars, &mut self.copies);
+                self.line.strings.extend(text);
             }
         }
     }
 }
 
-/// The text that `script` prints with `echo`, `printf` or a here-document, as
-/// `bash <(echo '…')` reads it.
-pub(super) fn printed_text(script: &Script, chars: usize) -> Vec<String> {
-    let mut inside = Reader::new(chars, true);
+/// The text that `script` prints with `echo`, `printf`, a here-document or a function,
+/// as `bash <(echo '…')` reads it. Its calls to functions spend `copies`.
+pub(super) fn printed_text(script: &Script, chars: usize, copies: &mut usize) -> Vec<String> {
+    let mut inside = Reader::new(chars, true, *copies);
     inside.visit(Node::Script(script));
-    inside.fed
+    *copies = inside.copies;
+    let mut text = inside.fed;
+    // Past the budget, what its functions print is only in its strings.
+    if *copies == 0 {
+        text.append(&mut inside.line.strings);
+    }
+    text
 }
 
 /// A `$'…'` word is decoded as the scan does it, so that both find the same word.

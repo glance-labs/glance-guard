@@ -42,6 +42,7 @@ pub(in crate::shell) fn find(command: &str, hosts: &[String], limit: Size) -> Fo
         paths: Paths::new(),
         dir: START,
         may_not_run: false,
+        functions: HashMap::new(),
     };
     walk.read(command, Input::default());
     if let Some(hosts) = &mut walk.found.run {
@@ -77,6 +78,8 @@ struct Walk {
     dir: PathId,
     /// In a part that may not run, so a file it writes may also be as it was.
     may_not_run: bool,
+    /// The download each function defined so far prints, in any of its definitions.
+    functions: HashMap<String, Id>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -210,9 +213,26 @@ impl Walk {
                 self.may_not_run = true;
                 self.scoped(|walk| walk.script(body, shared))
             }
+            Command::Function { names, body } => {
+                self.may_not_run = true;
+                self.paths.forget(true);
+                let prints = self.scoped(|walk| {
+                    names.iter().for_each(|name| _ = walk.pieces(&name.pieces));
+                    walk.script(body, shared)
+                });
+                self.paths.forget(true);
+                for name in names {
+                    // Every definition counts: one in a subshell does not replace the outer one.
+                    let known = self.functions.get(&name.value).copied();
+                    if let Some(id) = self.join(known, prints) {
+                        self.functions.insert(name.value.clone(), id);
+                    }
+                }
+                prints
+            }
             Command::Repeats { inside, .. } | Command::Branches(inside) => {
                 self.may_not_run = true;
-                // A function, `select` or `for ((…))`.
+                // `select` or `for ((…))`.
                 let sets_variables = matches!(command, Command::Repeats { .. })
                     && !matches!(inside[..], [Inside::Script(_), ..]);
                 self.paths.forget(sets_variables);
@@ -274,7 +294,7 @@ impl Walk {
         let unwrapped = unwrap_wrappers(&words.values);
         let at = unwrapped.at;
         let rest = &words.values[at..];
-        // `xargs sudo -s` hands the input to the shell as its command.
+        // `xargs sudo -s` and `xargs sh -c` hand the input to the shell as its code.
         let shell_input = input;
         if unwrapped.from_xargs {
             input = Input::default();
@@ -285,14 +305,15 @@ impl Walk {
             let next = self.nested(line, input);
             prints = self.join(prints, next);
         }
+        if unwrapped.starts_a_shell {
+            let next = self.run_shell_input(shell_input);
+            prints = self.join(prints, next);
+        }
         let Some((program, args)) = rest.split_first() else {
-            // `sudo -s` starts a shell, which reads its input.
-            if unwrapped.starts_a_shell {
-                let next = self.run_shell_input(shell_input);
-                prints = self.join(prints, next);
-            }
             return prints;
         };
+        // Only the shell itself calls a function, by its name as written.
+        let called = self.functions.get(program).copied().filter(|_| at == 0);
         let first = at + 1;
         if program.contains('/') {
             let file = self.file(words, at);
@@ -308,6 +329,7 @@ impl Walk {
             _ => !input.is_shared && lines.is_empty(),
         };
         prints = self.join(input.download.filter(|_| reads), prints);
+        prints = self.join(prints, called);
         let language = language(program);
         let code = match program {
             "cd" | "pushd" | "popd" => {
@@ -347,7 +369,9 @@ impl Walk {
                 let body = words.substitutions[word]
                     .filter(|one| one.is_file && nested::runs_printed(program));
                 if let Some(body) = body {
-                    for text in line::printed_text(body.script, self.budget.chars_left()) {
+                    let chars = self.budget.chars_left();
+                    let mut copies = chars;
+                    for text in line::printed_text(body.script, chars, &mut copies) {
                         let next = self.nested(&text, Input::default());
                         prints = self.join(prints, next);
                     }
@@ -722,6 +746,13 @@ pub(super) fn reads_code(program: &str, args: &[String]) -> bool {
             _ => false,
         }),
     }
+}
+
+/// A shell whose `-c` has no code after it, so `xargs` hands it the first word of its
+/// input as the code.
+pub(in crate::shell) fn lacks_code(program: &str, args: &[String]) -> bool {
+    let program = program.strip_suffix(".exe").unwrap_or(program);
+    language(program).is_some_and(|it| it.is_shell && matches!(it.code(args), Code::Inline(None)))
 }
 
 fn language(program: &str) -> Option<Language> {
