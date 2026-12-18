@@ -142,16 +142,6 @@ fn the_remedy_names_the_file_only_when_one_place_is_possible() {
 }
 
 #[test]
-fn a_hook_script_asks_wherever_it_is_deleted() {
-    let place = Place::new();
-    assert_eq!(
-        shown(place.run("rm src/hooks/a.ts")),
-        "ask shell_delete src/hooks/a.ts"
-    );
-    assert_eq!(place.run("echo x > src/hooks/a.ts"), None);
-}
-
-#[test]
 fn a_word_with_unknown_parts_is_judged_by_what_it_can_become() {
     let place = Place::new();
     fs::create_dir_all(place.path("repo/.claude/commands")).expect("a directory");

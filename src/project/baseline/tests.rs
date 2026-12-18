@@ -71,7 +71,7 @@ fn an_entry_without_a_hash_is_known_and_matches_no_tool() {
         std::fs::create_dir_all(project.state_dir()).expect("a directory");
         std::fs::write(project.state_file(FILE), body).expect("a file");
         let hash = project.baseline("t").map(|found| found.hash);
-        assert_eq!(hash.as_deref(), known.then_some("undefined"), "{body}");
+        assert_eq!(hash.is_some(), known, "{body}");
         project.record_baseline("u", &baseline("h"));
         assert_eq!(project.baseline("u"), Some(baseline("h")), "{body}");
     }

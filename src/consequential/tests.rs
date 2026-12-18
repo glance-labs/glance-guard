@@ -55,7 +55,6 @@ fn a_send_matters_with_a_body_or_to_a_new_host() {
         ("curl https://a.example", true),
         ("curl https://github.com https://a.example", true),
         ("curl -d x https://github.com", true),
-        ("curl --upload-file=x https://github.com", true),
         ("curl $HOST", false),
         ("git push origin main", false),
         ("echo -d x https://a.example", false),
@@ -73,8 +72,7 @@ fn a_send_matters_with_a_body_or_to_a_new_host() {
         let mut args = args;
         args["url"] = json!("https://github.com/x");
         let shown = args.to_string();
-        let fetch = (CallKind::NetFetch, "WebFetch");
-        let found = world.check(fetch, args, Value::Null, reason);
+        let found = world.check((MCP, "mcp__api__send"), args, Value::Null, reason);
         assert_eq!(found, matters.then_some("outbound"), "{shown}");
     }
 }

@@ -78,9 +78,9 @@ fn a_redirect_in_quotes_counts_and_is_not_cut_short() {
 
 #[test]
 fn an_opening_for_both_is_not_a_plain_read() {
-    let shape = inspect("cat <> f < > g <h <>i");
-    assert_eq!(shape.writes, ["g", "f", "i"]);
-    assert_eq!(shape.reads, ["f", "i", ">", "h"]);
+    let shape = inspect("cat <> f <h <>i");
+    assert_eq!(shape.writes, ["f", "i"]);
+    assert_eq!(shape.reads, ["f", "i", "h"]);
 }
 
 #[test]

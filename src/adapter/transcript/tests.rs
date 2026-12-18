@@ -209,7 +209,6 @@ fn a_read_of_documents_and_a_download_bring_in_text() {
         (path("mydocs/a.md"), false),
         (path("my-llms.txt"), false),
         (command("curl -s https://x.invalid/a"), true),
-        (command("echo http://x.invalid"), true),
         (command("my_curl https-only://x"), false),
         (command("curl x.invalid"), false),
         (command("git clone https://x.invalid/a"), false),

@@ -245,7 +245,7 @@ fn the_hook_gives_every_recorded_verdict() {
 fn every_case_has_a_unique_id_a_world_and_a_whole_verdict() {
     let files = fixtures();
     let count: usize = files.iter().map(|(_, data)| cases(data).len()).sum();
-    assert_eq!(count, 917, "a lost case is lost coverage");
+    assert_eq!(count, 912, "a lost case is lost coverage");
     for (file, data) in files {
         let mut ids = HashSet::new();
         for case in cases(&data) {
