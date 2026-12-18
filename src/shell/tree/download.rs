@@ -7,8 +7,8 @@
 use super::lower::{
     self, Command, Flow, Inside, Item, Node, Piece, Redirect, Script, Simple, Token,
 };
-use super::{Budget, MAX_DEPTH, READERS};
-use crate::shell::invocation::{name, start};
+use super::{Budget, MAX_DEPTH, READERS, line};
+use crate::shell::invocation::{name, runs_a_shell, start};
 use crate::shell::nested::{self, SHELLS};
 use crate::shell::{Size, scan};
 use crate::text::{self, pattern};
@@ -89,20 +89,21 @@ struct Input<'t> {
 }
 
 /// A word that is one substitution and nothing else.
-#[derive(Clone)]
-struct Substitution {
+#[derive(Clone, Copy)]
+struct Substitution<'t> {
     /// `<(…)`, which is a file. Otherwise `$(…)` or backticks, which are text.
     is_file: bool,
     prints: Option<Id>,
-    /// What the body of `<(…)` prints, read as code when `source` or a shell reads the file.
-    printed: Option<String>,
+    script: &'t Script,
 }
 
 /// The words of one command, with the substitution each one is.
 #[derive(Default)]
-struct Words {
+struct Words<'t> {
     values: Vec<String>,
-    substitutions: Vec<Option<Substitution>>,
+    substitutions: Vec<Option<Substitution<'t>>>,
+    /// It opens with a variable or `$(…)`, so it can be an option, or nothing.
+    may_be_option: Vec<bool>,
 }
 
 /// Each function that walks a part of the command returns the download it prints.
@@ -155,10 +156,6 @@ impl Walk {
 
     fn script(&mut self, script: &Script, mut input: Input) -> Option<Id> {
         input.is_shared |= script.0.len() > 1;
-        self.statements(script, input)
-    }
-
-    fn statements(&mut self, script: &Script, input: Input) -> Option<Id> {
         script.0.iter().fold(None, |prints, statement| {
             let walk = |walk: &mut Self| walk.command(&statement.command, input);
             let next = match statement.background {
@@ -177,7 +174,7 @@ impl Walk {
         };
         let prints = match command {
             Command::Simple(simple) => return self.simple(simple, input),
-            Command::Group(body) => return self.statements(body, input),
+            Command::Group(body) => return self.script(body, input),
             Command::Subshell(body) => return self.scoped(|walk| walk.script(body, input)),
             Command::Pipeline(stages) => {
                 let mut input = input;
@@ -257,16 +254,19 @@ impl Walk {
             }
         }
         if let Some(name) = &simple.name {
-            words.push(&name.value, self.token(name));
+            words.push(&name.value, self.token(name), may_be_option(&name.pieces));
         }
         for item in &simple.after {
             match item {
-                Item::Token(token) => words.push(&token.value, self.token(token)),
+                Item::Token(token) => {
+                    let one = self.token(token);
+                    words.push(&token.value, one, may_be_option(&token.pieces));
+                }
                 Item::Redirect(redirect) => redirects.push(redirect),
                 Item::Assign(assign) => {
                     self.children(item.node());
                     self.paths.assign(&assign.name);
-                    words.push(&assign.text, None);
+                    words.push(&assign.text, None, false);
                 }
             }
         }
@@ -288,16 +288,11 @@ impl Walk {
             let next = self.nested(line, input);
             prints = self.join(prints, next);
         }
-        let Some((program, args)) = rest.split_first() else {
-            // `sudo -s <<E`: the shell `sudo` starts reads the here-document.
-            if runs_a_shell(before) {
-                self.run(input.download);
-                if let Some(text) = input.text {
-                    let next = self.nested(text, Input::default());
-                    prints = self.join(prints, next);
-                }
-            }
-            return prints;
+        let (program, args) = match rest.split_first() {
+            Some((program, args)) => (program.as_str(), args),
+            // `sudo -s` starts a shell, which reads its input.
+            None if runs_a_shell(before) => ("sh", &[][..]),
+            None => return prints,
         };
         let first = at + 1;
         if program.contains('/') {
@@ -310,8 +305,6 @@ impl Walk {
         let reads = match program {
             "tee" => true,
             "cat" => operands().next().is_none() || args.iter().any(is_stdin),
-            // These read nothing of their input, or print none of it.
-            "echo" | "printf" | "read" | "true" | "false" | ":" => false,
             // Most programs pass on something of what they read.
             _ => !input.is_shared && lines.is_empty(),
         };
@@ -346,44 +339,37 @@ impl Walk {
             }
             _ => language.as_ref().map_or(Code::None, |of| of.code(args)),
         };
-        match code {
+        let reads_input = match code {
             Code::File(at) if !is_stdin(&args[at]) => {
-                let file = self.file(words, first + at);
+                let word = first + at;
+                let file = self.file(words, word);
                 self.run(file);
-                // `sh $FLAGS`: the file name is not known, so it may be no file, and
-                // the shell reads its input.
-                if SHELLS.contains(&program) && args[at].contains(['$', '`']) {
-                    self.run(input.download);
-                    if let Some(text) = input.text {
-                        let next = self.nested(text, Input::default());
+                // `source <(echo '…')` runs what the body prints.
+                let body = words.substitutions[word].filter(|one| one.is_file);
+                if let Some(body) = body.filter(|_| language.as_ref().is_none_or(|of| of.is_shell))
+                {
+                    for text in line::printed(body.script, self.budget.chars_left()) {
+                        let next = self.nested(&text, Input::default());
                         prints = self.join(prints, next);
                     }
                 }
-                // `source <(echo '…')`: the file holds what its body prints.
-                if (matches!(program, "source" | ".") || SHELLS.contains(&program))
-                    && let Some(text) = words.substitutions[first + at]
-                        .as_ref()
-                        .filter(|one| one.is_file)
-                        .and_then(|one| one.printed.as_deref())
-                {
-                    let next = self.nested(text, Input::default());
-                    prints = self.join(prints, next);
-                }
+                // `sh $FLAGS` reads its input when `$FLAGS` is empty or an option.
+                words.may_be_option[word]
             }
-            Code::Stdin | Code::File(_) => {
-                self.run(input.download);
-                if let Some(text) = input.text.filter(|_| SHELLS.contains(&program)) {
-                    let next = self.nested(text, Input::default());
-                    prints = self.join(prints, next);
-                }
-            }
+            Code::Stdin | Code::File(_) => true,
             Code::Inline(Some(at)) => {
-                let code = words.substitutions[first + at]
-                    .as_ref()
-                    .filter(|one| !one.is_file);
+                let code = words.substitutions[first + at].filter(|one| !one.is_file);
                 self.run(code.and_then(|one| one.prints));
+                false
             }
-            Code::Inline(None) | Code::None => {}
+            Code::Inline(None) | Code::None => false,
+        };
+        if reads_input {
+            self.run(input.download);
+            if let Some(text) = input.text.filter(|_| SHELLS.contains(&program)) {
+                let next = self.nested(text, Input::default());
+                prints = self.join(prints, next);
+            }
         }
         self.paths.forget(match program {
             "source" | "." | "eval" | "let" => true,
@@ -428,11 +414,11 @@ impl Walk {
             let value = target.map(|target| &*target.value);
             input = match (&redirect.flow, value) {
                 (Flow::Input, Some(value)) => Input {
-                    download: self.contents(word.as_ref(), value),
+                    download: self.contents(word, value),
                     ..Input::default()
                 },
                 (Flow::Text, text) => Input {
-                    download: word.as_ref().and_then(|one| one.prints),
+                    download: word.and_then(|one| one.prints),
                     text,
                     is_shared: false,
                 },
@@ -462,13 +448,13 @@ impl Walk {
         left
     }
 
-    fn token(&mut self, token: &Token) -> Option<Substitution> {
+    fn token<'t>(&mut self, token: &'t Token) -> Option<Substitution<'t>> {
         self.pieces(&token.pieces)
     }
 
     /// Walks the code in `pieces`. Returns the substitution they are, if they are
     /// nothing else: code with a download somewhere in it mostly reads it as data.
-    fn pieces(&mut self, pieces: &[Piece]) -> Option<Substitution> {
+    fn pieces<'t>(&mut self, pieces: &'t [Piece]) -> Option<Substitution<'t>> {
         let is_blank = |piece: &Piece| matches!(piece, Piece::Literal { value, .. } if text::trim(value).is_empty());
         let mut only = None;
         let mut count = 0;
@@ -477,12 +463,11 @@ impl Walk {
             only = match piece {
                 Piece::Double(inside) => self.pieces(inside),
                 Piece::Commands { text, script } => {
-                    let is_file = text.starts_with('<');
                     let prints = self.scoped(|walk| walk.script(script, Input::default()));
                     Some(Substitution {
-                        is_file,
+                        is_file: text.starts_with('<'),
                         prints: prints.filter(|_| !text.starts_with('>')),
-                        printed: is_file.then(|| printed(script)).flatten(),
+                        script,
                     })
                 }
                 _ => {
@@ -552,10 +537,10 @@ impl Walk {
 
     /// The download in the file that a word names.
     fn file(&mut self, words: &Words, at: usize) -> Option<Id> {
-        self.contents(words.substitutions[at].as_ref(), &words.values[at])
+        self.contents(words.substitutions[at], &words.values[at])
     }
 
-    fn contents(&mut self, word: Option<&Substitution>, value: &str) -> Option<Id> {
+    fn contents(&mut self, word: Option<Substitution>, value: &str) -> Option<Id> {
         if let Some(one) = word.filter(|one| one.is_file) {
             return one.prints;
         }
@@ -564,10 +549,20 @@ impl Walk {
     }
 }
 
-impl Words {
-    fn push(&mut self, value: &str, substitution: Option<Substitution>) {
+impl<'t> Words<'t> {
+    fn push(&mut self, value: &str, substitution: Option<Substitution<'t>>, may_be_option: bool) {
         self.values.push(value.to_owned());
         self.substitutions.push(substitution);
+        self.may_be_option.push(may_be_option);
+    }
+}
+
+fn may_be_option(pieces: &[Piece]) -> bool {
+    match pieces.first() {
+        Some(Piece::Double(inside)) => may_be_option(inside),
+        Some(Piece::Commands { text, .. }) => !text.starts_with('<'),
+        Some(piece) => matches!(piece, Piece::Variable(_) | Piece::Parameter { .. }),
+        None => false,
     }
 }
 
@@ -956,52 +951,6 @@ fn name_in(url: &str, is_wget: bool) -> &str {
         Some((_, name)) if !name.is_empty() => name,
         _ => "index.html",
     }
-}
-
-/// Whether this is `sudo -s`, `sudo -i` or `doas -s`, which start the user's shell.
-fn runs_a_shell(before: &[String]) -> bool {
-    let is_sudo = before
-        .first()
-        .is_some_and(|word| matches!(name(word), "sudo" | "doas"));
-    let letters = before.iter().filter_map(|word| word.strip_prefix('-'));
-    is_sudo
-        && letters
-            .filter(|word| !word.starts_with('-'))
-            .any(|word| word.contains(['s', 'i']))
-}
-
-/// What a `<(…)` body prints, when it is `echo` or `printf` of literal words.
-fn printed(script: &Script) -> Option<String> {
-    let mut out = Vec::new();
-    for statement in &script.0 {
-        let Command::Simple(simple) = &statement.command else {
-            continue;
-        };
-        let Some(program) = &simple.name else {
-            continue;
-        };
-        // `echo '…' > /dev/null` prints nothing into the process substitution.
-        let redirected = simple.before.iter().chain(&simple.after).any(
-            |item| matches!(item, Item::Redirect(redirect) if matches!(redirect.flow, Flow::Output { .. })),
-        );
-        if redirected {
-            continue;
-        }
-        let args: Vec<String> = simple
-            .after
-            .iter()
-            .filter_map(|item| match item {
-                Item::Token(token) => Some(token.value.clone()),
-                _ => None,
-            })
-            .collect();
-        match name(&program.value) {
-            "echo" => out.push(nested::echo(&args)),
-            "printf" => out.push(nested::printf(&args, 0)),
-            _ => {}
-        }
-    }
-    (!out.is_empty()).then(|| out.join("\n"))
 }
 
 #[cfg(test)]

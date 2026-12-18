@@ -160,30 +160,11 @@ fn client(program: &str) -> Option<Client> {
 /// Programs that only send, so they need no subcommand to count.
 const MAILERS: [&str; 4] = ["mail", "mailx", "sendmail", "mutt"];
 
-/// The code that an interpreter runs from its arguments, as in `python3 -c '…'`.
-fn inline_script<'a>(program: &str, args: &'a [String]) -> Option<&'a str> {
-    let flags: &[&str] = match program {
-        "python" | "python3" => &["-c"],
-        "node" | "nodejs" | "bun" => &["-e", "--eval"],
-        "perl" => &["-e", "-E"],
-        "ruby" => &["-e"],
-        "php" => &["-r"],
-        "deno" if args.first().is_some_and(|arg| arg == "eval") => {
-            return args.get(1).map(String::as_str);
-        }
-        _ if program.starts_with("python3.") => &["-c"],
-        _ => return None,
-    };
-    let at = args.iter().position(|arg| flags.contains(&arg.as_str()))?;
-    args.get(at + 1).map(String::as_str)
-}
-
 /// The program that makes a command a channel, and whether that is certain.
 fn connects(program: &str, args: &[String]) -> Option<(String, bool)> {
-    // Inline code that names a URL may send to it. That is not certain.
-    if let Some(code) = inline_script(program, args)
-        && !scan::hosts(code).is_empty()
-    {
+    // Code that names a URL may send to it, as in `python3 -c 'urlopen("https://…")'`.
+    let code = scan::inline_code(program, args);
+    if code.iter().any(|code| !scan::hosts(code).is_empty()) {
         return Some((program.to_owned(), false));
     }
     if NETWORK_PROGRAMS.contains(&program) || MAILERS.contains(&program) {
@@ -321,18 +302,8 @@ pub(super) fn opened_files(command: &str) -> String {
     parts.extend(line.in_data);
     parts.extend(line.inputs);
     for command in &line.commands {
-        // A credentials file named in inline code counts as opened.
-        if let Some(code) = inline_script(command.name(), &command.args) {
-            let tokens = code.split(|c: char| {
-                c.is_whitespace()
-                    || ['\'', '"', '`', '(', ')', '{', '}', ',', ';', '='].contains(&c)
-            });
-            parts.extend(
-                tokens
-                    .filter(|token| !token.contains("://") && holds_credentials(token))
-                    .map(str::to_owned),
-            );
-        }
+        // Code opens what it names, so all of it counts.
+        parts.extend(scan::inline_code(command.name(), &command.args));
         parts.extend(command.args.iter().flat_map(|word| file_words(word)));
     }
     parts.join("\n")

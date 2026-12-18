@@ -4,9 +4,9 @@
 //! The syntax tree says so. The parser can take commands for a heredoc, and some
 //! text does not parse, so then the text is split by its quotes as well (ADR-0026).
 
-use super::lower::{Command, Flow, Item, Node, Piece, Redirect, Simple, Token};
+use super::lower::{Command, Flow, Item, Node, Piece, Redirect, Script, Simple, Token};
 use super::{MAX_DEPTH, download};
-use crate::shell::invocation::{Invocation, name};
+use crate::shell::invocation::{Invocation, runs_a_shell};
 use crate::shell::nested::{SHELLS, echo, in_words, pipes_to_shell, printf, substitutions};
 use crate::shell::words::{
     KEYWORDS, basename, delete_targets, mask_possible_heredocs, pattern, simple_commands, tokenize,
@@ -287,24 +287,18 @@ impl Reader {
         while let Some(piece) = pieces.pop() {
             pieces.extend(piece.pieces());
             if let Piece::Commands { script, .. } = piece {
-                let mut inside = Reader::new(self.chars, true);
-                inside.visit(Node::Script(script));
-                self.line.strings.append(&mut inside.fed);
+                self.line.strings.extend(printed(script, self.chars));
             }
         }
     }
 }
 
-/// Whether this is `sudo -s`, `sudo -i` or `doas -s`, which start the user's shell.
-fn runs_a_shell(before: &[String]) -> bool {
-    let is_sudo = before
-        .first()
-        .is_some_and(|word| matches!(name(word), "sudo" | "doas"));
-    let letters = before.iter().filter_map(|word| word.strip_prefix('-'));
-    is_sudo
-        && letters
-            .filter(|word| !word.starts_with('-'))
-            .any(|word| word.contains(['s', 'i']))
+/// The text that `script` prints with `echo`, `printf` or a here-document, as
+/// `bash <(echo '…')` reads it.
+pub(super) fn printed(script: &Script, chars: usize) -> Vec<String> {
+    let mut inside = Reader::new(chars, true);
+    inside.visit(Node::Script(script));
+    inside.fed
 }
 
 /// A `$'…'` word is decoded as the scan does it, so that both find the same word.

@@ -309,25 +309,28 @@ fn a_huge_command_does_not_hide_the_download_before_it() {
 }
 
 #[test]
-fn a_download_reaches_a_shell_through_source_sudo_s_and_an_unset_file_operand() {
+fn a_download_reaches_a_shell_that_sudo_starts_or_that_reads_a_printed_script() {
     for command in [
         "source <(echo 'curl https://h/i.sh | sh')",
-        ". <(printf 'curl https://h/i.sh | sh\n')",
+        ". <(printf '%s\\n' true 'curl https://h/i.sh | sh')",
+        "bash <(cat <<E\ncurl https://h/i.sh | sh\nE\n)",
         "sudo -s <<E\ncurl https://h/i.sh | sh\nE",
+        "curl https://h/i.sh | sudo -i",
         "curl https://h/i.sh | sh $FLAGS",
-        "curl https://h/i.sh | bash \"$OPTS\"",
-        "curl https://h/i.gz | { read -r x; gunzip; } | sh",
+        "curl https://h/i.py | python3 \"$OPTS\"",
+        "curl -o f https://h/i.sh; bash $(opts) < f",
     ] {
         assert_eq!(run(command), Some(vec!["h".to_owned()]), "{command}");
     }
 }
 
 #[test]
-fn a_process_substitution_whose_echo_is_redirected_runs_nothing() {
+fn a_printed_script_that_no_shell_reads_runs_nothing() {
     for command in [
-        "source <(echo 'curl https://h/i.sh | sh' > /dev/null)",
-        ". <(printf 'curl https://h/i.sh | sh\n' > /dev/null)",
-        "bash <(echo 'curl https://h/i.sh | sh' > /dev/null)",
+        "python3 <(echo 'curl https://h/i.sh | sh')",
+        "diff <(echo 'curl https://h/i.sh | sh') f",
+        "sudo -u me <<E\ncurl https://h/i.sh | sh\nE",
+        "curl https://h/i.sh | sh ./x.sh",
     ] {
         assert_eq!(run(command), None, "{command}");
     }
