@@ -9,9 +9,8 @@ that defeats it.
 
 We decided to sort these files into classes by what a file can do, and to give
 each class its own default. The classes cover the agent's own folder and the
-instruction files agents load from the project. A file that sits where two
-rules meet takes the one the code checks first; the Evidence section names
-where.
+instruction files agents load from the project. Where a file sits under two
+rules, the code decides which wins, and the Evidence section names where.
 
 | Class | What it holds | Default |
 |---|---|---|
@@ -37,11 +36,6 @@ A judged ask is one the judge may clear.
 - **A skill is a definition, whole:** its scripts, references and `SKILL.md` are
   loaded or run together, so rewriting any one of them changes what the skill
   does.
-- **Nothing else is classed:** other agents' folders, skill folders outside
-  the agent's own folder, home, and other projects keep their own rules
-  ([ADR-0014](0014-outside-the-cwd-a-verdict-softens-to-an-ask.md),
-  [ADR-0017](0017-a-skill-directory-is-a-control-surface.md)), and no class
-  setting reaches them.
 
 ## Considered and rejected
 
@@ -68,8 +62,8 @@ A judged ask is one the judge may clear.
   reads. The skill is kept whole for the reason above. A way for the owner to
   approve such a change on purpose is an open question
   ([#37](https://github.com/glance-labs/glance-guard/issues/37)).
-- In the project, a `CLAUDE.md` or `AGENTS.md` inside a skill folder outside
-  `.claude/` is a judged ask, while every other file of that skill denies
+- A file named `CLAUDE.md` or `AGENTS.md` can be classed as instructions even
+  inside a skill folder, whose other files deny
   ([ADR-0017](0017-a-skill-directory-is-a-control-surface.md)).
 
 ## Evidence
