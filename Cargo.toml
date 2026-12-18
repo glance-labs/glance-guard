@@ -42,7 +42,7 @@ regex = { version = "1", default-features = false, features = ["std", "perf", "u
 # `raw_value` reads one field of a registry's 5 MB answer and skips the rest.
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order", "raw_value"] }
 # Names each project's state directory by a hash of its path.
-sha2 = "0.10"
+sha2 = "0.11"
 # Reads shell commands (ADR-0026). Pinned exactly: before 1.0 its API and its
 # reading of an edge case can change in any release.
 shuck-ast = "=0.2.13"
@@ -55,5 +55,5 @@ ureq = { version = "3.6", default-features = false, features = ["rustls-no-provi
 # `ring`, because the default provider needs CMake and is larger. On musl it needs
 # what `.cargo/config.toml` sets.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-# The judge's nonce has to be unpredictable (ADR-0010). `ring` already brings this version.
-getrandom = "0.2"
+# The judge's nonce has to be unpredictable (ADR-0010). `ring` brings 0.2 as well.
+getrandom = "0.4"
