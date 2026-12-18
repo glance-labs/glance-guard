@@ -55,5 +55,5 @@ ureq = { version = "3.6", default-features = false, features = ["rustls-no-provi
 # `ring`, because the default provider needs CMake and is larger. On musl it needs
 # what `.cargo/config.toml` sets.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-# The judge's nonce has to be unpredictable (ADR-0010). `ring` already brings this version.
-getrandom = "0.2"
+# The judge's nonce has to be unpredictable (ADR-0010). `ring` brings 0.2 as well.
+getrandom = "0.4"
