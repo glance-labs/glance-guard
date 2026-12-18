@@ -19,6 +19,7 @@ pub(crate) use install::Install;
 pub(crate) use invocation::Invocation;
 pub(crate) use scan::url_hosts;
 pub(crate) use tree::download::Found as RunsDownload;
+pub(crate) use words::{tar_destination, unzip_destination};
 
 use crate::text;
 use std::cell::OnceCell;
@@ -57,10 +58,20 @@ pub(crate) fn scan(command: &str) -> Scan<'_> {
 }
 
 /// The words of every command in `text`, in order.
+#[cfg(test)]
 pub(crate) fn words(text: &str) -> Vec<String> {
     words::commands(&words::mask_heredocs(text).text)
         .flatten()
         .collect()
+}
+
+/// Each command in `text`, parsed through the syntax tree with wrappers unwrapped.
+pub(crate) fn invocations(text: &str) -> Vec<Invocation> {
+    let mut commands = Vec::new();
+    tree::line::walk(text, |_, line| {
+        commands.extend(line.commands.iter().cloned())
+    });
+    commands
 }
 
 pub(crate) struct Scan<'a> {

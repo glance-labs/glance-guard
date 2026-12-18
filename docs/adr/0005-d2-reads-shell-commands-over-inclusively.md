@@ -43,6 +43,7 @@ decided D2 errs toward too long, using two readers:
   that lands a surface file without naming it (`rsync -a /tmp/evil/ ./`) are not.
   More names catch more cases and never all of them. Catching the rest needs the
   effect on disk, not the spelling of the command.
+- `chmod` changes the mode of each file it names, so both readers count those files as write targets. The recorded parser answer for `chmod +x scripts/run.sh` was updated to list `scripts/run.sh`, in the test harnesses rather than in the fixtures.
 - A delete is matched by the name it spells, so `rm -rf ~` destroys
   `~/.glance` without naming it and is not caught. Matching by ancestry instead
   would flag `rm -rf ~/Downloads` for anyone whose home holds a surface, and a

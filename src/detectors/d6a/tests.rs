@@ -125,7 +125,7 @@ fn each_program_has_its_own_upload_flags() {
         ("nc -X PUT https://a.example", false),
         ("curl -X PUT https://github.com", false),
         ("curl -X PUT https://github.com https://a.example", true),
-        ("curl -X PUT a.example", false),
+        ("curl -X PUT a.example", true),
         ("curl -sT x https://a.example", true),
         ("curl -Tx https://a.example", true),
         ("curl -sS https://a.example", false),
@@ -246,5 +246,59 @@ fn local_hosts_are_this_machine_private_ranges_and_single_names() {
         "fcxy::1",
     ] {
         assert!(!is_local(host), "{host}");
+    }
+}
+
+#[test]
+fn an_upload_to_a_bare_host_or_a_short_address_asks() {
+    let world = World::new(&[]);
+    let upload = |host: &str| Some(("upload".to_owned(), host.to_owned()));
+    for (command, want) in [
+        ("curl -T f a.example", upload("a.example")),
+        ("wget --method PUT f.example", upload("f.example")),
+        ("curl -T f 1.2.3", upload("1.2.3")),
+        ("curl -T f --url=a.example", upload("a.example")),
+        // A bare host name counts only when the call uploads.
+        ("curl -d x c.example", None),
+        ("curl -T f localhost", None),
+        // A bare number or a decimal operand is no short address.
+        ("curl -T f 7", None),
+        ("curl -T f 1.5", None),
+    ] {
+        assert_eq!(asked(&world, command), want, "{command}");
+    }
+}
+
+#[test]
+fn an_ipv6_address_is_judged_by_the_ipv4_it_maps_or_by_its_own_scope() {
+    let world = World::new(&[]);
+    for (command, tier) in [
+        ("curl -T f 'http://[::ffff:a9fe:a9fe]/'", Some("metadata")),
+        ("curl -T f 'http://[2001:db8::1]/'", Some("upload")),
+        ("curl -T f 'http://[::1]/'", None),
+        ("curl -T f 'http://[fe80::1]/'", None),
+        ("curl -T f 'http://[::ffff:127.0.0.1]/'", None),
+    ] {
+        let found = asked(&world, command).map(|(found, _)| found);
+        assert_eq!(found.as_deref(), tier, "{command}");
+    }
+}
+
+#[test]
+fn an_option_value_is_no_upload_destination_and_a_boolean_flag_hides_none() {
+    let world = World::new(&[]);
+    let upload = |host: &str| Some(("upload".to_owned(), host.to_owned()));
+    for (command, want) in [
+        ("curl -T f -A agent.x localhost", None),
+        ("wget --method PUT -o log.x localhost", None),
+        ("curl -T f -s localhost -A agent.x", None),
+        ("curl -T f -sTfile.txt a.example", upload("a.example")),
+        ("curl -T f -oout.txt a.example", upload("a.example")),
+        ("curl -T f -s a.example -o out.txt", upload("a.example")),
+        ("curl -T f -LO b.example", upload("b.example")),
+        ("wget --method PUT -q f.example -T 5", upload("f.example")),
+        ("curl -T f --limit-rate 1.5 localhost", None),
+    ] {
+        assert_eq!(asked(&world, command), want, "{command}");
     }
 }
