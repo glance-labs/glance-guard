@@ -60,12 +60,19 @@ pub(super) fn mask(source: &str) -> Option<String> {
                 for heredoc in heredocs.drain(..) {
                     let end = heredoc.end(source.as_bytes(), i + 1);
                     mask_escapes(&mut bytes[i + 1..end]);
+                    if !heredoc.quoted {
+                        in_words += unclosed_opens(&bytes[i + 1..end]);
+                    }
+                    if in_words > MAX_COUNT {
+                        return None;
+                    }
                     i = end - 1;
                 }
             }
             b'#' if !double && ends_word(last) => {
                 let line = bytes[i..].iter().take_while(|b| **b != b'\n');
                 width = line.count();
+                bytes[i..i + width].fill(b' ');
             }
             b'<' if bytes[i..].starts_with(b"<<<") => width = 3,
             b'<' if next == b'<' && !double && open.last().is_none_or(|top| !top.arithmetic) => {
@@ -154,6 +161,27 @@ pub(super) fn mask(source: &str) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
+fn unclosed_opens(body: &[u8]) -> usize {
+    let mut braces = 0_usize;
+    let mut parens = 0_usize;
+    let mut i = 0;
+    while i < body.len() {
+        if body[i] == b'$' && body.get(i + 1) == Some(&b'{') {
+            braces += 1;
+            i += 2;
+            continue;
+        }
+        match body[i] {
+            b'}' => braces = braces.saturating_sub(1),
+            b'(' => parens += 1,
+            b')' => parens = parens.saturating_sub(1),
+            _ => {}
+        }
+        i += 1;
+    }
+    braces + parens
+}
+
 /// Masks what a backslash quotes in the body of a here-document.
 fn mask_escapes(body: &mut [u8]) {
     let mut i = 0;
@@ -171,6 +199,8 @@ struct Heredoc {
     delimiter: Vec<u8>,
     /// `<<-`, which drops the tabs that start a line.
     indented: bool,
+    /// The delimiter is quoted, so the body is not expanded.
+    quoted: bool,
 }
 
 impl Heredoc {
@@ -183,11 +213,16 @@ impl Heredoc {
         }
         let mut delimiter = Vec::new();
         let mut quote = None;
+        let mut quoted = false;
         while let Some(&byte) = bytes.get(i) {
             match byte {
                 _ if quote == Some(byte) => quote = None,
-                b'\'' | b'"' if quote.is_none() => quote = Some(byte),
+                b'\'' | b'"' if quote.is_none() => {
+                    quoted = true;
+                    quote = Some(byte);
+                }
                 b'\\' if quote != Some(b'\'') => {
+                    quoted = true;
                     i += 1;
                     delimiter.extend(bytes.get(i));
                 }
@@ -199,6 +234,7 @@ impl Heredoc {
         let heredoc = Self {
             delimiter,
             indented,
+            quoted,
         };
         (heredoc, i.min(bytes.len()))
     }

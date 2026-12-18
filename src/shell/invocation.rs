@@ -59,12 +59,37 @@ pub(super) fn name(program: &str) -> &str {
 fn wrapper(name: &str) -> Option<(&'static [&'static str], usize)> {
     Some(match name {
         "sudo" => (
-            &["-u", "-g", "-p", "-C", "-D", "-h", "-r", "-t", "-U", "-T"],
+            &[
+                "-u",
+                "--user",
+                "-g",
+                "--group",
+                "-p",
+                "--prompt",
+                "-C",
+                "--close-from",
+                "-D",
+                "--chdir",
+                "-h",
+                "--host",
+                "-r",
+                "--role",
+                "-t",
+                "--type",
+                "-U",
+                "--other-user",
+                "-T",
+                "--command-timeout",
+                "-R",
+                "--chroot",
+            ],
             0,
         ),
-        "doas" => (&["-u", "-C"], 0),
+        "doas" => (&["-u", "-C", "-a"], 0),
         "env" => (
             &[
+                "-a",
+                "--argv0",
                 "-u",
                 "--unset",
                 "-C",
@@ -75,7 +100,8 @@ fn wrapper(name: &str) -> Option<(&'static [&'static str], usize)> {
             ],
             0,
         ),
-        "command" | "builtin" | "busybox" | "nohup" | "time" => (&[], 0),
+        "command" | "builtin" | "busybox" | "nohup" => (&[], 0),
+        "time" => (&["-f", "-o", "--format", "--output"], 0),
         "exec" => (&["-a"], 0),
         "nice" => (&["-n", "--adjustment"], 0),
         "timeout" => (&["-s", "--signal", "-k", "--kill-after"], 1),
@@ -85,7 +111,7 @@ fn wrapper(name: &str) -> Option<(&'static [&'static str], usize)> {
             0,
         ),
         "caffeinate" => (&["-t", "-w"], 0),
-        "xargs" => (&["-n", "-I", "-L", "-P", "-d", "-s", "-E", "-a"], 0),
+        "xargs" => (&["-n", "-I", "-J", "-L", "-P", "-d", "-s", "-E", "-a"], 0),
         _ => return None,
     })
 }
@@ -168,6 +194,7 @@ fn letters_of(wrapper: &str) -> (&'static str, &'static str) {
         "env" => ("i0v", ""),
         "xargs" => ("0oprtx", "iel"),
         "watch" => ("bcCefgprtwx", "d"),
+        "time" => ("apqv", ""),
         _ => ("", ""),
     }
 }
