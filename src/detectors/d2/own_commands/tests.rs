@@ -516,3 +516,35 @@ fn only_a_shell_option_s_before_the_script_reads_stdin() {
         assert_eq!(verdict, "deny self_approval allow-host", "{command}");
     }
 }
+
+#[test]
+fn bash_with_a_command_string_does_not_run_stdin_because_of_s() {
+    let place = Place::new();
+    let grant = "glance-guard allow-host h.example";
+    for code in [
+        "bash -s -c 'echo hi'",
+        "bash --posix -s -c 'echo hi'",
+        "bash -cs 'echo hi'",
+        "bash -sc 'echo hi'",
+        "bash -s -c 'cat'",
+    ] {
+        let command = format!("echo '{grant}' | sh -c \"{code}\"");
+        assert_eq!(place.run(&command), None, "{command}");
+    }
+    for code in [
+        "bash -s -c 'sh'",
+        "bash -cs 'sh'",
+        "bash -s -c '$(cat)'",
+        "bash -s -c 'glance-guard allow-host h.example'",
+        "sh -s -c 'echo hi'",
+        "dash -s -c 'echo hi'",
+        "sh -cs 'echo hi'",
+        "bash -sx",
+        "bash -s",
+        "bash -s script.sh",
+    ] {
+        let command = format!("echo '{grant}' | sh -c \"{code}\"");
+        let verdict = shown(place.run(&command));
+        assert_eq!(verdict, "deny self_approval allow-host", "{command}");
+    }
+}

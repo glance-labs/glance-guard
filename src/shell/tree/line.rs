@@ -554,7 +554,15 @@ fn runs_stdin(code: &str) -> bool {
             .iter()
             .skip_while(|arg| arg.starts_with(['-', '+']) && !matches!(**arg, "-" | "--"));
         // `-s` reads the input only while it is still a shell option, before the script.
+        // With `-c`, bash runs only the command string and not its input.
+        let option = |letter: char| {
+            args.iter()
+                .take_while(|arg| arg.starts_with(['-', '+']) && **arg != "--")
+                .any(|arg| arg.starts_with('-') && !arg.starts_with("--") && arg.contains(letter))
+        };
+        let bash_command_string = program == "bash" && option('c');
         let reads_stdin_option = shell
+            && !bash_command_string
             && args
                 .iter()
                 .take_while(|arg| arg.starts_with(['-', '+']) && **arg != "--")
@@ -565,7 +573,7 @@ fn runs_stdin(code: &str) -> bool {
         match rest.next() {
             // `sh -s` reads its input, and so does a shell with no operand.
             None => !args.iter().any(|arg| arg.starts_with('-')),
-            Some(script) if shell && args.contains(&"-c") => runs_stdin(script),
+            Some(script) if shell && option('c') => runs_stdin(script),
             // After `--`, no operand or a stdin operand reads the input.
             Some(&"--") => rest.next().is_none_or(|file| INPUT.contains(file)),
             Some(file) => INPUT.contains(file),
