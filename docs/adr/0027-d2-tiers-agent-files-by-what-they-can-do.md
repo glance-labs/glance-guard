@@ -26,11 +26,10 @@ test it meets, so the classes don't overlap:
 | `other` | is anywhere else in the agent's folder | `.claude/launch.json` | ask |
 
 In the project, `.cursorrules` and the files under `.windsurf/` are
-`instructions` too. The exceptions are the files in Windsurf's `hooks/` with a script extension,
-such as `.sh` or `.py`, and
-the files in its `skills/`, which deny, apart from a `CLAUDE.md` or
-`AGENTS.md` there. A judged ask is one the judge may
-clear.
+`instructions` too. The exceptions are the files in Windsurf's `hooks/` with a
+script extension, such as `.sh` or `.py`, and the files in its `skills/`, which
+deny, apart from a `CLAUDE.md` or `AGENTS.md` there. A judged ask is one the
+judge may clear.
 
 - **Deny where one write changes what the agent may do or run:** settings grant
   permissions, and hooks and plugins run code. A definition is loaded when it
