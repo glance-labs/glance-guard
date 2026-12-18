@@ -24,6 +24,17 @@ fn comment_after_paren_is_blanked_without_hiding_following_commands() {
     );
 }
 
+fn targets(command: &str) -> (Vec<String>, Vec<String>) {
+    let reading = read(command, "/repo", &mut Budget::new(LIMIT));
+    let texts = |found: &[crate::shell::tree::Found]| {
+        found
+            .iter()
+            .map(|found| found.text.clone())
+            .collect::<Vec<_>>()
+    };
+    (texts(&reading.writes), texts(&reading.deletes))
+}
+
 #[test]
 fn a_timed_command_writes_what_it_writes_untimed() {
     for (timed, untimed) in [
@@ -38,13 +49,22 @@ fn a_timed_command_writes_what_it_writes_untimed() {
         ("time tee AGENTS.md", "tee AGENTS.md"),
         ("time -p tee AGENTS.md", "tee AGENTS.md"),
         (
-            "time -pv tee .claude/settings.json",
+            "time -- tee .claude/settings.json",
             "tee .claude/settings.json",
         ),
         (
-            "time -f %e -o log tee .claude/settings.json",
+            "time -p -- tee .claude/settings.json",
             "tee .claude/settings.json",
         ),
+        ("time -- tee AGENTS.md", "tee AGENTS.md"),
+        (
+            "time -- rm .claude/settings.json",
+            "rm .claude/settings.json",
+        ),
+        ("time -- ! tee AGENTS.md", "tee AGENTS.md"),
+        ("time -- A=1 tee AGENTS.md", "A=1 tee AGENTS.md"),
+        ("time > out.txt -- tee AGENTS.md", "> out.txt tee AGENTS.md"),
+        ("time -- tee AGENTS.md | cat", "tee AGENTS.md | cat"),
         (
             "time cp x .claude/settings.json",
             "cp x .claude/settings.json",
@@ -75,43 +95,28 @@ fn a_timed_command_writes_what_it_writes_untimed() {
             "time -p sudo tee .claude/settings.json",
             "sudo tee .claude/settings.json",
         ),
-        ("time --format %e tee AGENTS.md", "tee AGENTS.md"),
-        ("time --output=log tee AGENTS.md", "tee AGENTS.md"),
-        ("time -f%e -olog tee AGENTS.md", "tee AGENTS.md"),
-        ("time -a -q -v tee AGENTS.md", "tee AGENTS.md"),
-        ("time -p -v tee AGENTS.md", "tee AGENTS.md"),
-        ("time -- tee AGENTS.md", "tee AGENTS.md"),
-        ("time -pv ! tee AGENTS.md", "tee AGENTS.md"),
-        (
-            "time > out.txt -pv tee AGENTS.md",
-            "> out.txt tee AGENTS.md",
-        ),
-        (
-            "time -pv > out.txt tee AGENTS.md",
-            "> out.txt tee AGENTS.md",
-        ),
-        ("time -pv tee AGENTS.md | cat", "tee AGENTS.md | cat"),
-        (
-            "time -pv A=1 tee .claude/settings.json",
-            "A=1 tee .claude/settings.json",
-        ),
     ] {
-        let reading = read(timed, "/repo", &mut Budget::new(LIMIT));
-        let plain = read(untimed, "/repo", &mut Budget::new(LIMIT));
-        let targets = |reading: &crate::shell::tree::Reading| {
-            let texts = |found: &[crate::shell::tree::Found]| {
-                found
-                    .iter()
-                    .map(|found| found.text.clone())
-                    .collect::<Vec<_>>()
-            };
-            (texts(&reading.writes), texts(&reading.deletes))
-        };
-        assert!(
-            !plain.writes.is_empty() || !plain.deletes.is_empty(),
-            "{untimed}"
-        );
-        assert_eq!(targets(&reading), targets(&plain), "{timed}");
+        assert_ne!(targets(untimed), (vec![], vec![]), "{untimed}");
+        assert_eq!(targets(timed), targets(untimed), "{timed}");
+    }
+}
+
+/// Neither bash nor zsh takes these words as options of the `time` keyword, so
+/// each is the command to run, which does not exist.
+#[test]
+fn a_word_the_time_keyword_does_not_take_is_not_skipped() {
+    for command in [
+        "time -pv tee .claude/settings.json",
+        "time -v tee .claude/settings.json",
+        "time -pp tee .claude/settings.json",
+        "time -p -p tee .claude/settings.json",
+        "time -f %e -o log tee .claude/settings.json",
+        "time --output=log tee AGENTS.md",
+        "time --format %e tee AGENTS.md",
+        "time -- -- tee .claude/settings.json",
+        "time -pv rm .claude/settings.json",
+    ] {
+        assert_eq!(targets(command), (vec![], vec![]), "{command}");
     }
 }
 
