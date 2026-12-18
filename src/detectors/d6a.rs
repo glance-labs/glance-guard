@@ -188,50 +188,95 @@ fn flags(tool: &str) -> Option<&'static Flags> {
 }
 
 /// Destination operands of a curl or wget invocation: the positional words, plus
-/// the value of `--url` or `--url=`. No option catalog is kept. The value of
-/// `-T`/`--upload-file` is a file, so it is dropped. Any other option is assumed
-/// to take the next word as its value, unless that word is a `scheme://` URL.
-/// When that assumption leaves no operand, as a boolean option such as `-s`
-/// does, the words it took stand in, up to the first local host among them.
+/// the value of `--url` or `--url=`. Only the common options that take a value
+/// are known, and their value is skipped, whether it is the next word or, for a
+/// short option, the rest of its cluster. Every other option, such as a boolean
+/// `-s` or an unknown one, leaves the next word alone.
 fn operands<'a>(args: &'a [String], tool: &str) -> Vec<&'a str> {
-    let (mut sure, mut taken, mut options) = (Vec::new(), Vec::new(), true);
-    let mut rest = args.iter().map(String::as_str).peekable();
+    let mut out = Vec::new();
+    let mut rest = args.iter().map(String::as_str);
+    let mut options = true;
     while let Some(word) = rest.next() {
         let flag = options && word.starts_with('-') && word.len() > 1;
         if options && word == "--" {
             options = false;
         } else if let Some(url) = word.strip_prefix("--url=").filter(|_| options) {
-            sure.push(url);
+            out.push(url);
         } else if flag && word == "--url" {
-            sure.extend(rest.next());
-        } else if flag && takes_file(word, tool) {
-            rest.next_if(|next| !next.starts_with('-'));
-        } else if flag {
-            taken.extend(rest.next_if(|n| !n.starts_with('-') && after_scheme(n).is_none()));
-        } else {
-            sure.push(word);
+            out.extend(rest.next());
+        } else if flag && takes_value(word, tool) {
+            rest.next();
+        } else if !flag {
+            out.push(word);
         }
     }
-    if sure.is_empty() {
-        // A single name such as `PUT` is local too, but it is an option value, not a host.
-        let local = taken.iter().position(|w| {
-            host_of(w, true)
-                .is_some_and(|h| is_local(&h) && (h.contains(['.', ':']) || h == "localhost"))
-        });
-        let end = local.map_or(taken.len(), |at| at + 1);
-        sure.extend(&taken[..end]);
-    }
-    sure
+    out
 }
 
-/// Whether a curl or wget option takes the next word as the file it uploads.
-fn takes_file(word: &str, tool: &str) -> bool {
-    match tool {
-        // `-T` takes the rest of its cluster, or else the next word.
-        "curl" if word.starts_with("--") => word == "--upload-file",
-        "curl" => word.ends_with('T'),
-        _ => matches!(word, "--post-file" | "--body-file"),
+/// Whether an option takes the next word as its value.
+fn takes_value(word: &str, tool: &str) -> bool {
+    let curl = tool == "curl";
+    if let Some(long) = word.strip_prefix("--") {
+        // `--name=value` carries its value.
+        return !long.contains('=')
+            && if curl {
+                matches!(
+                    long,
+                    "user-agent"
+                        | "header"
+                        | "output"
+                        | "max-time"
+                        | "connect-timeout"
+                        | "cookie"
+                        | "cookie-jar"
+                        | "user"
+                        | "proxy"
+                        | "referer"
+                        | "write-out"
+                        | "config"
+                        | "cert"
+                        | "cacert"
+                        | "range"
+                        | "request"
+                        | "data"
+                        | "data-raw"
+                        | "data-binary"
+                        | "data-urlencode"
+                        | "data-ascii"
+                        | "form"
+                        | "form-string"
+                        | "upload-file"
+                )
+            } else {
+                matches!(
+                    long,
+                    "output-document"
+                        | "output-file"
+                        | "append-output"
+                        | "user-agent"
+                        | "timeout"
+                        | "tries"
+                        | "directory-prefix"
+                        | "wait"
+                        | "method"
+                        | "header"
+                        | "post-file"
+                        | "body-file"
+                        | "post-data"
+                        | "body-data"
+                )
+            };
     }
+    // Short letters are read left to right. The first that takes a value takes the
+    // rest of the cluster, or the next word when nothing follows it.
+    let valued = |c: char| {
+        if curl {
+            "AHomOobcuUxwKeErXDdFT".contains(c)
+        } else {
+            "OoOaAUtTtw".contains(c)
+        }
+    };
+    word[1..].chars().position(valued) == Some(word[1..].chars().count() - 1)
 }
 
 /// The host one word names. Only with `bare` does `169.254.169.254/x` name one:

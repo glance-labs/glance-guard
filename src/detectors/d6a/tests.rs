@@ -356,7 +356,7 @@ fn the_value_of_an_unlisted_option_is_no_upload_destination() {
     }
     for command in [
         "curl -T f -A agent.x a.example",
-        // `-s` is boolean, so the fallback names `a.example`.
+        // `-s` is boolean, so `a.example` stays an operand.
         "curl -T f -s a.example",
     ] {
         assert_eq!(asked(&world, command), upload("a.example"), "{command}");
@@ -380,4 +380,6 @@ fn a_bare_host_after_a_boolean_option_asks_even_when_another_option_follows() {
     }
     // A later option value does not replace a local host.
     assert_eq!(asked(&world, "curl -T f -s localhost -A agent.x"), None);
+    // An option value before a boolean option is still no destination.
+    assert_eq!(asked(&world, "curl -T f -A agent.x -s localhost"), None);
 }
