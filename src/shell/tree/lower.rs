@@ -1395,12 +1395,9 @@ fn is_time_option(word: &str) -> bool {
     let Some(letters) = word.strip_prefix('-').filter(|letters| !letters.is_empty()) else {
         return false;
     };
-    let flags = letters.split(['f', 'o']).next().unwrap_or(letters);
+    let value_at = letters.find(['f', 'o']).unwrap_or(letters.len());
+    let flags = &letters[..value_at];
     flags.chars().all(|c| "apqv".contains(c))
-        && letters[flags.len()..]
-            .chars()
-            .take(1)
-            .all(|c| "fo".contains(c))
 }
 
 /// `-f` and `-o`, and their long forms, take the next word unless the value is attached.
