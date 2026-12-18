@@ -25,12 +25,11 @@ test it meets, so the classes don't overlap:
 | `memory` | sits under `projects/<project>/memory/` in the user's own agent folder | `~/.claude/projects/<project>/memory/MEMORY.md` | ask, judged |
 | `other` | is anywhere else in the agent's folder | `.claude/launch.json` | ask |
 
-In a project, other agents' instruction files outside the agent folder can be
+In a project, agents' instruction files outside the agent folder can be
 `instructions` too: `CLAUDE.md`, `AGENTS.md`, `.cursorrules` and the files under
 `.windsurf/`. A file there that another rule also covers, such as a skill, a
 hook script, an MCP config, a git hook, a file under `.cursor/` or a file in
-home, can take that rule instead, and the Evidence section names where the code
-decides. A judged ask is one the judge may clear.
+home, can take that rule instead. A judged ask is one the judge may clear.
 
 - **Deny where one write changes what the agent may do or run:** settings grant
   permissions, and hooks and plugins run code. A definition is loaded when it
