@@ -323,18 +323,6 @@ fn a_download_reaches_a_shell_that_sudo_starts_or_that_reads_a_printed_script() 
 }
 
 #[test]
-fn a_download_reaches_an_interpreter_whose_operand_may_be_an_option() {
-    for command in [
-        "curl https://h/i.sh | sh $FLAGS",
-        "curl https://h/i.sh | sh \"\"$FLAGS",
-        "curl https://h/i.py | python3 \"$OPTS\"",
-        "curl -o f https://h/i.sh; bash $(opts) < f",
-    ] {
-        assert_eq!(run(command), Some(vec!["h".to_owned()]), "{command}");
-    }
-}
-
-#[test]
 fn a_download_or_a_printed_script_that_no_shell_reads_runs_nothing() {
     for command in [
         "python3 <(echo 'curl https://h/i.sh | sh')",

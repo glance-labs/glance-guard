@@ -7,7 +7,9 @@
 use super::lower::{Command, Flow, Item, Node, Piece, Redirect, Script, Simple, Token};
 use super::{MAX_DEPTH, download};
 use crate::shell::invocation::{Invocation, runs_a_shell};
-use crate::shell::nested::{SHELLS, echo, in_words, pipes_to_shell, printf, substitutions};
+use crate::shell::nested::{
+    SHELLS, echo, in_words, pipes_to_shell, printf, runs_printed, substitutions,
+};
 use crate::shell::words::{
     KEYWORDS, basename, delete_targets, mask_possible_heredocs, pattern, simple_commands, tokenize,
     write_targets,
@@ -246,7 +248,7 @@ impl Reader {
             targets.extend(delete_targets(basename(program), args));
             let program = command.name();
             // `eval "$(cat <<EOF …)"` and `bash <(cat <<EOF …)` run what it prints.
-            if matches!(program, "eval" | "source" | ".") || SHELLS.contains(&program) {
+            if runs_printed(program) {
                 let words = simple.after.iter().filter_map(|item| match item {
                     Item::Token(word) => Some(word),
                     _ => None,

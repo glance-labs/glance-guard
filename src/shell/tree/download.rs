@@ -102,8 +102,6 @@ struct Substitution<'t> {
 struct Words<'t> {
     values: Vec<String>,
     substitutions: Vec<Option<Substitution<'t>>>,
-    /// It is only variables and `$(…)`, so it can be an option, or nothing.
-    only_expands: Vec<bool>,
 }
 
 /// Each function that walks a part of the command returns the download it prints.
@@ -254,19 +252,16 @@ impl Walk {
             }
         }
         if let Some(name) = &simple.name {
-            words.push(&name.value, self.token(name), only_expands(&name.pieces));
+            words.push(&name.value, self.token(name));
         }
         for item in &simple.after {
             match item {
-                Item::Token(token) => {
-                    let one = self.token(token);
-                    words.push(&token.value, one, only_expands(&token.pieces));
-                }
+                Item::Token(token) => words.push(&token.value, self.token(token)),
                 Item::Redirect(redirect) => redirects.push(redirect),
                 Item::Assign(assign) => {
                     self.children(item.node());
                     self.paths.assign(&assign.name);
-                    words.push(&assign.text, None, false);
+                    words.push(&assign.text, None);
                 }
             }
         }
@@ -288,11 +283,12 @@ impl Walk {
             let next = self.nested(line, input);
             prints = self.join(prints, next);
         }
-        let (program, args) = match rest.split_first() {
-            Some((program, args)) => (program.as_str(), args),
+        let Some((program, args)) = rest.split_first() else {
             // `sudo -s` starts a shell, which reads its input.
-            None if runs_a_shell(before) => ("sh", &[][..]),
-            None => return None,
+            return match runs_a_shell(before) {
+                true => self.shell_reads(input),
+                false => None,
+            };
         };
         let first = at + 1;
         if program.contains('/') {
@@ -339,37 +335,30 @@ impl Walk {
             }
             _ => language.as_ref().map_or(Code::None, |of| of.code(args)),
         };
-        let reads_input = match code {
+        match code {
             Code::File(at) if !is_stdin(&args[at]) => {
                 let word = first + at;
                 let file = self.file(words, word);
                 self.run(file);
                 // `source <(echo '…')` runs what the body prints.
                 let body = words.substitutions[word].filter(|one| one.is_file);
-                let reads_code = matches!(program, "source" | ".") || SHELLS.contains(&program);
-                if let Some(body) = body.filter(|_| reads_code) {
+                if let Some(body) = body.filter(|_| nested::runs_printed(program)) {
                     for text in line::printed_text(body.script, self.budget.chars_left()) {
                         let next = self.nested(&text, Input::default());
                         prints = self.join(prints, next);
                     }
                 }
-                // `sh $FLAGS` reads its input when `$FLAGS` is empty or an option.
-                words.only_expands[word]
             }
-            Code::Stdin | Code::File(_) => true,
+            Code::Stdin | Code::File(_) if SHELLS.contains(&program) => {
+                let next = self.shell_reads(input);
+                prints = self.join(prints, next);
+            }
+            Code::Stdin | Code::File(_) => self.run(input.download),
             Code::Inline(Some(at)) => {
                 let code = words.substitutions[first + at].filter(|one| !one.is_file);
                 self.run(code.and_then(|one| one.prints));
-                false
             }
-            Code::Inline(None) | Code::None => false,
-        };
-        if reads_input {
-            self.run(input.download);
-            if let Some(text) = input.text.filter(|_| SHELLS.contains(&program)) {
-                let next = self.nested(text, Input::default());
-                prints = self.join(prints, next);
-            }
+            Code::Inline(None) | Code::None => {}
         }
         self.paths.forget(match program {
             "source" | "." | "eval" | "let" => true,
@@ -390,6 +379,13 @@ impl Walk {
             self.save(dir, file, id, false);
         }
         self.join(prints, id).filter(|_| download.prints)
+    }
+
+    /// Runs the input of a shell, and returns what the code in its text prints.
+    fn shell_reads(&mut self, input: Input) -> Option<Id> {
+        self.run(input.download);
+        let text = input.text?;
+        self.nested(text, Input::default())
     }
 
     fn change_dir(&mut self, program: &str, args: &[String]) -> PathId {
@@ -550,27 +546,10 @@ impl Walk {
 }
 
 impl<'t> Words<'t> {
-    fn push(&mut self, value: &str, substitution: Option<Substitution<'t>>, only_expands: bool) {
+    fn push(&mut self, value: &str, substitution: Option<Substitution<'t>>) {
         self.values.push(value.to_owned());
         self.substitutions.push(substitution);
-        self.only_expands.push(only_expands);
     }
-}
-
-/// Whether a word is variables and `$(…)` and no text, so it can be empty or an option.
-fn only_expands(pieces: &[Piece]) -> bool {
-    let mut expands = false;
-    let mut left = pieces.iter().collect::<Vec<_>>();
-    while let Some(piece) = left.pop() {
-        match piece {
-            Piece::Double(inside) => left.extend(inside),
-            Piece::Literal { value, .. } | Piece::Quoted(value) if value.is_empty() => {}
-            Piece::Variable(_) | Piece::Parameter { .. } => expands = true,
-            Piece::Commands { text, .. } if !text.starts_with('<') => expands = true,
-            _ => return false,
-        }
-    }
-    expands
 }
 
 /// Arithmetic that can change a variable.

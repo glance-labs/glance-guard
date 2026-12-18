@@ -12,6 +12,11 @@ pub(super) const SHELLS: [&str; 9] = [
     "sh", "bash", "zsh", "dash", "ksh", "mksh", "ash", "fish", "su",
 ];
 
+/// It runs what its operands print, as `eval "$(…)"` and `bash <(…)` do.
+pub(super) fn runs_printed(program: &str) -> bool {
+    matches!(program, "eval" | "source" | ".") || SHELLS.contains(&program)
+}
+
 /// It ends in a shell that reads the line from its input, so not in `sh -c`.
 pub(super) fn pipes_to_shell(pipeline: &str) -> bool {
     static PIPE: LazyLock<Regex> = LazyLock::new(|| {
