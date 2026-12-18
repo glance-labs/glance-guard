@@ -13,7 +13,7 @@ pub(crate) struct Invocation {
     pub(crate) program: String,
     /// Its arguments, without redirects.
     pub(crate) args: Vec<String>,
-    /// `xargs` stands among the wrappers in `before`.
+    /// `xargs` runs it, so its input becomes arguments.
     pub(crate) from_xargs: bool,
 }
 
@@ -158,7 +158,9 @@ pub(super) fn start(words: &[String]) -> usize {
     unwrap_wrappers(words).0
 }
 
-fn unwrap_wrappers(words: &[String]) -> (usize, bool) {
+/// Where the program stands in `words`, and whether `xargs` runs it, which hands its
+/// input over as arguments. `sudo -u xargs` names a user, not a wrapper.
+pub(super) fn unwrap_wrappers(words: &[String]) -> (usize, bool) {
     let mut at = 0;
     let mut from_xargs = false;
     while let Some(word) = words.get(at) {

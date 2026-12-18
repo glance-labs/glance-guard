@@ -242,22 +242,18 @@ fn check_offline(case: &Case, install: &Install) -> Vec<Finding> {
         );
         finding(REMOTE_SOURCE, GATE_2, Decision::Ask, fact)
     });
-    if install.packages.is_empty() && remote.is_some() {
-        return remote.into_iter().collect();
-    }
-    // The names come from the input, so no registry can be asked about them. Named
-    // packages do not change that: xargs can still add more from its input.
-    let from_xargs = (install.from_xargs && installs_when_bare(install)).then(|| {
+    // xargs adds names from its input, so neither the names in the command nor a
+    // manifest covers all it installs. Its input can even supply the subcommand.
+    let from_xargs = install.from_xargs.then(|| {
         let fact = format!(
-            "xargs passes names from its input to {}, so the packages it installs are not in the command and cannot be checked",
+            "xargs passes its input to `{}`, so the packages it installs are not in the \
+             command and cannot be checked",
             text::trim(&command)
         );
         finding(FROM_XARGS, GATE_2, Decision::Ask, fact)
     });
-    if install.packages.is_empty()
-        && let Some(finding) = from_xargs
-    {
-        return vec![finding];
+    if install.packages.is_empty() && (remote.is_some() || from_xargs.is_some()) {
+        return remote.into_iter().chain(from_xargs).collect();
     }
     if install.packages.is_empty() {
         let fact = match install.requirement_files.first() {
@@ -293,22 +289,15 @@ fn check_offline(case: &Case, install: &Install) -> Vec<Finding> {
         .collect()
 }
 
-/// Whether the install xargs runs installs at all: it has an install subcommand, or its
-/// manager installs with none, as a bare `yarn` or `npx` does. `npm --version` does not.
-fn installs_when_bare(install: &Install) -> bool {
-    const BARE: [&str; 7] = ["yarn", "pnpm", "bun", "npx", "pnpx", "bunx", "uvx"];
-    !install.subcommand.is_empty() || BARE.contains(&install.manager.as_str())
-}
-
 /// Gate 2, for the findings that reached it.
 fn check_registry(case: &Case, network: &dyn Network, fetched: bool, findings: &mut [Finding]) {
     let mut asked = Vec::new();
     let mut packages = Vec::new();
-    let unchecked = [REMOTE_LIST, REMOTE_SOURCE, FROM_XARGS];
-    let is_remote = |finding: &Finding| unchecked.contains(&&*finding.package);
+    let unnamed =
+        |finding: &Finding| [REMOTE_LIST, REMOTE_SOURCE, FROM_XARGS].contains(&&*finding.package);
     for finding in findings
         .iter_mut()
-        .filter(|f| f.gate == GATE_2 && !is_remote(f))
+        .filter(|f| f.gate == GATE_2 && !unnamed(f))
     {
         match registry_of(&finding.manager) {
             None => {
