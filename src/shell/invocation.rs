@@ -152,40 +152,38 @@ fn wrapper(name: &str) -> Option<Wrapper> {
 /// Whether this is `sudo -s`, `sudo -i`, their long forms or `doas -s`, which start
 /// the user's shell. Only the options of `sudo` itself count, not those of `env -i` after it.
 pub(super) fn runs_a_shell(before: &[String]) -> bool {
-    let sudo = before
-        .iter()
-        .position(|word| matches!(name(word), "sudo" | "doas"));
-    let Some(at) = sudo else { return false };
-    let program = name(&before[at]);
-    let Some(wrapper) = wrapper(program) else {
+    (0..before.len()).any(|at| starts_a_shell(&before[at..]))
+}
+
+/// Whether `words` open with `sudo` or `doas` and one of its own options that starts a shell.
+fn starts_a_shell(words: &[String]) -> bool {
+    let Some((program, options)) = words.split_first() else {
         return false;
     };
-    let shells = if program == "doas" { "s" } else { "si" };
-    let mut words = before[at + 1..].iter();
-    while let Some(word) = words.next() {
-        let Some(option) = word.strip_prefix('-') else {
-            break;
-        };
-        if let Some(long) = option.strip_prefix('-') {
-            if program == "sudo" && matches!(long, "shell" | "login") {
+    let program = name(program);
+    let (letters, long): (&str, &[&str]) = match program {
+        "sudo" => ("si", &["--shell", "--login"]),
+        "doas" => ("s", &[]),
+        _ => return false,
+    };
+    wrapper(program).is_some_and(|wrapper| {
+        let mut options = options.iter();
+        while let Some(word) = options.next().filter(|word| word.starts_with('-')) {
+            let short = word.strip_prefix('-').filter(|rest| !rest.starts_with('-'));
+            // Up to a letter that takes a value or is unknown, as `takes_next` reads it.
+            let mut switches = short
+                .unwrap_or_default()
+                .chars()
+                .take_while(|letter| wrapper.switches.contains(*letter));
+            if long.contains(&word.as_str()) || switches.any(|letter| letters.contains(letter)) {
                 return true;
             }
-        } else {
-            for letter in option.chars() {
-                if shells.contains(letter) {
-                    return true;
-                }
-                // The rest of the word is its value, as in `-uroot`.
-                if wrapper.valued.contains(&&*format!("-{letter}")) {
-                    break;
-                }
+            if takes_next(word, &wrapper) {
+                options.next();
             }
         }
-        if takes_next(word, &wrapper) {
-            words.next();
-        }
-    }
-    false
+        false
+    })
 }
 
 /// Where the program stands in `words`, or their number when there is none.

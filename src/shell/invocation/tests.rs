@@ -103,3 +103,30 @@ fn long_and_extended_wrapper_options_skip_their_values() {
         );
     }
 }
+
+#[test]
+fn only_an_option_of_sudo_or_doas_itself_starts_a_shell() {
+    let starts = |line: &str| runs_a_shell(&line.split(' ').map(str::to_owned).collect::<Vec<_>>());
+    for line in [
+        "sudo -s",
+        "sudo -Hiu root",
+        "sudo -u root -s",
+        "sudo --user root --shell",
+        "sudo --login",
+        "env sudo -i",
+        "sudo sudo -s",
+        "doas -u root -s",
+    ] {
+        assert!(starts(line), "{line}");
+    }
+    for line in [
+        "sudo",
+        "sudo -l",
+        "sudo -usis",
+        "sudo -ui",
+        "sudo env -i",
+        "doas -i",
+    ] {
+        assert!(!starts(line), "{line}");
+    }
+}
