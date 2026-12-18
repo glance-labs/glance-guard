@@ -166,7 +166,7 @@ impl<'a> Surfaces<'a> {
         let from_cwd = below(&names, &self.real_cwd);
         let in_project = from_cwd
             .is_some_and(|names| names.first().is_none_or(|first| !first.starts_with("..")));
-        // Instructions are read last, so a stricter class around them still wins.
+        // Instructions are read last, so a skill folder around them still denies.
         let instructions = || {
             let base = names.last().copied().unwrap_or_default();
             let by_name =
@@ -299,7 +299,11 @@ impl<'a> Surfaces<'a> {
             return Some(Surface::Skill);
         }
         if names::under_git_hooks(names) || holds(HUSKY_DIR) {
-            return Some(Surface::GitHook);
+            // An instruction file there keeps its own class: deleting one denies.
+            return Some(match names::surface_file(base) {
+                Some((_, NameKind::Instructions)) => Surface::AgentDir(DirClass::Instructions),
+                _ => Surface::GitHook,
+            });
         }
 
         let has_skills = names.iter().any(|name| is_skill_dir(name));
