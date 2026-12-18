@@ -1210,10 +1210,13 @@ fn unwrapped<'c>(name: &'c Token, args: &'c [&'c Item]) -> (Option<&'c Token>, &
 /// The variables a builtin assigns from what the guard cannot see. None when a
 /// name is not plain text, so it can be any variable.
 fn assigned_by(command: &Simple, head: &str, args: &[&Item]) -> Option<Vec<String>> {
+    // An option of `command` or `env` stands where the program would.
+    if head.starts_with('-') {
+        return None;
+    }
     if DECLARERS.contains(&head) {
-        // Behind `command` or `builtin`, its operands are plain words.
-        let name = command.name.as_ref().map(|name| command_name(&name.text));
-        let wrapped = name.is_some_and(|name| name != head);
+        // Quoted or behind `command`, its operands are plain words.
+        let wrapped = command.name.as_ref().is_some_and(|name| name.text != head);
         // Through a name reference, an assignment changes another variable.
         let names = args.len() > command.flags;
         let reference = head != "export" && command.options.contains('n') && names;
