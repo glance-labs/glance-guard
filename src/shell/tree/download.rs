@@ -560,10 +560,10 @@ impl<'t> Words<'t> {
 /// Whether a word is variables and `$(…)` and no text, so it can be empty or an option.
 fn only_expands(pieces: &[Piece]) -> bool {
     let mut expands = false;
-    let mut words = pieces.iter().collect::<Vec<_>>();
-    while let Some(piece) = words.pop() {
+    let mut left = pieces.iter().collect::<Vec<_>>();
+    while let Some(piece) = left.pop() {
         match piece {
-            Piece::Double(inside) => words.extend(inside),
+            Piece::Double(inside) => left.extend(inside),
             Piece::Literal { value, .. } | Piece::Quoted(value) if value.is_empty() => {}
             Piece::Variable(_) | Piece::Parameter { .. } => expands = true,
             Piece::Commands { text, .. } if !text.starts_with('<') => expands = true,
