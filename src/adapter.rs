@@ -97,6 +97,14 @@ fn arguments(input: Option<Value>, kind: CallKind) -> Map<String, Value> {
         CallKind::NetFetch => &["url"],
         _ => &[],
     };
+    // NotebookEdit names its file `notebook_path`. A call that names another path keeps
+    // it, so a milder `notebook_path` never replaces it.
+    if kind == CallKind::FileWrite
+        && !names.iter().any(|name| args.contains_key(*name))
+        && let Some(path) = args.get("notebook_path").cloned()
+    {
+        args.insert("file_path".to_owned(), path);
+    }
     for name in names {
         if let Some(value) = args.get_mut(*name)
             && !value.is_string()
