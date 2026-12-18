@@ -322,12 +322,12 @@ fn a_function_that_prints_a_download_is_that_download() {
         "f() { curl -fsSL https://h/i.sh; }; g() { f; }; g | sh",
         "f() { curl -fsSL https://h/i.sh; }; bash <(f)",
         "f() { curl -fsSL https://h/i.sh; }; if x; then f() { :; }; fi; f | sh",
+        "f() { curl -fsSL https://h/i.sh; }; ( f() { :; } ); f | sh",
     ] {
         assert_eq!(run(command), Some(vec!["h".to_owned()]), "{command}");
     }
     for command in [
         "f() { curl -fsSL https://h/i.sh; }; f",
-        "f() { curl -fsSL https://h/i.sh; }; f() { :; }; f | sh",
         "f() { curl -fsSL https://h/i.sh; }; ./f | sh",
         "f() { curl -fsSL https://h/i.sh; }; sudo f | sh",
     ] {

@@ -221,13 +221,11 @@ impl Walk {
                 });
                 self.paths.forget(true);
                 for name in names {
-                    // A definition that surely runs replaces the one before.
+                    // Every definition counts: one in a subshell does not replace the outer one.
                     let known = self.functions.get(&name.value).copied();
-                    let known = known.filter(|_| !certain);
-                    match self.join(known, prints) {
-                        Some(id) => self.functions.insert(name.value.clone(), id),
-                        None => self.functions.remove(&name.value),
-                    };
+                    if let Some(id) = self.join(known, prints) {
+                        self.functions.insert(name.value.clone(), id);
+                    }
                 }
                 prints
             }
