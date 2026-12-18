@@ -276,8 +276,57 @@ fn possible_heredocs_ignore_opener_after_comment_hash() {
 }
 
 #[test]
-fn tee_with_fifty_thousand_args_is_bounded() {
-    let args: Vec<String> = (0..50_000).map(|i| format!("f{i}")).collect();
-    let targets = write_targets("tee", &args);
-    assert_eq!(targets.len(), 1_000);
+fn every_operand_past_the_thousandth_is_still_a_write_target() {
+    let mut args: Vec<String> = (0..1_500).map(|i| format!("f{i}")).collect();
+    args.push(".claude/settings.json".to_owned());
+    for program in ["tee", "touch"] {
+        let targets = write_targets(program, &args);
+        assert_eq!(
+            targets.last().map(String::as_str),
+            Some(".claude/settings.json"),
+            "{program}"
+        );
+    }
+    let mut sed = vec!["-i".to_owned(), "s/a/b/".to_owned()];
+    sed.extend(args.iter().cloned());
+    let targets = write_targets("sed", &sed);
+    assert_eq!(
+        targets.last().map(String::as_str),
+        Some(".claude/settings.json")
+    );
+    let mut chmod = vec!["644".to_owned()];
+    chmod.extend(args);
+    let targets = write_targets("chmod", &chmod);
+    assert_eq!(
+        targets.last().map(String::as_str),
+        Some(".claude/settings.json")
+    );
+}
+
+#[test]
+fn unzip_reads_a_folder_named_inside_a_short_option_cluster() {
+    for line in [
+        "unzip -od ../e a.zip",
+        "unzip -qd ../e a.zip",
+        "unzip -jod ../e a.zip",
+        "unzip -nd ../e a.zip",
+        "unzip -od../e a.zip",
+    ] {
+        assert_eq!(writes(line), ["../e"], "{line}");
+    }
+    assert_eq!(writes("unzip -do ../e a.zip"), ["o"]);
+}
+
+#[test]
+fn tar_extraction_to_standard_output_writes_no_file() {
+    for line in [
+        "tar -xOzf a.tgz",
+        "tar xzfO a.tgz",
+        "tar xzf a.tgz -O",
+        "tar xzf a.tgz --to-stdout",
+        "tar -xOzf a.tgz -C d",
+    ] {
+        assert!(writes(line).is_empty(), "{line}");
+    }
+    assert_eq!(writes("tar xzf a.tgz --overwrite"), ["."]);
 }

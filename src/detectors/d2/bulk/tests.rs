@@ -61,3 +61,47 @@ fn unpacking_or_copying_a_glob_into_the_current_folder_beside_the_program_asks()
         assert_eq!(place.run(command), None, "{command}");
     }
 }
+
+#[test]
+fn unzip_into_a_folder_named_in_a_cluster_and_tar_to_stdout_do_not_ask_beside_the_program() {
+    use crate::detectors::d2::tests::{Place, shown};
+    let place = Place::new();
+    for command in [
+        "cd ~/bin && unzip -od ../elsewhere /tmp/old.zip",
+        "cd ~/bin && unzip -qd ../elsewhere /tmp/old.zip",
+        "cd ~/bin && unzip -jod ../elsewhere /tmp/old.zip",
+        "cd ~/bin && unzip -nd ../elsewhere /tmp/old.zip",
+        "cd ~/bin && tar -xOzf /tmp/old.tgz",
+        "cd ~/bin && tar xzfO /tmp/old.tgz",
+        "cd ~/bin && tar xzf /tmp/old.tgz -O",
+        "cd ~/bin && tar xzf /tmp/old.tgz --to-stdout",
+    ] {
+        assert_eq!(place.run(command), None, "{command}");
+    }
+    for command in [
+        "cd ~/bin && unzip /tmp/old.zip",
+        "cd ~/bin && tar xzf /tmp/old.tgz",
+    ] {
+        assert_eq!(shown(place.run(command)), "ask shell_write .", "{command}");
+    }
+}
+
+#[test]
+fn a_protected_file_after_a_thousand_operands_is_still_judged() {
+    use crate::detectors::d2::tests::{Place, shown};
+    let place = Place::new();
+    let files: Vec<String> = (0..1_500).map(|i| format!("f{i}")).collect();
+    let files = files.join(" ");
+    for command in [
+        format!("tee {files} .claude/settings.json"),
+        format!("touch {files} .claude/settings.json"),
+        format!("sed -i s/a/b/ {files} .claude/settings.json"),
+    ] {
+        assert_eq!(
+            shown(place.run(&command)),
+            "deny shell_write .claude/settings.json",
+            "{}",
+            &command[..20]
+        );
+    }
+}

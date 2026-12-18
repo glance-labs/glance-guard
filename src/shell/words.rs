@@ -556,21 +556,13 @@ fn copy_tool(program: &str) -> Option<&'static CopyTool> {
     })
 }
 
-/// Bound on operands collected by [`write_targets`] so a command with tens of
-/// thousands of arguments stays fast.
-const MAX_WRITE_TARGETS: usize = 1_000;
-
 /// The files `program` writes when run with `args`, beyond redirects.
 /// `program` is a [`basename`].
 pub(super) fn write_targets(program: &str, args: &[String]) -> Vec<String> {
     let mut targets = Vec::new();
     let operands = || args.iter().filter(|word| !word.starts_with('-'));
     if WRITERS.contains(&program) {
-        targets.extend(
-            operands()
-                .take(MAX_WRITE_TARGETS)
-                .map(|word| strip_quotes(word)),
-        );
+        targets.extend(operands().map(|word| strip_quotes(word)));
     }
     if program == "chmod" {
         targets.extend(chmod_targets(args));
@@ -596,14 +588,8 @@ pub(super) fn write_targets(program: &str, args: &[String]) -> Vec<String> {
     targets.extend(unpacked_into(program, args));
     if program == "sed" && args.iter().any(|word| word.starts_with("-i")) {
         let script = |word: &str| ["s/", "s|", "s#"].iter().any(|s| word.starts_with(s));
-        targets.extend(
-            operands()
-                .filter(|w| !script(w))
-                .take(MAX_WRITE_TARGETS)
-                .map(|w| strip_quotes(w)),
-        );
+        targets.extend(operands().filter(|w| !script(w)).map(|w| strip_quotes(w)));
     }
-    targets.truncate(MAX_WRITE_TARGETS);
     targets
 }
 
@@ -635,9 +621,6 @@ fn chmod_targets(args: &[String]) -> Vec<String> {
             continue;
         }
         targets.push(strip_quotes(word));
-        if targets.len() >= MAX_WRITE_TARGETS {
-            break;
-        }
     }
     targets
 }
@@ -780,6 +763,17 @@ fn edited_in_place(program: &str, args: &[String]) -> Vec<String> {
     operands.split_off(usize::from(!has_script).min(operands.len()))
 }
 
+/// The folder an `unzip` word sends the extraction to. `None` when the word
+/// names none. `Some(None)` when the folder is the next word, as in `-d <dir>`
+/// and `-od <dir>`. `Some(Some(dir))` when it is glued on, as in `-d<dir>`,
+/// `-od<dir>` and `-do<dir>`, where the letters after `d` are the folder.
+fn unzip_directory(word: &str) -> Option<Option<String>> {
+    let cluster = word.strip_prefix('-').filter(|c| !c.starts_with('-'))?;
+    let at = cluster.find('d')?;
+    let rest = &cluster[at + 1..];
+    Some((!rest.is_empty()).then(|| strip_quotes(rest)))
+}
+
 /// The folder `tar -x … -C <dir>` or `unzip … -d <dir>` unpacks into. Only
 /// unpacking writes: `tar -c -C <dir>` reads that folder, and `unzip -l` lists.
 fn unpacked_into(program: &str, args: &[String]) -> Option<String> {
@@ -800,7 +794,15 @@ fn unpacked_into(program: &str, args: &[String]) -> Option<String> {
                 || args
                     .iter()
                     .any(|w| has_letter(w, "x") || w == "--extract" || w == "--get");
-            if !unpacks {
+            let to_stdout = args.iter().any(|word| {
+                word == "--to-stdout"
+                    || match word.strip_prefix('-') {
+                        Some(cluster) if !cluster.starts_with('-') => cluster.contains('O'),
+                        Some(_) => false,
+                        None => args.first() == Some(word) && word.contains('O'),
+                    }
+            });
+            if !unpacks || to_stdout {
                 return None;
             }
             let dir = args.iter().enumerate().find_map(|(at, word)| {
@@ -817,12 +819,11 @@ fn unpacked_into(program: &str, args: &[String]) -> Option<String> {
             let mut directory = None;
             let mut args = args.iter();
             while let Some(word) = args.next() {
-                if word == "-d"
-                    && let Some(next) = args.next()
-                {
-                    directory = Some(strip_quotes(next));
-                } else if let Some(value) = attached(word, "-d") {
-                    directory = Some(value);
+                if let Some(found) = unzip_directory(word) {
+                    match found.or_else(|| args.next().map(|next| strip_quotes(next))) {
+                        Some(dir) => directory = Some(dir),
+                        None => continue,
+                    }
                 } else if has_letter(word, "lptvzZ") {
                     return None;
                 }
