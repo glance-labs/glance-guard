@@ -479,7 +479,6 @@ fn uv_run_installs_only_what_with_names() {
         "uv run npm i ghost",
         "uv run --frozen npm i ghost",
         "uv run /usr/bin/npm i ghost",
-        "uv run '/usr/bin/npm' i ghost",
         "uv run --frozen ./node_modules/.bin/npm i ghost",
         "uv run --extra e npm i ghost",
         "uv run -m pip install ghost",

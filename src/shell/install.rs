@@ -193,6 +193,8 @@ fn read_one(program: &str, words: &mut Words) -> Option<(Install, Option<String>
                 subcommand = named;
                 break;
             }
+            // `--flag=value` is the program's syntax, not the shell's: the parser hands it over
+            // as one word.
             after_flag = !word.contains('=');
             if before_subcommand(program).contains(&word.as_str()) {
                 words.next();
@@ -295,10 +297,11 @@ fn read_run(install: &mut Install, words: &mut Words) -> Option<String> {
                 continue;
             }
             // What `uv run` runs is no package. Past a flag it does not list, an installer is
-            // still the command, as in `uv run --frozen /usr/bin/npm i x`.
+            // still the command, as in `uv run --frozen /usr/bin/npm i x`. The parser has
+            // already taken its quotes off.
             if runs_local {
                 if sure || names_installer(word) {
-                    return Some(name(&strip_quotes(word)).to_owned());
+                    return Some(name(word).to_owned());
                 }
                 continue;
             }
@@ -439,12 +442,13 @@ impl Install {
         }
     }
 
-    /// A file of requirements, which can name any package at all when it is a URL.
+    /// A file of requirements, which can name any package at all when it is a URL. A URL is
+    /// not shell, so a string test reads it.
     fn add_requirement(&mut self, file: &str) {
         if scheme_end(file).is_some_and(|rest| rest.starts_with("//")) {
             self.remote_requirement = true;
         } else {
-            self.requirement_files.push(strip_quotes(file));
+            self.requirement_files.push(file.to_owned());
         }
     }
 }
@@ -523,7 +527,8 @@ fn package_name(word: &str, program: &str) -> Option<String> {
     let word = strip_quotes(word);
     let word = trim(&word);
     let archive = |suffix| word.to_ascii_lowercase().ends_with(suffix);
-    // `x@npm:@s/y` installs `@s/y` under the name `x`, and its `/` is no path.
+    // `x@npm:@s/y` installs `@s/y` under the name `x`, and its `/` is no path. A package
+    // spec is not shell, so a string split reads it.
     if let Some((alias, spec)) = word.split_once("@npm:")
         && !alias.is_empty()
         && is_javascript(program)
