@@ -439,8 +439,16 @@ impl<'a> Walker<'a> {
                 self.forget(identifiers(text));
                 self.children(node);
             }
-            Node::Piece(Piece::Parameter { assigns, .. }) => {
-                self.forget(assigns.clone());
+            // `${x:=…}` keeps a value that is known and not empty.
+            Node::Piece(Piece::Parameter {
+                assigns: Some(name),
+                ..
+            }) => {
+                let value = self.lookup(name);
+                let full = |word: &Word| word.is_known() && !word.render().is_empty();
+                if !value.is_some_and(|words| words.iter().all(full)) {
+                    self.forget([name.clone()]);
+                }
                 self.children(node);
             }
             _ => self.children(node),
@@ -482,19 +490,20 @@ impl<'a> Walker<'a> {
                 self.script(body, false);
             }
             // What the body assigns is unknown everywhere after this point.
-            Command::Repeats { function, .. } => {
-                let assigned = assigned_in(Node::Command(command));
-                self.forget(assigned.clone());
+            Command::Repeats { defines, .. } => {
+                self.forget(assigned_in(Node::Command(command)));
                 // A function body runs where it is called, so no value from here holds.
-                if !function.is_empty() {
-                    let mut known = false;
+                if !defines.is_empty() {
+                    let mut assigned = None;
                     self.scoped(|walker| {
                         walker.forget(walker.vars.keys().cloned().collect::<Vec<_>>());
+                        let mark = walker.log.len();
                         walker.children(Node::Command(command));
-                        known = !walker.tainted;
+                        // What the body changed, through the functions it calls too.
+                        let changed = walker.log[mark..].iter().map(|(name, _)| name.clone());
+                        assigned = (!walker.tainted).then(|| changed.collect::<HashSet<_>>());
                     });
-                    let assigned = known.then_some(assigned);
-                    let named = function.iter().map(|name| (name.clone(), assigned.clone()));
+                    let named = defines.iter().map(|name| (name.clone(), assigned.clone()));
                     self.functions.extend(named);
                 } else {
                     self.children(Node::Command(command));
@@ -613,7 +622,7 @@ impl<'a> Walker<'a> {
             words.for_each(|word| self.expand(word));
         }
         for head in &heads {
-            // A function shadows any program or builtin of its name.
+            // A call runs the body of a function defined on the line.
             match self.functions.get(head) {
                 Some(Some(assigned)) => self.forget(assigned.clone()),
                 Some(None) => self.tainted = true,
@@ -1174,6 +1183,7 @@ fn assigned_in(node: Node) -> HashSet<String> {
             }
             Node::Command(Command::Repeats { binds, .. }) => names.extend(binds.clone()),
             Node::Command(Command::Arithmetic(text, _)) => names.extend(identifiers(text)),
+            Node::Piece(Piece::Parameter { assigns, .. }) => names.extend(assigns.clone()),
             Node::Command(Command::Simple(simple)) => {
                 let name = simple.name.as_ref().map(|name| command_name(&name.text));
                 let name = name.unwrap_or_default();

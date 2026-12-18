@@ -52,10 +52,11 @@ pub(super) enum Command {
         token: Token,
     },
     /// A body that runs any number of times, or later: `while`, `select`, a
-    /// function. `binds` is the variable it sets itself. `function` names a function.
+    /// function. `binds` is the variable it sets itself.
     Repeats {
         binds: Option<String>,
-        function: Vec<String>,
+        /// The names a function definition gives it. Empty for a loop.
+        defines: Vec<String>,
         inside: Vec<Inside>,
     },
     /// `((…))`, with the text between the parentheses.
@@ -505,19 +506,14 @@ impl Lowering<'_> {
             Ast::Binary(binary) => self.binary(binary),
             Ast::Compound(compound) => self.compound(compound),
             Ast::Function(function) => {
-                let names = function.header.entries.iter();
-                let mut inside: Vec<_> = names
-                    .map(|entry| Inside::Token(self.token(&entry.word)))
-                    .collect();
-                let called = inside.iter().filter_map(|part| match part {
-                    Inside::Token(name) => Some(name.value.clone()),
-                    _ => None,
-                });
-                let called = called.collect();
+                let entries = function.header.entries.iter();
+                let names: Vec<Token> = entries.map(|entry| self.token(&entry.word)).collect();
+                let defines = names.iter().map(|name| name.value.clone()).collect();
+                let mut inside: Vec<_> = names.into_iter().map(Inside::Token).collect();
                 inside.push(self.body(&function.body));
                 Command::Repeats {
                     binds: None,
-                    function: called,
+                    defines,
                     inside,
                 }
             }
@@ -617,7 +613,7 @@ impl Lowering<'_> {
                 inside.push(self.inside(&node.body));
                 Command::Repeats {
                     binds: Some(node.variable.as_str().to_owned()),
-                    function: Vec::new(),
+                    defines: Vec::new(),
                     inside,
                 }
             }
@@ -635,7 +631,7 @@ impl Lowering<'_> {
                 inside.push(self.inside(&node.body));
                 Command::Repeats {
                     binds: None,
-                    function: Vec::new(),
+                    defines: Vec::new(),
                     inside,
                 }
             }
@@ -691,7 +687,7 @@ impl Lowering<'_> {
     fn repeats(&mut self, condition: &ast::StmtSeq, body: &ast::StmtSeq) -> Command {
         Command::Repeats {
             binds: None,
-            function: Vec::new(),
+            defines: Vec::new(),
             inside: vec![self.inside(condition), self.inside(body)],
         }
     }
