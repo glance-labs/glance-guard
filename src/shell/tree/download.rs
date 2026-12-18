@@ -285,10 +285,11 @@ impl Walk {
         }
         let Some((program, args)) = rest.split_first() else {
             // `sudo -s` starts a shell, which reads its input.
-            if !runs_a_shell(before) {
-                return None;
+            if runs_a_shell(before) {
+                let next = self.shell_reads(input);
+                prints = self.join(prints, next);
             }
-            return self.shell_reads(input);
+            return prints;
         };
         let first = at + 1;
         if program.contains('/') {

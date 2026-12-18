@@ -116,6 +116,8 @@ fn only_an_option_of_sudo_or_doas_itself_starts_a_shell() {
         "env sudo -i",
         "sudo sudo -s",
         "doas -u root -s",
+        "sudo -Ns",
+        "sudo -Xs",
     ] {
         assert!(starts(line), "{line}");
     }
@@ -124,7 +126,9 @@ fn only_an_option_of_sudo_or_doas_itself_starts_a_shell() {
         "sudo -l",
         "sudo -usis",
         "sudo -ui",
+        "sudo -hs",
         "sudo env -i",
+        "env -u sudo -i",
         "doas -i",
     ] {
         assert!(!starts(line), "{line}");

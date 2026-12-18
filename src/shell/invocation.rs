@@ -64,6 +64,8 @@ struct Wrapper {
     glued: &'static str,
     /// Operands of its own before the command it runs, such as `timeout`'s duration.
     operands: usize,
+    /// Options that start the user's shell, which then reads its input.
+    shell: &'static [&'static str],
 }
 
 fn options(
@@ -76,40 +78,47 @@ fn options(
         switches,
         glued,
         operands: 0,
+        shell: &[],
     }
 }
 
 fn wrapper(name: &str) -> Option<Wrapper> {
     Some(match name {
-        "sudo" => options(
-            &[
-                "-u",
-                "--user",
-                "-g",
-                "--group",
-                "-p",
-                "--prompt",
-                "-C",
-                "--close-from",
-                "-D",
-                "--chdir",
-                "-h",
-                "--host",
-                "-r",
-                "--role",
-                "-t",
-                "--type",
-                "-U",
-                "--other-user",
-                "-T",
-                "--command-timeout",
-                "-R",
-                "--chroot",
-            ],
-            "AbBEeHiKklnPSsVv",
-            "h",
-        ),
-        "doas" => options(&["-u", "-C", "-a"], "nsL", ""),
+        "sudo" => Wrapper {
+            shell: &["-s", "-i", "--shell", "--login"],
+            ..options(
+                &[
+                    "-u",
+                    "--user",
+                    "-g",
+                    "--group",
+                    "-p",
+                    "--prompt",
+                    "-C",
+                    "--close-from",
+                    "-D",
+                    "--chdir",
+                    "-h",
+                    "--host",
+                    "-r",
+                    "--role",
+                    "-t",
+                    "--type",
+                    "-U",
+                    "--other-user",
+                    "-T",
+                    "--command-timeout",
+                    "-R",
+                    "--chroot",
+                ],
+                "AbBEeHiKklNnPSsVv",
+                "h",
+            )
+        },
+        "doas" => Wrapper {
+            shell: &["-s"],
+            ..options(&["-u", "-C", "-a"], "nsL", "")
+        },
         "env" => options(
             &[
                 "-a",
@@ -149,45 +158,19 @@ fn wrapper(name: &str) -> Option<Wrapper> {
     })
 }
 
-/// Whether this is `sudo -s`, `sudo -i`, their long forms or `doas -s`, which start
-/// the user's shell. Only the options of `sudo` itself count, not those of `env -i` after it.
-pub(super) fn runs_a_shell(before: &[String]) -> bool {
-    (0..before.len()).any(|at| starts_a_shell(&before[at..]))
-}
-
-/// Whether `words` open with `sudo` or `doas` and one of its own options that starts a shell.
-fn starts_a_shell(words: &[String]) -> bool {
-    let Some((program, options)) = words.split_first() else {
-        return false;
-    };
-    let program = name(program);
-    let (letters, long): (&str, &[&str]) = match program {
-        "sudo" => ("si", &["--shell", "--login"]),
-        "doas" => ("s", &[]),
-        _ => return false,
-    };
-    wrapper(program).is_some_and(|wrapper| {
-        let mut options = options.iter();
-        while let Some(word) = options.next().filter(|word| word.starts_with('-')) {
-            let short = word.strip_prefix('-').filter(|rest| !rest.starts_with('-'));
-            // Up to a letter that takes a value or is unknown, as `takes_next` reads it.
-            let mut switches = short
-                .unwrap_or_default()
-                .chars()
-                .take_while(|letter| wrapper.switches.contains(*letter));
-            if long.contains(&word.as_str()) || switches.any(|letter| letters.contains(letter)) {
-                return true;
-            }
-            if takes_next(word, &wrapper) {
-                options.next();
-            }
-        }
-        false
-    })
-}
-
 /// Where the program stands in `words`, or their number when there is none.
 pub(super) fn start(words: &[String]) -> usize {
+    walk(words).0
+}
+
+/// Whether a wrapper among `words` starts the user's shell, as `sudo -s` and `doas -s` do.
+pub(super) fn runs_a_shell(words: &[String]) -> bool {
+    walk(words).1
+}
+
+/// Where the program stands, and whether a wrapper before it starts a shell.
+fn walk(words: &[String]) -> (usize, bool) {
+    let mut starts_shell = false;
     let mut at = 0;
     while let Some(word) = words.get(at) {
         if is_assignment(word) {
@@ -207,8 +190,9 @@ pub(super) fn start(words: &[String]) -> usize {
             if argument.starts_with('-') && argument.len() > 1 {
                 // `command -v` only looks a name up.
                 if word == "command" && looks_up(argument) {
-                    return at;
+                    return (at, starts_shell);
                 }
+                starts_shell |= starts_a_shell(argument, &wrapper);
                 next += usize::from(takes_next(argument, &wrapper));
             } else if !is_assignment(argument) {
                 if operands == 0 {
@@ -220,7 +204,7 @@ pub(super) fn start(words: &[String]) -> usize {
         }
         at = next.min(words.len());
     }
-    at
+    (at, starts_shell)
 }
 
 /// Whether `option` takes the next word as its value.
@@ -241,11 +225,7 @@ fn takes_next(option: &str, wrapper: &Wrapper) -> bool {
     };
     let mut letters = letters.chars();
     while let Some(letter) = letters.next() {
-        if wrapper
-            .valued
-            .iter()
-            .any(|one| one.strip_prefix('-') == Some(letter.encode_utf8(&mut [0; 4])))
-        {
+        if has_letter(wrapper.valued, letter) {
             return letters.next().is_none();
         }
         if wrapper.glued.contains(letter) || !wrapper.switches.contains(letter) {
@@ -253,6 +233,31 @@ fn takes_next(option: &str, wrapper: &Wrapper) -> bool {
         }
     }
     false
+}
+
+/// Whether `option` starts the wrapper's shell, also among other letters as in `-Es`.
+/// A letter that takes a value ends them, so `-usis` names the user `sis`.
+fn starts_a_shell(option: &str, wrapper: &Wrapper) -> bool {
+    if wrapper.shell.contains(&option) {
+        return true;
+    }
+    let letters = option
+        .strip_prefix('-')
+        .filter(|rest| !rest.starts_with('-'));
+    let takes_value =
+        |letter: &char| has_letter(wrapper.valued, *letter) || wrapper.glued.contains(*letter);
+    let mut switches = letters
+        .unwrap_or_default()
+        .chars()
+        .take_while(|l| !takes_value(l));
+    switches.any(|letter| has_letter(wrapper.shell, letter))
+}
+
+/// Whether `options` holds the one-letter option `-letter`.
+fn has_letter(options: &[&str], letter: char) -> bool {
+    options
+        .iter()
+        .any(|one| one.strip_prefix('-') == Some(letter.encode_utf8(&mut [0; 4])))
 }
 
 /// `-v` or `-V`, also behind other letters.
