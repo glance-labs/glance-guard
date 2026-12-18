@@ -153,13 +153,9 @@ fn wrapper(name: &str) -> Option<Wrapper> {
     })
 }
 
-/// Where the program stands in `words`, or their number when there is none.
-pub(super) fn start(words: &[String]) -> usize {
-    unwrap_wrappers(words).0
-}
-
-/// Where the program stands in `words`, and whether `xargs` runs it, which hands its
-/// input over as arguments. `sudo -u xargs` names a user, not a wrapper.
+/// Where the program stands in `words`, or their number when there is none, and whether
+/// `xargs` runs it, which hands its input over as arguments. `sudo -u xargs` names a
+/// user, not a wrapper.
 pub(super) fn unwrap_wrappers(words: &[String]) -> (usize, bool) {
     let mut at = 0;
     let mut from_xargs = false;
