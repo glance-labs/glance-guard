@@ -8,7 +8,8 @@ run it without reading. A deny that fires on harmless work trains the reflex
 that defeats it.
 
 We decided to sort these files into classes by what a file can do, and to give
-each class its own default:
+each class its own default. The classes cover the agent's own folder, the
+user's and the project's, and `CLAUDE.md` and `AGENTS.md` wherever they are:
 
 | Class | What it holds | Default |
 |---|---|---|
@@ -31,8 +32,10 @@ each class its own default:
   as it does for git hooks ([ADR-0013](0013-a-git-hook-write-asks.md)).
 - **A skill is a definition, whole:** its scripts, references and `SKILL.md` are
   loaded or run together, so rewriting any one of them changes what the skill
-  does ([ADR-0017](0017-a-skill-directory-is-a-control-surface.md) says which
-  `skills` folders count).
+  does.
+- **Other agents' folders are not classed:** a skill folder outside the agent's
+  own folder ([ADR-0017](0017-a-skill-directory-is-a-control-surface.md)) and
+  another agent's folder always deny, and no class setting reaches them.
 
 ## Considered and rejected
 
@@ -46,8 +49,9 @@ each class its own default:
 
 ## Consequences
 
-- The owner can change any class's action in the guard's config, which the
-  agent cannot write. `settings` and `hooks` never take the judge, and `other`
+- For a direct write, the owner can change any class's action in the guard's
+  config, which the agent cannot write. A path found only as text inside code
+  denies in every class. `settings` and `hooks` never take the judge, and `other`
   never takes deny.
 - A delete in the agent's folder stays blocked whatever the class: it was
   decided only for writes.
@@ -65,3 +69,5 @@ each class its own default:
 - `class()` and `strictest_class()` in `src/surface.rs`.
 - `src/core/tests/agent_files.rs`, which checks each class's verdict and when
   the judge is called.
+- `judge_d2_ask()` in `src/core.rs`, where a skipped judge leaves D2's ask
+  standing ([ADR-0021](0021-the-judge-rules-on-what-the-detectors-leave-open.md)).
