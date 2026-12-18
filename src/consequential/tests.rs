@@ -174,3 +174,16 @@ fn an_mcp_write_of_agent_state_matters() {
 fn each_run_of_separators_becomes_one_space() {
     assert_eq!(plain_words("mcp__A.b -:/c"), "mcp a b  c");
 }
+
+#[test]
+fn an_inline_script_that_names_a_new_host_matters() {
+    let world = World::new(&[]);
+    for (command, matters) in [
+        ("python3 -c 'urlopen(\"https://a.example/x\")'", true),
+        ("python3 -c 'urlopen(\"https://github.com/x\")'", false),
+        ("python3 -c 'print(1)'", false),
+    ] {
+        let found = world.shell(command, reason);
+        assert_eq!(found, matters.then_some("outbound"), "{command}");
+    }
+}

@@ -244,8 +244,7 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
         }
         for (at, commands) in &line.pipelines {
             let before = covered.partition_point(|(place, _)| place.start <= at.start);
-            let cover = before.checked_sub(1).filter(|_| is_top);
-            let cover = cover
+            let cover = (before.checked_sub(1).filter(|_| is_top))
                 .map(|one| &covered[one])
                 .filter(|(place, _)| place.end >= at.end);
             if cover.is_some_and(|(_, certain)| *certain) {

