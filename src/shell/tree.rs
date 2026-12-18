@@ -460,7 +460,7 @@ impl<'a> Walker<'a> {
                 self.script(body, false);
             }
             // What the body assigns is unknown everywhere after this point.
-            Command::Repeats { .. } => {
+            Command::Repeats { .. } | Command::Function { .. } => {
                 self.forget(assigned_in(Node::Command(command)));
                 self.children(Node::Command(command));
             }

@@ -209,9 +209,19 @@ impl Walk {
                 self.may_not_run = true;
                 self.scoped(|walk| walk.script(body, shared))
             }
+            Command::Function { names, body } => {
+                self.may_not_run = true;
+                self.paths.forget(true);
+                let prints = self.scoped(|walk| {
+                    names.iter().for_each(|name| _ = walk.pieces(&name.pieces));
+                    walk.script(body, shared)
+                });
+                self.paths.forget(true);
+                prints
+            }
             Command::Repeats { inside, .. } | Command::Branches(inside) => {
                 self.may_not_run = true;
-                // A function, `select` or `for ((…))`.
+                // `select` or `for ((…))`.
                 let sets_variables = matches!(command, Command::Repeats { .. })
                     && !matches!(inside[..], [Inside::Script(_), ..]);
                 self.paths.forget(sets_variables);

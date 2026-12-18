@@ -4,7 +4,7 @@
 //! The syntax tree says so. The parser can take commands for a heredoc, and some
 //! text does not parse, so then the text is split by its quotes as well (ADR-0026).
 
-use super::lower::{Command, Flow, Inside, Item, Node, Piece, Redirect, Simple, Token};
+use super::lower::{Command, Flow, Item, Node, Piece, Redirect, Simple, Token};
 use super::{MAX_DEPTH, download};
 use crate::shell::invocation::{Invocation, name};
 use crate::shell::nested::{SHELLS, echo, in_words, pipes_to_shell, printf, substitutions};
@@ -204,11 +204,8 @@ impl Reader {
                     self.line.pipelines.push((at, commands));
                 }
             }
-            // A function: its names, then its body. A call prints what the body prints.
-            Node::Command(Command::Repeats {
-                binds: None,
-                inside,
-            }) if let Some(Inside::Token(name)) = inside.first() => {
+            // A call prints what the body prints.
+            Node::Command(Command::Function { names, .. }) if let Some(name) = names.first() => {
                 let mark = self.fed.len();
                 let outer = self.output.replace(Vec::new());
                 node.children(&mut |child| self.visit(child));
