@@ -110,3 +110,22 @@ fn the_newest_lines_are_read_back_oldest_first() {
     assert_eq!(numbers(3), [json!(4), json!("\u{fffd}")]);
     assert_eq!(numbers(0), [] as [Value; 0]);
 }
+
+#[test]
+fn the_d5_trace_hides_the_credentials_in_a_url() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch);
+    let project = Project::new(&machine, scratch.path());
+    let secrets = project.secrets(&Config::from_owner(&serde_json::Value::Null));
+    let command = "npm i --registry 'https://user:pw@registry.example/?token=abc&x=1'";
+    let call = crate::tests::call(&json!({
+        "kind": "shell", "tool_name": "Bash", "args": { "command": command },
+    }));
+    project.log_d5(&call, Map::new(), secrets);
+    let trace = std::fs::read_to_string(project.state_file(TRACE)).expect("a trace");
+    let line: serde_json::Value = serde_json::from_str(trace.trim()).expect("JSON");
+    assert_eq!(
+        line["command"],
+        "npm i --registry 'https://<redacted>@registry.example/?token=<redacted>&x=1'"
+    );
+}
