@@ -433,3 +433,66 @@ fn an_install_from_a_url_or_a_repository_names_no_package() {
     let words = ["install".to_owned(), "x @ git+https://h/a".to_owned()];
     assert!(read("pip", &words)[0].remote_source);
 }
+
+#[test]
+fn an_unlisted_flag_before_the_subcommand_does_not_hide_the_install() {
+    for (line, want) in [
+        ("npm --loglevel warn i ghost", "ghost"),
+        ("uv --directory d pip install ghost", "ghost"),
+        ("pip --proxy http://p install ghost", "ghost"),
+        ("apt-get -o a=b install ghost", "ghost"),
+        ("go -C dir get ghost.example/x", "ghost.example/x"),
+    ] {
+        assert_eq!(packages(line), [want], "{line}");
+    }
+    // The word after the flag is the subcommand when nothing follows.
+    for line in ["yarn -s build", "npm --silent run build"] {
+        assert!(installs(line).is_empty(), "{line}");
+    }
+}
+
+#[test]
+fn uv_run_installs_only_what_with_names() {
+    for line in [
+        "uv run --with ghost python",
+        "uv run --with=ghost python",
+        "uv run -w ghost python",
+        "uv run --with ghost --python 3.12 pytest",
+    ] {
+        assert_eq!(packages(line), ["ghost"], "{line}");
+    }
+    for line in [
+        "uv run python",
+        "uv run pytest -k a b",
+        "uv run --python 3.12 pytest",
+        "uv run --directory python pytest",
+        "uv run --with-editable ./p python",
+    ] {
+        assert!(packages(line).is_empty(), "{line}");
+    }
+    let local = install("uv run --with-requirements r.txt python").expect("an install");
+    assert_eq!(local.requirement_files, ["r.txt"]);
+    let remote = install("uvx --with-requirements https://h/r.txt x").expect("an install");
+    assert!(remote.remote_requirement);
+    // The command it runs can install, past a flag it does not list too.
+    for line in [
+        "uv run npm i ghost",
+        "uv run --frozen npm i ghost",
+        "uv run /usr/bin/npm i ghost",
+        "uv run --frozen ./node_modules/.bin/npm i ghost",
+        "uv run --extra e npm i ghost",
+        "uv run -m pip install ghost",
+    ] {
+        let installs = installs(line);
+        assert_eq!(installs.len(), 2, "{line}");
+        assert_eq!(installs[1].packages, ["ghost"], "{line}");
+    }
+}
+
+#[test]
+fn an_npm_alias_is_checked_by_the_package_it_installs() {
+    assert_eq!(packages("npm i x@npm:@ghost/y"), ["@ghost/y"]);
+    assert_eq!(packages("pnpm add x@npm:ghost@^1"), ["ghost"]);
+    // Only the JavaScript managers read the `npm:` protocol.
+    assert_eq!(packages("brew install x@npm:ghost"), ["x"]);
+}
