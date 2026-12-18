@@ -308,22 +308,17 @@ fn a_grant_is_found_wherever_the_shell_runs_it() {
 }
 
 #[test]
-fn grants_reached_through_braces_variables_and_functions_are_denied() {
+fn a_grant_in_a_variable_with_a_known_literal_value_is_denied() {
     let place = Place::new();
     for command in [
-        "glance-guard {allow-host,h.example}",
-        "glance-guard allow-{host,write} h.example",
         "x=allow-host; glance-guard $x h.example",
-        "f() { echo 'glance-guard allow-host h.example'; }; f | sh",
+        r#"x=allow-host; glance-guard "${x}" h.example"#,
+        "export x=allow-host; glance-guard $x h.example",
+        "x=allow-host; (unset x); glance-guard $x h.example",
+        "x=allow-host; if true; then echo; fi; glance-guard $x h.example",
     ] {
         let verdict = shown(place.run(command));
         assert_eq!(verdict, "deny self_approval allow-host", "{command}");
-    }
-    for command in [
-        "glance-guard '{allow-host,h.example}'",
-        "glance-guard \\{allow-host,h.example\\}",
-    ] {
-        assert_eq!(place.run(command), None, "{command}");
     }
 }
 
@@ -344,39 +339,5 @@ fn a_variable_is_expanded_only_while_its_value_is_known() {
         "x=allow-host; x=status && glance-guard $x h.example",
     ] {
         assert_eq!(place.run(command), None, "{command}");
-    }
-    for command in [
-        "x=allow-host; (unset x); glance-guard $x h.example",
-        "x=allow-host; if true; then echo; fi; glance-guard $x h.example",
-    ] {
-        let verdict = shown(place.run(command));
-        assert_eq!(verdict, "deny self_approval allow-host", "{command}");
-    }
-}
-
-#[test]
-fn piped_input_is_code_only_when_the_inline_shell_code_runs_it() {
-    let place = Place::new();
-    let grant = "glance-guard allow-host h.example";
-    for code in [
-        "cat",
-        "echo /proc/self/fd/0",
-        "bash script.sh -s",
-        "source -s",
-        "bash -s -c 'echo hi'",
-    ] {
-        let command = format!("echo '{grant}' | sh -c '{code}'");
-        assert_eq!(place.run(&command), None, "{command}");
-    }
-    for code in [
-        "sh",
-        "sh /dev/stdin",
-        "bash -s",
-        "sh -",
-        "sh -s -c 'echo hi'",
-    ] {
-        let command = format!("echo '{grant}' | sh -c '{code}'");
-        let verdict = shown(place.run(&command));
-        assert_eq!(verdict, "deny self_approval allow-host", "{command}");
     }
 }

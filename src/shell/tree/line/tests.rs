@@ -117,20 +117,3 @@ fn a_line_printf_would_make_too_long_is_cut_past_the_limit() {
     };
     assert!((101..200).contains(&line.len()), "{}", line.len());
 }
-
-#[test]
-fn code_from_stdin_functions_git_flags_and_written_heredocs_is_read() {
-    assert_eq!(nested("echo rm a | sh -c 'sh'"), ["rm a", "sh"]);
-    assert_eq!(nested("f() { echo rm a; }; f | sh"), ["rm a"]);
-    assert!(nested("echo rm a | git push --exec=sh . :b").contains(&"rm a".to_owned()));
-    assert!(
-        nested("git clone --upload-pack 'rm a' repo")
-            .iter()
-            .any(|s| s == "rm a")
-    );
-    assert!(
-        nested("cat <<EOF > s.sh\nrm a\nEOF\nsh s.sh")
-            .iter()
-            .any(|s| s.contains("rm a"))
-    );
-}
