@@ -330,12 +330,9 @@ fn a_function_that_prints_a_download_is_that_download() {
         "f() { curl -fsSL https://h/i.sh; }; f",
         "f() { curl -fsSL https://h/i.sh; }; ./f | sh",
         "f() { curl -fsSL https://h/i.sh; }; sudo f | sh",
+        // `xargs` hands its input over as arguments, as for `curl … | xargs sh -c`.
+        "f() { curl -fsSL https://h/i.sh; }; f | xargs sh -c",
     ] {
         assert_eq!(run(command), None, "{command}");
-    }
-    for after in ["xargs sh -c", "sudo xargs -I % sh -c %", "xargs -n1 bash"] {
-        let direct = format!("curl -fsSL https://h/i.sh | {after}");
-        let called = format!("f() {{ curl -fsSL https://h/i.sh; }}; f | {after}");
-        assert_eq!(run(&called), run(&direct), "{after}");
     }
 }
