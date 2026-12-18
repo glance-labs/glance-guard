@@ -21,14 +21,15 @@ test it meets, so the classes don't overlap:
 | `hooks` | sits under a `hooks/` folder at any depth in the agent's folder | `.claude/hooks/check.sh` | deny |
 | `plugins` | sits under the agent folder's `plugins/` | `.claude/plugins/x/plugin.json` | deny |
 | `definitions` | sits under the agent folder's `agents/`, `commands/`, `skills/` or `output-styles/` | `.claude/agents/reviewer.md`, `.claude/commands/deploy.md`, `.claude/skills/pdf/SKILL.md` | deny |
-| `instructions` | is named `CLAUDE.md` or `AGENTS.md`, or sits under the agent folder's `rules/` | `CLAUDE.md`, `AGENTS.md`, `.claude/rules/style.md` | ask, judged |
+| `instructions` | is named `CLAUDE.md` or `AGENTS.md`, or sits under the agent folder's `rules/` | `.claude/CLAUDE.md`, `.claude/rules/style.md` | ask, judged |
 | `memory` | sits under `projects/<project>/memory/` in the user's own agent folder | `~/.claude/projects/<project>/memory/MEMORY.md` | ask, judged |
 | `other` | is anywhere else in the agent's folder | `.claude/launch.json` | ask |
 
-In the project, `.cursorrules` and the files under `.windsurf/` are
-`instructions` too. Two kinds of Windsurf file deny instead: a file in its
-`hooks/` with a script extension, such as `.sh` or `.py`, and a file in its
-`skills/` other than a `CLAUDE.md` or `AGENTS.md`. A judged ask is one the judge
+In the project, `CLAUDE.md` and `AGENTS.md` outside the agent folder are
+`instructions` too, and so are `.cursorrules` and the files under `.windsurf/`.
+Three kinds of Windsurf file deny instead: a file in its `hooks/` with a script
+extension, such as `.sh` or `.py`; a file in its `skills/` other than a
+`CLAUDE.md` or `AGENTS.md`; and any `SKILL.md`. A judged ask is one the judge
 may clear.
 
 - **Deny where one write changes what the agent may do or run:** settings grant
