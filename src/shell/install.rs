@@ -297,8 +297,8 @@ fn read_run(install: &mut Install, words: &mut Words) -> Option<String> {
                 continue;
             }
             // What `uv run` runs is no package. Past a flag it does not list, an installer is
-            // still the command, as in `uv run --frozen /usr/bin/npm i x`. The parser has
-            // already taken its quotes off.
+            // still the command, as in `uv run --frozen /usr/bin/npm i x`. The word is a path
+            // the parser has already unquoted, not shell.
             if runs_local {
                 if sure || names_installer(word) {
                     return Some(name(word).to_owned());
