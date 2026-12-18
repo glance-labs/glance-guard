@@ -384,75 +384,43 @@ fn prefer_fact(held: Option<Verdict>, guess: Verdict) -> Verdict {
 }
 
 /// How `command` changes `core.hooksPath`: the verb and the target of the ask.
-/// Only `-c` before the git subcommand sets config; after it belongs to that subcommand.
+/// `git -c core.hooksPath=<dir>` sets it, and so does `git config` with a value,
+/// unless a read flag is given. `git config --unset` or `--unset-all` unsets it.
 fn hooks_path_change(command: &shell::Invocation) -> Option<(&'static str, String)> {
+    let args = &command.args;
     if !command.name().eq_ignore_ascii_case("git") {
         return None;
     }
-    const GLOBAL_VALUED: [&str; 6] = [
-        "-C",
-        "--git-dir",
-        "--work-tree",
-        "--exec-path",
-        "--namespace",
-        "--config-env",
-    ];
-    let is_key = |word: &str| word.eq_ignore_ascii_case("core.hookspath");
-    let args = &command.args;
-    let mut at = 0;
-    while let Some(word) = args.get(at) {
-        if word == "--" {
-            return None;
-        }
-        if let Some(glued) = word.strip_prefix("-c") {
-            let value = match glued {
-                "" => {
-                    at += 1;
-                    args.get(at)?.as_str()
-                }
-                rest => rest,
-            };
-            if let Some((key, dir)) = value.split_once('=')
-                && is_key(key)
-            {
-                return Some(("sets", format!("core.hooksPath to {dir}")));
-            }
-            at += 1;
-            continue;
-        }
-        if GLOBAL_VALUED.contains(&word.as_str()) {
-            at += 2;
-            continue;
-        }
-        if word.starts_with('-') {
-            at += 1;
-            continue;
-        }
-        if word != "config" {
-            return None;
-        }
-        let rest = &args[at + 1..];
-        const READS: [&str; 5] = ["--get", "--get-all", "--get-regexp", "--list", "-l"];
-        if rest.iter().any(|word| READS.contains(&word.as_str())) {
-            return None;
-        }
-        let key = rest.iter().position(|word| {
-            is_key(word) || word.split_once('=').is_some_and(|(key, _)| is_key(key))
-        })?;
-        const UNSETS: [&str; 2] = ["--unset", "--unset-all"];
-        if rest.iter().any(|word| UNSETS.contains(&word.as_str())) {
-            return Some(("unsets", "core.hooksPath".to_owned()));
-        }
-        let dir = match rest[key].split_once('=') {
-            Some((_, dir)) => Some(dir),
-            None => rest
-                .get(key + 1)
-                .map(String::as_str)
-                .filter(|dir| !dir.starts_with('-')),
-        }?;
+    let key = |word: &str| {
+        let word = word.strip_prefix("-c").unwrap_or(word);
+        word.split('=')
+            .next()
+            .unwrap_or(word)
+            .eq_ignore_ascii_case("core.hookspath")
+    };
+    let at = args.iter().position(|word| key(word))?;
+    let has = |flags: &[&str]| args.iter().any(|word| flags.contains(&word.as_str()));
+    let (word, glued) = (args[at].as_str(), args[at].strip_prefix("-c"));
+    if glued.is_some() || at.checked_sub(1).is_some_and(|prev| args[prev] == "-c") {
+        let (_, dir) = glued.unwrap_or(word).split_once('=')?;
         return Some(("sets", format!("core.hooksPath to {dir}")));
     }
-    None
+    if !args[..at].iter().any(|word| word == "config")
+        || has(&["--get", "--get-all", "--get-regexp", "--list", "-l"])
+    {
+        return None;
+    }
+    if has(&["--unset", "--unset-all"]) {
+        return Some(("unsets", "core.hooksPath".to_owned()));
+    }
+    let dir = match word.split_once('=') {
+        Some((_, dir)) => dir,
+        None => args
+            .get(at + 1)
+            .map(String::as_str)
+            .filter(|dir| !dir.starts_with('-'))?,
+    };
+    Some(("sets", format!("core.hooksPath to {dir}")))
 }
 
 #[cfg(test)]
