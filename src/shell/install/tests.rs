@@ -447,3 +447,60 @@ fn an_install_from_a_url_or_a_repository_names_no_package() {
     let words = ["install".to_owned(), "x @ git+https://h/a".to_owned()];
     assert!(read("pip", &words)[0].remote_source);
 }
+
+#[test]
+fn a_flag_before_the_subcommand_does_not_hide_the_install() {
+    for (line, want) in [
+        ("npm --loglevel warn i ghost", "ghost"),
+        ("npm --userconfig c i ghost", "ghost"),
+        ("npm --cache d i ghost", "ghost"),
+        ("uv --directory d pip install ghost", "ghost"),
+        ("uv --project p add ghost", "ghost"),
+        ("pip --proxy http://p install ghost", "ghost"),
+        ("pip3 --timeout 5 install ghost", "ghost"),
+        ("pip --retries 2 install ghost", "ghost"),
+        ("go -C dir get ghost.example/x", "ghost.example/x"),
+    ] {
+        assert_eq!(packages(line), [want], "{line}");
+    }
+}
+
+#[test]
+fn what_uv_run_installs_for_the_run_is_a_package() {
+    for line in [
+        "uv run --with ghost python",
+        "uv run --with=ghost python",
+        "uv run -w ghost python",
+    ] {
+        assert_eq!(packages(line), ["ghost"], "{line}");
+    }
+    // The command `uv run` starts is no package, and a file of requirements is a file.
+    assert!(packages("uv run python").is_empty());
+    for (line, file) in [
+        ("uv run --with-requirements r.txt python", "r.txt"),
+        ("uv run --with-editable ./p python", "./p"),
+    ] {
+        let install = install(line).expect("an install");
+        assert!(install.packages.is_empty(), "{line}");
+        assert_eq!(install.requirement_files, [file], "{line}");
+    }
+}
+
+#[test]
+fn an_npm_alias_is_checked_by_the_package_it_installs() {
+    assert_eq!(packages("npm i x@npm:@ghost/y"), ["@ghost/y"]);
+    assert_eq!(packages("npm i x@npm:ghost@^1"), ["ghost"]);
+}
+
+#[test]
+fn a_js_initializer_is_named_by_the_package_it_runs() {
+    for (line, want) in [
+        ("npm create vite app", "create-vite"),
+        ("npm init vite app", "create-vite"),
+        ("npm create create-vite app", "create-vite"),
+        ("npm create @scope app", "@scope/create"),
+        ("npm create @scope/foo app", "@scope/create-foo"),
+    ] {
+        assert_eq!(packages(line), [want], "{line}");
+    }
+}

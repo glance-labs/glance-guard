@@ -124,3 +124,15 @@ fn a_byte_that_is_not_utf8_does_not_hide_the_call() {
     let call = call(payload, &config()).expect("a call");
     assert_eq!(call.command(), "ls \u{fffd}");
 }
+
+#[test]
+fn a_notebook_edit_keeps_its_notebook_path_as_text() {
+    let call = read(payload(
+        "NotebookEdit",
+        json!({ "notebook_path": ["a.ipynb"], "file_path": 7 }),
+    ))
+    .expect("a call");
+    assert_eq!(call.kind, CallKind::FileWrite);
+    assert_eq!(call.args["notebook_path"], "a.ipynb");
+    assert_eq!(call.text("file_path"), "7");
+}

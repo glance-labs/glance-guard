@@ -239,3 +239,25 @@ fn a_transcript_that_cannot_be_read_is_empty() {
         assert!(found.history.is_empty() && !found.fetched);
     }
 }
+
+#[test]
+fn a_notebook_edit_in_the_history_names_its_notebook() {
+    let found = scan(&[
+        owner("go"),
+        agent(&[("NotebookEdit", json!({ "notebook_path": "nb.ipynb" }))]),
+        agent(&[("Read", json!({ "notebook_path": "notes.pdf" }))]),
+    ]);
+    assert_eq!(
+        summaries(&found),
+        ["NotebookEdit: nb.ipynb", "Read: notes.pdf"]
+    );
+}
+
+#[test]
+fn a_notebook_read_of_a_document_brings_in_text() {
+    let read = |path: &str| ("Read", json!({ "notebook_path": path }));
+    for (tool, want) in [(read("docs/a.md"), true), (read("src/a.ipynb"), false)] {
+        let found = scan(&[agent(std::slice::from_ref(&tool))]);
+        assert_eq!(found.fetched, want, "{tool:?}");
+    }
+}

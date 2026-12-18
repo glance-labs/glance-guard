@@ -352,3 +352,22 @@ fn an_install_from_a_url_or_a_repository_asks_without_naming_it() {
     assert_eq!(decision, Decision::Deny);
     assert_eq!(registry.asked.take().len(), 1);
 }
+
+#[test]
+fn an_install_that_xargs_feeds_from_its_input_asks() {
+    let registry = Fake::new(|_: &Package| panic!("no name to look up"));
+    let off = json!({ "d5_registry_check": false });
+    for command in [
+        "echo ghost | xargs npm i",
+        "xargs -n1 npm install",
+        "xargs -I{} npm i",
+    ] {
+        let (decision, fact) = decision_on(command, None, off.clone(), false, &registry);
+        let want = "xargs passes names from its input";
+        assert_eq!(decision, Decision::Ask, "{command}");
+        assert!(fact.starts_with(want), "{command}: {fact}");
+    }
+    // Without `xargs`, the same install takes what the manifest pins.
+    let (decision, _) = decision_on("npm i", None, off, false, &registry);
+    assert_eq!(decision, Decision::Allow);
+}

@@ -248,3 +248,48 @@ fn local_hosts_are_this_machine_private_ranges_and_single_names() {
         assert!(!is_local(host), "{host}");
     }
 }
+
+#[test]
+fn an_upload_to_a_bare_host_or_a_short_address_asks() {
+    let world = World::new(&[]);
+    let upload = |host: &str| Some(("upload".to_owned(), host.to_owned()));
+    for (command, host) in [
+        ("curl -T f a.example", "a.example"),
+        ("curl --upload-file f a.example", "a.example"),
+        ("curl -sT f g.example", "g.example"),
+        ("wget --method PUT f.example", "f.example"),
+        ("curl -T f 1.2.3", "1.2.3"),
+        // The header's value is no destination.
+        ("curl -H a.example -T f b.example", "b.example"),
+    ] {
+        assert_eq!(asked(&world, command), upload(host), "{command}");
+    }
+    for command in [
+        // A bare host name counts only when the call uploads.
+        "curl -d x c.example",
+        "curl -T f localhost",
+        "curl -T f 127.0.0.1",
+    ] {
+        assert_eq!(asked(&world, command), None, "{command}");
+    }
+}
+
+#[test]
+fn an_ipv6_address_is_judged_by_the_ipv4_it_maps_or_by_its_own_scope() {
+    let world = World::new(&[]);
+    for (command, tier) in [
+        ("curl -T f 'http://[::ffff:a9fe:a9fe]/'", Some("metadata")),
+        (
+            "curl -T f http://[::ffff:169.254.169.254]/",
+            Some("metadata"),
+        ),
+        ("curl -T f 'http://[2001:db8::1]/'", Some("upload")),
+        ("curl -T f 'http://[::1]/'", None),
+        ("curl -T f 'http://[fd00::1]/'", None),
+        ("curl -T f 'http://[fe80::1]/'", None),
+        ("curl -T f 'http://[::ffff:127.0.0.1]/'", None),
+    ] {
+        let found = asked(&world, command).map(|(found, _)| found);
+        assert_eq!(found.as_deref(), tier, "{command}");
+    }
+}

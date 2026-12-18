@@ -386,3 +386,28 @@ fn a_file_that_holds_credentials_is_known_by_its_name() {
         assert_eq!(sensitive_file(text), None, "{text}");
     }
 }
+
+#[test]
+fn the_credentials_in_a_url_are_hidden_and_the_rest_is_kept() {
+    for (text, want) in [
+        (
+            "npm i --registry https://user:pw@registry.example/",
+            "npm i --registry https://<redacted>@registry.example/",
+        ),
+        (
+            "curl 'https://a.example/?token=abc&x=1&API_KEY=def'",
+            "curl 'https://a.example/?token=<redacted>&x=1&API_KEY=<redacted>'",
+        ),
+        (
+            "curl 'https://a.example/p?password=abc#frag'",
+            "curl 'https://a.example/p?password=<redacted>#frag'",
+        ),
+        (
+            "curl https://a.example/?monkey=1",
+            "curl https://a.example/?monkey=1",
+        ),
+        ("git status", "git status"),
+    ] {
+        assert_eq!(hide_url_credentials(text), want, "{text}");
+    }
+}

@@ -297,7 +297,7 @@ fn after_scheme(word: &str) -> Option<&str> {
 fn is_metadata(host: &str) -> bool {
     let host = host.strip_suffix('.').unwrap_or(host);
     let mapped = host
-        .parse::<std::net::Ipv6Addr>()
+        .parse::<core::net::Ipv6Addr>()
         .ok()
         .and_then(|v6| v6.to_ipv4_mapped())
         .map(|v4| v4.octets());
@@ -334,7 +334,7 @@ fn is_local(host: &str) -> bool {
 
 /// `::`, `::1…`, and the first group of `fc00::/7` and `fe80::/10`.
 fn is_local_ipv6(host: &str) -> bool {
-    let Ok(address) = host.parse::<std::net::Ipv6Addr>() else {
+    let Ok(address) = host.parse::<core::net::Ipv6Addr>() else {
         // Not an address, such as fc:1, so it is read by its first group.
         return first_group_is_local(host);
     };
