@@ -98,7 +98,7 @@ fn arguments(input: Option<Value>, kind: CallKind) -> Map<String, Value> {
         _ => &[],
     };
     // NotebookEdit names its file `notebook_path`. A call that names another path keeps
-    // it, so the detectors never see a milder path than the one they read now.
+    // it, so a milder `notebook_path` never replaces it.
     if kind == CallKind::FileWrite
         && !names.iter().any(|name| args.contains_key(*name))
         && let Some(path) = args.get("notebook_path").cloned()
