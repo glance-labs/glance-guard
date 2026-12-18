@@ -9,7 +9,8 @@ cargo test --locked
 
 Run all four before you push. CI runs the same checks on Linux and Windows. If
 you change `scripts/release_prep.py`, also run
-`python3 scripts/test_release_prep.py`.
+`python3 scripts/test_release_prep.py`, once its one dependency is installed:
+`pip install --require-hashes -r scripts/requirements.txt`.
 For now, while GitHub is short of macOS runners, a pull request gets macOS only
 with the `ci-macos` label. `main` and releases always run macOS.
 

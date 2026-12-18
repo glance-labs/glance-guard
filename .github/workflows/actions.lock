@@ -19,6 +19,7 @@ workflows:
         - 'github/codeql-action@v4.39.6'
     '.github/workflows/prepare-release.yml':
         - 'actions/checkout@v7.0.1'
+        - 'actions/setup-python@v7.1.0'
     '.github/workflows/release.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/download-artifact@v8.0.2'

@@ -57,6 +57,10 @@ jobs:
         with:
           ref: main
           persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.12'
+      - run: pip install --require-hashes -r scripts/requirements.txt
 
       - id: prep
         name: Bump the version and move the CHANGELOG entries

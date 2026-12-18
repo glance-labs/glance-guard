@@ -118,6 +118,10 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.12'
+      - run: pip install --require-hashes -r scripts/requirements.txt
       - run: python3 scripts/test_release_prep.py
 
   # One check that stands for every job above, so a branch rule can name it.

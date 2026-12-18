@@ -14,32 +14,11 @@ the new version.
 import re
 import sys
 from pathlib import Path
-from typing import NamedTuple, NoReturn
+from typing import NoReturn
+
+from semver import Version
 
 CRATE = "glance-guard"
-PATTERN = r"v?(\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?"
-
-
-class Version(NamedTuple):
-    major: int
-    minor: int
-    patch: int
-    rc: int | None = None
-
-    def __str__(self) -> str:
-        release = f"{self.major}.{self.minor}.{self.patch}"
-        return release if self.rc is None else f"{release}-rc.{self.rc}"
-
-    def order(self) -> tuple[int, int, int, float]:
-        """A release candidate comes before its release."""
-        return self.major, self.minor, self.patch, float("inf") if self.rc is None else self.rc
-
-    def release(self) -> "Version":
-        return Version(self.major, self.minor, self.patch)
-
-    def raises_minor(self) -> bool:
-        """`1.0.0` and `0.3.0` are, and the patch `0.3.1` is not."""
-        return self.patch == 0
 
 
 def fail(message: str) -> NoReturn:
@@ -48,28 +27,23 @@ def fail(message: str) -> NoReturn:
 
 
 def parse(text: str) -> Version:
-    parts = re.fullmatch(PATTERN, text)
-    if not parts:
+    """A version, with `rc.N` as its only pre-release form."""
+    try:
+        version = Version.parse(text.removeprefix("v"))
+    except ValueError:
         fail(f"{text!r} is not patch, minor, major or X.Y.Z, with an optional -rc.N")
-    major, minor, patch, rc = parts.groups()
-    return Version(int(major), int(minor), int(patch), None if rc is None else int(rc))
+    if version.build or (version.prerelease and not re.fullmatch(r"rc\.\d+", version.prerelease)):
+        fail(f"{text!r} has a pre-release other than -rc.N")
+    return version
 
 
 def bumped(current: Version, bump: str) -> Version:
     keyword, has_rc, rc = bump.partition("-rc.")
     if keyword not in ("patch", "minor", "major"):
         return parse(bump)
-    if has_rc and not (rc.isascii() and rc.isdecimal()):
-        fail(f"{bump!r} has no number after -rc.")
-    major, minor, patch = current.major, current.minor, current.patch
     # From a release candidate, any keyword finishes that release, as npm's does.
-    if current.rc is None:
-        major, minor, patch = {
-            "major": (major + 1, 0, 0),
-            "minor": (major, minor + 1, 0),
-            "patch": (major, minor, patch + 1),
-        }[keyword]
-    return Version(major, minor, patch, int(rc) if rc else None)
+    release = current.finalize_version() if current.prerelease else current.next_version(keyword)
+    return parse(f"{release}-rc.{rc}") if has_rc else release
 
 
 def section(notes: str, heading: str) -> re.Match[str] | None:
@@ -89,7 +63,7 @@ def main() -> None:
         fail("Cargo.toml has no version")
     current = parse(line.group(1))
     new = bumped(current, bump)
-    if new.order() <= current.order():
+    if new <= current:
         fail(f"{new} is not greater than {current}")
 
     notes = changelog.read_text()
@@ -101,14 +75,14 @@ def main() -> None:
     entries = [unreleased.group(1).strip()]
     rest = notes[: unreleased.start()] + "## Unreleased\n\n" + notes[unreleased.end() :]
     # A release takes in the sections of its own release candidates, newest first.
-    if new.rc is None:
+    if not new.prerelease:
         candidates = re.compile(rf"^## {re.escape(str(new))}-rc\.(\d+)\n(.*?)(?=^## |\Z)", re.M | re.S)
         taken = sorted(candidates.findall(rest), key=lambda one: -int(one[0]))
         entries += [body.strip() for _, body in taken]
         rest = candidates.sub("", rest)
     entries = [entry for entry in entries if entry]
     # A release candidate or a patch may ship nothing worth an entry.
-    if not entries and new.rc is None and new.raises_minor():
+    if not entries and not new.prerelease and new.patch == 0:
         fail(
             "'## Unreleased' and the release candidates are empty, "
             "and a minor or major release needs entries"
