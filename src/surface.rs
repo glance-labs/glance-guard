@@ -166,10 +166,11 @@ impl<'a> Surfaces<'a> {
         let from_cwd = below(&names, &self.real_cwd);
         let in_project = from_cwd
             .is_some_and(|names| names.first().is_none_or(|first| !first.starts_with("..")));
-        // Instructions are read last, so a skill folder around them still denies.
+        // Other agents' rules are read last, so any class a path has already wins.
         let instructions = || {
             let base = names.last().copied().unwrap_or_default();
-            let by_name = names::is_instructions(base);
+            let by_name =
+                names::surface_file(base).is_some_and(|(_, kind)| kind == NameKind::Rules);
             let in_checkout = below_worktree(checkout.unwrap_or(&names));
             (by_name || names::is_one_of(WINDSURF_DIR, in_checkout))
                 .then_some(Surface::AgentDir(DirClass::Instructions))
@@ -291,18 +292,18 @@ impl<'a> Surfaces<'a> {
             return Some(Surface::AgentDir(self.class(names)));
         }
         let base = names.last().copied().unwrap_or_default();
-        if names::surface_file(base).is_some_and(|(_, kind)| kind == NameKind::Mcp) {
-            return Some(Surface::Mcp);
+        match names::surface_file(base) {
+            Some((_, NameKind::Mcp)) => return Some(Surface::Mcp),
+            Some((_, NameKind::Instructions)) => {
+                return Some(Surface::AgentDir(DirClass::Instructions));
+            }
+            _ => {}
         }
         if names::kind_in_any_case(base) == Some(NameKind::Skill) {
             return Some(Surface::Skill);
         }
         if names::under_git_hooks(names) || holds(HUSKY_DIR) {
-            // An instruction file there keeps its own class: deleting one denies.
-            return Some(match names::is_instructions(base) {
-                true => Surface::AgentDir(DirClass::Instructions),
-                false => Surface::GitHook,
-            });
+            return Some(Surface::GitHook);
         }
 
         let has_skills = names.iter().any(|name| is_skill_dir(name));
@@ -351,14 +352,6 @@ impl<'a> Surfaces<'a> {
             || outer.any(|&(_, at)| is_skills(names[..folders(names)].get(at)));
         in_skills.then_some(Surface::Skill)
     }
-}
-
-/// Is this in git's hooks, a submodule's, or `.husky/`? Git runs what lands there.
-///
-/// `path` is a resolved file path, not shell text, so its names are split here.
-pub(crate) fn is_in_git_hooks(path: &str) -> bool {
-    let names = segments(path);
-    names::under_git_hooks(&names) || names.iter().any(|name| same(name, HUSKY_DIR))
 }
 
 /// Is this a script in a `hooks/` folder, at any depth? For a delete only.

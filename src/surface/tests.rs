@@ -501,7 +501,8 @@ fn the_rules_and_config_other_agents_load_are_surfaces() {
         (".windsurf/skills/a/a.md", Some(Surface::Skill)),
         ("skills/.windsurf/a.md", Some(Surface::Skill)),
         ("skills/a/.cursorrules", Some(Surface::Skill)),
-        (".git/hooks/.cursorrules", instructions),
+        (".git/hooks/.cursorrules", Some(Surface::GitHook)),
+        (".husky/.cursorrules", Some(Surface::GitHook)),
         (".husky/CLAUDE.md", instructions),
         // Only Claude Code's own instruction files are instructions under `.claude/`.
         (

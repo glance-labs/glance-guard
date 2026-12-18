@@ -32,7 +32,7 @@ pub(super) const SCRIPTS: [&str; 6] = ["sh", "js", "ts", "py", "mjs", "cjs"];
 pub(super) enum NameKind {
     Mcp,
     Instructions,
-    /// Another agent's instructions: not Claude Code's own under `.claude/`.
+    /// Another agent's instructions, read only where no other rule claims the path.
     Rules,
     Settings,
     Skill,
@@ -131,14 +131,6 @@ pub(super) fn surface_file(name: &str) -> Option<(&'static str, NameKind)> {
     files
         .find(|(file, ..)| same(file, name))
         .map(|&(_, what, kind)| (what, kind))
-}
-
-/// Is this the name of a file an agent loads as standing instructions?
-pub(super) fn is_instructions(name: &str) -> bool {
-    matches!(
-        surface_file(name),
-        Some((_, NameKind::Instructions | NameKind::Rules))
-    )
 }
 
 /// The kind of a file name in any case: macOS file systems usually ignore it.
