@@ -494,36 +494,37 @@ impl<'a> Walker<'a> {
                 self.set(name, values);
                 self.script(body, false);
             }
-            // What the body assigns is unknown everywhere after this point.
-            Command::Repeats { defines, .. } => {
+            // A function body runs where it is called, so a value from here may have
+            // changed by then. What the body leaves is kept for each call, and after
+            // the definition.
+            Command::Function { names, .. } => {
                 self.may_run(Node::Command(command));
-                // A function body runs where it is called, so a value from here may
-                // have changed by then. What the body leaves is kept for each call,
-                // and after the definition.
-                if !defines.is_empty() {
-                    let (mut left, mut tainted) = (Vec::new(), false);
-                    self.scoped(|walker| {
-                        walker.unsure_all();
-                        let mark = walker.log.len();
-                        walker.children(Node::Command(command));
-                        let changed: HashSet<String> = walker.log[mark..]
-                            .iter()
-                            .map(|(name, _)| name.clone())
-                            .collect();
-                        left = changed
-                            .into_iter()
-                            .map(|n| (n.clone(), walker.lookup(&n)))
-                            .collect();
-                        tainted = walker.tainted;
-                    });
-                    self.tainted |= tainted;
-                    left.iter()
-                        .for_each(|(name, value)| self.set(name, value.clone()));
-                    self.functions.extend(defines.iter().cloned());
-                    self.left.extend(left);
-                } else {
-                    self.children(Node::Command(command));
-                }
+                let (mut left, mut tainted) = (Vec::new(), false);
+                self.scoped(|walker| {
+                    walker.unsure_all();
+                    let mark = walker.log.len();
+                    walker.children(Node::Command(command));
+                    let changed: HashSet<String> = walker.log[mark..]
+                        .iter()
+                        .map(|(name, _)| name.clone())
+                        .collect();
+                    left = changed
+                        .into_iter()
+                        .map(|n| (n.clone(), walker.lookup(&n)))
+                        .collect();
+                    tainted = walker.tainted;
+                });
+                self.tainted |= tainted;
+                left.iter()
+                    .for_each(|(name, value)| self.set(name, value.clone()));
+                self.functions
+                    .extend(names.iter().map(|name| name.value.clone()));
+                self.left.extend(left);
+            }
+            // What the body assigns is unknown everywhere after this point.
+            Command::Repeats { .. } => {
+                self.may_run(Node::Command(command));
+                self.children(Node::Command(command));
             }
             Command::Arithmetic(text, _) => {
                 self.forget(identifiers(text));

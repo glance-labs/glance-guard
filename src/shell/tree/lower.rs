@@ -51,12 +51,15 @@ pub(super) enum Command {
         /// The variable's name as a word.
         token: Token,
     },
-    /// A body that runs any number of times, or later: `while`, `select`, a
-    /// function. `binds` is the variable it sets itself.
+    /// A body that runs when it is called, any number of times.
+    Function {
+        names: Vec<Token>,
+        body: Script,
+    },
+    /// A body that runs any number of times: `while`, `select`, `for ((…))`.
+    /// `binds` is the variable it sets itself.
     Repeats {
         binds: Option<String>,
-        /// The names a function definition gives it. Empty for a loop.
-        defines: Vec<String>,
         inside: Vec<Inside>,
     },
     /// `((…))`, with the text between the parentheses.
@@ -236,6 +239,10 @@ impl Command {
             } => {
                 visit(Node::Token(token));
                 words.iter().flatten().for_each(|t| visit(Node::Token(t)));
+                visit(Node::Script(body));
+            }
+            Command::Function { names, body } => {
+                names.iter().for_each(|t| visit(Node::Token(t)));
                 visit(Node::Script(body));
             }
             Command::Repeats { inside, .. } | Command::Branches(inside) => {
@@ -441,11 +448,11 @@ impl Lowering<'_> {
         Inside::Script(self.list(list))
     }
 
-    fn body(&mut self, stmt: &ast::Stmt) -> Inside {
-        Inside::Script(Script(vec![Statement {
+    fn body(&mut self, stmt: &ast::Stmt) -> Script {
+        Script(vec![Statement {
             command: self.statement(stmt),
             background: false,
-        }]))
+        }])
     }
 
     fn statement(&mut self, stmt: &ast::Stmt) -> Command {
@@ -528,20 +535,15 @@ impl Lowering<'_> {
             Ast::Binary(binary) => self.binary(binary),
             Ast::Compound(compound) => self.compound(compound),
             Ast::Function(function) => {
-                let entries = function.header.entries.iter();
-                let names: Vec<Token> = entries.map(|entry| self.token(&entry.word)).collect();
-                let defines = names.iter().map(|name| name.value.clone()).collect();
-                let mut inside: Vec<_> = names.into_iter().map(Inside::Token).collect();
-                inside.push(self.body(&function.body));
-                Command::Repeats {
-                    binds: None,
-                    defines,
-                    inside,
+                let names = function.header.entries.iter();
+                Command::Function {
+                    names: names.map(|entry| self.token(&entry.word)).collect(),
+                    body: self.body(&function.body),
                 }
             }
             Ast::AnonymousFunction(function) => {
                 self.hides_code = true;
-                Command::Branches(vec![self.body(&function.body)])
+                Command::Branches(vec![Inside::Script(self.body(&function.body))])
             }
         };
         if redirects.is_empty() {
@@ -636,7 +638,6 @@ impl Lowering<'_> {
                 inside.push(self.inside(&node.body));
                 Command::Repeats {
                     binds: Some(node.variable.as_str().to_owned()),
-                    defines: Vec::new(),
                     inside,
                 }
             }
@@ -654,7 +655,6 @@ impl Lowering<'_> {
                 inside.push(self.inside(&node.body));
                 Command::Repeats {
                     binds: None,
-                    defines: Vec::new(),
                     inside,
                 }
             }
@@ -696,7 +696,9 @@ impl Lowering<'_> {
                 self.condition(&node.expression, &mut inside);
                 Command::Branches(inside)
             }
-            CompoundCommand::Coproc(node) => Command::Branches(vec![self.body(&node.body)]),
+            CompoundCommand::Coproc(node) => {
+                Command::Branches(vec![Inside::Script(self.body(&node.body))])
+            }
             // zsh only, and the parser reads bash.
             CompoundCommand::Repeat(_)
             | CompoundCommand::Foreach(_)
@@ -710,7 +712,6 @@ impl Lowering<'_> {
     fn repeats(&mut self, condition: &ast::StmtSeq, body: &ast::StmtSeq) -> Command {
         Command::Repeats {
             binds: None,
-            defines: Vec::new(),
             inside: vec![self.inside(condition), self.inside(body)],
         }
     }

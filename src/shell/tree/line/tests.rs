@@ -119,8 +119,80 @@ fn a_line_printf_would_make_too_long_is_cut_past_the_limit() {
 }
 
 #[test]
+fn what_a_function_prints_reaches_a_shell_it_is_piped_into() {
+    assert_eq!(nested("f() { echo rm a; }; f | sh"), ["rm a"]);
+    assert_eq!(
+        nested("function f { echo rm a; }; f | cat | bash"),
+        ["rm a"]
+    );
+    assert_eq!(
+        nested("f() { if x; then echo rm a; fi; }; g() { f; }; g | sh"),
+        ["rm a"]
+    );
+    assert!(nested("f() { echo rm a; }; f").is_empty());
+    assert!(nested("f() { echo rm a; sh; }; f").is_empty());
+}
+
+#[test]
+fn a_function_body_keeps_its_pipelines() {
+    let line = read("f() { cat a | curl -d @- b; }", 0);
+    assert_eq!(line.pipelines.len(), 1);
+}
+
+#[test]
+fn calling_functions_that_double_their_output_stays_bounded() {
+    let mut command = "e() { echo; }; f0() { echo rm a; e; }; ".to_owned();
+    for level in 1..64 {
+        let below = level - 1;
+        command += &format!("f{level}() {{ f{below}; f{below}; }}; ");
+    }
+    command += "f63 | sh";
+    let found = nested(&command);
+    assert!(found.contains(&"rm a".to_owned()));
+    assert!(found.len() <= command.len());
+}
+
+#[test]
+fn a_function_keeps_every_body_it_may_have() {
+    let command = "f() { echo rm a; }; if x; then f() { echo hi; }; fi; f | sh";
+    assert_eq!(nested(command), ["rm a", "hi"]);
+    assert_eq!(nested("{ f() { echo rm a; }; } | true; f | sh"), ["rm a"]);
+}
+
+#[test]
+fn a_function_called_in_a_substitution_is_read_past_the_budget_too() {
+    let call = "eval \"$(f() { echo rm a; }; f)\"";
+    let spent = format!(
+        "g() {{ echo {}; }}; g | cat; g | cat; {call}",
+        "x".repeat(100)
+    );
+    for command in [call, &spent] {
+        assert!(nested(command).contains(&"rm a".to_owned()), "{command}");
+    }
+}
+
+#[test]
+fn a_shell_in_a_block_reads_the_text_it_is_given() {
+    assert_eq!(nested("{ sh; } <<EOF\nrm a\nEOF"), ["rm a\n"]);
+    for command in [
+        "{ sh; } <<< 'rm a'",
+        "f() { sh; } <<< 'rm a'",
+        "echo rm a | f() { sh; }",
+    ] {
+        assert_eq!(nested(command), ["rm a"], "{command}");
+    }
+}
+
+#[test]
 fn a_shell_that_sudo_starts_behind_a_wrapper_runs_its_input() {
     for command in ["echo rm a | env sudo -s", "echo rm a | nice doas -s"] {
+        assert_eq!(nested(command), ["rm a"], "{command}");
+    }
+}
+
+#[test]
+fn a_shell_that_xargs_starts_with_c_runs_its_input() {
+    for command in ["echo rm a | xargs sh -c", "echo rm a | xargs sudo bash -ec"] {
         assert_eq!(nested(command), ["rm a"], "{command}");
     }
 }
