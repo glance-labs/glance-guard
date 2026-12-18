@@ -15,6 +15,8 @@ fn the_program_is_found_behind_assignments_and_wrappers() {
         ("timeout -k 1 5 nice -n 5 rm a", "rm", "a"),
         ("\\sudo \\rm a", "rm", "a"),
         ("xargs -n 1 rm a", "rm", "a"),
+        ("watch -n 5 -s d -q 3 rm a", "rm", "a"),
+        ("watch -bfn 5 rm a", "rm", "a"),
         // It looks a name up, and runs nothing.
         ("command -v rm", "command", "-v rm"),
         ("command -p rm a", "rm", "a"),
@@ -63,6 +65,8 @@ fn a_value_glued_to_an_option_is_not_the_program() {
         ("sudo -Ru bash", "bash"),
         ("sudo -cu bash", "bash"),
         ("doas -au bash", "bash"),
+        // `-d` takes `n` as its value, so `5` is what runs.
+        ("watch -dn 5 bash", "5"),
     ] {
         assert_eq!(invocation(line).program, program, "{line}");
     }
