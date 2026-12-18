@@ -17,7 +17,7 @@ mod lower;
 use super::words::{WRAPPERS, basename, delete_targets, pattern, strip_quotes, write_targets};
 use super::{Dirs, Part, SeenBy, Target, Unread, Word, size};
 use crate::text;
-use lower::{Assign, Command, Inside, Item, Node, Piece, Redirect, Script, Simple, Token};
+use lower::{Assign, Command, Item, Node, Piece, Redirect, Script, Simple, Token};
 use regex::Regex;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -398,8 +398,9 @@ struct Walker<'a> {
     tainted: bool,
     /// Where the command just walked goes, if it was a `cd` that ran for certain.
     moved: Option<Value>,
-    /// Functions defined so far. A call runs code that is not followed.
-    functions: HashSet<String>,
+    /// Functions defined so far, with what each one's body assigns. None when
+    /// that is not known, as after an `eval`.
+    functions: HashMap<String, Option<HashSet<String>>>,
     /// What each word with a variable expands to, by its place, when that is one
     /// known string. Kept only for [`line`].
     expansions: Option<HashMap<Range<usize>, String>>,
@@ -416,7 +417,7 @@ impl<'a> Walker<'a> {
             log: Vec::new(),
             tainted: false,
             moved: None,
-            functions: HashSet::new(),
+            functions: HashMap::new(),
             expansions: None,
             cwd,
             budget,
@@ -438,14 +439,8 @@ impl<'a> Walker<'a> {
                 self.forget(identifiers(text));
                 self.children(node);
             }
-            // `${x:=default}` and `${x=default}` assign `x`.
-            Node::Piece(Piece::Parameter { text, .. }) => {
-                let inner = text.strip_prefix("${").unwrap_or_default();
-                let name = identifiers(inner).into_iter().next().unwrap_or_default();
-                let rest = inner.strip_prefix(name.as_str()).unwrap_or_default();
-                if rest.starts_with(":=") || rest.starts_with('=') {
-                    self.forget([name]);
-                }
+            Node::Piece(Piece::Parameter { assigns, .. }) => {
+                self.forget(assigns.clone());
                 self.children(node);
             }
             _ => self.children(node),
@@ -487,15 +482,20 @@ impl<'a> Walker<'a> {
                 self.script(body, false);
             }
             // What the body assigns is unknown everywhere after this point.
-            Command::Repeats { binds, inside } => {
-                self.forget(assigned_in(Node::Command(command)));
+            Command::Repeats { function, .. } => {
+                let assigned = assigned_in(Node::Command(command));
+                self.forget(assigned.clone());
                 // A function body runs where it is called, so no value from here holds.
-                if let (None, Some(Inside::Token(name))) = (binds, inside.first()) {
-                    self.functions.insert(command_name(&name.text));
+                if !function.is_empty() {
+                    let mut known = false;
                     self.scoped(|walker| {
-                        walker.tainted = true;
+                        walker.forget(walker.vars.keys().cloned().collect::<Vec<_>>());
                         walker.children(Node::Command(command));
+                        known = !walker.tainted;
                     });
+                    let assigned = known.then_some(assigned);
+                    let named = function.iter().map(|name| (name.clone(), assigned.clone()));
+                    self.functions.extend(named);
                 } else {
                     self.children(Node::Command(command));
                 }
@@ -606,15 +606,19 @@ impl<'a> Walker<'a> {
             args = rest;
         }
         let heads = program.map_or_else(Vec::new, |word| self.command_names(word));
+        // A `bash -c` or `eval` string is a line of its own, read without these values.
         if self.expansions.is_some() && self.depth == 0 {
-            let items: Vec<&Item> = items().collect();
-            command
-                .name
-                .iter()
-                .chain(tokens(&items))
-                .for_each(|w| self.expand(w));
+            let words: Vec<&Item> = items().collect();
+            let words = command.name.iter().chain(tokens(&words));
+            words.for_each(|word| self.expand(word));
         }
         for head in &heads {
+            // A function shadows any program or builtin of its name.
+            match self.functions.get(head) {
+                Some(Some(assigned)) => self.forget(assigned.clone()),
+                Some(None) => self.tainted = true,
+                None => {}
+            }
             self.effects(head, args, definite);
         }
 
@@ -626,31 +630,24 @@ impl<'a> Walker<'a> {
             [head] => head.as_str(),
             _ => "",
         };
+        self.forget(assigned_by(head, args));
         if DECLARERS.contains(&head) {
+            let flags: String = tokens(args)
+                .filter_map(|word| word.text.strip_prefix('-'))
+                .collect();
             let flagged = tokens(args).any(|word| word.text.starts_with('-'));
+            let names = args.iter().any(|arg| !arg.text().starts_with('-'));
             // Through a name reference, an assignment changes another variable.
-            self.tainted |=
-                tokens(args).any(|word| word.text.starts_with('-') && word.text.contains('n'));
+            self.tainted |= head != "export" && flags.contains('n') && names;
             for arg in args {
                 match arg {
-                    // `local` outside a function fails and assigns nothing.
+                    // `local` assigns only inside a function, which may not be running.
                     Item::Assign(assign) if flagged || head == "local" => {
                         self.set(&assign.name, None)
                     }
                     Item::Assign(assign) => self.assign(assign, definite),
                     _ => {}
                 }
-            }
-        } else if READERS.contains(&head) {
-            self.forget(names_read(tokens(args)));
-        } else if head == "let" {
-            self.forget(tokens(args).flat_map(|word| identifiers(&word.text)));
-        } else if head == "printf" || head == "wait" {
-            let flag = args
-                .iter()
-                .position(|arg| matches!(arg.text(), "-v" | "-p"));
-            if let Some(name) = flag.and_then(|at| args.get(at + 1)) {
-                self.set(name.text(), None);
             }
         } else if CHANGES_DIR.contains(&head) {
             self.forget(["PWD".to_owned(), "OLDPWD".to_owned()]);
@@ -766,8 +763,6 @@ impl<'a> Walker<'a> {
             self.unread("`source` runs a file the guard cannot read", false);
         } else if head == "alias" {
             self.unread("an alias can redefine any later command", true);
-        } else if self.functions.contains(head) {
-            self.tainted = true;
         }
     }
 
@@ -937,9 +932,9 @@ impl<'a> Walker<'a> {
         if !any_piece(&word.pieces, &variable) {
             return;
         }
-        if let Some([value]) = self.known_strings(word, false).as_deref() {
-            let value = value.clone();
-            self.expansions.get_or_insert_default().insert(at, value);
+        let values = self.known_strings(word, false);
+        if let (Some([value]), Some(found)) = (values.as_deref(), &mut self.expansions) {
+            found.insert(at, value.clone());
         }
     }
 
@@ -1141,6 +1136,33 @@ fn names_read<'t>(args: impl Iterator<Item = &'t Token>) -> Vec<String> {
     defaults.into_iter().chain(named).collect()
 }
 
+/// The variables a builtin assigns from what the guard cannot see.
+fn assigned_by(head: &str, args: &[&Item]) -> Vec<String> {
+    if READERS.contains(&head) {
+        return names_read(tokens(args));
+    }
+    if head == "let" {
+        return tokens(args).flat_map(|w| identifiers(&w.text)).collect();
+    }
+    let letter = match head {
+        "printf" => 'v',
+        "wait" => 'p',
+        _ => return Vec::new(),
+    };
+    // The name follows the letter, in the same word or the next: `-vx`, `-np x`.
+    for (at, arg) in args.iter().enumerate() {
+        let Some(flags) = arg.text().strip_prefix('-').filter(|f| *f != "-") else {
+            break;
+        };
+        if let Some((_, name)) = flags.split_once(letter) {
+            let next = || args.get(at + 1).map_or("", |arg| arg.text());
+            let name = if name.is_empty() { next() } else { name };
+            return vec![name.to_owned()];
+        }
+    }
+    Vec::new()
+}
+
 fn assigned_in(node: Node) -> HashSet<String> {
     fn collect(node: Node, names: &mut HashSet<String>) {
         match node {
@@ -1155,10 +1177,8 @@ fn assigned_in(node: Node) -> HashSet<String> {
             Node::Command(Command::Simple(simple)) => {
                 let name = simple.name.as_ref().map(|name| command_name(&name.text));
                 let name = name.unwrap_or_default();
-                if READERS.contains(&name.as_str()) {
-                    let args: Vec<&Item> = simple.after.iter().collect();
-                    names.extend(names_read(tokens(&args)));
-                }
+                let args: Vec<&Item> = simple.after.iter().collect();
+                names.extend(assigned_by(&name, &args));
                 if CHANGES_DIR.contains(&name.as_str()) {
                     names.insert(CWD.to_owned());
                 }

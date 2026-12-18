@@ -52,9 +52,10 @@ pub(super) enum Command {
         token: Token,
     },
     /// A body that runs any number of times, or later: `while`, `select`, a
-    /// function. `binds` is the variable it sets itself.
+    /// function. `binds` is the variable it sets itself. `function` names a function.
     Repeats {
         binds: Option<String>,
+        function: Vec<String>,
         inside: Vec<Inside>,
     },
     /// `((…))`, with the text between the parentheses.
@@ -144,6 +145,8 @@ pub(super) enum Piece {
     Parameter {
         text: String,
         inside: Vec<Token>,
+        /// The variable that `${x:=…}` or `${x=…}` assigns.
+        assigns: Option<String>,
     },
     /// `$(…)`, a backtick pair, `<(…)` or `>(…)`.
     Commands {
@@ -506,9 +509,15 @@ impl Lowering<'_> {
                 let mut inside: Vec<_> = names
                     .map(|entry| Inside::Token(self.token(&entry.word)))
                     .collect();
+                let called = inside.iter().filter_map(|part| match part {
+                    Inside::Token(name) => Some(name.value.clone()),
+                    _ => None,
+                });
+                let called = called.collect();
                 inside.push(self.body(&function.body));
                 Command::Repeats {
                     binds: None,
+                    function: called,
                     inside,
                 }
             }
@@ -608,6 +617,7 @@ impl Lowering<'_> {
                 inside.push(self.inside(&node.body));
                 Command::Repeats {
                     binds: Some(node.variable.as_str().to_owned()),
+                    function: Vec::new(),
                     inside,
                 }
             }
@@ -625,6 +635,7 @@ impl Lowering<'_> {
                 inside.push(self.inside(&node.body));
                 Command::Repeats {
                     binds: None,
+                    function: Vec::new(),
                     inside,
                 }
             }
@@ -680,6 +691,7 @@ impl Lowering<'_> {
     fn repeats(&mut self, condition: &ast::StmtSeq, body: &ast::StmtSeq) -> Command {
         Command::Repeats {
             binds: None,
+            function: Vec::new(),
             inside: vec![self.inside(condition), self.inside(body)],
         }
     }
@@ -948,6 +960,7 @@ impl Lowering<'_> {
             return Piece::Commands { text, script };
         }
         let mut inside = Vec::new();
+        let mut assigns = None;
         match parameter.and_then(ast::ParameterExpansion::bourne) {
             Some(
                 Form::Access { reference }
@@ -972,6 +985,9 @@ impl Lowering<'_> {
                 ..
             }) => {
                 inside.extend(self.operand_key(reference));
+                if matches!(**operator, ast::ParameterOp::AssignDefault) {
+                    assigns = Some(reference.name.as_str().to_owned());
+                }
                 self.operands(Some(operator), operand_word_ast.as_deref(), &mut inside);
             }
             Some(Form::Slice {
@@ -992,7 +1008,11 @@ impl Lowering<'_> {
         // What the parser gave no word for must hold no code.
         self.check(body, inside.iter().map(|(at, _)| at.clone()).collect());
         let inside = inside.into_iter().map(|(_, token)| token).collect();
-        Piece::Parameter { text, inside }
+        Piece::Parameter {
+            text,
+            inside,
+            assigns,
+        }
     }
 
     fn operand(&mut self, word: &ast::Word) -> (Range<usize>, Token) {

@@ -118,10 +118,11 @@ fn a_line_printf_would_make_too_long_is_cut_past_the_limit() {
     assert!((101..200).contains(&line.len()), "{}", line.len());
 }
 
-/// The words of the last command in `command`.
-fn last_words(command: &str) -> Vec<String> {
+/// What the last `echo` in `command` gets.
+fn echoed(command: &str) -> Vec<String> {
     let line = read(command, 0);
-    line.commands.last().expect("a command").args.clone()
+    let echo = line.commands.iter().rev().find(|c| c.name() == "echo");
+    echo.expect("an echo").args.clone()
 }
 
 #[test]
@@ -135,14 +136,22 @@ fn a_variable_is_expanded_only_to_the_one_value_bash_gives_it() {
         ("x='a b'; echo $x", ["$x"]),
         ("x=a; IFS=-; echo $x", ["$x"]),
         ("x=a; g() { echo $x; }", ["$x"]),
-        ("x=a; g() { :; }; g; echo $x", ["$x"]),
+        ("g() { x=b; }; x=a; g; echo $x", ["$x"]),
+        ("bash() { x=b; }; x=a; bash; echo $x", ["$x"]),
+        ("x=a; while c; do echo $x; let x=1; done", ["$x"]),
+        ("x=; : ${x[0]:=a}; echo $x", ["$x"]),
         ("x=a; let x=1; echo $x", ["$x"]),
         ("x=a; declare -n r=x; r=b; echo $x", ["$x"]),
         ("x=b; local x=a; echo $x", ["$x"]),
         ("x=; : ${x:=a}; echo $x", ["$x"]),
         ("x=a; wait -p x; echo $x", ["$x"]),
+        ("x=a; printf -vx b; echo $x", ["$x"]),
+        ("x=a; wait -np x; echo $x", ["$x"]),
+        ("x=a; g() { y=b; }; g; echo $x", ["a"]),
+        ("x=a; g() { eval \"$y\"; }; g; echo $x", ["$x"]),
+        ("x=a; export -n x; echo $x", ["a"]),
         ("echo $PWD", ["$PWD"]),
     ] {
-        assert_eq!(last_words(command), words, "{command}");
+        assert_eq!(echoed(command), words, "{command}");
     }
 }
