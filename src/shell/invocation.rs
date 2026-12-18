@@ -80,6 +80,7 @@ fn wrapper(name: &str) -> Option<(&'static [&'static str], usize)> {
         "nice" => (&["-n", "--adjustment"], 0),
         "timeout" => (&["-s", "--signal", "-k", "--kill-after"], 1),
         "stdbuf" => (&["-i", "-o", "-e"], 0),
+        "watch" => (&["-n", "--interval", "-q", "--equexit"], 0),
         "caffeinate" => (&["-t", "-w"], 0),
         "xargs" => (&["-n", "-I", "-L", "-P", "-d", "-s", "-E", "-a"], 0),
         _ => return None,
@@ -163,6 +164,7 @@ fn letters_of(wrapper: &str) -> (&'static str, &'static str) {
         "doas" => ("nsL", ""),
         "env" => ("i0v", ""),
         "xargs" => ("0oprtx", "iel"),
+        "watch" => ("bcCdegprtwx", ""),
         _ => ("", ""),
     }
 }

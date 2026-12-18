@@ -12,6 +12,8 @@ Notable changes to the Rust version of Glance guard. Newest first.
   with an `@` version, as in `ruff@latest`, and the command of an installer that
   another one runs, as in `npx npm@10 i x`. D7 and `glance-guard scan` read the
   same installs. By default D5 only records them.
+- D5 checks an install behind `watch`, as in `watch -n 5 npm i x`, as it does
+  behind `time`, `nice`, `timeout` and `xargs`.
 - For a command that runs a package, such as `npm exec`, `pnpm dlx`, `yarn dlx`,
   `bun x` or `npm create`, D5 checks that package and the ones its flags name. 0.2.0
   also took the words after it for packages, so for `npm exec prettier src` it looked

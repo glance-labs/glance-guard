@@ -118,7 +118,11 @@ The move changes `d5_mode` and no code.
   - what the file of `uvx --with-requirements` lists
   - an installer among the arguments of another package, as in
     `npx dotenv -- npm i x`
-  - an install behind a program such as `time`, `watch`, `nice` or `timeout`
+  - an install behind a program that runs another command, other than `sudo`,
+    `env`, `time`, `watch`, `nice`, `timeout`, `xargs` and the others in
+    `src/shell/invocation.rs`
+  - an install in the quoted line that `watch` hands to a shell, as in
+    `watch 'npm i x'`
 - Intended: D5 does not look up `a.py` in `pipx run a.py`. It is a local file, not a
   package in a registry.
 
