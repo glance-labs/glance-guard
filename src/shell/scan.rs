@@ -152,7 +152,7 @@ pub(super) fn inline_code(program: &str, args: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// The words that hold an interpreter's code, as written or as shuck unquoted them.
+/// The words that hold an interpreter's code, unchanged.
 pub(super) fn code_words<'a>(
     program: &str,
     args: &'a [String],

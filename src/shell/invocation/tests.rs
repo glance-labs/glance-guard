@@ -106,8 +106,7 @@ fn long_and_extended_wrapper_options_skip_their_values() {
 
 #[test]
 fn only_an_option_of_sudo_or_doas_itself_starts_a_shell() {
-    let starts =
-        |line: &str| starts_a_shell(&line.split(' ').map(str::to_owned).collect::<Vec<_>>());
+    let starts = |line: &str| starts_a_shell(&invocation(line).before);
     for line in [
         "sudo -s",
         "sudo -Hiu root",

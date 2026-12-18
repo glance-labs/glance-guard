@@ -166,8 +166,8 @@ fn connects(program: &str, args: &[String]) -> Option<(String, bool)> {
         return Some((program.to_owned(), true));
     }
     // ponytail: code that names a URL may send to it, as in `python3 -c 'urlopen("https://…")'`.
-    // A URL in a comment counts too, and one built from pieces does not. Parse the
-    // language if either shows up in a real call.
+    // A URL in a comment counts too, at the cost of an ask, and one built from pieces
+    // does not. Parse the language if either shows up in a real call.
     if scan::code_words(program, args).any(|code| !scan::hosts(code).is_empty()) {
         return Some((program.to_owned(), false));
     }
@@ -244,9 +244,8 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
         }
         for (at, commands) in &line.pipelines {
             let before = covered.partition_point(|(place, _)| place.start <= at.start);
-            let cover = (before.checked_sub(1).filter(|_| is_top))
-                .map(|one| &covered[one])
-                .filter(|(place, _)| place.end >= at.end);
+            let cover = before.checked_sub(1).map(|one| &covered[one]);
+            let cover = cover.filter(|(place, _)| is_top && place.end >= at.end);
             if cover.is_some_and(|(_, certain)| *certain) {
                 continue;
             }
