@@ -220,6 +220,15 @@ fn a_read_of_documents_and_a_download_bring_in_text() {
     }
 }
 
+/// A known false positive, #72. When this fails with "did not panic", remove `should_panic`.
+#[test]
+#[should_panic(expected = "false positive")]
+fn todo_an_echo_of_a_url_is_not_a_download() {
+    let tool = ("Bash", json!({ "command": "echo http://x.invalid" }));
+    let found = scan(&[agent(std::slice::from_ref(&tool))]);
+    assert!(!found.fetched, "false positive: echo fetches nothing");
+}
+
 #[test]
 fn a_line_that_is_not_plain_json_does_not_hide_a_fetch() {
     // A host that cuts a text in the middle of an emoji writes half of its pair.

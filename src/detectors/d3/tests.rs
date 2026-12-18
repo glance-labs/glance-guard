@@ -63,6 +63,20 @@ fn a_credentials_file_to_an_unnamed_host_is_denied_without_a_made_up_one() {
 #[test]
 fn an_unknown_subcommand_asks_unless_a_certain_send_follows() {
     let world = world();
+    let verdict = world.shell("git foo .env", check).expect("an ask");
+    assert_eq!(
+        facts(&verdict),
+        json!(["ask", "D3", {
+            "secret": null, "file": ".env", "destination": null, "hosts": [],
+            "tool": "git foo", "certainty": "unknown",
+        }])
+    );
+    assert_eq!(
+        verdict.reason.expect("a reason"),
+        "This command names .env, a credentials file, and `git foo` may send it off this \
+         machine. Whether it reaches the network is not something this check can tell. \
+         👀 [Glance] rule: D3 secret-egress."
+    );
     let command = format!("gh foo {TOKEN} https://a.example");
     assert_eq!(
         world
@@ -97,13 +111,13 @@ fn text_about_a_secret_and_a_send_to_a_known_host_pass() {
 #[test]
 fn a_body_past_the_cap_asks_when_the_host_is_new() {
     let world = world();
-    let fetch = |url: &str, cap: usize, config: &str| {
+    let send = |url: &str, cap: usize, config: &str| {
         let args = json!({"url": url, "body": TOKEN});
         let config =
             json!({"d3_scan_cap_bytes": cap, "detectors": {"d3_egress": config.is_empty()}});
         world.check((CallKind::McpTool, "mcp__api__send"), args, config, check)
     };
-    let verdict = fetch("https://a.example", 30, "").expect("an ask");
+    let verdict = send("https://a.example", 30, "").expect("an ask");
     assert_eq!(
         facts(&verdict),
         json!(["ask", "D3", {"unread_body": true, "hosts": ["a.example"], "tool": "mcp__api__send"}])
@@ -114,13 +128,13 @@ fn a_body_past_the_cap_asks_when_the_host_is_new() {
          one this project has used, and a known secret in the unread part would go unseen. \
          👀 [Glance] rule: D3 secret-egress."
     );
-    assert_eq!(fetch("https://github.com", 30, ""), None);
+    assert_eq!(send("https://github.com", 30, ""), None);
     assert!(
-        fetch("https://a.example", 500, "")
+        send("https://a.example", 500, "")
             .expect("a deny")
             .is_deny()
     );
-    assert_eq!(fetch("https://a.example", 500, "off"), None);
+    assert_eq!(send("https://a.example", 500, "off"), None);
 }
 
 #[test]

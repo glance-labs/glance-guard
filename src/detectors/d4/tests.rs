@@ -5,7 +5,7 @@ use serde_json::json;
 const UPLOAD: (CallKind, &str) = (CallKind::McpTool, "mcp__api__upload");
 
 #[test]
-fn a_large_body_in_a_fetch_asks_even_with_a_long_host() {
+fn a_large_body_in_an_mcp_call_asks_even_with_a_long_host() {
     let host = "my-data-bucket-prod-artifacts.s3.dualstack.ap-southeast-2.example.invalid";
     let args = json!({ "url": format!("https://{host}/x"), "body": "a".repeat(70_000) });
     let verdict = World::new(&[]).check(UPLOAD, args, json!({}), check);
@@ -50,7 +50,7 @@ fn a_large_file_to_a_new_host_asks_with_its_size_and_the_host() {
 }
 
 #[test]
-fn the_body_of_a_fetch_counts_in_utf16_units() {
+fn the_body_of_an_mcp_call_counts_in_utf16_units() {
     let world = World::new(&[]);
     let bytes = |args: Value, limit: f64| {
         let config = json!({ "d4_bulk_egress_kb": limit });

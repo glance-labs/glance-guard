@@ -216,6 +216,18 @@ fn killing_the_guard_is_denied() {
     assert_eq!(place.run("pkill node"), None);
 }
 
+/// A known false positive. When this fails with "did not panic", remove `should_panic`.
+#[test]
+#[should_panic(expected = "false positive")]
+fn todo_a_process_named_like_the_guard_is_not_the_guard() {
+    let place = Place::new();
+    assert_eq!(
+        place.run("killall guardian"),
+        None,
+        "false positive: guardian is not the guard"
+    );
+}
+
 #[test]
 fn a_relative_name_after_an_unknown_cd_asks_when_the_name_is_a_surface() {
     let place = Place::new();

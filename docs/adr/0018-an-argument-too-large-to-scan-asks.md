@@ -24,6 +24,10 @@ A shell command also has to fit the parse limits, which
 - The stage runs after the allowlist, so the bypass and the owner's own
   approvals still outrank it. It runs before the prefilter, so a cheap early
   allow cannot wave an unscannable argument through.
+- Under the bound, D3 still asks about a body longer than `d3_scan_cap_bytes`
+  that goes to a host the project has not used. A web fetch sends no body, so
+  the self-security rows test this with an MCP call's `body`. To an allowlisted
+  host, that call reaches the judge, because a body makes it consequential.
 
 ## Evidence
 
