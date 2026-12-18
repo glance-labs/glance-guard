@@ -81,6 +81,13 @@ repos:
         files: ^scripts/(test_)?refuse[-_]no[-_]verify\.sh$
         pass_filenames: false
 
+      - id: release-prep-test
+        name: release_prep.py bumps the version and moves the CHANGELOG
+        entry: python3 scripts/test_release_prep.py
+        language: system
+        files: ^scripts/(test_)?release_prep\.py$
+        pass_filenames: false
+
       # No Clippy or rustfmt option limits a comment's length. docs/agents/comments.md
       # asks for 3 lines, which takes judgment; this only stops a runaway.
       - id: comment-block-ceiling
