@@ -48,35 +48,10 @@ fn install_subcommands(program: &str) -> Option<&'static [&'static str]> {
 /// its subcommand, as in `npm --prefix d i x`. To pnpm, `-w` and `--workspace` take none.
 fn before_subcommand(program: &str) -> &'static [&'static str] {
     match program {
-        "npm" => &[
-            "--prefix",
-            "-C",
-            "--registry",
-            "--workspace",
-            "-w",
-            "--loglevel",
-            "--userconfig",
-            "--cache",
-        ],
+        "npm" => &["--prefix", "-C", "--registry", "--workspace", "-w"],
         "pnpm" => &["--dir", "-C", "--registry", "--filter", "-F"],
         "yarn" => &["--cwd", "--registry"],
         "bun" => &["--cwd"],
-        "uv" => &[
-            "--directory",
-            "--project",
-            "--config-file",
-            "--cache-dir",
-            "--color",
-        ],
-        "pip" | "pip3" => &[
-            "--proxy",
-            "--timeout",
-            "--retries",
-            "--log",
-            "--cache-dir",
-            "--python",
-        ],
-        "go" => &["-C"],
         _ => &[],
     }
 }
@@ -204,17 +179,27 @@ fn read_one(program: &str, words: &mut Words) -> Option<(Install, Option<String>
         // With no subcommand it installs from the lockfile, as a bare `yarn` does. A
         // flag before it can take a value, as in `npm --prefix d i x`.
         let mut subcommand = "";
+        let (mut after_flag, mut skipped) = (false, false);
         while let Some(word) = words.next() {
             if !word.starts_with('-') {
-                subcommand = alias(program, word);
+                let named = alias(program, word);
+                // An unlisted flag's value, as in `apt-get -o a=b install x`.
+                if after_flag && !subcommands.contains(&named) {
+                    (after_flag, skipped) = (false, true);
+                    continue;
+                }
+                subcommand = named;
                 break;
             }
+            after_flag = !word.contains('=');
             if before_subcommand(program).contains(&word.as_str()) {
                 words.next();
+                after_flag = false;
             }
         }
         if subcommand.is_empty() {
-            return Some((install, None));
+            // The word taken for a value was the subcommand, as in `yarn -s build`.
+            return (!skipped).then_some((install, None));
         }
         if !subcommands.contains(&subcommand) {
             return None;
@@ -251,11 +236,7 @@ fn read_names(install: &mut Install, words: &mut Words) {
             None => None,
         };
         if let Some(file) = requirement {
-            if scheme_end(file).is_some_and(|rest| rest.starts_with("//")) {
-                install.remote_requirement = true;
-            } else {
-                install.requirement_files.push(strip_quotes(file));
-            }
+            install.add_requirement(file);
         } else if word.starts_with('-') {
             // `--git=https://…`, `--editable=git+https://…` and uv's `--with=git+…`.
             let names_source = |flag: &str| match flag {
@@ -277,14 +258,16 @@ fn read_names(install: &mut Install, words: &mut Words) {
 }
 
 /// The package of `npx -y a b`, and the command it runs. The words after that are its own,
-/// unless it has a subcommand other than `pipx run` and they can be an install too. Then
+/// unless it has a subcommand other than `run`, as `npm exec` does, and they can be an install too. Then
 /// every word counts.
 fn read_run(install: &mut Install, words: &mut Words) -> Option<String> {
     let program = install.manager.clone();
     let mut named_by_flag = false;
     // Whether the next bare word is the command. If not, each word can be the package.
     let mut sure = true;
-    let rest_can_install = !install.subcommand.is_empty() && program != "pipx";
+    // `uv run` runs a file or a project's command, and installs only what `--with` names.
+    let runs_local = program == "uv" && install.subcommand == "run";
+    let rest_can_install = !matches!(&*install.subcommand, "" | "run");
     let is_plain = |word: &str| !has_operator(word) && !(rest_can_install && names_installer(word));
     while let Some(word) = words.next() {
         if word == "--" {
@@ -301,7 +284,7 @@ fn read_run(install: &mut Install, words: &mut Words) -> Option<String> {
                 sure = false;
                 continue;
             }
-            // `npx`, `bunx`, `uvx` and `pipx run` take no flags after the command, and the
+            // `npx`, `bunx`, `uvx`, `pipx run` and `uv run` take no flags after the command, and the
             // caller reads on when that is an installer.
             let is_plain_run = !names_installer(word) && are_arguments(words);
             sure &= !rest_can_install || is_plain_run;
@@ -309,21 +292,13 @@ fn read_run(install: &mut Install, words: &mut Words) -> Option<String> {
                 install.remote_source = true;
                 continue;
             }
-            let Some(mut name) = package_name(word, &program) else {
+            let Some(name) = package_name(word, &program) else {
                 continue;
             };
-            // `npm create x` runs the package `create-x`, `@scope/x` runs `@scope/create-x`,
-            // and `@scope` runs `@scope/create`.
-            if install.subcommand == "create" {
-                name = initializer(&name);
-            }
             // `uvx python` only runs Python. `py` is a package.
             let interpreter =
                 matches!(program.as_str(), "uv" | "uvx") && name != "py" && is_interpreter(&name);
-            // The command uv run runs is a file or a project script, not a package. Only
-            // what --with names is installed.
-            let runs_script = program == "uv" && install.subcommand == "run";
-            if !runs_script && !(sure && (named_by_flag || interpreter)) {
+            if !runs_local && !(sure && (named_by_flag || interpreter)) {
                 install.packages.push(name.clone());
             }
             if !sure {
@@ -383,18 +358,13 @@ fn read_run(install: &mut Install, words: &mut Words) -> Option<String> {
             named_by_flag |= added && sure && install.subcommand != "create";
         } else if names_extra && is_remote(value, &program) {
             install.remote_source = true;
-        } else if program == "uv"
-            && install.subcommand == "run"
-            && matches!(flag, "--with-requirements" | "--with-editable")
-        {
-            // A list of any names can come from the file, as with pip's -r.
-            install.requirement_files.push(strip_quotes(value));
+        } else if python && flag == "--with-requirements" {
+            install.add_requirement(value);
         } else if names_extra && !value.contains(':') {
             // The commas of a URL would separate nothing.
             let names = without_extras(value);
             names.split(',').for_each(|name| install.add(name));
-        } else if !sure && !(program == "uv" && install.subcommand == "run") {
-            // Only `--with` installs for `uv run`, so no other option's value is a package.
+        } else if !sure && !runs_local {
             install.add(value);
         }
     }
@@ -457,6 +427,15 @@ impl Install {
             self.remote_source = true;
         } else {
             self.packages.extend(package_name(word, &self.manager));
+        }
+    }
+
+    /// A file of requirements, which can name any package at all when it is a URL.
+    fn add_requirement(&mut self, file: &str) {
+        if scheme_end(file).is_some_and(|rest| rest.starts_with("//")) {
+            self.remote_requirement = true;
+        } else {
+            self.requirement_files.push(strip_quotes(file));
         }
     }
 }
@@ -532,7 +511,7 @@ fn package_name(word: &str, program: &str) -> Option<String> {
     let word = strip_quotes(word);
     let word = trim(&word);
     let archive = |suffix| word.to_ascii_lowercase().ends_with(suffix);
-    // An alias such as x@npm:@s/y installs @s/y under the name x, and its / is no path.
+    // `x@npm:@s/y` installs `@s/y` under the name `x`, and its `/` is no path.
     if let Some((alias, spec)) = word.split_once("@npm:")
         && !alias.is_empty()
         && !is_python(program)
@@ -577,18 +556,6 @@ fn package_name(word: &str, program: &str) -> Option<String> {
         Some(cut) if cut != name => format!("{cut}…"),
         _ => name.to_owned(),
     })
-}
-
-/// The initializer package that `npm create` runs for the name it is given.
-fn initializer(name: &str) -> String {
-    match name.strip_prefix('@') {
-        Some(scoped) => match scoped.split_once('/') {
-            Some((scope, package)) => format!("@{scope}/create-{package}"),
-            None => format!("@{scoped}/create"),
-        },
-        None if name.starts_with("create-") => name.to_owned(),
-        None => format!("create-{name}"),
-    }
 }
 
 /// `requests[socks]` without its `[socks]`.

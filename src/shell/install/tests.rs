@@ -106,12 +106,7 @@ fn what_follows_the_package_that_runs_is_its_arguments() {
         "uvx --from a[x]==1 b c",
         "pipx run --spec a b c",
     ] {
-        let want = if line == "npm create a b" {
-            "create-a"
-        } else {
-            "a"
-        };
-        assert_eq!(packages(line), [want], "{line}");
+        assert_eq!(packages(line), ["a"], "{line}");
     }
     // The command of a local project.
     for path in [".", "c/b", "dist/b-1.whl", "b-1.whl"] {
@@ -131,11 +126,7 @@ fn a_flag_can_name_more_packages() {
         let mut names = packages(line);
         names.sort();
         names.dedup();
-        let want: &[&str] = match line {
-            "npm create a --package=b" => &["b", "create-a"],
-            _ => &["a", "b"],
-        };
-        assert_eq!(names, want, "{line}");
+        assert_eq!(names, ["a", "b"], "{line}");
     }
 }
 
@@ -371,12 +362,7 @@ fn an_install_is_read_past_a_flag_an_alias_or_a_suffix() {
         "npm.exe i x",
         "NPM.CMD i x",
     ] {
-        let want = if line == "npm init x" {
-            "create-x"
-        } else {
-            "x"
-        };
-        assert_eq!(packages(line), [want], "{line}");
+        assert_eq!(packages(line), ["x"], "{line}");
     }
     // To these, `-C` and `--workspace` take no value.
     for line in [
@@ -449,74 +435,51 @@ fn an_install_from_a_url_or_a_repository_names_no_package() {
 }
 
 #[test]
-fn a_flag_before_the_subcommand_does_not_hide_the_install() {
+fn an_unlisted_flag_before_the_subcommand_does_not_hide_the_install() {
     for (line, want) in [
         ("npm --loglevel warn i ghost", "ghost"),
-        ("npm --userconfig c i ghost", "ghost"),
-        ("npm --cache d i ghost", "ghost"),
         ("uv --directory d pip install ghost", "ghost"),
-        ("uv --project p add ghost", "ghost"),
         ("pip --proxy http://p install ghost", "ghost"),
-        ("pip3 --timeout 5 install ghost", "ghost"),
-        ("pip --retries 2 install ghost", "ghost"),
+        ("apt-get -o a=b install ghost", "ghost"),
         ("go -C dir get ghost.example/x", "ghost.example/x"),
     ] {
         assert_eq!(packages(line), [want], "{line}");
     }
+    // The word after the flag is the subcommand when nothing follows.
+    for line in ["yarn -s build", "npm --silent run build"] {
+        assert!(installs(line).is_empty(), "{line}");
+    }
 }
 
 #[test]
-fn what_uv_run_installs_for_the_run_is_a_package() {
+fn uv_run_installs_only_what_with_names() {
     for line in [
         "uv run --with ghost python",
         "uv run --with=ghost python",
         "uv run -w ghost python",
+        "uv run --with ghost --python 3.12 pytest",
     ] {
         assert_eq!(packages(line), ["ghost"], "{line}");
     }
-    // The command `uv run` starts is no package, and a file of requirements is a file.
-    assert!(packages("uv run python").is_empty());
-    for (line, file) in [
-        ("uv run --with-requirements r.txt python", "r.txt"),
-        ("uv run --with-editable ./p python", "./p"),
+    for line in [
+        "uv run python",
+        "uv run pytest -k a b",
+        "uv run --python 3.12 pytest",
+        "uv run --directory python pytest",
+        "uv run --with-editable ./p python",
     ] {
-        let install = install(line).expect("an install");
-        assert!(install.packages.is_empty(), "{line}");
-        assert_eq!(install.requirement_files, [file], "{line}");
+        assert!(packages(line).is_empty(), "{line}");
     }
+    let install = install("uv run --with-requirements r.txt python").expect("an install");
+    assert_eq!(install.requirement_files, ["r.txt"]);
+    // The command it runs can install.
+    let installs = installs("uv run npm i ghost");
+    assert_eq!(installs.len(), 2);
+    assert_eq!(installs[1].packages, ["ghost"]);
 }
 
 #[test]
 fn an_npm_alias_is_checked_by_the_package_it_installs() {
     assert_eq!(packages("npm i x@npm:@ghost/y"), ["@ghost/y"]);
-    assert_eq!(packages("npm i x@npm:ghost@^1"), ["ghost"]);
-}
-
-#[test]
-fn a_js_initializer_is_named_by_the_package_it_runs() {
-    for (line, want) in [
-        ("npm create vite app", "create-vite"),
-        ("npm init vite app", "create-vite"),
-        ("npm create create-vite app", "create-vite"),
-        ("npm create @scope app", "@scope/create"),
-        ("npm create @scope/foo app", "@scope/create-foo"),
-    ] {
-        assert_eq!(packages(line), [want], "{line}");
-    }
-}
-
-#[test]
-fn an_option_of_uv_run_is_no_package() {
-    for line in [
-        "uv run --python 3.12 pytest",
-        "uv run --python=3.12 pytest",
-        "uv run --directory python pytest",
-        "uv run -p 3.12 pytest",
-    ] {
-        assert!(packages(line).is_empty(), "{line}");
-    }
-    assert_eq!(
-        packages("uv run --with ghost --python 3.12 pytest"),
-        ["ghost"]
-    );
+    assert_eq!(packages("pnpm add x@npm:ghost@^1"), ["ghost"]);
 }

@@ -509,7 +509,7 @@ fn an_ordinary_run_or_install_is_allowed() {
         "npx --no -- prettier --edit x",
         "npm exec prettier src",
         "pnpm exec prettier -p 3000",
-        "npm exec lodash my-app",
+        "npm create lodash my-app",
         "python3 -m pip install requests",
         "python3 -m pip install -r requirements.txt",
         "pipx run test.py --fast",
