@@ -130,6 +130,8 @@ fn only_an_option_of_sudo_or_doas_itself_starts_a_shell() {
         "sudo env -i",
         "env -u sudo -i",
         "doas -i",
+        "sudo -s env",
+        "sudo -s xargs",
     ] {
         assert!(!starts(line), "{line}");
     }

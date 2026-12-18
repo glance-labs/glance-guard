@@ -189,7 +189,7 @@ pub(super) struct Unwrapped {
     pub(super) at: usize,
     /// `xargs` runs it, which hands its input over as arguments.
     pub(super) from_xargs: bool,
-    /// A wrapper starts the user's shell, as `sudo -s` and `doas -s` do.
+    /// The last wrapper starts the user's shell, as `sudo -s` and `doas -s` do.
     pub(super) starts_a_shell: bool,
 }
 
@@ -209,6 +209,7 @@ pub(super) fn unwrap_wrappers(words: &[String]) -> Unwrapped {
             break;
         };
         from_xargs |= program == "xargs";
+        let mut shell = false;
         let mut operands = wrapper.operands;
         let mut next = at + 1;
         while let Some(argument) = words.get(next) {
@@ -222,10 +223,10 @@ pub(super) fn unwrap_wrappers(words: &[String]) -> Unwrapped {
                     return Unwrapped {
                         at,
                         from_xargs,
-                        starts_a_shell,
+                        starts_a_shell: false,
                     };
                 }
-                starts_a_shell |= option_starts_a_shell(argument, &wrapper);
+                shell |= option_starts_a_shell(argument, &wrapper);
                 next += usize::from(takes_next(argument, &wrapper));
             } else if !is_assignment(argument) {
                 if operands == 0 {
@@ -236,6 +237,8 @@ pub(super) fn unwrap_wrappers(words: &[String]) -> Unwrapped {
             next += 1;
         }
         at = next.min(words.len());
+        // Only the last one's shell reads the input: `sudo -s env` runs `env` in it.
+        starts_a_shell = shell;
     }
     Unwrapped {
         at,

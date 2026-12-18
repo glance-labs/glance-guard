@@ -274,6 +274,8 @@ impl Walk {
         let unwrapped = unwrap_wrappers(&words.values);
         let at = unwrapped.at;
         let rest = &words.values[at..];
+        // `xargs sudo -s` hands the input to the shell as its command.
+        let shell_input = input;
         if unwrapped.from_xargs {
             input = Input::default();
         }
@@ -286,7 +288,7 @@ impl Walk {
         let Some((program, args)) = rest.split_first() else {
             // `sudo -s` starts a shell, which reads its input.
             if unwrapped.starts_a_shell {
-                let next = self.run_shell_input(input);
+                let next = self.run_shell_input(shell_input);
                 prints = self.join(prints, next);
             }
             return prints;

