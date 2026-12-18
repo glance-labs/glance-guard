@@ -486,16 +486,14 @@ impl<'a> Walker<'a> {
             Command::For {
                 name, words, body, ..
             } => {
-                self.forget(assigned_in(Node::Script(body)));
-                self.unsure(changed_in(Node::Script(body)));
+                self.lose(Node::Script(body));
                 let values = words.as_ref().and_then(|words| self.loop_values(words));
                 self.set(name, values);
                 self.script(body, false);
             }
             // What the body assigns is unknown everywhere after this point.
             Command::Repeats { defines, .. } => {
-                self.forget(assigned_in(Node::Command(command)));
-                self.unsure(changed_in(Node::Command(command)));
+                self.lose(Node::Command(command));
                 // A function body runs where it is called, so a value from here may
                 // have changed by then. What the body leaves is kept for each call.
                 if !defines.is_empty() {
@@ -636,12 +634,8 @@ impl<'a> Walker<'a> {
             // any other. What a body leaves joins the value from here.
             if self.functions.contains_key(head) {
                 let left: Vec<_> = self.functions.values().flatten().cloned().collect();
-                for (name, left) in left {
-                    let left = left.or_else(|| Some(vec![unknown(true)].into()));
-                    let here = self.lookup(&name);
-                    let either = self.widen(&here, &left);
-                    self.set(&name, either);
-                }
+                left.into_iter()
+                    .for_each(|(name, left)| self.join(&name, left));
             }
             self.effects(head, args, definite);
         }
@@ -660,19 +654,15 @@ impl<'a> Walker<'a> {
             None => self.unsure_all(),
         }
         if DECLARERS.contains(&head) {
-            let flagged = !command.flags.is_empty();
-            let names = args.len() > command.flags.len();
-            // Through a name reference, an assignment changes another variable. The
-            // option letters are the builtin's own syntax.
-            let reference = command
-                .flags
-                .iter()
-                .any(|flag| flag.starts_with("-") && flag.contains('n'));
+            let flagged = command.flags > 0;
+            let names = args.len() > command.flags;
             // Behind `command` or `builtin`, its operands are plain words.
             let name = command.name.as_ref().map(|name| command_name(&name.text));
             let wrapped = name.is_some_and(|name| name != head);
-            if wrapped || command.dynamic || (head != "export" && reference && names) {
-                self.references |= head != "export" && reference && names;
+            // Through a name reference, an assignment changes another variable.
+            let references = head != "export" && command.reference && names;
+            self.references |= references;
+            if wrapped || command.dynamic || references {
                 self.unsure_all();
             }
             for arg in args {
@@ -919,6 +909,13 @@ impl<'a> Walker<'a> {
         names.into_iter().for_each(|name| self.set(&name, None));
     }
 
+    /// Follows what `node` changes when it may run, without walking it.
+    fn lose(&mut self, node: Node) {
+        let [lost, maybe] = changed_in(node);
+        self.forget(lost);
+        self.unsure(maybe);
+    }
+
     fn unsure_all(&mut self) {
         self.unsure(self.vars.keys().cloned().collect::<Vec<_>>());
     }
@@ -926,12 +923,16 @@ impl<'a> Walker<'a> {
     /// Where a change is not followed: each value stays possible, beside one that
     /// is not known, so a check that matched the old value still does.
     fn unsure(&mut self, names: impl IntoIterator<Item = String>) {
-        let unknown: Value = Some(vec![unknown(true)].into());
-        for name in names {
-            let old = self.lookup(&name);
-            let either = self.widen(&old, &unknown);
-            self.set(&name, either);
-        }
+        names.into_iter().for_each(|name| self.join(&name, None));
+    }
+
+    /// Keeps the value of `name` possible beside `other`, or beside one that is
+    /// not known when `other` is None.
+    fn join(&mut self, name: &str, other: Value) {
+        let other = other.or_else(|| Some(vec![unknown(true)].into()));
+        let old = self.lookup(name);
+        let either = self.widen(&old, &other);
+        self.set(name, either);
     }
 
     fn lookup(&self, name: &str) -> Value {
@@ -1227,56 +1228,39 @@ fn expands(piece: &Piece) -> bool {
     )
 }
 
-/// What a builtin or `${x:=…}` in `node` can change, outside of what
-/// [`assigned_in`] finds.
-fn changed_in(node: Node) -> HashSet<String> {
-    fn collect(node: Node, names: &mut HashSet<String>) {
+/// What `node` changes: the names it assigns, whose value is lost, and the names
+/// a builtin or `${x:=…}` may change, whose value stays possible.
+fn changed_in(node: Node) -> [HashSet<String>; 2] {
+    fn collect(node: Node, lost: &mut HashSet<String>, maybe: &mut HashSet<String>) {
         match node {
-            Node::Piece(Piece::Parameter { assigns, .. }) => names.extend(assigns.clone()),
+            Node::Assign(assign) => {
+                lost.insert(assign.name.clone());
+            }
+            Node::Command(Command::For { name, .. }) => {
+                lost.insert(name.clone());
+            }
+            Node::Command(Command::Repeats { binds, .. }) => lost.extend(binds.clone()),
+            Node::Command(Command::Arithmetic(text, _)) => lost.extend(identifiers(text)),
+            Node::Piece(Piece::Parameter { assigns, .. }) => maybe.extend(assigns.clone()),
             Node::Command(Command::Simple(simple)) => {
                 let name = simple.name.as_ref().map(|name| command_name(&name.text));
                 let name = name.unwrap_or_default();
                 let args: Vec<&Item> = simple.after.iter().collect();
-                names.extend(assigned_by(&name, &args).unwrap_or_default());
-            }
-            _ => {}
-        }
-        node.children(&mut |child| collect(child, names));
-    }
-    let mut names = HashSet::new();
-    collect(node, &mut names);
-    names
-}
-
-fn assigned_in(node: Node) -> HashSet<String> {
-    fn collect(node: Node, names: &mut HashSet<String>) {
-        match node {
-            Node::Assign(assign) => {
-                names.insert(assign.name.clone());
-            }
-            Node::Command(Command::For { name, .. }) => {
-                names.insert(name.clone());
-            }
-            Node::Command(Command::Repeats { binds, .. }) => names.extend(binds.clone()),
-            Node::Command(Command::Arithmetic(text, _)) => names.extend(identifiers(text)),
-            Node::Command(Command::Simple(simple)) => {
-                let name = simple.name.as_ref().map(|name| command_name(&name.text));
-                let name = name.unwrap_or_default();
                 if READERS.contains(&name.as_str()) {
-                    let args: Vec<&Item> = simple.after.iter().collect();
-                    names.extend(names_read(tokens(&args)));
+                    lost.extend(names_read(tokens(&args)));
                 }
                 if CHANGES_DIR.contains(&name.as_str()) {
-                    names.insert(CWD.to_owned());
+                    lost.insert(CWD.to_owned());
                 }
+                maybe.extend(assigned_by(&name, &args).unwrap_or_default());
             }
             _ => {}
         }
-        node.children(&mut |child| collect(child, names));
+        node.children(&mut |child| collect(child, lost, maybe));
     }
-    let mut names = HashSet::new();
-    collect(node, &mut names);
-    names
+    let [mut lost, mut maybe] = [HashSet::new(), HashSet::new()];
+    collect(node, &mut lost, &mut maybe);
+    [lost, maybe]
 }
 
 #[cfg(test)]
