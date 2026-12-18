@@ -117,9 +117,22 @@ fn shell_hit(case: &Case) -> Option<Hit> {
             let address = host.split('.').count() == 4 || host.contains(':');
             (fixed(&host) && (address || ipv4(&host).is_none())).then_some(host)
         };
-        let mut hosts = words
-            .iter()
-            .filter_map(|word| host_of(word, false).or_else(|| bare(word)));
+        let operands = operands(&words, &channel.tool);
+        // A positional operand is the URL itself, so a bare host name counts there on an
+        // upload, and a short IPv4 form such as 1.2.3 counts as a bare IP.
+        let positional = |word: &String| {
+            if !operands.contains(word) {
+                return None;
+            }
+            let host = host_of(word, true)?;
+            let counts = ipv4(&host).is_some() || (uploads && host.contains('.'));
+            counts.then_some(host)
+        };
+        let mut hosts = words.iter().filter_map(|word| {
+            host_of(word, false)
+                .or_else(|| bare(word))
+                .or_else(|| positional(word))
+        });
         let host = hosts.find(|host| {
             !is_local(host) && !case.project.allows_host(host) && (uploads || fixed(host))
         });
@@ -163,6 +176,90 @@ fn flags(tool: &str) -> Option<&'static Flags> {
     }
 }
 
+/// The positional operands of curl or wget: the words that are not options or their values.
+fn operands(words: &[String], tool: &str) -> Vec<String> {
+    // Options whose value is the next word.
+    let valued: &[&str] = match tool {
+        "curl" => &[
+            "-T",
+            "--upload-file",
+            "-o",
+            "--output",
+            "-m",
+            "--max-time",
+            "-d",
+            "--data",
+            "--data-raw",
+            "--data-binary",
+            "--data-urlencode",
+            "--json",
+            "-F",
+            "--form",
+            "-H",
+            "--header",
+            "-u",
+            "--user",
+            "-A",
+            "--user-agent",
+            "-e",
+            "--referer",
+            "-X",
+            "--request",
+            "-b",
+            "--cookie",
+            "-c",
+            "--cookie-jar",
+            "-x",
+            "--proxy",
+            "-K",
+            "--config",
+            "-w",
+            "--write-out",
+            "-D",
+            "--dump-header",
+            "-E",
+            "--cert",
+        ],
+        _ => &[
+            "-O",
+            "--output-document",
+            "-o",
+            "--output-file",
+            "-T",
+            "--timeout",
+            "--post-file",
+            "--post-data",
+            "--body-file",
+            "--body-data",
+            "--method",
+            "--header",
+            "--user",
+            "--password",
+            "-P",
+            "--directory-prefix",
+        ],
+    };
+    let mut out = Vec::new();
+    let mut rest = words
+        .iter()
+        .skip_while(|word| word.trim_start_matches('/') != tool && !word.ends_with(tool));
+    rest.next();
+    let mut options = true;
+    while let Some(word) = rest.next() {
+        if options && word == "--" {
+            options = false;
+        } else if options && word.starts_with('-') && word.len() > 1 {
+            let name = word.split_once('=').map_or(word.as_str(), |(name, _)| name);
+            if valued.contains(&name) && !word.contains('=') {
+                rest.next();
+            }
+        } else {
+            out.push(word.clone());
+        }
+    }
+    out
+}
+
 /// The host one word names. Only with `bare` does `169.254.169.254/x` name one:
 /// curl and wget take it, but every other argument looks like it too.
 fn host_of(word: &str, bare: bool) -> Option<String> {
@@ -199,19 +296,12 @@ fn after_scheme(word: &str) -> Option<&str> {
 /// dot that ends a name.
 fn is_metadata(host: &str) -> bool {
     let host = host.strip_suffix('.').unwrap_or(host);
-    let after = host.strip_prefix("::ffff:");
-    let mapped = after.and_then(|rest| {
-        let (high, low) = rest.split_once(':')?;
-        let group = |text: &str| {
-            u16::from_str_radix(text, 16)
-                .ok()
-                .filter(|_| text.len() <= 4)
-        };
-        let [a, b] = group(high)?.to_be_bytes();
-        let [c, d] = group(low)?.to_be_bytes();
-        Some([a, b, c, d])
-    });
-    let address = mapped.or_else(|| ipv4(after.unwrap_or(host)));
+    let mapped = host
+        .parse::<std::net::Ipv6Addr>()
+        .ok()
+        .and_then(|v6| v6.to_ipv4_mapped())
+        .map(|v4| v4.octets());
+    let address = mapped.or_else(|| ipv4(host));
     METADATA_NAMES.contains(&host)
         || address.is_some_and(|address| METADATA_ADDRESSES.contains(&address))
 }
@@ -244,6 +334,23 @@ fn is_local(host: &str) -> bool {
 
 /// `::`, `::1…`, and the first group of `fc00::/7` and `fe80::/10`.
 fn is_local_ipv6(host: &str) -> bool {
+    let Ok(address) = host.parse::<std::net::Ipv6Addr>() else {
+        // Not an address, such as fc:1, so it is read by its first group.
+        return first_group_is_local(host);
+    };
+    // An address mapped from IPv4 is as local as that IPv4 address.
+    if let Some(v4) = address.to_ipv4_mapped() {
+        return is_local(&v4.to_string());
+    }
+    address.is_loopback()
+        || address.is_unspecified()
+        || address.is_unique_local()
+        || address.is_unicast_link_local()
+}
+
+/// The first group of a text that is no IPv6 address is in fc00::/7 or fe80::/10, or
+/// the text starts with :: or ::1.
+fn first_group_is_local(host: &str) -> bool {
     let is_hex = |c: char| matches!(c, '0'..='9' | 'a'..='f');
     let first = host.split(':').next().unwrap_or_default();
     let unique_local = first

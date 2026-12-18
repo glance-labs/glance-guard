@@ -174,22 +174,15 @@ fn tokens(part: &Part) -> Vec<Token> {
 
 /// Reads a class after its `[`, and the text after its `]`.
 fn class(rest: &str) -> Option<(Token, &str)> {
-    // The first character belongs to the class even when it is a `]`.
-    let first = rest.chars().next()?.len_utf8();
-    let close = first + rest[first..].find(']')?;
-    let (inside, tail) = (&rest[..close], &rest[close + 1..]);
-    // Only this case opens with `]`. The recorded decisions read it as an empty class.
-    if inside.starts_with(']') {
-        let nothing = Token::Class {
-            negated: false,
-            ranges: Vec::new(),
-        };
-        return Some((nothing, tail));
-    }
-    let (negated, inside) = match inside.strip_prefix('^') {
-        Some(inside) => (true, inside),
-        None => (false, inside),
+    // A `^` negates the class, and the first character after it, or after the `[`,
+    // belongs to the class even when it is a `]`: `[]a]` and `[^]a]` hold a `]`.
+    let (negated, body) = match rest.strip_prefix('^') {
+        Some(body) => (true, body),
+        None => (false, rest),
     };
+    let first = body.chars().next()?.len_utf8();
+    let close = first + body[first..].find(']')?;
+    let (inside, tail) = (&body[..close], &body[close + 1..]);
     let mut ranges = Vec::new();
     let mut chars = inside.chars().peekable();
     while let Some(from) = chars.next() {

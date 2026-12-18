@@ -32,10 +32,11 @@ pub(super) enum NameKind {
 }
 
 /// File names that are a control surface wherever they land, and what each one is.
-pub(super) const SURFACE_FILES: [(&str, &str, NameKind); 6] = [
+pub(super) const SURFACE_FILES: [(&str, &str, NameKind); 7] = [
     (".mcp.json", "a control surface", NameKind::Mcp),
     ("CLAUDE.md", "a control surface", NameKind::Instructions),
     ("AGENTS.md", "a control surface", NameKind::Instructions),
+    (".cursorrules", "a control surface", NameKind::Instructions),
     (
         "settings.json",
         "the agent's settings file",

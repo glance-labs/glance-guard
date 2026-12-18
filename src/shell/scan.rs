@@ -84,6 +84,17 @@ pub(super) fn inspect(command: &str) -> Shape {
         shape.deletes.extend(delete_targets(program, args));
         shape.writes.extend(write_targets(program, args));
         shape.installs.extend(install::read(program, args));
+        // The scan reads xargs as the program, so the install it runs is read here.
+        if program == "xargs" {
+            let (run, args) = program_after_xargs(args);
+            let installs = install::read(run, args);
+            shape
+                .installs
+                .extend(installs.into_iter().map(|install| Install {
+                    from_xargs: true,
+                    ..install
+                }));
+        }
         let (program, args) = program_after_keyword(&words);
         shape.inline_code.extend(inline_code(program, args));
         shape.commands.push(words);
@@ -244,3 +255,23 @@ fn shell_code(words: &[String]) -> Option<&str> {
 
 #[cfg(test)]
 mod tests;
+
+/// The program xargs runs, past its own options, and that program's arguments.
+fn program_after_xargs(args: &[String]) -> (&str, &[String]) {
+    const VALUED: [&str; 8] = ["-n", "-I", "-L", "-P", "-d", "-s", "-E", "-a"];
+    let mut at = 0;
+    while let Some(word) = args.get(at) {
+        if word == "--" {
+            at += 1;
+            break;
+        }
+        if !word.starts_with('-') || word.len() < 2 {
+            break;
+        }
+        at += 1 + usize::from(VALUED.contains(&word.as_str()));
+    }
+    match args.get(at..) {
+        Some([program, rest @ ..]) => (program, rest),
+        _ => ("", &[]),
+    }
+}

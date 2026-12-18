@@ -125,7 +125,7 @@ fn each_program_has_its_own_upload_flags() {
         ("nc -X PUT https://a.example", false),
         ("curl -X PUT https://github.com", false),
         ("curl -X PUT https://github.com https://a.example", true),
-        ("curl -X PUT a.example", false),
+        ("curl -X PUT a.example", true),
         ("curl -sT x https://a.example", true),
         ("curl -Tx https://a.example", true),
         ("curl -sS https://a.example", false),
@@ -135,7 +135,7 @@ fn each_program_has_its_own_upload_flags() {
         ("curl -HT f https://a.example", false),
         ("curl -T x b.s3.amazonaws.com/k", true),
         ("curl -d x 203.0.113.7", true),
-        ("curl -d x 7", false),
+        ("curl -d x 7", true),
         ("curl -m 1.5 -d x https://a.example", false),
     ] {
         assert_eq!(asked(&world, command).is_some(), asks, "{command}");

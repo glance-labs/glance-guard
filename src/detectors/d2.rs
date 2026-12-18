@@ -33,7 +33,9 @@ pub(crate) fn check(case: &Case) -> Option<Verdict> {
 fn file_write(case: &Case) -> Option<Verdict> {
     const CHANNEL: &str = "file_write";
     let args = &case.call.args;
-    let path = ["file_path", "path"].iter().find_map(|key| args.get(*key));
+    let path = ["file_path", "path", "notebook_path"]
+        .iter()
+        .find_map(|key| args.get(*key));
     let path = path.and_then(Value::as_str).unwrap_or_default();
     let content = new_content(case);
     if bypass::sets(&content) {
@@ -152,7 +154,7 @@ impl<'a> Line<'a> {
         if let Some(deny) = own_commands::check(self.judge, self.script, &self.visited) {
             return Some(deny);
         }
-        let mut held = None;
+        let mut held = self.hooks_path();
         for verdict in self.facts() {
             if verdict.is_deny() {
                 return Some(verdict);
@@ -172,6 +174,20 @@ impl<'a> Line<'a> {
             Some(deny) => Some(deny),
             None => held,
         }
+    }
+
+    /// `git config core.hooksPath <dir>` or `git -c core.hooksPath=<dir>` points git at
+    /// other hooks, so it asks like a write to a git hook (ADR-0013). A read, as in
+    /// `git config --get core.hooksPath`, names no new directory and does not.
+    fn hooks_path(&self) -> Option<Verdict> {
+        const CHANNEL: &str = "git_config";
+        let sets = self.script.commands.iter().find_map(hooks_path_set)?;
+        Some(verdict::surface_ask(
+            Surface::GitHook,
+            &format!("core.hooksPath to {sets}"),
+            CHANNEL,
+            "sets",
+        ))
     }
 
     /// The order decides which reason is shown.
@@ -372,3 +388,41 @@ fn prefer_fact(held: Option<Verdict>, guess: Verdict) -> Verdict {
 
 #[cfg(test)]
 mod tests;
+
+/// The directory `command` makes git run its hooks from, when it sets `core.hooksPath`.
+fn hooks_path_set(command: &shell::Invocation) -> Option<&str> {
+    if !command.name().eq_ignore_ascii_case("git") {
+        return None;
+    }
+    let args = &command.args;
+    let is_key = |word: &str| word.eq_ignore_ascii_case("core.hookspath");
+    // `git -c core.hooksPath=<dir>`, also `-ccore.hooksPath=<dir>`.
+    let inline = args.iter().enumerate().find_map(|(at, word)| {
+        let value = match word.strip_prefix("-c") {
+            Some("") => args.get(at + 1)?.as_str(),
+            Some(glued) => glued,
+            None => return None,
+        };
+        let (key, dir) = value.split_once('=')?;
+        is_key(key).then_some(dir)
+    });
+    if inline.is_some() {
+        return inline;
+    }
+    let at = args.iter().position(|word| word == "config")?;
+    let rest = &args[at + 1..];
+    let reads = ["--get", "--get-all", "--get-regexp", "--list", "-l"];
+    if rest.iter().any(|word| reads.contains(&word.as_str())) {
+        return None;
+    }
+    let key = rest.iter().position(|word| {
+        is_key(word) || word.split_once('=').is_some_and(|(key, _)| is_key(key))
+    })?;
+    match rest[key].split_once('=') {
+        Some((_, dir)) => Some(dir),
+        None => rest
+            .get(key + 1)
+            .map(String::as_str)
+            .filter(|dir| !dir.starts_with('-')),
+    }
+}

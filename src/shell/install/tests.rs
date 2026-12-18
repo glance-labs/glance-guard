@@ -106,7 +106,12 @@ fn what_follows_the_package_that_runs_is_its_arguments() {
         "uvx --from a[x]==1 b c",
         "pipx run --spec a b c",
     ] {
-        assert_eq!(packages(line), ["a"], "{line}");
+        let want = if line == "npm create a b" {
+            "create-a"
+        } else {
+            "a"
+        };
+        assert_eq!(packages(line), [want], "{line}");
     }
     // The command of a local project.
     for path in [".", "c/b", "dist/b-1.whl", "b-1.whl"] {
@@ -126,7 +131,11 @@ fn a_flag_can_name_more_packages() {
         let mut names = packages(line);
         names.sort();
         names.dedup();
-        assert_eq!(names, ["a", "b"], "{line}");
+        let want: &[&str] = match line {
+            "npm create a --package=b" => &["b", "create-a"],
+            _ => &["a", "b"],
+        };
+        assert_eq!(names, want, "{line}");
     }
 }
 
@@ -362,7 +371,12 @@ fn an_install_is_read_past_a_flag_an_alias_or_a_suffix() {
         "npm.exe i x",
         "NPM.CMD i x",
     ] {
-        assert_eq!(packages(line), ["x"], "{line}");
+        let want = if line == "npm init x" {
+            "create-x"
+        } else {
+            "x"
+        };
+        assert_eq!(packages(line), [want], "{line}");
     }
     // To these, `-C` and `--workspace` take no value.
     for line in [

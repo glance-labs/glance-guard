@@ -11,6 +11,7 @@ use regex::Regex;
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::path::Path;
+use std::sync::LazyLock;
 
 /// A shorter form would match ordinary text.
 const MIN_FORM: usize = 12;
@@ -327,6 +328,20 @@ fn percent_encoded(value: &str) -> String {
         }
         out
     })
+}
+
+/// Replaces the credentials in the URLs of text with a marker: the user and password
+/// before the host, and the value of a query parameter that names a secret.
+pub(crate) fn hide_url_credentials(text: &str) -> String {
+    static USERINFO: LazyLock<Regex> =
+        LazyLock::new(|| text::pattern(r"((?i-u:[a-z][a-z0-9+.-]*://))[^/\s@]+@"));
+    static QUERY: LazyLock<Regex> = LazyLock::new(|| {
+        text::pattern(
+            r"((?i-u:(?:^|[?&])(?:access_token|api_key|token|secret|password|key)=))[^&\s#\x22\x27]*",
+        )
+    });
+    let text = USERINFO.replace_all(text, "${1}<redacted>@");
+    QUERY.replace_all(&text, "${1}<redacted>").into_owned()
 }
 
 /// The first word in `text` that names a file which holds credentials, such as `.env`.
