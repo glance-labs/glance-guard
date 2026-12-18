@@ -101,7 +101,7 @@ impl Project<'_> {
             "tool_use_id": call.tool_use_id,
             "session_id": call.session_id,
             "cwd": secrets.hide(&call.cwd),
-            "command": text::prefix(&secrets.hide_start(call.command()), 500),
+            "command": text::prefix(&secrets.hide_start(&super::secrets::hide_url_credentials(call.command())), 500),
             "turns_since_last_user": call.intent.turns_since_last_user,
         });
         let entry = hidden(entry.into(), secrets);
