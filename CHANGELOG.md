@@ -34,8 +34,9 @@ Notable changes to the Rust version of Glance guard. Newest first.
   as it already did for a path the guard cannot resolve.
 - `.cursorrules` and anything under `.windsurf/` are standing instructions, so a
   write asks. `~/.claude.json` and `~/.codex/config.toml` are home agent config.
-- A `NotebookEdit` is judged by its `notebook_path`. 0.2.0 found no path in it and
-  asked about every one.
+  Inside `.claude/`, a `.cursorrules` is instructions, as `CLAUDE.md` there is.
+- A `NotebookEdit` that names no other path is judged by its `notebook_path`.
+  0.2.0 found no path in it and asked about every one.
 - A redirect anywhere in a command hides none of its words, so the guard stops
   `glance-guard >/dev/null guard uninstall` and `>/dev/null bash -c '…'`. 0.2.0
   drops those words.

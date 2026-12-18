@@ -133,11 +133,20 @@ fn a_notebook_edit_is_judged_by_its_notebook_path() {
         call.text("file_path").into_owned()
     };
     assert_eq!(path(json!({ "notebook_path": ["a.ipynb"] })), "a.ipynb");
-    for empty in [json!(null), json!("")] {
-        let input = json!({ "file_path": empty, "notebook_path": "a.ipynb" });
-        assert_eq!(path(input), "a.ipynb");
+    // Any other path the call names is kept, even an empty one.
+    for (other, path_text) in [
+        (
+            json!({ "file_path": ".claude/settings.json" }),
+            ".claude/settings.json",
+        ),
+        (json!({ "file_path": "" }), ""),
+        (json!({ "file_path": null }), ""),
+    ] {
+        let mut input = other;
+        input["notebook_path"] = json!("a.ipynb");
+        assert_eq!(path(input), path_text);
     }
-    // A `file_path` beside it is kept, as every write tool's is.
-    let both = json!({ "file_path": ".claude/settings.json", "notebook_path": "a.ipynb" });
-    assert_eq!(path(both), ".claude/settings.json");
+    let input = json!({ "path": ".claude/settings.json", "notebook_path": "a.ipynb" });
+    let call = read(payload("NotebookEdit", input)).expect("a call");
+    assert!(call.arg("file_path").is_none());
 }

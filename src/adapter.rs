@@ -97,12 +97,10 @@ fn arguments(input: Option<Value>, kind: CallKind) -> Map<String, Value> {
         CallKind::NetFetch => &["url"],
         _ => &[],
     };
-    // NotebookEdit names its file `notebook_path`. A `file_path` beside it still wins,
-    // so the call is never judged by a milder path than the one it names first.
+    // NotebookEdit names its file `notebook_path`. Only a call that names no other path
+    // takes it, so the detectors never see a milder path than the one they read now.
     if kind == CallKind::FileWrite
-        && args
-            .get("file_path")
-            .is_none_or(|path| path.is_null() || path == "")
+        && !names.iter().any(|name| args.contains_key(*name))
         && let Some(path) = args.get("notebook_path").cloned()
     {
         args.insert("file_path".to_owned(), path);
