@@ -20,7 +20,8 @@ gh workflow run prepare-release.yml --repo glance-labs/glance-guard -f bump=mino
 
 `bump` is `patch`, `minor`, `major` or a version such as `0.3.0`, each with an
 optional `-rc.N` for a release candidate, as in `minor-rc.1`. From a release
-candidate, a keyword gives its release. The first release names its version,
+candidate, the keyword of its kind gives its release: from `0.3.0-rc.1`, `minor`
+gives `0.3.0`, and `major` gives `1.0.0`. The first release names its version,
 `bump=0.3.0`, because `minor` from `0.0.0` would give `0.1.0`. With `dry-run`
 set, the run summary shows the change, and nothing is pushed. Only a member of
 the `maintainers` team can run it: the workflow checks the team with the
@@ -29,10 +30,10 @@ the `maintainers` team can run it: the workflow checks the team with the
 The workflow runs `scripts/release_prep.py`. It sets `version` in `Cargo.toml`
 and `Cargo.lock`, and moves the entries under `## Unreleased` to a new
 `## X.Y.Z` heading. It refuses a version that is not greater than the current
-one, and an empty `## Unreleased` for a release that raises the major or minor
-number. A patch or a release candidate may have no entries. It then pushes
-`release/vX.Y.Z`, opens the pull request `chore: Release vX.Y.Z`, and starts CI
-and Build on the branch, with macOS. If `release/vX.Y.Z` already exists, it
+one. A minor or major release needs entries, under `## Unreleased` or under one
+of its release candidates. A patch or a release candidate may have none. It
+then pushes `release/vX.Y.Z`, opens the pull request `chore: Release vX.Y.Z`,
+and starts CI and Build on the branch, with macOS. If `release/vX.Y.Z` already exists, it
 stops without changing anything.
 
 Merge the pull request once CI and Build are green. Merging publishes nothing.

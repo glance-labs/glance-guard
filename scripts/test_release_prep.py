@@ -22,14 +22,18 @@ def check(what: str, got: object, want: object) -> None:
         failed = True
 
 
-def run(bump: str, changelog: str = CHANGELOG, current: str = "0.2.1") -> tuple[int, str, dict[str, str]]:
-    """The exit status, the version printed, and each file after the run."""
+def run(
+    bump: str, changelog: str = CHANGELOG, current: str = "0.2.1", **files: str
+) -> tuple[int, str, dict[str, str]]:
+    """The exit status, the version printed, and each file after the run. `files`
+    replaces `Cargo.toml` or `Cargo.lock` by name, with `_` for the `.`."""
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
-        (root / "Cargo.toml").write_text(MANIFEST.format(v=current))
-        (root / "Cargo.lock").write_text(LOCK.format(v=current))
+        (root / "Cargo.toml").write_text(files.get("Cargo_toml", MANIFEST.format(v=current)))
+        (root / "Cargo.lock").write_text(files.get("Cargo_lock", LOCK.format(v=current)))
         (root / "CHANGELOG.md").write_text(changelog)
-        done = subprocess.run([sys.executable, SCRIPT, bump, root], capture_output=True, text=True)
+        arguments = [bump, root] if bump else []
+        done = subprocess.run([sys.executable, SCRIPT, *arguments], capture_output=True, text=True)
         files = {name: (root / name).read_text() for name in ("Cargo.toml", "Cargo.lock", "CHANGELOG.md")}
         return done.returncode, done.stdout.strip(), files
 
@@ -59,6 +63,14 @@ for bump in ("minor", "0.3.0"):
     check(f"{bump} after an rc", (status, version), (0, "0.3.0"))
 status, version, _ = run("minor-rc.2", current="0.3.0-rc.1")
 check("the next rc", (status, version), (0, "0.3.0-rc.2"))
+# Another kind of release bumps from the candidate's version.
+for bump, want in [("major", "1.0.0"), ("patch", "0.3.1")]:
+    status, version, _ = run(bump, current="0.3.0-rc.1")
+    check(f"{bump} after a minor rc", (status, version), (0, want))
+# A release with no entries of its own takes those of its release candidates.
+WITH_RC = "# Changelog\n\n## Unreleased\n\n## 0.3.0-rc.1\n\n- A change.\n\n## 0.2.1\n\n- Older.\n"
+status, version, _ = run("minor", WITH_RC, current="0.3.0-rc.1")
+check("a release after an rc with entries", (status, version), (0, "0.3.0"))
 
 # A patch or a release candidate may ship no entries, and gets an empty section.
 for bump, want in [("patch", "0.2.2"), ("0.3.0-rc.1", "0.3.0-rc.1")]:
@@ -78,6 +90,7 @@ for bump, changelog, why in [
     ("0.2.1-rc.1", CHANGELOG, "an rc of a version already out"),
     ("next", CHANGELOG, "not a version"),
     ("minor-rc.x", CHANGELOG, "no rc number"),
+    ("minor-rc.", CHANGELOG, "an empty rc number"),
     ("minor", EMPTY, "a minor release with no entries"),
     ("0.3.0", EMPTY, "an explicit minor release with no entries"),
     ("1.0.0", EMPTY, "an explicit major release with no entries"),
@@ -88,5 +101,19 @@ for bump, changelog, why in [
     check(f"{why}: exit", status, 1)
     check(f"{why}: Cargo.toml", files["Cargo.toml"], MANIFEST.format(v="0.2.1"))
     check(f"{why}: CHANGELOG.md", files["CHANGELOG.md"], changelog)
+
+# Refused too: a minor release whose candidates had no entries either, no bump at all,
+# and files that lack what the script changes.
+EMPTY_RC = "# Changelog\n\n## Unreleased\n\n## 0.3.0-rc.1\n\n## 0.2.1\n\n- Older.\n"
+NO_VERSION = '[package]\nname = "glance-guard"\n'
+for why, (status, _, files), manifest in [
+    ("an rc with no entries either", run("minor", EMPTY_RC, current="0.3.0-rc.1"), MANIFEST.format(v="0.3.0-rc.1")),
+    ("no bump", run(""), MANIFEST.format(v="0.2.1")),
+    ("no version in Cargo.toml", run("patch", Cargo_toml=NO_VERSION), NO_VERSION),
+    ("no Unreleased heading", run("patch", "# Changelog\n\n## 0.2.1\n"), MANIFEST.format(v="0.2.1")),
+    ("no crate in Cargo.lock", run("patch", Cargo_lock='[[package]]\nname = "regex"\nversion = "1.0.0"\n'), MANIFEST.format(v="0.2.1")),
+]:
+    check(f"{why}: exit", status, 1)
+    check(f"{why}: Cargo.toml", files["Cargo.toml"], manifest)
 
 sys.exit(1 if failed else 0)

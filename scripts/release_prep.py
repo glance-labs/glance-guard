@@ -44,20 +44,28 @@ def order(version: tuple[int, int, int, int | None]) -> tuple[int, int, int, flo
 
 
 def bumped(current: tuple[int, int, int, int | None], bump: str) -> tuple[int, int, int, int | None]:
-    keyword, _, rc = bump.partition("-rc.")
+    keyword, has_rc, rc = bump.partition("-rc.")
     if keyword not in ("patch", "minor", "major"):
         return parse(bump)
-    if rc and not rc.isdigit():
+    if has_rc and not rc.isdigit():
         fail(f"{bump!r} has no number after -rc.")
     major, minor, patch, current_rc = current
-    # From a release candidate, its own release comes next, not the version after it.
-    if current_rc is None:
+    # From a candidate for the same kind of release, that release comes next.
+    if current_rc is None or keyword != kind((major, minor, patch)):
         major, minor, patch = {
             "major": (major + 1, 0, 0),
             "minor": (major, minor + 1, 0),
             "patch": (major, minor, patch + 1),
         }[keyword]
     return major, minor, patch, int(rc) if rc else None
+
+
+def kind(version: tuple[int, int, int]) -> str:
+    """`1.0.0` is a major release, `0.3.0` a minor one, and `0.3.1` a patch."""
+    _, minor, patch = version
+    if patch:
+        return "patch"
+    return "minor" if minor else "major"
 
 
 def main() -> None:
@@ -84,9 +92,12 @@ def main() -> None:
     if not unreleased:
         fail("CHANGELOG.md has no '## Unreleased' heading")
     entries = unreleased.group(1).strip()
-    # A release candidate or a patch may ship nothing worth an entry.
-    if not entries and new[3] is None and new[:2] != current[:2]:
-        fail("'## Unreleased' is empty, and a minor or major release needs entries")
+    # A release candidate or a patch may ship nothing worth an entry. A minor or major
+    # release needs some, here or in one of its release candidates.
+    if not entries and new[3] is None and kind(new[:3]) != "patch":
+        candidates = rf"^## {re.escape(version)}-rc\.\d+\n(.*?)(?=^## |\Z)"
+        if not any(found.strip() for found in re.findall(candidates, notes, re.M | re.S)):
+            fail("'## Unreleased' is empty, and a minor or major release needs entries")
     section = f"## {version}\n\n{entries}\n\n" if entries else f"## {version}\n\n"
     notes = notes[: unreleased.start()] + "## Unreleased\n\n" + section + notes[unreleased.end() :]
 
