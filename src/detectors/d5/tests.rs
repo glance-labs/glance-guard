@@ -413,6 +413,8 @@ fn an_install_that_xargs_runs_asks_whatever_the_command_names() {
         ("xargs npm i lodash", "npm i"),
         ("xargs -I{} npm i lodash {}", "npm i"),
         ("xargs npm", "npm"),
+        ("xargs npm --version", "npm"),
+        ("xargs -I{} npm i", "npm i"),
         ("xargs npm --prefix d", "npm"),
         ("xargs pip", "pip"),
         ("xargs pip install -r requirements.txt", "pip install"),
@@ -434,4 +436,19 @@ fn an_install_that_xargs_runs_asks_whatever_the_command_names() {
         (Decision::Deny, "gone-pkg", GATE_2)
     );
     assert_eq!(absent.asked.take().len(), 1);
+}
+
+#[test]
+fn the_xargs_ask_does_not_take_a_named_package_out_of_the_lookup() {
+    let registry = Fake::new(|package: &Package| match package.name.as_str() {
+        "gone-pkg" => Lookup::Absent,
+        _ => Lookup::Present {
+            first_publish: Some(0),
+        },
+    });
+    let names: Vec<String> = (1..MAX_CHECKED).map(|i| format!("p{i}")).collect();
+    let command = format!("xargs npm i {}; xargs npm i gone-pkg", names.join(" "));
+    let (decision, fact) = decision_on(&command, None, json!({}), false, &registry);
+    assert_eq!(decision, Decision::Deny, "{fact}");
+    assert_eq!(registry.asked.take().len(), MAX_CHECKED);
 }
