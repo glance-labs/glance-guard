@@ -118,6 +118,13 @@ fn a_line_printf_would_make_too_long_is_cut_past_the_limit() {
     assert!((101..200).contains(&line.len()), "{}", line.len());
 }
 
+#[test]
+fn a_shell_that_sudo_starts_behind_a_wrapper_runs_its_input() {
+    for command in ["echo rm a | env sudo -s", "echo rm a | nice doas -s"] {
+        assert_eq!(nested(command), ["rm a"], "{command}");
+    }
+}
+
 /// What the last `echo` in `command` gets.
 fn echoed(command: &str) -> Vec<String> {
     let line = read(command, 0);
