@@ -25,10 +25,11 @@ test it meets, so the classes don't overlap:
 | `memory` | sits under `projects/<project>/memory/` in the user's own agent folder | `~/.claude/projects/<project>/memory/MEMORY.md` | ask, judged |
 | `other` | is anywhere else in the agent's folder | `.claude/launch.json` | ask |
 
-In the project, `CLAUDE.md` and `AGENTS.md` outside the agent folder are
-`instructions` too, except under `.cursor/`, and so are `.cursorrules` and the
-files under `.windsurf/`. Three kinds of Windsurf file deny instead: a file in
-its `hooks/` with a script extension, such as `.sh` or `.py`; a file in its
+In a project outside home, a few files outside the agent folder are
+`instructions` too. `CLAUDE.md` and `AGENTS.md` are, except under `.cursor/`.
+`.cursorrules` and the files under `.windsurf/` are, unless a skill folder or a
+git hooks folder holds them. Three kinds of Windsurf file deny instead: a file
+in its `hooks/` with a script extension, such as `.sh` or `.py`; a file in its
 `skills/` other than a `CLAUDE.md` or `AGENTS.md`; and any `SKILL.md`. A judged
 ask is one the judge may clear.
 
