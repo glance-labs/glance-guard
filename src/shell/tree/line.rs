@@ -4,7 +4,7 @@
 //! The syntax tree says so. The parser can take commands for a heredoc, and some
 //! text does not parse, so then the text is split by its quotes as well (ADR-0026).
 
-use super::lower::{Command, Flow, Item, Node, Piece, Redirect, Simple, Token};
+use super::lower::{Command, Flow, Inside, Item, Node, Piece, Redirect, Simple, Token};
 use super::{MAX_DEPTH, download};
 use crate::shell::invocation::{Invocation, name};
 use crate::shell::nested::{SHELLS, echo, in_words, pipes_to_shell, printf, substitutions};
@@ -161,6 +161,10 @@ struct Reader {
     may_not_assign: bool,
     /// Names assigned in a branch, which may or may not have run.
     branch_assigns: Option<Vec<String>>,
+    /// Names of functions defined on this line.
+    functions: Vec<String>,
+    /// Names declared as name references, which assign another variable.
+    namerefs: Vec<String>,
 }
 
 impl Reader {
@@ -173,6 +177,8 @@ impl Reader {
             vars: HashMap::new(),
             may_not_assign: false,
             branch_assigns: None,
+            functions: Vec::new(),
+            namerefs: Vec::new(),
         }
     }
 
@@ -224,8 +230,22 @@ impl Reader {
                     self.line.pipelines.push((at, commands));
                 }
             }
+            // A function body runs only when the function is called.
+            Node::Command(Command::Repeats {
+                binds: None,
+                inside,
+            }) if matches!(inside.first(), Some(Inside::Token(_))) => {
+                let names = inside.iter().filter_map(|part| match part {
+                    Inside::Token(token) => Some(value(token)),
+                    _ => None,
+                });
+                self.functions.extend(names);
+                let saved = self.vars.clone();
+                node.children(&mut |child| self.visit(child));
+                self.vars = saved;
+            }
             // A loop body may run any number of times, and a `for` or `select` binds
-            // its variable. A function body runs only when the function is called.
+            // its variable.
             Node::Command(Command::For { .. } | Command::Repeats { .. }) => {
                 if let Node::Command(Command::For { name, .. }) = node {
                     self.forget(Some(name.clone()));
@@ -239,6 +259,9 @@ impl Reader {
                 let outer = self.branch_assigns.replace(Vec::new());
                 self.uncertain(|reader| node.children(&mut |child| reader.visit(child)));
                 self.forget_branch(outer);
+            }
+            Node::Command(Command::Arithmetic(..)) => {
+                self.forget(self.vars.keys().cloned().collect::<Vec<_>>());
             }
             Node::Command(Command::Subshell(_)) => {
                 self.subshell(|reader| node.children(&mut |child| reader.visit(child)));
@@ -292,7 +315,7 @@ impl Reader {
         let records_vars = simple.name.as_ref().is_none_or(|name| {
             matches!(
                 name.value.as_str(),
-                "export" | "local" | "declare" | "typeset" | "readonly"
+                "export" | "declare" | "typeset" | "readonly"
             )
         });
         let name = simple.name.iter();
@@ -306,6 +329,9 @@ impl Reader {
                 }
                 Node::Token(token) => words.push(expand(token, &self.vars)),
                 Node::Assign(assign) => {
+                    if self.namerefs.contains(&assign.name) {
+                        self.forget(self.vars.keys().cloned().collect::<Vec<_>>());
+                    }
                     if let Some(assigned) = &mut self.branch_assigns {
                         assigned.push(assign.name.clone());
                     }
@@ -346,6 +372,19 @@ impl Reader {
                 self.forget(target.cloned());
             }
             "getopts" => self.forget(operands.nth(1).cloned()),
+            // `let` can change any variable.
+            "let" => self.forget(self.vars.keys().cloned().collect::<Vec<_>>()),
+            "declare" | "typeset"
+                if args
+                    .iter()
+                    .any(|word| word.starts_with('-') && word.contains('n')) =>
+            {
+                let names = operands.map(|word| word.split('=').next().unwrap_or(word));
+                self.namerefs.extend(names.map(str::to_owned));
+            }
+            name if self.functions.contains(&name.to_owned()) => {
+                self.forget(self.vars.keys().cloned().collect::<Vec<_>>());
+            }
             name @ ("eval" | "source" | ".")
                 if operands.clone().next().is_some() || name == "eval" =>
             {

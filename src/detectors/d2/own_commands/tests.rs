@@ -341,3 +341,17 @@ fn a_variable_is_expanded_only_while_its_value_is_known() {
         assert_eq!(place.run(command), None, "{command}");
     }
 }
+
+#[test]
+fn a_function_call_arithmetic_or_top_level_local_does_not_keep_an_old_value() {
+    let place = Place::new();
+    for command in [
+        "g() { x=status; }; x=allow-host; g; glance-guard $x h.example",
+        "x=allow-host; (( x=0 )); glance-guard $x h.example",
+        "x=allow-host; let x=0; glance-guard $x h.example",
+        "declare -n r=x; x=allow-host; r=status; glance-guard $x h.example",
+        "x=status; local x=allow-host; glance-guard $x h.example",
+    ] {
+        assert_eq!(place.run(command), None, "{command}");
+    }
+}
