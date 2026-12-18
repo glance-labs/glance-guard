@@ -752,8 +752,7 @@ pub(super) fn reads_code(program: &str, args: &[String]) -> bool {
 /// input as the code.
 pub(in crate::shell) fn lacks_code(program: &str, args: &[String]) -> bool {
     let program = program.strip_suffix(".exe").unwrap_or(program);
-    SHELLS.contains(&program)
-        && language(program).is_some_and(|shell| matches!(shell.code(args), Code::Inline(None)))
+    language(program).is_some_and(|it| it.is_shell && matches!(it.code(args), Code::Inline(None)))
 }
 
 fn language(program: &str) -> Option<Language> {

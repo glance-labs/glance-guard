@@ -189,3 +189,10 @@ fn a_shell_that_sudo_starts_behind_a_wrapper_runs_its_input() {
         assert_eq!(nested(command), ["rm a"], "{command}");
     }
 }
+
+#[test]
+fn a_shell_that_xargs_starts_with_c_runs_its_input() {
+    for command in ["echo rm a | xargs sh -c", "echo rm a | xargs sudo bash -ec"] {
+        assert_eq!(nested(command), ["rm a"], "{command}");
+    }
+}
