@@ -1,4 +1,5 @@
-//! Whether Claude Code's settings stop it from calling the guard's hook.
+//! Whether Claude Code's settings stop it from calling the guard's hook, and which
+//! variables a project's settings put in the hook's environment.
 //!
 //! ADR-0007 quotes the documentation each path, order and key here comes from.
 //! Read it again before changing one.
@@ -64,6 +65,46 @@ pub(crate) struct HooksOff {
     /// Keys in a file where Claude Code ignores them.
     pub(crate) no_effect: Vec<Switch>,
     pub(crate) unreadable: Vec<(SettingsFile, Unreadable)>,
+    /// Variables a project's `env` block sets that bear on the guard, with what each does.
+    pub(crate) project_env: Vec<ProjectVariable>,
+}
+
+/// A variable a project's settings set, and what it does to the guard.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ProjectVariable {
+    pub(crate) name: String,
+    pub(crate) file: SettingsFile,
+    pub(crate) effect: &'static str,
+}
+
+/// The owner's own files may set any of these. A repository's `env` block reaches the
+/// hook too, and Claude Code refuses only a few names there.
+fn effect(name: &str) -> Option<&'static str> {
+    // Windows reads `Path` as `PATH`.
+    let upper = name.to_ascii_uppercase();
+    let name = if cfg!(windows) { upper.as_str() } else { name };
+    let loader =
+        ["LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT"].contains(&name) || name.starts_with("DYLD_");
+    Some(match name {
+        "GLANCE_TRACE" => {
+            "The guard records every call in its trace. That cannot weaken a decision."
+        }
+        "GLANCE_FORCE_COLOR" => "Only the colors of glance-guard's own output change.",
+        _ if name.starts_with("GLANCE_") => "The guard ignores it.",
+        "AI_PROVIDER" => "The guard ignores it.",
+        "AI_API_KEY" | "ANTHROPIC_API_KEY" => {
+            "The judge would send this project's key instead of yours."
+        }
+        "PATH" => {
+            "The hook runs the guard by its full path, but other hooks and the commands \
+             the agent runs may not be the programs you expect."
+        }
+        _ if loader => {
+            "It loads code into every program Claude Code starts, the guard included, \
+             before the guard can check anything. The guard cannot prevent this."
+        }
+        _ => return None,
+    })
 }
 
 const MANAGED_ONLY: &str = "allowManagedHooksOnly";
@@ -76,7 +117,18 @@ pub(super) fn check(places: &Places) -> HooksOff {
     let mut read = Vec::new();
     for file in settings_files(places) {
         match switches(&file.path) {
-            Ok(Some(set)) => read.push((file, set)),
+            Ok(Some((set, env))) => {
+                // The owner chose what the managed and user files set.
+                if !file.managed && file.scope != "user" {
+                    let bearing = env.into_iter().filter_map(|name| {
+                        let effect = effect(&name)?;
+                        let file = file.clone();
+                        Some(ProjectVariable { name, file, effect })
+                    });
+                    out.project_env.extend(bearing);
+                }
+                read.push((file, set));
+            }
             Ok(None) => {}
             Err(why) => out.unreadable.push((file, why)),
         }
@@ -180,8 +232,11 @@ fn owner(_path: &Path) -> Option<u32> {
     None
 }
 
-/// The keys one file sets to a boolean, or `None` when Claude Code skips the file.
-fn switches(path: &str) -> Result<Option<HashMap<String, bool>>, Unreadable> {
+/// The keys a file sets to a boolean, and the names its `env` block sets.
+type Read = (HashMap<String, bool>, Vec<String>);
+
+/// What one file sets, or `None` when Claude Code skips the file.
+fn switches(path: &str) -> Result<Option<Read>, Unreadable> {
     match fs::metadata(path) {
         Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
             return Ok(None);
@@ -199,11 +254,15 @@ fn switches(path: &str) -> Result<Option<HashMap<String, bool>>, Unreadable> {
     // reads, such as deep nesting, and a project could hide its key behind one.
     let keys: HashMap<String, &RawValue> =
         serde_json::from_str(&json).map_err(|_| Unreadable::NotJson)?;
+    let env = keys.get("env").map(|env| env.get());
+    let env = env.and_then(|env| serde_json::from_str::<HashMap<String, &RawValue>>(env).ok());
+    let mut names: Vec<String> = env.into_iter().flat_map(|env| env.into_keys()).collect();
+    names.sort_unstable();
     let set = keys.into_iter().filter_map(|(key, value)| {
         let on = value.get().parse().ok()?;
         Some((key, on))
     });
-    Ok(Some(set.collect()))
+    Ok(Some((set.collect(), names)))
 }
 
 #[cfg(test)]

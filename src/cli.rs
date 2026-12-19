@@ -467,7 +467,7 @@ fn status(typed: &Typed) -> Answer {
         ("this project", typed.project().state_dir().to_owned()),
         ("bypass", "GLANCE_DISABLE=1".to_owned()),
         ("hook runs", runs),
-        ("checked for", cwd),
+        ("checked for", cwd.clone()),
         ("guard running", running),
     ];
     for switch in &off.no_effect {
@@ -476,6 +476,19 @@ fn status(typed: &Typed) -> Answer {
             switch.key, switch.file.path
         );
         lines.push(("note", note));
+    }
+    for variable in &off.project_env {
+        // Shorter where it is under the directory just named.
+        let path = &variable.file.path;
+        let inside = path.strip_prefix(cwd.as_str());
+        let inside = inside.and_then(|rest| rest.strip_prefix(['/', '\\']));
+        let note = format!(
+            "{} is set in {}. {}",
+            variable.name,
+            inside.unwrap_or(path),
+            variable.effect
+        );
+        lines.push(("project env", note));
     }
     for (file, why) in &off.unreadable {
         let why = match why {
