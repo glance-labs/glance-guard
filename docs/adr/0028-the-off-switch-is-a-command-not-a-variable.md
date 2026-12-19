@@ -55,3 +55,6 @@ missing or cannot be read leaves the guard on. The hook ignores
   `a_call_that_changes_the_guards_program_or_switch_is_denied()` in
   `src/hook/tests/self_protection.rs`.
 - `the_owners_own_switches_come_before_every_check()` in `tests/hook.rs`.
+- Recorded case `6n` in `tests/fixtures/decisions/d2-write-channels.json`, a
+  command that writes `GLANCE_DISABLE` into a file, now gets an allow: the
+  variable no longer switches anything off.
