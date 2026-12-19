@@ -87,6 +87,11 @@ glance-guard guard status         is the hook installed, will Claude Code run it
 glance-guard guard show           the exemptions currently granted for this project
 glance-guard log                  recent blocks, asks and judged calls for this project
 
+glance-guard pause <20m|1h|4h|8h> switch the guard off for a while
+glance-guard resume               switch it back on
+glance-guard disable              switch it off until you run enable
+glance-guard enable               switch it back on
+
 glance-guard allow-write <path>   exempt a path from the self-write rule (D2)
 glance-guard allow-host <host>    allow an outbound destination (D3, D4, D5, D6a)
 glance-guard approve-tool <name>  accept a tool's changed definition (D1)
@@ -101,12 +106,24 @@ to run them through a shell. An exemption only counts if a person granted it.
 ## Turning it off
 
 ```bash
-GLANCE_DISABLE=1 claude
+glance-guard pause 1h      # off for 20m, 1h, 4h or 8h, then back on by itself
+glance-guard resume        # back on now
+
+glance-guard disable       # off until you switch it back on
+glance-guard enable        # back on
 ```
 
-The guard then does nothing for that session, without uninstalling. A guard that
+While it is off, the guard lets every call through to Claude Code's own
+permission prompts, without uninstalling. `glance-guard guard status` shows
+whether it is active, paused and for how long, or disabled. `resume` and
+`enable` both switch it back on, whichever way you switched it off. A guard that
 sees every tool call and cannot be switched off does not deserve to be installed
 in the first place.
+
+Like the grant commands, these four are yours: they refuse to run inside an
+agent session. The guard no longer reads `GLANCE_DISABLE`, because a
+repository's `.claude/settings.json` can set any variable in the hook's
+environment.
 
 ## More on installing
 

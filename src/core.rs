@@ -9,7 +9,7 @@ use crate::consequential;
 use crate::detectors::{d1, d2, d3, d4, d5, d6a, d7};
 use crate::judge::{Evidence, judge};
 use crate::network::Network;
-use crate::project::TracedSend;
+use crate::project::{Switch, TracedSend};
 use crate::reason;
 use crate::shell;
 use crate::text;
@@ -116,10 +116,15 @@ fn offline(stages: &[Stage], case: &Case) -> Offline {
     }
 }
 
-/// `GLANCE_DISABLE=1`, or a tool the owner put on the tool allowlist.
+/// The owner paused or disabled the guard, or put the tool on the tool allowlist.
 fn waved_through(case: &Case) -> Option<Verdict> {
-    if case.machine().var("GLANCE_DISABLE") == Some("1") {
-        return Some(Verdict::allow(Source::Bypass).with("reason", "bypass"));
+    let off = match case.project.switch() {
+        Switch::On => None,
+        Switch::Paused { .. } => Some("paused"),
+        Switch::Disabled => Some("disabled"),
+    };
+    if let Some(off) = off {
+        return Some(Verdict::allow(Source::Bypass).with("reason", off));
     }
     let tool = &case.call.tool_name;
     let allowed = case.project.allowed_tools().contains(tool);

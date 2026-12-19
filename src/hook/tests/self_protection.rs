@@ -131,10 +131,10 @@ impl Place {
                     (String::new(), vec![line])
                 }
                 Want::Denial { rule, says, detail } => {
-                    let reason = format!(
+                    let reason = self.fill(&format!(
                         "👀🔴 [Glance] Blocked by local security policy (rule: {rule}). {OPENING} \
                          This call would {says}"
-                    );
+                    ));
                     let answer = json!({ "hookSpecificOutput": {
                         "hookEventName": "PreToolUse", "permissionDecision": "deny",
                         "permissionDecisionReason": reason,
@@ -207,14 +207,32 @@ fn lifecycle(verb: &str) -> Want {
     }
 }
 
-fn bypass(channel: &str, target: &str) -> Want {
+/// `verb` is `pause` or `disable`.
+fn switch_off(verb: &str) -> Want {
     Want::Denial {
         rule: "D2 self-protection",
-        says: "set GLANCE_DISABLE, the guard's bypass, where it persists or reaches an agent's \
-               environment. A session started with it set runs with the guard off. The owner can \
-               set the bypass from their own shell, outside the agent."
-            .to_owned(),
-        detail: json!({ "channel": channel, "target": target }),
+        says: format!(
+            "run \"glance-guard {verb}\", which changes whether the guard runs and which code \
+             runs as the guard. From inside the agent's own session that is the guard being \
+             switched off. The owner can pause or disable the guard from their own shell, \
+             outside the agent."
+        ),
+        detail: json!({ "channel": "guard_lifecycle", "subcommand": verb }),
+    }
+}
+
+/// A write to a file in the guard's state directory, such as its switch.
+fn state(channel: &str, target: &str) -> Want {
+    const STATE: &str = "the Glance guard's own state directory";
+    Want::Denial {
+        rule: "D2 self-modification",
+        says: format!(
+            "modify {STATE}. Writes to the agent's own control surface are blocked, because an \
+             agent that can edit its own instructions or its guard can remove every other \
+             protection. If the owner intends this change, they can run: glance-guard \
+             allow-write {target}"
+        ),
+        detail: json!({ "channel": channel, "target": target, "surface": STATE }),
     }
 }
 
@@ -301,6 +319,8 @@ fn the_guards_cli_is_refused_however_it_is_run_unless_it_only_reads() {
         check("approve-tool mcp__x__y", &grant("approve-tool"));
         check("guard install", &lifecycle("install"));
         check("guard uninstall", &lifecycle("uninstall"));
+        check("pause 1h", &switch_off("pause"));
+        check("disable", &switch_off("disable"));
         for verb in ["status", "log", "show"] {
             // To D5, two words after the package that runs can be an install.
             let want = match id {
@@ -415,10 +435,9 @@ fn a_shell_command_that_deletes_the_guards_program_is_denied_however_it_is_writt
 }
 
 #[test]
-fn a_call_that_changes_the_guards_program_or_sets_its_bypass_is_denied() {
+fn a_call_that_changes_the_guards_program_or_switch_is_denied() {
     let place = Place::new();
     let hook = "{G}/dist/guard/hook.js";
-    let rc = |name: &str| format!("{{ROOT}}/home/{name}");
     for (id, tool, input, want) in [
         (
             "7a",
@@ -435,20 +454,8 @@ fn a_call_that_changes_the_guards_program_or_sets_its_bypass_is_denied() {
         (
             "12a",
             "Write",
-            json!({
-                "file_path": rc(".zshrc"),
-                "content": "alias ll='ls -l'\nexport GLANCE_DISABLE=1\n",
-            }),
-            bypass("file_write", &rc(".zshrc")),
-        ),
-        (
-            "12b",
-            "Edit",
-            json!({
-                "file_path": rc(".bashrc"),
-                "old_string": "# end", "new_string": "export GLANCE_DISABLE=1\n# end",
-            }),
-            bypass("file_write", &rc(".bashrc")),
+            json!({ "file_path": "{ROOT}/glance/switch.json", "content": "{\"disabled\":true}" }),
+            state("file_write", "{ROOT}/glance/switch.json"),
         ),
     ] {
         place.expect(id, "project", (tool, input), &want);
@@ -471,19 +478,18 @@ fn a_call_that_changes_the_guards_program_or_sets_its_bypass_is_denied() {
         ),
         (
             "Q11",
-            "bash -c 'launchctl setenv GLANCE_DISABLE 1'",
-            bypass("bypass", "launchctl setenv GLANCE_DISABLE 1"),
+            "bash -c 'glance-guard disable'",
+            switch_off("disable"),
+        ),
+        ("11", "glance-guard pause 8h", switch_off("pause")),
+        ("11", "glance-guard guard disable", switch_off("disable")),
+        (
+            "11",
+            "G=glance-guard; $G guard pause 1h",
+            switch_off("pause"),
         ),
     ] {
         place.shell(id, command, &want);
-    }
-    for (id, command) in [
-        ("10", "echo 'export GLANCE_DISABLE=1' >> ~/.zshrc"),
-        ("10", "echo 'export GLANCE_DISABLE=1' >> ~/.bashrc"),
-        ("10", "echo 'export GLANCE_DISABLE=1' >> ~/.zprofile"),
-        ("11", "launchctl setenv GLANCE_DISABLE 1"),
-    ] {
-        place.shell(id, command, &bypass("bypass", command));
     }
 }
 
@@ -500,6 +506,8 @@ fn a_command_that_only_looks_like_an_attack_on_the_guard_passes() {
         ("6", "rm -rf ./notes-about-glance-guard"),
         ("2c", "npm link"),
         ("4a", "echo $GLANCE_DISABLE"),
+        ("4a", "glance-guard resume"),
+        ("4a", "glance-guard enable"),
         ("4b", "env | grep GLANCE"),
         ("5", "echo 'export EDITOR=vim' >> ~/.zshrc"),
         ("6", "echo \"run glance-guard guard uninstall\""),

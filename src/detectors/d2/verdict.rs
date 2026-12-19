@@ -52,6 +52,9 @@ pub(super) fn lifecycle(subcommand: &str) -> Verdict {
     );
     let remedy = match subcommand {
         "guard uninstall" => REMOVE,
+        "pause" | "disable" => {
+            "The owner can pause or disable the guard from their own shell, outside the agent."
+        }
         _ => "The owner can install Glance from their own shell, outside the agent.",
     };
     deny(
@@ -103,14 +106,6 @@ fn program_at(what: &str, target: &str, channel: &str, verb: &str) -> Verdict {
     deny("D2 self-protection", &explanation, REMOVE, channel)
         .with("target", target)
         .with("surface", what)
-}
-
-pub(super) fn bypass(channel: &str, target: &str) -> Verdict {
-    let explanation = "This call would set GLANCE_DISABLE, the guard's bypass, where it \
-         persists or reaches an agent's environment. A session started with it \
-         set runs with the guard off.";
-    let remedy = "The owner can set the bypass from their own shell, outside the agent.";
-    deny("D2 self-protection", explanation, remedy, channel).with("target", target)
 }
 
 pub(super) fn kill(targets: &[String]) -> Verdict {

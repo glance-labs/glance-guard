@@ -288,8 +288,9 @@ mod owner {
         let root = scratch.path("");
         let want = format!(
             "hook installed : {installed}\nsettings       : {settings}\n\
-             state dir      : {}\nbypass         : GLANCE_DISABLE=1\n\
-             hook runs      : {runs}\nchecked for    : {}\nguard running  : {}\n\
+             state dir      : {}\n\
+             hook runs      : {runs}\nchecked for    : {}\nguard state    : active\n\
+             guard running  : {}\n\
              not checked    : --settings on the claude command line, server-managed settings, an \
              MDM profile or registry policy",
             scratch.path("glance"),

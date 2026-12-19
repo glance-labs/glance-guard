@@ -554,7 +554,8 @@ fn a_judges_verdict_is_logged_and_a_skipped_judge_is_only_traced() {
     let got = place.call("Bash", &bash(both), &Model(None));
     assert_eq!(got, (None, [vec![], vec![line]]));
 
-    let bypassed = Place::new(&[traced, ("GLANCE_DISABLE", "1")]);
+    let bypassed = Place::new(&[traced]);
+    bypassed.write("glance/switch.json", r#"{"disabled":true}"#);
     let logs = [vec![], vec![trace("Bash", "allow", "bypass", 0)]];
     assert_eq!(bypassed.call("Bash", &send, &ask), (None, logs));
 }

@@ -1,7 +1,7 @@
 //! Commands that switch the guard off or excuse the agent from it (ADR-0003).
 
 use super::target::{Judge, Landing};
-use super::{bypass, verdict};
+use super::verdict;
 use crate::call::Verdict;
 use crate::machine;
 use crate::shell::{Invocation, Script};
@@ -12,6 +12,9 @@ const GUARD: &str = "glance-guard";
 const PROGRAMS: [&str; 3] = [GUARD, "glance", "glance-scanner"];
 
 const GRANTS: [&str; 3] = ["allow-write", "allow-host", "approve-tool"];
+
+/// The commands that switch the guard off. Those that switch it on are harmless.
+const SWITCHES_OFF: [&str; 2] = ["pause", "disable"];
 
 pub(super) fn check(judge: &Judge, script: &Script, visited: &Landing) -> Option<Verdict> {
     let commands = || script.commands.iter();
@@ -26,9 +29,6 @@ pub(super) fn check(judge: &Judge, script: &Script, visited: &Landing) -> Option
     }
     if let Some(subcommand) = runs.iter().find_map(Run::lifecycle) {
         return Some(verdict::lifecycle(subcommand));
-    }
-    if bypass::set_by(script) {
-        return Some(verdict::bypass("bypass", &script.text));
     }
     let mut cargo = cargo.iter();
     let install = cargo.find(|cargo| cargo.installs_guard(judge, visited))?;
@@ -55,6 +55,12 @@ impl Run {
 
     fn lifecycle(&self) -> Option<&'static str> {
         let mut words = self.args.iter().filter(|word| !word.starts_with('-'));
+        // `guard` may come first: the CLI takes `guard pause` as well as `pause`.
+        let mut leading = words.clone().skip_while(|word| *word == "guard");
+        let first = leading.next().map(String::as_str);
+        if let Some(off) = SWITCHES_OFF.iter().find(|off| first == Some(**off)) {
+            return Some(off);
+        }
         let guard = match self.is_guess {
             true => words.next().filter(|word| *word == "guard"),
             false => words.find(|word| *word == "guard"),

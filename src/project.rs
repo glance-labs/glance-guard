@@ -11,6 +11,7 @@ mod grants;
 mod log;
 mod manifests;
 mod secrets;
+mod switch;
 
 use crate::machine::{self, Machine};
 use serde_json::Value;
@@ -24,6 +25,7 @@ pub(crate) use baseline::Baseline;
 pub(crate) use log::TracedSend;
 pub(crate) use manifests::named_by_owner;
 pub(crate) use secrets::{Secrets, holds_credentials, sensitive_file};
+pub(crate) use switch::{PAUSES, Switch};
 
 const GUARD: &str = "glance-guard";
 
@@ -113,20 +115,24 @@ impl<'a> Project<'a> {
             .write_all(format!("{line}\n").as_bytes())
     }
 
-    /// Opens a state file only the owner can read, and makes its directory.
     fn open_state(&self, name: &str, options: &mut OpenOptions) -> io::Result<File> {
-        let mut dir = DirBuilder::new();
-        dir.recursive(true);
-        options.create(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-            dir.mode(0o700);
-            options.mode(0o600);
-        }
-        dir.create(self.state_dir())?;
-        options.open(self.state_file(name))
+        open_private(self.state_dir(), &self.state_file(name), options)
     }
+}
+
+/// Opens a file only the owner can read, and makes its directory.
+fn open_private(dir_path: &str, file: &str, options: &mut OpenOptions) -> io::Result<File> {
+    let mut dir = DirBuilder::new();
+    dir.recursive(true);
+    options.create(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+        dir.mode(0o700);
+        options.mode(0o600);
+    }
+    dir.create(dir_path)?;
+    options.open(file)
 }
 
 /// The `name` in the `[package]` section of a `Cargo.toml`.

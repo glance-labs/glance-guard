@@ -72,7 +72,6 @@ impl Fuzzer {
             .env("GLANCE_HOME", self.dir.join("glance"))
             .env("GLANCE_TRACE", "1")
             .env("GLANCE_HOOK_TIMEOUT_MS", HANG.as_millis().to_string())
-            .env_remove("GLANCE_DISABLE")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());

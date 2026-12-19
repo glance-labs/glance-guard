@@ -41,7 +41,6 @@ fn time_process<'a>(
         .args(args)
         .env("GLANCE_HOME", dir.join("glance"))
         .env("GLANCE_TRACE", "1")
-        .env_remove("GLANCE_DISABLE")
         .env_remove("ANTHROPIC_API_KEY")
         .env_remove("AI_API_KEY")
         .stdin(Stdio::piped())
