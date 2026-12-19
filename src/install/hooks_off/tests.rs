@@ -190,3 +190,9 @@ fn an_env_block_that_is_no_object_reports_nothing() {
     );
     assert_eq!(check_in(&scratch), HooksOff::default());
 }
+
+#[test]
+fn a_name_counts_in_any_case_only_where_the_system_ignores_case() {
+    assert_eq!(effect("Path").is_some(), cfg!(windows));
+    assert_eq!(effect("glance_disable").is_some(), cfg!(windows));
+}

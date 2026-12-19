@@ -80,6 +80,9 @@ pub(crate) struct ProjectVariable {
 /// The owner's own files may set any of these. A repository's `env` block reaches the
 /// hook too, and Claude Code refuses only a few names there.
 fn effect(name: &str) -> Option<&'static str> {
+    // Windows reads `Path` as `PATH`.
+    let upper = name.to_ascii_uppercase();
+    let name = if cfg!(windows) { upper.as_str() } else { name };
     let loader =
         ["LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT"].contains(&name) || name.starts_with("DYLD_");
     Some(match name {
