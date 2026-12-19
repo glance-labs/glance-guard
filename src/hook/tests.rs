@@ -1,3 +1,4 @@
+#[cfg(unix)]
 use super::*;
 
 // These make links and write Unix paths.
@@ -24,21 +25,4 @@ fn logs(state: &str, name: &str) -> Vec<serde_json::Value> {
         line
     };
     logs.collect::<String>().lines().map(timeless).collect()
-}
-
-#[test]
-fn a_time_limit_that_is_not_a_positive_number_is_the_default() {
-    let ms = |setting| time_limit(setting).as_millis();
-    assert_eq!(ms(Some("250")), 250);
-    assert_eq!(ms(Some("6e4")), 60_000);
-    for typo in [
-        None,
-        Some(""),
-        Some("8s"),
-        Some("0"),
-        Some("-1"),
-        Some("inf"),
-    ] {
-        assert_eq!(ms(typo), 8000, "{typo:?}");
-    }
 }

@@ -141,8 +141,11 @@ fn replay(root: &Path, world: &Value, case: &Value) -> Value {
     fs::create_dir_all(&home).expect("a home");
     fs::create_dir_all(&state).expect("a state directory");
 
-    // No model and no registry: a replay must not depend on the network.
-    let mut config = json!({"d5_registry_check": false, "judge": {"enabled": false}});
+    // No model and no registry: a replay must not depend on the network. The time
+    // limit is for the timing tests: one case is 500 MB, and the files replay at once.
+    let mut config = json!({
+        "d5_registry_check": false, "judge": {"enabled": false}, "hook_timeout_ms": 60_000,
+    });
     if let Some(changes) = case["config"].as_object() {
         for (key, value) in changes {
             config[key] = value.clone();
@@ -169,8 +172,6 @@ fn replay(root: &Path, world: &Value, case: &Value) -> Value {
         .env("HOME", &home)
         .env("GLANCE_HOME", &state)
         .env("GLANCE_TRACE", "1")
-        // Speed is for the timing tests: one case is 500 MB, and the files replay at once.
-        .env("GLANCE_HOOK_TIMEOUT_MS", "60000")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped());
     for (key, value) in case["env"].as_object().into_iter().flatten() {

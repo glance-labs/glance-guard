@@ -23,12 +23,22 @@ const STACK: usize = 16 << 20;
 
 pub(crate) fn run() -> ExitCode {
     core::silence_panics();
-    let limit = time_limit(std::env::var("GLANCE_HOOK_TIMEOUT_MS").ok().as_deref());
+    // Before the clock starts, because the limit is in the config. Both read only
+    // local files. The host's own timeout still holds if one hangs.
+    let read = || {
+        let machine = Machine::read();
+        let config = Config::load(&machine);
+        (machine, config)
+    };
+    let Ok((machine, config)) = std::panic::catch_unwind(read) else {
+        return ExitCode::SUCCESS;
+    };
+    let limit = Duration::from_millis(config.hook_timeout_ms);
     let (done, answered) = mpsc::channel();
     // On its own thread, so that the limit also holds while it reads stdin or is busy.
     // Returning from here ends it.
     let guard = thread::Builder::new().stack_size(STACK);
-    let guard = guard.spawn(move || done.send(answer()));
+    let guard = guard.spawn(move || done.send(answer(&machine, &config)));
     if guard.is_ok()
         && let Ok(Some(answer)) = answered.recv_timeout(limit)
     {
@@ -40,21 +50,11 @@ pub(crate) fn run() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// How long the whole hook may take. Anything that is not a positive number is the
-/// default, so that a typo cannot switch the guard off.
-fn time_limit(setting: Option<&str>) -> Duration {
-    let setting = setting.and_then(|text| text.trim().parse::<f64>().ok());
-    let ms = setting.filter(|ms| ms.is_finite() && *ms >= 1.0);
-    Duration::from_millis(ms.map_or(8000, |ms| ms as u64))
-}
-
 /// What to print for the payload on stdin, after the logs are written.
-fn answer() -> Option<String> {
+fn answer(machine: &Machine, config: &Config) -> Option<String> {
     let mut payload = Vec::new();
     io::stdin().read_to_end(&mut payload).ok()?;
-    let machine = Machine::read();
-    let config = Config::load(&machine);
-    respond(payload, &machine, &config, &Online::new(&machine, &config))
+    respond(payload, machine, config, &Online::new(machine, config))
 }
 
 fn respond(

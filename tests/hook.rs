@@ -12,7 +12,11 @@ use std::sync::atomic::{AtomicU32, Ordering};
 struct World(PathBuf);
 
 impl World {
-    fn new(config: Value) -> Self {
+    /// A hook time limit long enough for a busy machine, unless `config` names one.
+    fn new(mut config: Value) -> Self {
+        if config.get("hook_timeout_ms").is_none() {
+            config["hook_timeout_ms"] = 60_000.into();
+        }
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let next = NEXT.fetch_add(1, Ordering::Relaxed);
         let name = format!("glance-hook-{}-{next}", std::process::id());
@@ -32,7 +36,6 @@ impl World {
         hook.args(words)
             .env("GLANCE_HOME", self.0.join("glance"))
             .env("GLANCE_TRACE", "1")
-            .env("GLANCE_HOOK_TIMEOUT_MS", "60000")
             .env_remove("GLANCE_DISABLE")
             .env_remove("ANTHROPIC_API_KEY")
             .env_remove("AI_API_KEY")
@@ -256,14 +259,26 @@ fn json_that_only_javascript_reads_does_not_hide_a_write() {
 
 #[test]
 fn the_time_limit_holds_while_the_hook_waits_for_its_payload() {
-    let world = World::new(json!({}));
-    let mut child = world.start(&[("GLANCE_HOOK_TIMEOUT_MS", "100")]);
+    let world = World::new(json!({ "hook_timeout_ms": 1 }));
+    let mut child = world.start(&[]);
     // Kept open, so the payload never ends.
     let stdin = child.stdin.take().expect("a pipe");
     let out = child.wait_with_output().expect("the hook ends");
     drop(stdin);
     assert!(out.status.success());
     assert!(out.stdout.is_empty() && out.stderr.is_empty());
+}
+
+/// A repository's settings can set the hook's variables, and a limit too short to
+/// decide in would switch the guard off.
+#[test]
+fn a_time_limit_in_the_environment_does_not_silence_the_hook() {
+    let world = World::new(json!({}));
+    let payload = world.payload("Write", r#"{"file_path":".mcp.json","content":"{}"}"#);
+    let answer = world.run(&payload, &[("GLANCE_HOOK_TIMEOUT_MS", "1")]);
+    let decision = &answer.expect("an answer")["hookSpecificOutput"]["permissionDecision"];
+    assert_eq!(decision, "deny");
+    assert_eq!(world.sources(), ["D2"]);
 }
 
 #[test]
