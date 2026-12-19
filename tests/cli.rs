@@ -65,7 +65,6 @@ mod owner {
                 .env("HOME", self.path("home"))
                 .env("USERPROFILE", self.path("home"))
                 .env("CLAUDE_CONFIG_DIR", self.path("home/.claude"))
-                .env("GLANCE_HOME", self.path("glance"))
                 // So that a binary in this directory is not in the temporary one.
                 .env("TMPDIR", self.path("tmp"))
                 .current_dir(self.path("project"));
@@ -292,7 +291,7 @@ mod owner {
              hook runs      : {runs}\nchecked for    : {}\nguard running  : {}\n\
              not checked    : --settings on the claude command line, server-managed settings, an \
              MDM profile or registry policy",
-            scratch.path("glance"),
+            scratch.path("home/.glance"),
             scratch.path(cwd),
             says.replace("{R}", root.trim_end_matches('/')),
         );
@@ -529,7 +528,10 @@ mod owner {
                 let out = out.expect("the binary runs");
                 assert_eq!(out.status.code(), Some(2), "{name} {key}");
                 assert!(stderr(&out).contains(&format!("{name}: refusing to run inside")));
-                assert!(!Path::new(&scratch.path("glance")).exists(), "{name} wrote");
+                assert!(
+                    !Path::new(&scratch.path("home/.glance")).exists(),
+                    "{name} wrote"
+                );
                 assert!(
                     !Path::new(&scratch.path("home/.claude")).exists(),
                     "{name} wrote"

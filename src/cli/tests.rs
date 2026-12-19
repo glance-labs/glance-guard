@@ -8,7 +8,6 @@ fn machine(scratch: &Scratch, env: &[(&str, &str)]) -> Machine {
         .iter()
         .map(|(key, value)| (key.to_string(), value.to_string()))
         .collect();
-    env.push(("GLANCE_HOME".to_owned(), path("glance")));
     env.push(("CLAUDE_CONFIG_DIR".to_owned(), path("claude")));
     Machine::new(path("home"), scratch.path().to_owned(), None, env, 0)
 }

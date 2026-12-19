@@ -140,6 +140,8 @@ fn replay(root: &Path, world: &Value, case: &Value) -> Value {
     let (home, state) = (dir("home", "home"), dir("glance_home", "glance"));
     fs::create_dir_all(&home).expect("a home");
     fs::create_dir_all(&state).expect("a state directory");
+    // The guard keeps its state in `~/.glance`. A link lets a case put it elsewhere.
+    std::os::unix::fs::symlink(&state, home.join(".glance")).expect("a link to the state");
 
     // No model and no registry: a replay must not depend on the network.
     let mut config = json!({"d5_registry_check": false, "judge": {"enabled": false}});
@@ -167,7 +169,6 @@ fn replay(root: &Path, world: &Value, case: &Value) -> Value {
         .env_clear()
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("HOME", &home)
-        .env("GLANCE_HOME", &state)
         .env("GLANCE_TRACE", "1")
         // Speed is for the timing tests: one case is 500 MB, and the files replay at once.
         .env("GLANCE_HOOK_TIMEOUT_MS", "60000")

@@ -46,8 +46,7 @@ impl World {
         let scratch = Scratch::new();
         let root = scratch.path();
         let env = secrets.iter().map(|&(k, v)| (k.to_owned(), v.to_owned()));
-        let state = ("GLANCE_HOME".to_owned(), format!("{root}/glance"));
-        let env = env.chain([state]).collect();
+        let env = env.collect();
         fs::create_dir_all(format!("{root}/project")).expect("a directory");
         let machine = Machine::new(format!("{root}/home"), root.to_owned(), None, env, 0);
         Self { scratch, machine }

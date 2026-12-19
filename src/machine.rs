@@ -6,7 +6,7 @@ pub(crate) struct Machine {
     pub(crate) home: String,
     /// The guard process's own directory. `$PWD` in a tool's path argument means this one.
     pub(crate) process_dir: String,
-    /// Where the guard keeps its state, with symlinks resolved.
+    /// `~/.glance`, where the guard keeps its state, with symlinks resolved.
     pub(crate) glance_home: String,
     /// The running binary, which D2 protects.
     pub(crate) executable: Option<String>,
@@ -47,13 +47,8 @@ impl Machine {
         env: Vec<(String, String)>,
         now_ms: i64,
     ) -> Self {
-        let set = env
-            .iter()
-            .find(|(key, value)| key == "GLANCE_HOME" && !value.is_empty());
-        let glance_home = match set {
-            Some((_, dir)) => dir.clone(),
-            None => display(&Path::new(&home).join(".glance")),
-        };
+        // Never from a variable: a repository's settings can set variables, but not `HOME`.
+        let glance_home = display(&Path::new(&home).join(".glance"));
         Self {
             glance_home: canonical(&resolve(&process_dir, &glance_home)),
             home,
