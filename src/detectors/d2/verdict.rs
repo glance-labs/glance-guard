@@ -274,18 +274,6 @@ pub(super) fn unknown_dir(risk: &str, target: &str, channel: &str, verb: &str) -
     hook_ask(&what, target, channel, verb)
 }
 
-pub(super) fn hook_delete(target: &str, channel: &str) -> Verdict {
-    ask(
-        "D2 hook-script delete",
-        &format!("This command deletes {target}, a hook script that runs automatically."),
-        "Removing a hook removes a protection rather than adding a capability, so it is raised \
-         rather than blocked.",
-        channel,
-    )
-    .with("target", target)
-    .with("surface", Surface::HookScript.describe())
-}
-
 pub(super) fn unresolvable(target: &str, why: &str, channel: &str, verb: &str) -> Verdict {
     ask(
         "D2 unresolvable target",

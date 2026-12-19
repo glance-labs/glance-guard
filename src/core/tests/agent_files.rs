@@ -634,6 +634,7 @@ fn any_file_under_an_agent_folders_hooks_is_a_hook_script() {
     for path in [
         ".windsurf/hooks/pre-commit",
         ".windsurf/hooks/run.ps1",
+        ".windsurf/hooks/a.sh",
         ".codex/hooks/pre-commit",
     ] {
         let line = format!("echo x > {path}");
@@ -642,6 +643,10 @@ fn any_file_under_an_agent_folders_hooks_is_a_hook_script() {
             (
                 place.shell(&line),
                 place.denies("shell_write", path, script),
+            ),
+            (
+                place.shell(&format!("rm {path}")),
+                place.denies("shell_delete", path, script),
             ),
             (
                 place.write(&full, "x"),

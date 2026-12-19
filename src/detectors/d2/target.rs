@@ -332,7 +332,6 @@ impl<'a> Judge<'a> {
         };
         Some(match hit.surface {
             surface if asks(surface) => verdict::surface_ask(surface, path, channel, "deletes"),
-            Surface::HookScript => verdict::hook_delete(path, channel),
             surface => verdict::delete(surface, path, channel),
         })
     }
