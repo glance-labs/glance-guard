@@ -65,7 +65,7 @@ pub(super) enum Command {
     },
     /// `((…))`.
     Arithmetic {
-        /// The variables it names, any of which it may assign.
+        /// The variables its `=`, `++` and `--` can assign.
         names: Vec<String>,
         inside: Vec<Piece>,
     },
@@ -190,7 +190,7 @@ pub(super) enum Piece {
     /// `$((…))` or `$[…]`, or a part of a `for ((…))`.
     Arithmetic {
         text: String,
-        /// The variables it names, any of which it may assign.
+        /// The variables its `=`, `++` and `--` can assign.
         names: Vec<String>,
         inside: Vec<Piece>,
     },
@@ -1167,18 +1167,17 @@ impl Lowering<'_> {
         (names, inside)
     }
 
-    /// Also gathers every name it holds: the walk forgets them all, rather than
-    /// tell which ones an operator assigns.
+    /// Also gathers every name that `=`, `++` or `--` can assign.
     fn known_in_arithmetic(
         &mut self,
         node: &ast::ArithmeticExprNode,
         known: &mut Known,
         names: &mut Vec<String>,
     ) {
+        use ast::ArithmeticUnaryOp::{PreDecrement, PreIncrement};
         use ast::{ArithmeticExpr as Expr, ArithmeticLvalue as Target};
         match &node.kind {
-            Expr::Number(_) => {}
-            Expr::Variable(name) => names.push(name.as_str().to_owned()),
+            Expr::Number(_) | Expr::Variable(_) => {}
             Expr::ShellWord(word) => match word.parts.as_slice() {
                 [part]
                     if let WordPart::CommandSubstitution { body, syntax } = &part.kind
@@ -1190,13 +1189,25 @@ impl Lowering<'_> {
                 }
                 parts => self.known(parts, false, known),
             },
-            Expr::Indexed { name, index } => {
-                names.push(name.as_str().to_owned());
-                self.known_in_arithmetic(index, known, names);
+            Expr::Indexed { index: inner, .. } | Expr::Parenthesized { expression: inner } => {
+                self.known_in_arithmetic(inner, known, names);
             }
-            Expr::Parenthesized { expression: inner }
-            | Expr::Unary { expr: inner, .. }
-            | Expr::Postfix { expr: inner, .. } => self.known_in_arithmetic(inner, known, names),
+            Expr::Unary { expr, .. } | Expr::Postfix { expr, .. } => {
+                let steps = matches!(
+                    &node.kind,
+                    Expr::Postfix { .. }
+                        | Expr::Unary {
+                            op: PreIncrement | PreDecrement,
+                            ..
+                        }
+                );
+                if let (true, Expr::Variable(name) | Expr::Indexed { name, .. }) =
+                    (steps, &expr.kind)
+                {
+                    names.push(name.as_str().to_owned());
+                }
+                self.known_in_arithmetic(expr, known, names);
+            }
             Expr::Binary { left, right, .. } => {
                 self.known_in_arithmetic(left, known, names);
                 self.known_in_arithmetic(right, known, names);

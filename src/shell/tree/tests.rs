@@ -364,7 +364,7 @@ fn a_value_is_followed_into_the_words_that_use_it() {
 }
 
 #[test]
-fn arithmetic_forgets_the_variables_it_names() {
+fn arithmetic_forgets_the_variables_it_can_assign() {
     assert_eq!(writes("F=a; ((F++)); echo > $F"), ["?"]);
     assert_eq!(writes("F=a; : $((G=$((F=1)))); echo > $F"), ["?"]);
     assert_eq!(

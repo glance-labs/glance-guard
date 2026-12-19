@@ -232,7 +232,7 @@ impl Walk {
             }
             Command::Repeats { inside, .. } | Command::Branches(inside) => {
                 self.may_not_run = true;
-                // `select` sets its variable; a `for ((…))` part forgets its own names.
+                // `select` and `coproc` set their variable; a `for ((…))` part forgets its own.
                 let binds = match command {
                     Command::Repeats { binds, .. } => binds.as_deref(),
                     _ => None,
