@@ -58,7 +58,8 @@ pub(crate) fn install(machine: &Machine) -> Result<Installed, String> {
     install_from(machine, &std::env::temp_dir())
 }
 
-/// [`install`], with `temp` as the temporary directory, which a test cannot move.
+/// [`install`], refusing a binary under `temp`. A test passes another folder, as its
+/// scratch folders are under the real temporary directory.
 fn install_from(machine: &Machine, temp: &Path) -> Result<Installed, String> {
     let program = durable_program(machine, temp)?;
     let file = settings_file(machine);

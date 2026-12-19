@@ -315,13 +315,16 @@ fn install_and_uninstall_change_only_the_settings_claude_code_reads() {
             installed.settings, used,
             "CLAUDE_CONFIG_DIR set: {config_dir}"
         );
+        let backup = installed.backup.expect("a backup");
+        assert_eq!(fs::read_to_string(backup).expect("the backup"), other);
+        install_from(&machine, Path::new("/nowhere")).expect("installed again");
 
         let uninstalled = uninstall(&machine).expect("uninstalled");
         assert_eq!(
             (uninstalled.settings, uninstalled.removed),
             (used.clone(), 1)
         );
-        // Back to the same text: install kept the rest, and wrote one entry of its own.
+        // Back to the same text: install kept the rest, and twice wrote one entry of its own.
         let after: Value =
             serde_json::from_str(&fs::read_to_string(&used).expect("the file")).expect("JSON");
         assert_eq!(after.to_string(), other);
