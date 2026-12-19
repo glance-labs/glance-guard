@@ -45,7 +45,7 @@ Publishing starts `.github/workflows/release.yml`:
 | `validate` | The tag is `v` + the `Cargo.toml` version, the changelog has its heading, and the commit is on `main`. Summarizes the version's `CHANGELOG.md` section with `scripts/release_prep.py notes` |
 | `ci` | All of `ci.yml`, on the tag |
 | `build` | All of `build.yml`: builds the four binaries, runs each one, adds the two license files, and writes `SHA256SUMS` |
-| `attach` | Uploads the binaries, the license files and `SHA256SUMS` to the release, replacing any already there. Then writes the release notes: GitHub's generated notes, the summary's headlines with a link to the full section at the tag, then the commits link |
+| `attach` | Writes the release notes: GitHub's generated notes, the summary's headlines with a link to the full section at the tag, then the commits link. Then uploads the binaries, the license files and `SHA256SUMS` to the release |
 | `publish` | Publishes the crate to crates.io |
 
 The release has no binaries until `attach` finishes.
@@ -67,10 +67,9 @@ The binaries are not code-signed or notarized.
   `gh release delete vX.Y.Z --cleanup-tag`, fix `main` through a pull request,
   and publish the release again.
 
-A re-run of `attach` replaces the release's binaries and rewrites its notes.
-Whether to replace binaries people may have downloaded is the maintainers'
-call. crates.io allows no such thing: a published version can be yanked, but
-never replaced or deleted.
+Never replace a binary on a release that people may have downloaded. Release the
+next version instead. crates.io enforces the same rule: a published version can
+be yanked, but never replaced or deleted.
 
 To rehearse the build on any branch, run
 `gh workflow run build.yml --ref <branch>`.
