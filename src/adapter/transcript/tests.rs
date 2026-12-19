@@ -209,7 +209,6 @@ fn a_read_of_documents_and_a_download_bring_in_text() {
         (path("mydocs/a.md"), false),
         (path("my-llms.txt"), false),
         (command("curl -s https://x.invalid/a"), true),
-        (command("echo http://x.invalid"), true),
         (command("my_curl https-only://x"), false),
         (command("curl x.invalid"), false),
         (command("git clone https://x.invalid/a"), false),
@@ -219,6 +218,15 @@ fn a_read_of_documents_and_a_download_bring_in_text() {
         let found = scan(&[agent(std::slice::from_ref(&tool))]);
         assert_eq!(found.fetched, want, "{tool:?}");
     }
+}
+
+/// A known false positive, #72. `docs/agents/tests.md` says what to do once it is fixed.
+#[test]
+#[should_panic(expected = "false positive")]
+fn todo_an_echo_of_a_url_is_not_a_download() {
+    let tool = ("Bash", json!({ "command": "echo http://x.invalid" }));
+    let found = scan(&[agent(std::slice::from_ref(&tool))]);
+    assert!(!found.fetched, "false positive: echo fetches nothing");
 }
 
 #[test]

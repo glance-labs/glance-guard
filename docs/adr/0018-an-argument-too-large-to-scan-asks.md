@@ -24,9 +24,17 @@ A shell command also has to fit the parse limits, which
 - The stage runs after the allowlist, so the bypass and the owner's own
   approvals still outrank it. It runs before the prefilter, so a cheap early
   allow cannot wave an unscannable argument through.
+- Under the bound, D3 still asks about a body too long for it to read in full
+  that goes to a host the project has not used.
 
 ## Evidence
 
 - `too_large()` and its place in `STAGES` in `src/core.rs`.
 - `max_scanned_arg_bytes` in `src/config.rs`.
 - Crashers C1 and C2 in `tests/fixtures/decisions/crashers.json`.
+- `ask_on_unread_body()` in `src/detectors/d3.rs`, and `d3_scan_cap_bytes`.
+  The unread-body rows in `tests/fixtures/decisions/self-security.json` send an
+  MCP call's `body`. A web fetch's prompt goes to the model that reads the
+  page, not to the host, though D3 reads it as a body today (#76). To an
+  allowlisted host, the MCP call goes to the judge, since a body makes it
+  consequential.

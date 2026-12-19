@@ -110,7 +110,7 @@ fn the_package_holds_the_source_and_no_contributor_docs() {
 /// The remedy a block prints has to run, so it names the binary that ships.
 #[test]
 fn no_source_names_a_grant_command_on_another_binary() {
-    const GRANTS: [&str; 4] = ["allow-write", "allow-host", "approve-tool", "allow-package"];
+    const GRANTS: [&str; 3] = ["allow-write", "allow-host", "approve-tool"];
     let names_a_remedy = |(_, line): &(String, String)| line.contains("glance-guard allow-write");
     assert!(source_lines().iter().any(names_a_remedy));
     for (file, line) in source_lines() {

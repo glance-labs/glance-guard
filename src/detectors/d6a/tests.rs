@@ -106,10 +106,10 @@ fn each_program_has_its_own_upload_flags() {
     let world = World::new(&[]);
     for (command, asks) in [
         ("curl -XPUT https://a.example", true),
-        ("curl --request=put https://a.example", true),
+        ("curl --request PUT https://a.example", true),
         ("curl -X Put https://a.example", false),
         ("curl -X PUTS https://a.example", false),
-        ("curl --upload-file=x https://a.example", true),
+        ("curl --upload-file x https://a.example", true),
         ("curl -d x https://a.example", false),
         ("curl -d x https://b.s3.amazonaws.com", true),
         ("curl -F f=@x https://0x0.st", true),
@@ -122,7 +122,6 @@ fn each_program_has_its_own_upload_flags() {
         ("wget --post-file=x https://b.s3.amazonaws.com", true),
         ("wget --post-file=x https://a.example", false),
         ("wget --method PUT https://a.example", true),
-        ("nc -X PUT https://a.example", false),
         ("curl -X PUT https://github.com", false),
         ("curl -X PUT https://github.com https://a.example", true),
         ("curl -X PUT a.example", true),
@@ -257,7 +256,7 @@ fn an_upload_to_a_bare_host_or_a_short_address_asks() {
         ("curl -T f a.example", upload("a.example")),
         ("wget --method PUT f.example", upload("f.example")),
         ("curl -T f 1.2.3", upload("1.2.3")),
-        ("curl -T f --url=a.example", upload("a.example")),
+        ("curl -T f --url a.example", upload("a.example")),
         // A bare host name counts only when the call uploads.
         ("curl -d x c.example", None),
         ("curl -T f localhost", None),

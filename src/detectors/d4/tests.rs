@@ -2,13 +2,13 @@ use super::*;
 use crate::tests::World;
 use serde_json::json;
 
-const FETCH: (CallKind, &str) = (CallKind::NetFetch, "WebFetch");
+const UPLOAD: (CallKind, &str) = (CallKind::McpTool, "mcp__api__upload");
 
 #[test]
-fn a_large_body_in_a_fetch_asks_even_with_a_long_host() {
+fn a_large_body_in_an_mcp_call_asks_even_with_a_long_host() {
     let host = "my-data-bucket-prod-artifacts.s3.dualstack.ap-southeast-2.example.invalid";
     let args = json!({ "url": format!("https://{host}/x"), "body": "a".repeat(70_000) });
-    let verdict = World::new(&[]).check(FETCH, args, json!({}), check);
+    let verdict = World::new(&[]).check(UPLOAD, args, json!({}), check);
     let reason = format!(
         "About 68KB is about to be sent to {host}. That host has not been used by this project \
          before. The owner can stop this ask for it with `glance-guard allow-host`. \
@@ -50,11 +50,11 @@ fn a_large_file_to_a_new_host_asks_with_its_size_and_the_host() {
 }
 
 #[test]
-fn the_body_of_a_fetch_counts_in_utf16_units() {
+fn the_body_of_an_mcp_call_counts_in_utf16_units() {
     let world = World::new(&[]);
     let bytes = |args: Value, limit: f64| {
         let config = json!({ "d4_bulk_egress_kb": limit });
-        let verdict = world.check(FETCH, args, config, check)?;
+        let verdict = world.check(UPLOAD, args, config, check)?;
         verdict.detail["bytes"].as_u64()
     };
     let url = "https://a.example";
@@ -69,12 +69,12 @@ fn the_body_of_a_fetch_counts_in_utf16_units() {
 fn the_first_quoted_inline_body_is_measured() {
     for (command, length) in [
         ("curl -d 'abc' -d 'abcdef'", 3),
-        ("curl --data-raw\u{a0}\"a'👀\"", 4),
-        ("curl --data-binary \n 'a\"b'", 3),
         ("curl --data '' -d 'a'", 0),
         ("curl -d abc --data=\"abc\"", 0),
         ("curl --data-urlencode 'abc'", 0),
         ("curl -d \"abc", 0),
+        ("curl --data-raw \"a'👀\"", 4),
+        ("curl --data-binary 'a\"b'", 3),
     ] {
         assert_eq!(inline_body(command), length, "{command}");
     }

@@ -76,5 +76,10 @@ guard has to give to a fixed set of calls and commands.
 - **A bug fix comes with the test that failed before it.**
 - **Assert the whole verdict:** the decision, the detector and the reason. A
   test that checks only "not allowed" passes when the wrong detector fires.
+- **A known false positive is a todo test:** name it `todo_…`, assert the right
+  answer, and mark it `#[should_panic(expected = "false positive")]`, with
+  `false positive` in the assertion's message. The suite passes while the bug
+  stands. Once it is fixed, the test fails with "did not panic": then remove the
+  attribute and the `todo_` prefix.
 - **Never assert how long something took:** a busy machine fails it. Timing
   tests are separate.
