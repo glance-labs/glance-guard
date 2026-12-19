@@ -31,6 +31,23 @@ jobs:
           [ "$TAG" = "v$VERSION" ] || fail "The tag is $TAG, but Cargo.toml says $VERSION."
           grep -qxF "## $VERSION" CHANGELOG.md || fail "CHANGELOG.md has no '## $VERSION' heading."
           git merge-base --is-ancestor HEAD origin/main || fail "$TAG is not on main."
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.12'
+      - run: pip install --require-hashes -r scripts/requirements.txt
+      - name: Summarize the version's CHANGELOG section for the release notes
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          mkdir notes
+          python3 scripts/release_prep.py notes "$TAG" > notes/changelog.md
+          cat notes/changelog.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: release-notes
+          path: notes/
+          if-no-files-found: error
 
   ci:
     needs: validate
@@ -52,22 +69,35 @@ jobs:
         with:
           name: release
           path: release
-      - env:
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: release-notes
+          path: notes
+      # Writes the whole body, so a re-run gives the same notes: GitHub's generated notes, then
+      # the CHANGELOG summary. GitHub's "Full Changelog" commit link goes last, as "Commits", so
+      # it isn't read as CHANGELOG.md. Before the upload, so the notes are in when binaries appear.
+      - name: Write the release notes
+        env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
-          # Read through the API, so this job runs no code from the repository.
-          section=$(gh api "repos/$REPO/contents/CHANGELOG.md?ref=$TAG" -H "Accept: application/vnd.github.raw" |
-            awk -v heading="## ${TAG#v}" '$0 == heading { found = 1; next } /^## / { found = 0 } found && (NF || started) { started = 1; print }')
-          body=$(gh release view "$TAG" --repo "$REPO" --json body --jq .body)
-          # Notes before the upload, and only once, so a re-run of this job can finish it.
-          if [[ "$body" != "$section"* ]]; then
-            printf '%s\n\n%s\n' "$section" "$body" > notes.md
-            gh release edit "$TAG" --repo "$REPO" --notes-file notes.md
-          fi
-          gh release upload "$TAG" release/* --repo "$REPO"
+          gh api "repos/$REPO/releases/generate-notes" -f tag_name="$TAG" --jq .body > generated.md
+          FULL='^\*\*Full Changelog\*\*: '
+          {
+            grep -v "$FULL" generated.md || true
+            echo
+            cat notes/changelog.md
+            echo
+            grep "$FULL" generated.md | sed "s/$FULL/**Commits**: /" || true
+          } | cat -s > body.md
+          gh release edit "$TAG" --repo "$REPO" --notes-file body.md
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" release/* --repo "$REPO"
 
   # Last, because a crates.io version can never be replaced.
   publish:

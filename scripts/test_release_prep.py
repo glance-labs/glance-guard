@@ -139,4 +139,57 @@ for bump, changelog, want in [
     _, error, _ = run(bump, changelog)
     check(f"{bump} error", want in error, True)
 
+# A release merges the `###` groups of its release candidates: the text above them first,
+# then each heading once, with the newest entries first under it.
+GROUPED = (
+    "# Changelog\n\n## Unreleased\n\n### Fixed\n\n**Third.**\n\n## 0.3.0-rc.1\n\nAbove.\n\n"
+    "### Added\n\n**First.**\n\n### Fixed\n\n**Second.** Detail.\n\n## 0.2.1\n\n- Older.\n"
+)
+status, version, files = run("minor", GROUPED, current="0.3.0-rc.1")
+check("a release after grouped rcs", (status, version), (0, "0.3.0"))
+check(
+    "a release after grouped rcs: CHANGELOG.md",
+    files["CHANGELOG.md"],
+    "# Changelog\n\n## Unreleased\n\n## 0.3.0\n\nAbove.\n\n### Fixed\n\n**Third.**\n\n**Second.** Detail.\n\n"
+    "### Added\n\n**First.**\n\n## 0.2.1\n\n- Older.\n",
+)
+
+
+def notes(version: str, changelog: str, repository: str = "https://github.com/o/r") -> tuple[int, str]:
+    """The exit status, and the summary printed or the error, of `notes VERSION`."""
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        (root / "Cargo.toml").write_text(MANIFEST.format(v="0.3.0") + f'repository = "{repository}"\n')
+        (root / "CHANGELOG.md").write_text(changelog)
+        done = subprocess.run([sys.executable, SCRIPT, "notes", version, root], capture_output=True, text=True)
+        return done.returncode, done.stdout or done.stderr.strip()
+
+
+# The summary keeps the text above the groups and each entry's bold headline, unwrapped,
+# and leaves out the detail and a group with no headline.
+SECTION = (
+    "# Changelog\n\n## Unreleased\n\n**Not yet.**\n\n## 0.3.0\n\nWhat it is,\nin two lines.\n\n"
+    "### Fixed\n\n**A headline\nthat wraps.** Its detail\ngoes on.\n- And a list.\n\n**Two.**\n\n"
+    "### Empty\n\nOnly prose.\n\n## 0.2.1\n\n- Older.\n"
+)
+SUMMARY = (
+    "## Changelog\n\nHighlights. Each entry's full explanation is in "
+    "[CHANGELOG.md](https://github.com/o/r/blob/v0.3.0/CHANGELOG.md#030).\n\n"
+    "What it is, in two lines.\n\n### Fixed\n\n- A headline that wraps.\n- Two.\n"
+)
+for version in ("0.3.0", "v0.3.0"):
+    check(f"notes {version}", notes(version, SECTION), (0, SUMMARY))
+check("notes with a .git repository", notes("0.3.0", SECTION, "https://github.com/o/r.git"), (0, SUMMARY))
+check(
+    "notes of an empty section",
+    notes("0.3.0", "# Changelog\n\n## Unreleased\n\n## 0.3.0\n\n## 0.2.1\n"),
+    (0, "## Changelog\n\nNo user-facing changes are listed for this version.\n"),
+)
+# Refused: a version with no section, and a repository that is not on GitHub.
+for why, (status, error), want in [
+    ("no section", notes("0.4.0", SECTION), "'## 0.4.0'"),
+    ("not GitHub", notes("0.3.0", SECTION, "https://example.com/o/r"), "repository"),
+]:
+    check(f"notes, {why}", (status, want in error), (1, True))
+
 sys.exit(1 if failed else 0)
