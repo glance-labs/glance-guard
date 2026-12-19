@@ -18,7 +18,7 @@ use super::invocation::unwrap_wrappers;
 use super::words::{basename, delete_targets, pattern, strip_quotes, write_targets};
 use super::{Dirs, Part, SeenBy, Target, Unread, Word, size};
 use crate::text;
-use lower::{Assign, Assigns, Command, Item, Node, Piece, Redirect, Script, Simple, Token};
+use lower::{Assign, Assigns, Command, Item, Node, Piece, Reads, Redirect, Script, Simple, Token};
 use regex::Regex;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -330,7 +330,9 @@ fn any_piece(pieces: &[Piece], found: &dyn Fn(&Piece) -> bool) -> bool {
 /// `$x` and the piece right after it, joined, when `found` picks that piece.
 fn after_variable(word: &Token, found: impl Fn(&Piece) -> bool) -> Option<String> {
     word.pieces.windows(2).find_map(|pair| match pair {
-        [Piece::Variable(name), next] if found(next) => Some(format!("{name}{}", text_of(next))),
+        [Piece::Variable { text, .. }, next] if found(next) => {
+            Some(format!("{text}{}", text_of(next)))
+        }
         _ => None,
     })
 }
@@ -771,11 +773,13 @@ impl<'a> Walker<'a> {
             return distinct(names);
         }
         names.truncate(MAX_VALUES);
-        // A known value that splits, or zsh syntax, hides the program. A plain
-        // unknown (`$CC -o x`) does not ask for its name alone.
+        // A known value that splits, zsh syntax, or a value the line changed out of
+        // the walk's reach hides the program. A variable the line never changed
+        // (`$CC -o x`) does not ask for its name alone.
         let splits = |word: &Word| word.is_known() && word.render().contains(text::is_space);
         if self.resolve(word, true).iter().any(splits)
             || ZSH_WORDS.iter().any(|check| check(word).is_some())
+            || self.reads_lost_value(word)
         {
             let text = &word.text;
             let why = format!("the command name {text} expands to a program the guard cannot read");
@@ -783,6 +787,22 @@ impl<'a> Walker<'a> {
         }
         names.push(command_name(&word.text));
         distinct(names)
+    }
+
+    /// Whether `word` reads a variable the line changed in a way the walk could
+    /// not follow, so the word can name any program. A name the line never
+    /// changed is not one of those.
+    ///
+    /// Any value that is not known counts, a whole one included: asking only
+    /// about a value that is partly known would allow `x=$(echo rm); $x -rf /`,
+    /// which is the less readable of the two.
+    fn reads_lost_value(&self, word: &Token) -> bool {
+        let lost = |name: &str| {
+            let known = |it: Rc<[Word]>| it.iter().all(Word::is_known);
+            self.vars.contains_key(name) && !self.lookup(name).is_some_and(known)
+        };
+        let reads_lost = |piece: &Piece| piece.reads().is_some_and(|reads| lost(reads.name()));
+        any_piece(&word.pieces, &reads_lost)
     }
 
     /// The files a program writes or deletes, and the code it runs.
@@ -1046,7 +1066,7 @@ impl<'a> Walker<'a> {
     /// `IFS`, as bash splits one: a command that changes `IFS` taints the walk.
     fn expand(&mut self, word: &Token) {
         let variable =
-            |piece: &Piece| matches!(piece, Piece::Variable(_) | Piece::Parameter { .. });
+            |piece: &Piece| matches!(piece, Piece::Variable { .. } | Piece::Parameter { .. });
         let Some(at) = word.at.clone() else { return };
         if !any_piece(&word.pieces, &variable) {
             return;
@@ -1154,13 +1174,10 @@ impl<'a> Walker<'a> {
                 }
                 words
             }
-            Piece::Variable(text) | Piece::Parameter { text, .. } => {
-                let name = text.strip_prefix('$').unwrap_or_default();
-                let braced = name.strip_prefix('{').and_then(|n| n.strip_suffix('}'));
-                let name = braced.unwrap_or(name);
-                if !is_identifier(name) {
+            Piece::Variable { reads, .. } | Piece::Parameter { reads, .. } => {
+                let Some(Reads::Whole(name)) = reads else {
                     return vec![unknown(splits)];
-                }
+                };
                 let value = self.lookup(name);
                 self.value(&value, quoted, no_split)
             }

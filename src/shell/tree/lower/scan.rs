@@ -323,8 +323,8 @@ impl<'a> Scan<'a> {
                 Kind::Known => {
                     let piece = known.next().map(|(_, piece)| piece);
                     let operator = match &piece {
-                        Some(Piece::Variable(name)) if self.extended => {
-                            name.get(1..).filter(|n| ["?", "*", "@", "!"].contains(n))
+                        Some(Piece::Variable { text, .. }) if self.extended => {
+                            text.get(1..).filter(|n| ["?", "*", "@", "!"].contains(n))
                         }
                         _ => None,
                     };

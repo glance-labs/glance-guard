@@ -360,6 +360,31 @@ fn a_value_the_walk_cannot_follow_still_counts_as_possible() {
 }
 
 #[test]
+fn a_command_name_the_walk_lost_asks_and_one_it_never_knew_does_not() {
+    let place = Place::new();
+    for (command, word) in [
+        ("x=rm; read 'x' <<< rm; $x -rf /", "$x"),
+        ("true && x=rm; $x -rf /", "$x"),
+        ("x=rm; printf -vx rm; $x -rf /", "$x"),
+        ("x=rm; IFS=,; $x -rf /", "$x"),
+        // A value the walk never could read is lost the same way.
+        ("x=$(echo rm); $x -rf /", "$x"),
+        // Every spelling that reads the lost value, not the plain one alone.
+        ("x=rm; read x <<< rm; ${x[0]} -rf /", "${x[0]}"),
+        (r#"x=rm; read x <<< rm; "${x[@]}" -rf /"#, r#""${x[@]}""#),
+        ("x=rm; read x <<< rm; ${x:-ls} -rf /", "${x:-ls}"),
+        ("p=rm; read 'x' <<< p; ${!x} -rf /", "${!x}"),
+    ] {
+        let why = format!("the command name {word} expands to a program the guard cannot read");
+        let want = format!("ask shell_unmodeled {why}");
+        assert_eq!(shown(place.run(command)), want, "{command}");
+    }
+    for command in ["$EDITOR -rf /", "${EDITOR[0]} -rf /", "$x -rf /"] {
+        assert_eq!(shown(place.run(command)), "none", "{command}");
+    }
+}
+
+#[test]
 fn another_agents_rules_in_git_hooks_are_a_git_hook() {
     let place = Place::new();
     for path in [".git/hooks/.cursorrules", ".husky/.cursorrules"] {
