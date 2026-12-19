@@ -47,7 +47,7 @@ impl Machine {
         env: Vec<(String, String)>,
         now_ms: i64,
     ) -> Self {
-        // Never from a variable: a repository's settings can set any variable but `HOME`.
+        // Never from a variable: a repository's settings can set variables, but not `HOME`.
         let glance_home = display(&Path::new(&home).join(".glance"));
         Self {
             glance_home: canonical(&resolve(&process_dir, &glance_home)),
