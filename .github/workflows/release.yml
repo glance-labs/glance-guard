@@ -56,7 +56,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$TAG" release/* --repo "$REPO"
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" release/* --repo "$REPO"
+          # The version's CHANGELOG section goes above the notes the release already has.
+          gh api "repos/$REPO/contents/CHANGELOG.md?ref=$TAG" -H "Accept: application/vnd.github.raw" |
+            awk -v heading="## ${TAG#v}" '$0 == heading { found = 1; next } /^## / { found = 0 } found' > notes.md
+          gh release view "$TAG" --repo "$REPO" --json body --jq .body >> notes.md
+          gh release edit "$TAG" --repo "$REPO" --notes-file notes.md
 
   # Last, because a crates.io version can never be replaced.
   publish:

@@ -43,7 +43,7 @@ Publishing starts `.github/workflows/release.yml`:
 | `validate` | The tag is `v` + the `Cargo.toml` version, the changelog has its heading, and the commit is on `main` |
 | `ci` | All of `ci.yml`, on the tag |
 | `build` | All of `build.yml`: builds the four binaries, runs each one, adds the two license files, and writes `SHA256SUMS` |
-| `attach` | Uploads the binaries, the license files and `SHA256SUMS` to the release |
+| `attach` | Uploads the binaries, the license files and `SHA256SUMS` to the release, and puts the version's `CHANGELOG.md` section above the release notes |
 | `publish` | Publishes the crate to crates.io |
 
 The release has no binaries until `attach` finishes.
