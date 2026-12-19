@@ -1,6 +1,7 @@
 //! The scan: what a command's text shows, read with quotes ignored on purpose.
 
 use super::install::{self, Install};
+use super::invocation::unwrap_wrappers;
 use super::words::{
     commands, delete_targets, mask_heredocs, pattern, program, program_after_keyword, segments,
     simple_commands, strip_quotes, tokenize, write_targets,
@@ -83,7 +84,11 @@ pub(super) fn inspect(command: &str) -> Shape {
         shape.kills.extend(kills(program, args));
         shape.deletes.extend(delete_targets(program, args));
         shape.writes.extend(write_targets(program, args));
-        shape.installs.extend(install::read(program, args));
+        let from_xargs = unwrap_wrappers(&words).from_xargs;
+        for mut install in install::read(program, args) {
+            install.from_xargs = from_xargs;
+            shape.installs.push(install);
+        }
         let (program, args) = program_after_keyword(&words);
         shape.inline_code.extend(inline_code(program, args));
         shape.commands.push(words);

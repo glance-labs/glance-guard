@@ -6,6 +6,7 @@
 //! [`simple_commands`] cuts only outside quotes. Neither is a shell: a word
 //! keeps its variables and globs as written.
 
+use super::invocation::unwrap_wrappers;
 use super::tree;
 use crate::text::trim;
 pub(super) use crate::text::{ends_line, pattern};
@@ -16,9 +17,6 @@ use std::sync::LazyLock;
 static OPERATOR: LazyLock<Regex> = LazyLock::new(|| pattern(r"\s*(?:\|\||&&|\||;|\n)\s*"));
 /// Every operator except the single `|`, which keeps two commands in one pipeline.
 static PIPELINE_BREAK: LazyLock<Regex> = LazyLock::new(|| pattern(r"\s*(?:\|\||&&|;|\n)\s*"));
-
-/// Command words that run the next word as the command.
-pub(super) const WRAPPERS: [&str; 6] = ["sudo", "env", "nohup", "command", "builtin", "exec"];
 
 /// Words that can open a line before the command: `if python3 -c …`, `{ node -e …; }`.
 pub(super) const KEYWORDS: [&str; 10] = [
@@ -35,26 +33,21 @@ pub(super) fn is_assignment(word: &str) -> bool {
     })
 }
 
-fn is_prefix(word: &str) -> bool {
-    is_assignment(word) || WRAPPERS.contains(&word)
-}
-
-fn split_after(words: &[String], skip: impl Fn(&str) -> bool) -> (&str, &[String]) {
-    let start = words.iter().take_while(|word| skip(word)).count();
-    match words[start..].split_first() {
+/// The program a command runs, without its directory, and its arguments.
+pub(super) fn program(words: &[String]) -> (&str, &[String]) {
+    let at = unwrap_wrappers(words).at;
+    match words[at..].split_first() {
         Some((program, args)) => (basename(program), args),
         None => ("", &[]),
     }
 }
 
-/// The program a command runs, without its directory, and its arguments.
-pub(super) fn program(words: &[String]) -> (&str, &[String]) {
-    split_after(words, is_prefix)
-}
-
 /// The same, past a keyword such as `if` too.
 pub(super) fn program_after_keyword(words: &[String]) -> (&str, &[String]) {
-    split_after(words, |word| is_prefix(word) || KEYWORDS.contains(&word))
+    let keywords = words
+        .iter()
+        .take_while(|word| KEYWORDS.contains(&word.as_str()));
+    program(&words[keywords.count()..])
 }
 
 /// The commands of `text`, split at every operator, quoted or not.

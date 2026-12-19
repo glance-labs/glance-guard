@@ -364,6 +364,38 @@ fn a_value_is_followed_into_the_words_that_use_it() {
 }
 
 #[test]
+fn arithmetic_forgets_only_the_variables_it_assigns() {
+    assert_eq!(writes("F=a; ((G=F+1)); echo > $F"), ["a"]);
+    assert_eq!(writes("F=a; ((F+=1)); echo > $F"), ["?"]);
+    assert_eq!(writes("F=a; ((F++)); echo > $F"), ["?"]);
+    assert_eq!(writes("F=a; ((x[F]=1, --F)); echo > $F"), ["?"]);
+    assert_eq!(writes("F=a; : $((G=$((F=1)))); echo > $F"), ["?"]);
+    assert_eq!(
+        writes("F=a; for ((F=0; F<2; F++)); do :; done; echo > $F"),
+        ["?"]
+    );
+    assert_eq!(
+        writes("F=a; while x; do echo > $F; : $((F=1)); done"),
+        ["?"]
+    );
+    // Arithmetic the parser cannot read can assign any variable.
+    assert_eq!(writes("F=a; ((G F)); echo > $F"), ["?"]);
+    assert_eq!(writes("F=a; while x; do echo > $F; ((G F)); done"), ["?"]);
+}
+
+#[test]
+fn a_command_is_found_past_its_wrappers_and_their_options() {
+    assert_eq!(deletes("sudo -u root nice -n 5 rm a"), ["a"]);
+    assert_eq!(deletes("env -i X=1 timeout 5 rm a"), ["a"]);
+    assert!(deletes("command -v rm").is_empty());
+}
+
+#[test]
+fn an_fd_variable_redirect_assigns_its_variable() {
+    assert_eq!(writes("F=a; exec {F}>log; echo > $F"), ["log", "?"]);
+}
+
+#[test]
 fn a_target_comes_with_the_directories_it_can_be_in() {
     let dirs = |command: &str| {
         let dirs = &reading(command).writes[0].target.dirs;

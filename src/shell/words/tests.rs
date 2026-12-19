@@ -72,6 +72,11 @@ fn the_program_is_found_past_assignments_and_wrappers() {
     assert_eq!(program(&args("A=1 sudo")), ("", &[][..]));
     assert_eq!(program(&args("if rm x")).0, "if");
     assert_eq!(program_after_keyword(&args("if ! rm x")).0, "rm");
+    assert_eq!(
+        program(&args("sudo -u root nice -n 5 rm x")),
+        ("rm", &args("x")[..])
+    );
+    assert_eq!(program(&args("xargs -I {} curl {}")).0, "curl");
 }
 
 #[test]

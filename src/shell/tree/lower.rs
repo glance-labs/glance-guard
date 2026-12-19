@@ -62,11 +62,18 @@ pub(super) enum Command {
         binds: Option<String>,
         inside: Vec<Inside>,
     },
-    /// `((…))`, with the text between the parentheses.
-    Arithmetic(String, Vec<Piece>),
+    /// `((…))`.
+    Arithmetic {
+        assigns: Assigns,
+        inside: Vec<Piece>,
+    },
     /// Parts that may or may not run: `if`, `case`, `[[ … ]]`, `coproc`.
     Branches(Vec<Inside>),
 }
+
+/// The variables arithmetic assigns. None when the parser could not read it, so it
+/// can assign any.
+pub(super) type Assigns = Option<Vec<String>>;
 
 pub(super) enum Inside {
     Script(Script),
@@ -101,6 +108,8 @@ pub(super) struct Redirect {
     /// It can write its target. `>&2` and `>&-` only move a descriptor.
     pub(super) writes: bool,
     pub(super) target: Option<Token>,
+    /// The variable `{name}>…` sets to the descriptor it opens.
+    pub(super) assigns: Option<String>,
     /// What a here-document expands.
     pub(super) inside: Vec<Piece>,
     pub(super) flow: Flow,
@@ -155,9 +164,10 @@ pub(super) enum Piece {
         text: String,
         script: Script,
     },
-    /// `$((…))` or `$[…]`.
+    /// `$((…))` or `$[…]`, or a part of a `for ((…))`.
     Arithmetic {
         text: String,
+        assigns: Assigns,
         inside: Vec<Piece>,
     },
     /// A `$(…)` that is a whole operand of an arithmetic expression.
@@ -245,7 +255,7 @@ impl Command {
                     }
                 }
             }
-            Command::Arithmetic(_, inside) => inside.iter().for_each(|p| visit(Node::Piece(p))),
+            Command::Arithmetic { inside, .. } => inside.iter().for_each(|p| visit(Node::Piece(p))),
         }
     }
 }
@@ -416,6 +426,61 @@ type Known = Vec<(Range<usize>, Piece)>;
 
 fn places(known: &Known) -> Vec<Range<usize>> {
     known.iter().map(|(at, _)| at.clone()).collect()
+}
+
+fn assigned(tree: Option<&ast::ArithmeticExprNode>) -> Assigns {
+    use ast::{ArithmeticExpr as Expr, ArithmeticLvalue as Target};
+    use ast::{ArithmeticPostfixOp as Postfix, ArithmeticUnaryOp as Unary};
+    fn collect(node: &ast::ArithmeticExprNode, names: &mut Vec<String>) {
+        let mut name_of = |target: &ast::ArithmeticExprNode| match &target.kind {
+            Expr::Variable(name) | Expr::Indexed { name, .. } => {
+                names.push(name.as_str().to_owned());
+            }
+            _ => {}
+        };
+        match &node.kind {
+            Expr::Number(_) | Expr::Variable(_) | Expr::ShellWord(_) => {}
+            Expr::Unary { op, expr } => {
+                if matches!(op, Unary::PreIncrement | Unary::PreDecrement) {
+                    name_of(expr);
+                }
+                collect(expr, names);
+            }
+            Expr::Postfix { expr, op } => {
+                if matches!(op, Postfix::Increment | Postfix::Decrement) {
+                    name_of(expr);
+                }
+                collect(expr, names);
+            }
+            Expr::Indexed { index: inner, .. } | Expr::Parenthesized { expression: inner } => {
+                collect(inner, names);
+            }
+            Expr::Binary { left, right, .. } => {
+                collect(left, names);
+                collect(right, names);
+            }
+            Expr::Conditional {
+                condition,
+                then_expr,
+                else_expr,
+            } => {
+                for part in [condition, then_expr, else_expr] {
+                    collect(part, names);
+                }
+            }
+            Expr::Assignment { target, value, .. } => {
+                let (Target::Variable(name) | Target::Indexed { name, .. }) = target;
+                names.push(name.as_str().to_owned());
+                if let Target::Indexed { index, .. } = target {
+                    collect(index, names);
+                }
+                collect(value, names);
+            }
+        }
+    }
+    let mut names = Vec::new();
+    collect(tree?, &mut names);
+    Some(names)
 }
 
 fn range(span: ast::Span) -> Range<usize> {
@@ -625,7 +690,14 @@ impl Lowering<'_> {
                 let mut inside: Vec<_> = parts
                     .into_iter()
                     .filter_map(|(span, ast)| Some((range(span?), ast.as_ref())))
-                    .map(|(at, ast)| Inside::Pieces(self.arithmetic(at, ast)))
+                    .map(|(at, ast)| {
+                        let part = Piece::Arithmetic {
+                            text: self.slice(at.clone()).to_owned(),
+                            assigns: assigned(ast),
+                            inside: self.arithmetic(at, ast),
+                        };
+                        Inside::Pieces(vec![part])
+                    })
                     .collect();
                 inside.push(self.inside(&node.body));
                 Command::Repeats {
@@ -655,8 +727,11 @@ impl Lowering<'_> {
                 if !is_one_group(self.slice(whole.clone())) {
                     return Command::Subshell(self.reparse_at(whole));
                 }
-                let inside = self.arithmetic(at.clone(), node.expr_ast.as_ref());
-                Command::Arithmetic(self.slice(at).to_owned(), inside)
+                let tree = node.expr_ast.as_ref();
+                Command::Arithmetic {
+                    assigns: assigned(tree),
+                    inside: self.arithmetic(at, tree),
+                }
             }
             CompoundCommand::Time(node) => {
                 let timed = node.command.iter().map(|stmt| {
@@ -744,6 +819,10 @@ impl Lowering<'_> {
         use ast::RedirectKind::{
             Append, Clobber, DupOutput, HereString, Input, Output, OutputBoth, ReadWrite,
         };
+        let assigns = redirect
+            .fd_var
+            .as_ref()
+            .map(|name| name.as_str().to_owned());
         let target = match &redirect.target {
             ast::RedirectTarget::Word(word) => self.token(word),
             ast::RedirectTarget::Heredoc(heredoc) => {
@@ -768,6 +847,7 @@ impl Lowering<'_> {
                     at: place,
                     writes: false,
                     target: None,
+                    assigns,
                     inside: inside.into_iter().map(|(_, piece)| piece).collect(),
                 };
             }
@@ -800,6 +880,7 @@ impl Lowering<'_> {
             at: self.place(range(redirect.span)),
             writes,
             target: Some(target),
+            assigns,
             inside: Vec::new(),
         }
     }
@@ -1059,6 +1140,7 @@ impl Lowering<'_> {
         }
         Piece::Arithmetic {
             text,
+            assigns: assigned(tree),
             inside: self.arithmetic(range(expression.span()), tree),
         }
     }

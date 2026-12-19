@@ -14,7 +14,8 @@ pub(super) mod download;
 pub(super) mod line;
 mod lower;
 
-use super::words::{WRAPPERS, basename, delete_targets, pattern, strip_quotes, write_targets};
+use super::invocation::unwrap_wrappers;
+use super::words::{basename, delete_targets, pattern, strip_quotes, write_targets};
 use super::{Dirs, Part, SeenBy, Target, Unread, Word, size};
 use crate::text;
 use lower::{Assign, Command, Item, Node, Piece, Redirect, Script, Simple, Token};
@@ -417,8 +418,8 @@ impl<'a> Walker<'a> {
             Node::Piece(Piece::Commands { script, .. }) => {
                 self.scoped(|walker| walker.script(script, true));
             }
-            Node::Piece(Piece::Arithmetic { text, .. }) => {
-                self.forget(identifiers(text));
+            Node::Piece(Piece::Arithmetic { assigns, .. }) => {
+                self.forget_assigned(assigns.clone());
                 self.children(node);
             }
             _ => self.children(node),
@@ -454,18 +455,18 @@ impl<'a> Walker<'a> {
             Command::For {
                 name, words, body, ..
             } => {
-                self.forget(assigned_in(Node::Script(body)));
+                self.forget_assigned(assigned_in(Node::Script(body)));
                 let values = words.as_ref().and_then(|words| self.loop_values(words));
                 self.set(name, values);
                 self.script(body, false);
             }
             // What the body assigns is unknown everywhere after this point.
             Command::Repeats { .. } | Command::Function { .. } => {
-                self.forget(assigned_in(Node::Command(command)));
+                self.forget_assigned(assigned_in(Node::Command(command)));
                 self.children(Node::Command(command));
             }
-            Command::Arithmetic(text, _) => {
-                self.forget(identifiers(text));
+            Command::Arithmetic { assigns, .. } => {
+                self.forget_assigned(assigns.clone());
                 self.children(Node::Command(command));
             }
             Command::Branches(_) => self.children(Node::Command(command)),
@@ -556,19 +557,19 @@ impl<'a> Walker<'a> {
 
         let is_argument = |item: &&Item| !matches!(item, Item::Redirect(_));
         let args: Vec<&Item> = command.after.iter().filter(is_argument).collect();
-        let mut args = args.as_slice();
-        let mut program = Some(name);
-        while let Some(word) = program
-            && WRAPPERS.contains(&command_name(&word.text).as_str())
-        {
-            let next = args.iter().position(|arg| matches!(arg, Item::Token(_)));
-            let (skipped, rest) = args.split_at(next.map_or(args.len(), |at| at + 1));
-            program = match skipped.last() {
-                Some(Item::Token(word)) if next.is_some() => Some(word),
+        let words = std::iter::once(name.value.clone()).chain(args.iter().map(|arg| match arg {
+            Item::Token(token) => token.value.clone(),
+            _ => arg.text().to_owned(),
+        }));
+        let at = unwrap_wrappers(&words.collect::<Vec<_>>()).at;
+        let program = match at.checked_sub(1) {
+            None => Some(name),
+            Some(before) => match args.get(before) {
+                Some(Item::Token(word)) => Some(word),
                 _ => None,
-            };
-            args = rest;
-        }
+            },
+        };
+        let args = args.get(at..).unwrap_or_default();
         let heads = program.map_or_else(Vec::new, |word| self.command_names(word));
         for head in &heads {
             self.effects(head, args, definite);
@@ -782,6 +783,9 @@ impl<'a> Walker<'a> {
     }
 
     fn redirect(&mut self, redirect: &Redirect) {
+        if let Some(name) = &redirect.assigns {
+            self.set(name, None);
+        }
         if let Some(target) = redirect.target.as_ref().filter(|_| redirect.writes) {
             let found = self.found(target, true);
             self.out.writes.push(found);
@@ -830,6 +834,14 @@ impl<'a> Walker<'a> {
 
     fn forget(&mut self, names: impl IntoIterator<Item = String>) {
         names.into_iter().for_each(|name| self.set(&name, None));
+    }
+
+    /// None: it can assign any variable, so none is known any more.
+    fn forget_assigned(&mut self, names: Option<impl IntoIterator<Item = String>>) {
+        match names {
+            Some(names) => self.forget(names),
+            None => self.tainted = true,
+        }
     }
 
     fn lookup(&self, name: &str) -> Value {
@@ -1053,12 +1065,6 @@ fn is_identifier(text: &str) -> bool {
     text.bytes().all(word) && text.bytes().next().is_some_and(|b| !b.is_ascii_digit())
 }
 
-fn identifiers(text: &str) -> Vec<String> {
-    static NAME: LazyLock<Regex> = LazyLock::new(|| pattern("[A-Za-z_][A-Za-z0-9_]*"));
-    let names = NAME.find_iter(text);
-    names.map(|name| name.as_str().to_owned()).collect()
-}
-
 fn command_name(text: &str) -> String {
     basename(&strip_quotes(text)).to_owned()
 }
@@ -1071,8 +1077,25 @@ fn names_read<'t>(args: impl Iterator<Item = &'t Token>) -> Vec<String> {
     defaults.into_iter().chain(named).collect()
 }
 
-fn assigned_in(node: Node) -> HashSet<String> {
-    fn collect(node: Node, names: &mut HashSet<String>) {
+/// None when it holds arithmetic that the parser could not read.
+fn assigned_in(node: Node) -> Option<HashSet<String>> {
+    fn collect(node: Node, names: &mut Option<HashSet<String>>) {
+        let Some(found) = names else {
+            return;
+        };
+        let assigns = match node {
+            Node::Command(Command::Arithmetic { assigns, .. })
+            | Node::Piece(Piece::Arithmetic { assigns, .. }) => Some(assigns),
+            _ => None,
+        };
+        match assigns {
+            Some(None) => *names = None,
+            Some(Some(assigned)) => found.extend(assigned.iter().cloned()),
+            None => collect_named(node, found),
+        }
+        node.children(&mut |child| collect(child, names));
+    }
+    fn collect_named(node: Node, names: &mut HashSet<String>) {
         match node {
             Node::Assign(assign) => {
                 names.insert(assign.name.clone());
@@ -1081,7 +1104,12 @@ fn assigned_in(node: Node) -> HashSet<String> {
                 names.insert(name.clone());
             }
             Node::Command(Command::Repeats { binds, .. }) => names.extend(binds.clone()),
-            Node::Command(Command::Arithmetic(text, _)) => names.extend(identifiers(text)),
+            Node::Redirect(Redirect {
+                assigns: Some(name),
+                ..
+            }) => {
+                names.insert(name.clone());
+            }
             Node::Command(Command::Simple(simple)) => {
                 let name = simple.name.as_ref().map(|name| command_name(&name.text));
                 let name = name.unwrap_or_default();
@@ -1095,9 +1123,8 @@ fn assigned_in(node: Node) -> HashSet<String> {
             }
             _ => {}
         }
-        node.children(&mut |child| collect(child, names));
     }
-    let mut names = HashSet::new();
+    let mut names = Some(HashSet::new());
     collect(node, &mut names);
     names
 }
