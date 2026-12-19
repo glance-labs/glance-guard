@@ -232,10 +232,12 @@ impl Walk {
             }
             Command::Repeats { inside, .. } | Command::Branches(inside) => {
                 self.may_not_run = true;
-                // `select` or `for ((…))`.
-                let sets_variables = matches!(command, Command::Repeats { .. })
-                    && !matches!(inside[..], [Inside::Script(_), ..]);
-                self.paths.forget(sets_variables);
+                // `select` sets its variable; a `for ((…))` part forgets its own names.
+                let binds = match command {
+                    Command::Repeats { binds, .. } => binds.as_deref(),
+                    _ => None,
+                };
+                binds.into_iter().for_each(|name| self.paths.assign(name));
                 let prints = self.scoped(|walk| {
                     inside.iter().fold(None, |prints, part| {
                         let next = match part {
@@ -246,7 +248,7 @@ impl Walk {
                         walk.join(prints, next)
                     })
                 });
-                self.paths.forget(sets_variables);
+                binds.into_iter().for_each(|name| self.paths.assign(name));
                 prints
             }
             Command::Arithmetic { names, inside } => {
