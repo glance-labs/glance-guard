@@ -8,6 +8,7 @@ pub(super) const CLAUDE_DIR: &str = ".claude";
 pub(super) const HUSKY_DIR: &str = ".husky";
 /// Windsurf loads its rules and workflows from here.
 pub(super) const WINDSURF_DIR: &str = ".windsurf";
+pub(super) const VSCODE_DIR: &str = ".vscode";
 pub(super) const GIT_DIR: &str = ".git";
 pub(super) const GLANCE_DIR: &str = ".glance";
 pub(super) const HOOKS_DIR: &str = "hooks";

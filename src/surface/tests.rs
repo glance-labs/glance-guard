@@ -509,7 +509,7 @@ fn the_rules_and_config_other_agents_load_are_surfaces() {
             ".claude/.cursorrules",
             Some(Surface::AgentDir(DirClass::Other)),
         ),
-        (".vscode/settings.json", None),
+        (".vscode/settings.json", Some(Surface::VsCodeSettings)),
         (".claude.json", None),
         // A class `main` already gives the path wins.
         (
@@ -528,6 +528,22 @@ fn the_rules_and_config_other_agents_load_are_surfaces() {
     ] {
         assert_eq!(place.at("repo", path), surface, "{path}");
     }
+}
+
+#[test]
+fn vs_codes_settings_file_is_settings_and_its_other_files_are_not_surfaces() {
+    let place = Place::new();
+    let settings = Some(Surface::VsCodeSettings);
+    for (path, surface) in [
+        (".vscode/settings.json", settings),
+        ("app/.vscode/settings.json", settings),
+        (".vscode/launch.json", None),
+        ("settings.json", None),
+    ] {
+        assert_eq!(place.in_repo(path), surface, "{path}");
+    }
+    let outside = place.at("repo", "home/proj/.vscode/settings.json");
+    assert_eq!(outside, Some(Surface::OutsideCwd));
 }
 
 #[test]

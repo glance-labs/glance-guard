@@ -36,6 +36,9 @@ Notable changes to the Rust version of Glance guard. Newest first.
   other rule claims the path, so a write asks and a delete is denied.
   `~/.claude.json`, `~/.codex/config.toml` and a `.cursorrules` in home or one of
   its dot folders are home agent config.
+- `.vscode/settings.json` is agent settings, because it can auto-approve the
+  tools and terminal commands of VS Code's agent. A write to it is denied in the
+  cwd and asks outside it. 0.2.0 allows both.
 - A `NotebookEdit` that names no other path is judged by its `notebook_path`, as a
   `Write` to that path is. 0.2.0 found no path in it and asked about every one, so
   an ordinary notebook is now allowed, and one that is an agent file follows that

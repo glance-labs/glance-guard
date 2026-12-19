@@ -98,7 +98,7 @@ fn every_reason_in_the_decision_cases_is_fit_for_its_reader() {
             }
         }
     }
-    assert_eq!((denies, asks), (397, 298));
+    assert_eq!((denies, asks), (398, 299));
 }
 
 #[test]

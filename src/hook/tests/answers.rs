@@ -171,7 +171,6 @@ fn the_directory_claude_config_dir_names_is_guarded_like_the_default_one() {
         ),
         ("{ROOT}/home", "{ROOT}/home/notes.txt", None, ""),
         ("{ROOT}/home", "{ROOT}/home/src/hooks/useAuth.ts", None, ""),
-        ("{ROOT}/home", "{ROOT}/home/.vscode/settings.json", None, ""),
         ("{ROOT}/home", "{ROOT}/home/proj/settings.json", None, ""),
         ("{ROOT}/project", "{ROOT}/project/src/a.ts", None, ""),
         (
@@ -240,6 +239,21 @@ fn the_directory_claude_config_dir_names_is_guarded_like_the_default_one() {
             assert_eq!(near_misses, [line], "{variable} {input}");
         }
     }
+
+    // VS Code's settings in home are another project's, outside the working directory.
+    let place = Place::new(&[("CLAUDE_CONFIG_DIR", "{ROOT}/home")]);
+    let file = "{ROOT}/home/.vscode/settings.json";
+    let write = json!({ "file_path": file, "content": off });
+    let (got, _) = place.call("Write", &write, &Model(None));
+    let reason = format!(
+        "This command writes {}, in agent config outside the working directory, which another \
+         session loads. Another project's agent config steers every session that loads it, so it \
+         is raised rather than waved through. It is not blocked because the guard cannot tell \
+         whether that project is the owner's own work. 👀 [Glance] rule: D2 config outside the \
+         working directory.",
+        place.fill(file)
+    );
+    assert_eq!(got, answer("ask", &reason));
 
     let place = Place::new(&[("CLAUDE_CONFIG_DIR", CONFIG)]);
     let plan = json!({ "file_path": "{ROOT}/config/claude/plans/plan.md", "content": off });
