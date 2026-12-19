@@ -360,6 +360,24 @@ fn a_value_the_walk_cannot_follow_still_counts_as_possible() {
 }
 
 #[test]
+fn a_command_name_the_walk_lost_asks_and_one_it_never_knew_does_not() {
+    let place = Place::new();
+    let why = "the command name $x expands to a program the guard cannot read";
+    for command in [
+        "x=rm; read 'x' <<< rm; $x -rf /",
+        "true && x=rm; $x -rf /",
+        "x=rm; printf -vx rm; $x -rf /",
+        "x=rm; IFS=,; $x -rf /",
+    ] {
+        let want = format!("ask shell_unmodeled {why}");
+        assert_eq!(shown(place.run(command)), want, "{command}");
+    }
+    for command in ["$EDITOR -rf /", "$x -rf /"] {
+        assert_eq!(shown(place.run(command)), "none", "{command}");
+    }
+}
+
+#[test]
 fn another_agents_rules_in_git_hooks_are_a_git_hook() {
     let place = Place::new();
     for path in [".git/hooks/.cursorrules", ".husky/.cursorrules"] {

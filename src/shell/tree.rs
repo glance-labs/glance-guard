@@ -759,11 +759,13 @@ impl<'a> Walker<'a> {
             return distinct(names);
         }
         names.truncate(MAX_VALUES);
-        // A known value that splits, or zsh syntax, hides the program. A plain
-        // unknown (`$CC -o x`) does not ask for its name alone.
+        // A known value that splits, zsh syntax, or a value the line changed out of
+        // the walk's reach hides the program. A plain unknown (`$CC -o x`) does not
+        // ask for its name alone.
         let splits = |word: &Word| word.is_known() && word.render().contains(text::is_space);
         if self.resolve(word, true).iter().any(splits)
             || ZSH_WORDS.iter().any(|check| check(word).is_some())
+            || self.reads_lost_value(word)
         {
             let text = &word.text;
             let why = format!("the command name {text} expands to a program the guard cannot read");
@@ -771,6 +773,23 @@ impl<'a> Walker<'a> {
         }
         names.push(command_name(&word.text));
         distinct(names)
+    }
+
+    /// Whether `word` reads a variable the line changed in a way the walk could
+    /// not follow, so the word can name any program, as a lost write target can
+    /// name any file. A name the line never changed is not one of those.
+    fn reads_lost_value(&self, word: &Token) -> bool {
+        let lost = |name: &str| {
+            let kept = self.lookup(name);
+            self.vars.contains_key(name) && !kept.is_some_and(|it| it.iter().all(Word::is_known))
+        };
+        let reads_lost = |piece: &Piece| match piece {
+            Piece::Variable(text) | Piece::Parameter { text, .. } => {
+                variable_name(text).is_some_and(lost)
+            }
+            _ => false,
+        };
+        any_piece(&word.pieces, &reads_lost)
     }
 
     /// The files a program writes or deletes, and the code it runs.
@@ -1138,12 +1157,9 @@ impl<'a> Walker<'a> {
                 words
             }
             Piece::Variable(text) | Piece::Parameter { text, .. } => {
-                let name = text.strip_prefix('$').unwrap_or_default();
-                let braced = name.strip_prefix('{').and_then(|n| n.strip_suffix('}'));
-                let name = braced.unwrap_or(name);
-                if !is_identifier(name) {
+                let Some(name) = variable_name(text) else {
                     return vec![unknown(splits)];
-                }
+                };
                 let value = self.lookup(name);
                 self.value(&value, quoted, no_split)
             }
@@ -1227,6 +1243,15 @@ fn is_absolute(text: &str) -> bool {
 fn runs_string(flag: &str) -> bool {
     let letters = flag.strip_prefix('-').unwrap_or_default();
     letters.contains('c') && letters.bytes().all(|b| b.is_ascii_alphabetic())
+}
+
+/// The variable a `$x` or `${x}` piece reads, when it names one plainly.
+fn variable_name(text: &str) -> Option<&str> {
+    let name = text.strip_prefix('$').unwrap_or_default();
+    let braced = name
+        .strip_prefix('{')
+        .and_then(|rest| rest.strip_suffix('}'));
+    Some(braced.unwrap_or(name)).filter(|name| is_identifier(name))
 }
 
 fn is_identifier(text: &str) -> bool {
