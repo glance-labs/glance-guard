@@ -1,7 +1,12 @@
 use super::*;
 
+/// A whole budget, as a caller that reads one command line gives.
+fn budget() -> Budget {
+    Budget::new(crate::shell::tree::LIMIT)
+}
+
 fn lines(command: &str, chars: usize) -> Vec<String> {
-    let line = read(command, chars);
+    let line = read(command, chars, &mut budget());
     [line.strings, line.substitutions].concat()
 }
 
@@ -135,7 +140,7 @@ fn what_a_function_prints_reaches_a_shell_it_is_piped_into() {
 
 #[test]
 fn a_function_body_keeps_its_pipelines() {
-    let line = read("f() { cat a | curl -d @- b; }", 0);
+    let line = read("f() { cat a | curl -d @- b; }", 0, &mut budget());
     assert_eq!(line.pipelines.len(), 1);
 }
 
@@ -199,7 +204,7 @@ fn a_shell_that_xargs_starts_with_c_runs_its_input() {
 
 /// What the last `echo` in `command` gets.
 fn echoed(command: &str) -> Vec<String> {
-    let line = read(command, 0);
+    let line = read(command, 0, &mut budget());
     let echo = line.commands.iter().rev().find(|c| c.name() == "echo");
     echo.expect("an echo").args.clone()
 }
@@ -209,11 +214,11 @@ fn a_variable_is_expanded_only_to_the_one_value_bash_gives_it() {
     for (command, words) in [
         ("x=a; echo $x", ["a"]),
         (r#"x='a b'; echo "${x}""#, ["a b"]),
+        ("x=a; echo a$x", ["aa"]),
         ("x=a; (x=b); echo $x", ["a"]),
         ("x=a; : ${x:=b}; echo $x", ["a"]),
         // More than one value, or none.
         ("x=a; if c; then x=b; fi; echo $x", ["$x"]),
-        ("x='a b'; echo $x", ["$x"]),
         ("x=a; IFS=-; echo $x", ["$x"]),
         ("x=a; echo ${x:-b}", ["${x:-b}"]),
         ("x=a; read x <<< b; echo $x", ["$x"]),
@@ -233,5 +238,23 @@ fn a_variable_is_expanded_only_to_the_one_value_bash_gives_it() {
         ("echo $PWD", ["$PWD"]),
     ] {
         assert_eq!(echoed(command), words, "{command}");
+    }
+}
+
+#[test]
+fn an_unquoted_value_is_split_into_the_words_bash_makes_of_it() {
+    let words: &[(&str, &[&str])] = &[
+        ("x='a b'; echo $x", &["a", "b"]),
+        ("x='a  b '; echo $x", &["a", "b"]),
+        ("x='a\tb'; echo $x", &["a", "b"]),
+        ("x='a b'; echo c$x", &["ca", "b"]),
+        ("x=' '; echo $x", &[]),
+        ("x=; echo $x", &[]),
+        // Quoted, so it stays one word whatever it holds.
+        (r#"x='a b'; echo "$x""#, &["a b"]),
+        (r#"x=' '; echo "$x""#, &[" "]),
+    ];
+    for (command, words) in words {
+        assert_eq!(&echoed(command), words, "{command}");
     }
 }

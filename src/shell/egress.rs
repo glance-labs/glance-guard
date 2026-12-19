@@ -6,7 +6,7 @@
 //! opens a connection, and what that pipeline carries is what can leave.
 
 use super::scan::{self, NETWORK_PROGRAMS};
-use super::tree::line;
+use super::tree::{Budget, LIMIT, line};
 use super::words::{
     Masked, commands, mask_heredocs, mask_possible_heredocs, program, strip_quotes,
 };
@@ -267,7 +267,7 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
     // A send in a nested line also reads what feeds that line, as in
     // `cat .env | bash -c 'curl -d @- …'`, so the pipeline counts as well. A line that
     // does not parse is all one pipeline.
-    let top = line::read(command, 0);
+    let top = line::read(command, 0, &mut Budget::new(LIMIT));
     for (at, commands) in &top.pipelines {
         let text = &command[at.clone()];
         if commands.len() < 2 && !text.contains('<') {
@@ -308,7 +308,7 @@ fn channel(text: &str, masked: &str, (tool, certain): (String, bool)) -> Channel
 /// A file counts as an argument or an input, never as text that mentions it:
 /// `gh pr create --body "about .env"` opens nothing.
 pub(super) fn opened_files(command: &str) -> String {
-    let line = line::read(command, 0);
+    let line = line::read(command, 0, &mut Budget::new(LIMIT));
     let mut parts = line.substitutions;
     // What only the text reading takes for a substitution, as in a quoted heredoc, or
     // in a line that does not parse. A program can run its input, so it counts too.

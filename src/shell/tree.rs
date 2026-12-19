@@ -116,7 +116,7 @@ pub(super) fn read(command: &str, cwd: &str, budget: &mut Budget) -> Reading {
 }
 
 /// The most that is parsed outside of a [`Budget`], as much as D2 reads by default.
-const LIMIT: super::Size = super::Size {
+pub(super) const LIMIT: super::Size = super::Size {
     chars: 262_144,
     substitutions: 4_096,
 };
@@ -130,15 +130,21 @@ fn with_syntax<T>(command: &str, read: impl FnOnce(&lower::Syntax) -> T) -> Opti
     lower::parse(command).as_ref().as_ref().ok().map(read)
 }
 
-/// What each word with a variable in `script` expands to, by its place, when that
-/// is one known string. `$PWD` stays as written.
-fn expansions(script: &Script) -> HashMap<Range<usize>, String> {
-    let mut budget = Budget::new(LIMIT);
+/// The words each word with a variable in `script` expands to, by its place, when
+/// its value is one known string. `$PWD` stays as written.
+fn expansions(script: &Script, budget: &mut Budget) -> HashMap<Range<usize>, Vec<String>> {
+    // `budget` has already been charged for this text, so charging it again would
+    // count every string twice. What the walks copy is the cost that nesting
+    // multiplies, so that allowance is the one they share.
+    let mut mine = Budget::new(LIMIT);
+    mine.copies = budget.copies;
     // The directory is its own text here, so a `$PWD` word expands to itself.
-    let mut walker = Walker::new("$PWD", &mut budget, 0);
+    let mut walker = Walker::new("$PWD", &mut mine, 0);
     walker.expansions = Some(HashMap::new());
     walker.script(script, true);
-    walker.expansions.unwrap_or_default()
+    let found = walker.expansions.unwrap_or_default();
+    budget.copies = mine.copies;
+    found
 }
 
 /// Where each heredoc body in `command` is, in order. None when the command does
@@ -406,11 +412,11 @@ struct Walker<'a> {
     /// What their bodies change, since a call can run any of them. None: one of
     /// them can change any name.
     changed_by_calls: Option<Vec<String>>,
-    /// What each word with a variable expands to, by its place, when that is one
-    /// known string. Some only in the walk that [`line`] asks for, and only
-    /// where a word's value is the one it expands to: not in a function body,
-    /// whose words expand at the call with values this walk does not have.
-    expansions: Option<HashMap<Range<usize>, String>>,
+    /// The words each word with a variable expands to, by its place, when its
+    /// value is one known string. Some only in the walk that [`line`] asks for,
+    /// and only where a word's value is the one it expands to: not in a function
+    /// body, whose words expand at the call with values this walk does not have.
+    expansions: Option<HashMap<Range<usize>, Vec<String>>>,
     cwd: &'a str,
     budget: &'a mut Budget,
     depth: usize,
@@ -510,9 +516,11 @@ impl<'a> Walker<'a> {
                 self.expansions = outer;
                 self.functions
                     .extend(names.iter().map(|name| name.value.clone()));
+                // A call widens every name, so both kinds of change go in together.
                 self.changed_by_calls = match (self.changed_by_calls.take(), changed) {
                     (Some(mut all), Some(changed)) => {
-                        all.extend(changed);
+                        all.extend(changed.lost);
+                        all.extend(changed.kept);
                         Some(all)
                     }
                     _ => None,
@@ -646,6 +654,12 @@ impl<'a> Walker<'a> {
             _ => "",
         };
         match assigned_by(command, head, args) {
+            // `wait -f`, `-n` and `-p` are bash 5. The bash macOS ships refuses the
+            // option, runs none of the call and leaves the value alone, so the old
+            // one stays possible wherever the host's shell is not known.
+            Some(names) if head == "wait" => {
+                names.iter().for_each(|name| self.keep_either(name, None));
+            }
             Some(names) => self.forget(names),
             // Such a declarer can declare a name reference too.
             None => {
@@ -913,9 +927,12 @@ impl<'a> Walker<'a> {
 
     /// Follows a body that may run, without walking it: a name it assigns is
     /// unknown afterwards, unless it can assign one the walk cannot name.
-    fn may_run(&mut self, names: Option<Vec<String>>) {
-        match names {
-            Some(names) => self.forget(names),
+    fn may_run(&mut self, changes: Option<Changes>) {
+        match changes {
+            Some(changes) => {
+                self.forget(changes.lost);
+                self.unsure(Some(changes.kept));
+            }
             None => self.unsure(None),
         }
     }
@@ -977,7 +994,10 @@ impl<'a> Walker<'a> {
         (!splits).then(|| self.capped(values)).flatten()
     }
 
-    /// Keeps what `word` expands to, when it has a variable and one known value.
+    /// Keeps the words `word` expands to, when it has a variable and one known
+    /// value. An expansion the parser read outside quotes is split, as bash
+    /// splits one on `IFS`, which is the default here: a command that changes
+    /// `IFS` taints the walk, so no value of its reaches this point.
     fn expand(&mut self, word: &Token) {
         let variable =
             |piece: &Piece| matches!(piece, Piece::Variable(_) | Piece::Parameter { .. });
@@ -985,9 +1005,16 @@ impl<'a> Walker<'a> {
         if !any_piece(&word.pieces, &variable) {
             return;
         }
-        let values = self.known_strings(word, false);
+        let unquoted = word.pieces.iter().any(variable);
+        // Unsplit, so a value with a space is still one known string to split here.
+        let values = self.known_strings(word, true);
         if let (Some([value]), Some(found)) = (values.as_deref(), &mut self.expansions) {
-            found.insert(at, value.clone());
+            // The value is a string the parser handed back, not shell text.
+            let words = match unquoted {
+                true => value.split_whitespace().map(str::to_owned).collect(),
+                false => vec![value.clone()],
+            };
+            found.insert(at, words);
         }
     }
 
@@ -1276,34 +1303,50 @@ fn expands(piece: &Piece) -> bool {
     )
 }
 
-/// The names `node` changes when it runs, read without walking it. None when it
-/// can change any: a builtin can take a name that is not plain text, and a call
+/// What `node` changes when it runs, read without walking it.
+#[derive(Clone, Default)]
+struct Changes {
+    /// Names whose old value is gone once it has run.
+    lost: Vec<String>,
+    /// Names a `${x:=…}` assigns. It leaves a value that is set and not empty
+    /// alone, so the old one is still possible after it.
+    kept: Vec<String>,
+}
+
+/// What `node` changes when it runs, read without walking it. None when it can
+/// change any name: a builtin can take a name that is not plain text, and a call
 /// or a string run as code can change anything.
-fn changed_in(node: Node, functions: &HashSet<String>) -> Option<Vec<String>> {
-    fn collect(node: Node, functions: &HashSet<String>, found: &mut Option<Vec<String>>) {
-        let names = match node {
-            Node::Assign(assign) => Some(vec![assign.name.clone()]),
-            Node::Command(Command::For { name, .. }) => Some(vec![name.clone()]),
-            Node::Command(Command::Repeats { binds, .. }) => Some(binds.iter().cloned().collect()),
-            Node::Command(Command::Arithmetic(text, _)) => Some(identifiers(text)),
-            Node::Command(Command::Simple(simple)) => changed_by(simple, functions),
+fn changed_in(node: Node, functions: &HashSet<String>) -> Option<Changes> {
+    fn collect(node: Node, functions: &HashSet<String>, found: &mut Option<Changes>) {
+        // `kept`: the value it leaves can be the one the name already has.
+        let (names, kept) = match node {
+            Node::Assign(assign) => (Some(vec![assign.name.clone()]), false),
+            Node::Command(Command::For { name, .. }) => (Some(vec![name.clone()]), false),
+            Node::Command(Command::Repeats { binds, .. }) => {
+                (Some(binds.iter().cloned().collect()), false)
+            }
+            Node::Command(Command::Arithmetic(text, _)) => (Some(identifiers(text)), false),
+            Node::Command(Command::Simple(simple)) => (changed_by(simple, functions), false),
             Node::Piece(Piece::Parameter {
                 assigns: Some(assigns),
                 ..
             }) => match assigns {
-                Assigns::Name(name) => Some(vec![name.clone()]),
-                Assigns::Indirect => None,
+                Assigns::Name(name) => (Some(vec![name.clone()]), true),
+                Assigns::Indirect => (None, false),
             },
-            _ => Some(Vec::new()),
+            _ => (Some(Vec::new()), false),
         };
         match (names, found.as_mut()) {
-            (Some(names), Some(found)) => found.extend(names),
+            (Some(names), Some(found)) => match kept {
+                true => found.kept.extend(names),
+                false => found.lost.extend(names),
+            },
             (None, _) => *found = None,
             _ => {}
         }
         node.children(&mut |child| collect(child, functions, found));
     }
-    let mut found = Some(Vec::new());
+    let mut found = Some(Changes::default());
     collect(node, functions, &mut found);
     found
 }

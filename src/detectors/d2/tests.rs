@@ -337,6 +337,11 @@ fn a_value_the_walk_cannot_follow_still_counts_as_possible() {
         "F=.mcp.json; declare -n r=y; rm $F",
         "F=a; local F=.mcp.json; rm $F",
         "g() { unset F; }; F=.mcp.json; g; rm $F",
+        // `${F:=o}` leaves a value that is set and not empty alone.
+        "g() { : ${F:=o}; }; F=.mcp.json; g; rm $F",
+        "F=.mcp.json; for i in 1; do : ${F:=o}; done; rm $F",
+        // An older bash refuses `wait -p` and leaves the value alone.
+        "F=.mcp.json; wait -p F; rm $F",
     ] {
         assert_eq!(
             shown(place.run(command)),

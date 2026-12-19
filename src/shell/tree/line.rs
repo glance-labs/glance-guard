@@ -5,7 +5,7 @@
 //! text does not parse, so then the text is split by its quotes as well (ADR-0026).
 
 use super::lower::{Command, Flow, Item, Node, Piece, Redirect, Script, Simple, Token};
-use super::{MAX_DEPTH, download};
+use super::{Budget, MAX_DEPTH, download};
 use crate::shell::invocation::Invocation;
 use crate::shell::nested::{
     SHELLS, echo, in_words, pipes_to_shell, printf, runs_printed, substitutions,
@@ -44,10 +44,10 @@ pub(in crate::shell) struct Line {
 
 /// Reads `command`. What `printf` writes is cut off once it is longer than
 /// `chars`, so a line that was cut always overruns the budget that is left.
-pub(in crate::shell) fn read(command: &str, chars: usize) -> Line {
+pub(in crate::shell) fn read(command: &str, chars: usize, budget: &mut Budget) -> Line {
     let mut reader = Reader::new(chars, false, command.len());
     let parsed = super::with_syntax(command, |syntax| {
-        reader.expansions = super::expansions(&syntax.script);
+        reader.expansions = super::expansions(&syntax.script, budget);
         reader.visit(Node::Script(&syntax.script));
     });
     let mut line = reader.line;
@@ -74,10 +74,12 @@ pub(in crate::shell) fn read(command: &str, chars: usize) -> Line {
 /// gets each with its text. A `$(…)` is as deep as the line it is in, because the
 /// parser limits those.
 pub(in crate::shell) fn walk(command: &str, mut visit: impl FnMut(&str, &Line)) {
+    // One budget for every line, so nesting cannot multiply what the walk copies.
+    let mut budget = Budget::new(super::LIMIT);
     let mut lines = VecDeque::from([(0, command.to_owned())]);
     while let Some((depth, text)) = lines.pop_front() {
         // With no room for what `printf` repeats, a line is never longer than its source.
-        let line = read(&text, 0);
+        let line = read(&text, 0, &mut budget);
         visit(&text, &line);
         lines.extend(line.substitutions.into_iter().map(|code| (depth, code)));
         if depth < MAX_DEPTH {
@@ -158,8 +160,8 @@ struct Reader {
     /// Text that a shell further on in this pipeline can read as its input.
     fed: Vec<String>,
     in_pipeline: bool,
-    /// What a word with a variable expands to, by its place.
-    expansions: HashMap<Range<usize>, String>,
+    /// The words a word with a variable expands to, by its place.
+    expansions: HashMap<Range<usize>, Vec<String>>,
     /// What the statements of the function body being read print outside a pipeline.
     output: Option<Vec<String>>,
     /// What each function defined so far prints, in any of its definitions.
@@ -256,7 +258,10 @@ impl Reader {
                 }
                 Node::Token(token) => {
                     let expanded = token.at.as_ref().and_then(|at| self.expansions.get(at));
-                    words.push(expanded.cloned().unwrap_or_else(|| value(token)));
+                    match expanded {
+                        Some(expanded) => words.extend(expanded.iter().cloned()),
+                        None => words.push(value(token)),
+                    }
                 }
                 Node::Assign(assign) => words.push(match &assign.value {
                     Some(value) => format!("{}={}", assign.name, value.value),

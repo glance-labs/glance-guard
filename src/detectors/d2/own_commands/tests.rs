@@ -323,13 +323,34 @@ fn a_grant_in_a_variable_with_a_known_value_is_denied() {
 }
 
 #[test]
-fn a_grant_in_a_variable_the_walk_cannot_follow_is_left_as_written() {
+fn a_grant_split_out_of_one_unquoted_value_is_denied() {
     let place = Place::new();
-    for command in [
-        "x=allow-host | cat; glance-guard $x h.example",
-        "x='allow-host h.example'; glance-guard $x",
-        "g() { x=allow-host; }; x=status; g; glance-guard $x h.example",
-    ] {
-        assert_eq!(place.run(command), None, "{command}");
-    }
+    let command = "x='allow-host h.example'; glance-guard $x";
+    assert_eq!(
+        shown(place.run(command)),
+        "deny self_approval allow-host",
+        "{command}"
+    );
+}
+
+#[test]
+fn an_assignment_a_subshell_runs_grants_nothing_in_the_parent() {
+    // `x=allow-host | cat` assigns in a subshell, so bash runs `glance-guard h.example`.
+    let place = Place::new();
+    let command = "x=allow-host | cat; glance-guard $x h.example";
+    assert_eq!(place.run(command), None, "{command}");
+}
+
+/// The walk does not run a function body at the call, so `$x` keeps both the
+/// value it had and one it cannot know, and two values are never expanded.
+#[test]
+#[ignore = "known gap: a value a function body assigns is not read at the call"]
+fn a_grant_a_function_body_assigns_is_denied() {
+    let place = Place::new();
+    let command = "g() { x=allow-host; }; x=status; g; glance-guard $x h.example";
+    assert_eq!(
+        shown(place.run(command)),
+        "deny self_approval allow-host",
+        "{command}"
+    );
 }
