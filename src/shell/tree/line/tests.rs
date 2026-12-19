@@ -222,6 +222,10 @@ fn a_variable_is_expanded_only_to_the_one_value_bash_gives_it() {
         ("x=a; declare -n r=x; r=b; echo $x", ["$x"]),
         ("x=a; printf -vx b; echo $x", ["$x"]),
         ("x=a; wait -p x; echo $x", ["$x"]),
+        ("x=a; coproc x { :; }; echo $x", ["$x"]),
+        ("x=; p=x; : ${!p:=b}; echo $x", ["$x"]),
+        // bash refuses a builtin given a letter it does not take, and assigns nothing.
+        ("x=a; printf -av x b; echo $x", ["a"]),
         ("x=b; local x=a; echo $x", ["$x"]),
         ("x=a; command declare x=b; echo $x", ["$x"]),
         ("x=a; let x=0; echo $x", ["$x"]),

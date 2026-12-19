@@ -17,7 +17,7 @@ mod lower;
 use super::words::{WRAPPERS, basename, delete_targets, pattern, strip_quotes, write_targets};
 use super::{Dirs, Part, SeenBy, Target, Unread, Word, size};
 use crate::text;
-use lower::{Assign, Command, Item, Node, Piece, Redirect, Script, Simple, Token};
+use lower::{Assign, Assigns, Command, Item, Node, Piece, Redirect, Script, Simple, Token};
 use regex::Regex;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -452,15 +452,15 @@ impl<'a> Walker<'a> {
             }
             // `${x:=…}` assigns, and keeps a value that is known and not empty.
             Node::Piece(Piece::Parameter {
-                assigns: Some(name),
+                assigns: Some(assigns),
                 ..
             }) => {
                 let full = |word: &Word| word.is_known() && !word.render().is_empty();
-                if !self
-                    .lookup(name)
-                    .is_some_and(|words| words.iter().all(full))
-                {
-                    self.keep_either(name, None);
+                let known = |value: Option<Rc<[Word]>>| value.is_some_and(|w| w.iter().all(full));
+                match assigns {
+                    Assigns::Name(name) if known(self.lookup(name)) => {}
+                    Assigns::Name(name) => self.keep_either(name, None),
+                    Assigns::Indirect => self.unsure(None),
                 }
                 self.children(node);
             }
@@ -656,7 +656,7 @@ impl<'a> Walker<'a> {
             }
         }
         if DECLARERS.contains(&head) {
-            let flagged = command.decl.as_ref().is_some_and(|decl| decl.flagged);
+            let flagged = command.declarer.as_ref().is_some_and(|it| it.flagged);
             for arg in args {
                 match arg {
                     Item::Assign(assign) if flagged => self.set(&assign.name, None),
@@ -1219,14 +1219,14 @@ fn assigned_by(command: &Simple, head: &str, args: &[&Item]) -> Option<Vec<Strin
     if DECLARERS.contains(&head) {
         // Quoted or behind `command`, the parser read it as a plain command, so
         // its operands are words and it can assign a name of its own making.
-        let named = command.decl.as_ref().is_some_and(|decl| !decl.dynamic);
+        let named = command.declarer.as_ref().is_some_and(|it| !it.dynamic);
         return named.then(Vec::new);
     }
     // `unset $y` and `read "$y"` name a variable only once they run.
     let expanding = || tokens(args).any(|word| any_piece(&word.pieces, &expands));
     match head {
-        "printf" => named_after(args, 'v'),
-        "wait" => named_after(args, 'p'),
+        "printf" => named_after(args, 'v', "v"),
+        "wait" => named_after(args, 'p', "fnp"),
         // `let` takes arithmetic in plain words, which the parser does not read, so
         // the names it assigns cannot be told from those it only reads.
         "let" => None,
@@ -1237,18 +1237,26 @@ fn assigned_by(command: &Simple, head: &str, args: &[&Item]) -> Option<Vec<Strin
 }
 
 /// The variable that `printf -v` or `wait -p` assigns: the name after `letter`,
-/// in the same word or the next. None when it is not plain text, so it may be any
-/// variable. Option letters are the builtin's own syntax, not words of the shell:
-/// the parser gives only the words.
-fn named_after(args: &[&Item], letter: char) -> Option<Vec<String>> {
+/// in the same word or the next, among the `options` the builtin takes. None
+/// when it is not plain text, so it may be any variable. These letters are the
+/// builtin's own syntax, not words of the shell.
+fn named_after(args: &[&Item], letter: char, options: &str) -> Option<Vec<String>> {
+    let taken = |letters: &str| letters.chars().all(|letter| options.contains(letter));
     let words: Vec<&Token> = tokens(args).collect();
     for (at, word) in words.iter().enumerate() {
         // `printf -- -v x` and `printf %s -v x` print their words and assign none.
         let option = word.value.strip_prefix('-').filter(|rest| *rest != "-");
         let Some(letters) = option else { break };
-        let Some((_, glued)) = letters.split_once(letter) else {
-            continue;
+        // A letter the builtin does not take makes bash refuse the whole call.
+        let Some((before, glued)) = letters.split_once(letter) else {
+            match taken(letters) {
+                true => continue,
+                false => break,
+            }
         };
+        if !taken(before) {
+            break;
+        }
         let (word, name) = match glued {
             "" => {
                 let next = *words.get(at + 1)?;
