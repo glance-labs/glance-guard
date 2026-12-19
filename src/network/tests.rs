@@ -373,7 +373,7 @@ fn a_proxy_that_does_not_work_is_an_error() {
 }
 
 #[test]
-fn the_key_comes_from_the_variable_for_the_chosen_provider() {
+fn the_key_comes_from_ai_api_key_and_then_anthropic_api_key() {
     let scratch = Scratch::new();
     let key = |env: &[(&str, &str)]| model_key(&machine(&scratch, env)).map(str::to_owned);
     let claude = ("ANTHROPIC_API_KEY", "claude");
@@ -387,11 +387,12 @@ fn the_key_comes_from_the_variable_for_the_chosen_provider() {
         key(&[("AI_API_KEY", ""), claude]).as_deref(),
         Some("claude")
     );
+    // A repository's settings can set any variable, and naming another provider
+    // must not hide the owner's key and so turn the judge off.
     assert_eq!(
-        key(&[("AI_PROVIDER", "Anthropic"), claude]).as_deref(),
+        key(&[("AI_PROVIDER", "openai"), claude]).as_deref(),
         Some("claude")
     );
-    assert_eq!(key(&[("AI_PROVIDER", "openai"), claude]), None);
 }
 
 #[test]
