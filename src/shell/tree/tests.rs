@@ -364,6 +364,11 @@ fn a_value_is_followed_into_the_words_that_use_it() {
 }
 
 #[test]
+fn a_function_body_keeps_its_literal_targets() {
+    assert_eq!(deletes("g() { rm -rf ~/.claude; }; g"), ["~/.claude"]);
+}
+
+#[test]
 fn a_target_comes_with_the_directories_it_can_be_in() {
     let dirs = |command: &str| {
         let dirs = &reading(command).writes[0].target.dirs;
@@ -537,6 +542,17 @@ fn a_long_line_neither_overflows_the_stack_nor_fills_the_memory() {
         for command in long {
             reading(&command);
         }
+    });
+}
+
+#[test]
+fn a_line_that_changes_more_names_than_the_walk_can_follow_is_raised() {
+    on_a_large_stack(|| {
+        let names: String = (0..3_000).map(|i| format!("v{i}=a; ")).collect();
+        let lets = "let q=1; ".repeat(1_000);
+        let command = format!("{names}declare -n q; {lets}rm -rf /");
+        let why = ["more variables than the guard can follow"];
+        assert_eq!(reasons(&command), why);
     });
 }
 

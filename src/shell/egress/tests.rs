@@ -94,7 +94,10 @@ fn a_subcommand_decides_whether_a_client_connects() {
 #[test]
 fn only_what_the_shell_runs_is_a_substitution() {
     // An escaped `$(` and one in single quotes run nothing.
-    let substitutions = |command| line::read(command, 0).substitutions;
+    let substitutions = |command: &str| {
+        let mut copies = crate::shell::tree::WHOLE_COPIES;
+        line::read(command, 0, &mut copies).substitutions
+    };
     assert_eq!(substitutions(r"x a\$(b) 'é👀 $(d)' $(c)"), ["c"]);
     let opened = |command| scan(command).opened_files();
     assert_eq!(
