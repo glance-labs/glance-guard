@@ -1268,7 +1268,7 @@ struct Program<'c> {
     word: Option<&'c Token>,
     /// Its arguments, without redirects.
     args: Vec<&'c Item>,
-    /// A wrapper runs it in a process of its own, which cannot change this shell.
+    /// As in [`Unwrapped`].
     in_child: bool,
 }
 
@@ -1432,11 +1432,12 @@ fn changed_by(simple: &Simple, functions: &HashSet<String>) -> Option<Vec<String
     let Some(name) = &simple.name else {
         return assigned_by(simple, "", &[]);
     };
-    let unwrapped = unwrapped(name, &simple.after, functions);
-    if unwrapped.in_child {
+    let program = unwrapped(name, &simple.after, functions);
+    if program.in_child {
         return Some(Vec::new());
     }
-    let (program, rest) = (unwrapped.word, &unwrapped.args[..]);
+    let rest = &program.args[..];
+    let program = program.word;
     let head = program.map_or_else(String::new, |word| command_name(&word.value));
     // A name that expands, a string run as code, and a call to a function can run
     // any body and change any variable.

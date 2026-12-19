@@ -424,9 +424,9 @@ fn a_wrapper_that_runs_a_process_keeps_this_shells_variables() {
     assert_eq!(deletes("x=a; builtin read x; rm $x"), ["?+"]);
     // A function of the same name runs in this shell.
     let command = "nice() { \"$@\"; }; x=a; nice read x; rm $x";
-    assert_ne!(deletes(command), ["a"]);
+    assert_eq!(deletes(command), ["a|?+"]);
     let command = "nice() { \"$@\"; }; x=a; while y; do rm $x; nice read x; done";
-    assert_ne!(deletes(command), ["a"]);
+    assert_eq!(deletes(command), ["a|?+"]);
 }
 
 #[test]
