@@ -33,6 +33,10 @@ home, can take that rule instead. A judged ask is one the judge may clear.
 VS Code's `.vscode/settings.json` is `settings`, because it can auto-approve the
 tools and terminal commands of VS Code's agent.
 
+In any dot folder, every file under `hooks/` but a Markdown one is a hook
+script. A write or a delete denies, as the `hooks` class does. An agent runs
+whatever file its hook config names, so the extension says nothing.
+
 - **Deny where one write changes what the agent may do or run:** settings grant
   permissions, and hooks and plugins run code. A definition is loaded when it
   is invoked: a subagent, a slash command, a skill or an output style. It can

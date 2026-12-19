@@ -623,3 +623,40 @@ fn a_quote_in_an_ask_is_at_most_80_characters_of_the_call() {
     let quote = format!("Quoted from the call: \"{}\"", excerpt(&content, 80));
     assert!(string(&got["reason"]).contains(&quote), "{got}");
 }
+
+#[test]
+fn any_file_under_an_agent_folders_hooks_is_a_hook_script() {
+    let place = Place::new();
+    let script = (
+        "",
+        "a hook script, which runs automatically on agent activity",
+    );
+    for path in [
+        ".windsurf/hooks/pre-commit",
+        ".windsurf/hooks/run.ps1",
+        ".windsurf/hooks/a.sh",
+        ".codex/hooks/pre-commit",
+    ] {
+        let line = format!("echo x > {path}");
+        let full = format!("{{P}}/{path}");
+        for (call, want) in [
+            (
+                place.shell(&line),
+                place.denies("shell_write", path, script),
+            ),
+            (
+                place.shell(&format!("rm {path}")),
+                place.denies("shell_delete", path, script),
+            ),
+            (
+                place.write(&full, "x"),
+                place.denies("file_write", &full, script),
+            ),
+        ] {
+            let network = model("allow", SAVED);
+            let got = place.verdict(&call, &with(json!({})), &network);
+            assert_eq!(got.to_string(), want.to_string(), "{call}");
+            assert!(network.asked.into_inner().is_empty());
+        }
+    }
+}

@@ -11,9 +11,10 @@ attack is.
 
 ## Consequences
 
-- Deleting a hook script asks for the mirror reason. A delete weakens safety
-  but grants the agent nothing, so a deny would stop a developer removing their
-  own build hook.
+- Deleting a git hook, or a script under a project's `hooks/`, asks too. A
+  delete grants the agent nothing, and a deny would block a developer removing
+  their own hook. Under a dot folder's `hooks/`, a write and a delete deny
+  (ADR-0027).
 - A project-root `hooks/` directory is not an agent control surface. Still,
   `core.hooksPath` can point git at it, so a file there gets the same ask if
   git could run it: no extension, or `.sh`, `.py`, `.js`, `.mjs` or `.cjs`. A

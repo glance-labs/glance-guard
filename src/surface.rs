@@ -341,7 +341,10 @@ impl<'a> Surfaces<'a> {
         match from_root.iter().position(|name| same(name, HOOKS_DIR)) {
             Some(0) if has_extension(base, &["ts", "tsx", "jsx"]) => return None,
             Some(0) if is_script || !base.contains('.') => return Some(Surface::RootHooks),
-            Some(at) if is_script && at > 0 && is_dot_folder(from_root[at - 1]) => {
+            // An agent runs any file its hooks config names, whatever the extension.
+            Some(at)
+                if at > 0 && is_dot_folder(from_root[at - 1]) && !has_extension(base, &["md"]) =>
+            {
                 return Some(Surface::HookScript);
             }
             _ => {}
