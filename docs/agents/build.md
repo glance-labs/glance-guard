@@ -29,8 +29,8 @@ is in [CONTRIBUTING.md](../../CONTRIBUTING.md#optional-keep-claude-code-from-ski
 
 - **Leave `GLANCE_DISABLE` unset:** with it set to `1` the guard is off, and a
   corpus run reports no catches.
-- **Point `GLANCE_HOME` at a scratch directory:** it defaults to your own
-  `~/.glance`, which a test must never read or write.
+- **Give a test its own home:** the guard keeps its state in `~/.glance`, which a
+  test must never read or write. [tests.md](tests.md) says how.
 
 ## Workflows
 

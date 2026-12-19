@@ -31,16 +31,17 @@ struct Place {
 impl Place {
     fn new(env: &[(&str, &str)]) -> Self {
         let scratch = Scratch::new();
-        for dir in ["project", "home", "glance", "config/claude"] {
+        for dir in ["project", "home/.glance", "config/claude"] {
             fs::create_dir_all(format!("{}/{dir}", scratch.path())).expect("a directory");
         }
         let mut place = Self {
             scratch,
             env: Vec::new(),
         };
-        let state = [("GLANCE_HOME", "{ROOT}/glance")];
-        let env = env.iter().chain(&state);
-        place.env = env.map(|(k, v)| (k.to_string(), place.fill(v))).collect();
+        place.env = env
+            .iter()
+            .map(|(k, v)| (k.to_string(), place.fill(v)))
+            .collect();
         place
     }
 
@@ -70,7 +71,7 @@ impl Place {
 
     /// The answer to one call, with the lines it adds to the near-miss log and the trace.
     fn call(&self, tool: &str, input: &Value, model: &Model) -> (Option<Value>, [Vec<Value>; 2]) {
-        let state = format!("{}/glance", self.scratch.path());
+        let state = format!("{}/home/.glance", self.scratch.path());
         for project in fs::read_dir(&state).expect("the state directory") {
             let _ = fs::remove_dir_all(project.expect("an entry").path());
         }
@@ -489,7 +490,7 @@ fn d5_and_d6a_on_one_command_give_one_answer_and_two_trace_lines() {
     let got = place.call("Bash", &bash(&piped), &Model(None));
     assert_eq!(got, (answer("deny", &reason), logs));
 
-    place.write("glance/config.json", r#"{"d5_mode":"enforce"}"#);
+    place.write("home/.glance/config.json", r#"{"d5_mode":"enforce"}"#);
     let cargo = format!("cargo add serde; {read}");
     let reason = "A request is about to read the cloud metadata service at 169.254.169.254. That \
         service hands out the machine's cloud credentials. Ordinary coding work does not need it. \
@@ -666,7 +667,7 @@ fn hooks_that_run_at_once_each_deny_and_each_log_one_whole_line() {
             });
         }
     });
-    let state = format!("{}/glance", place.scratch.path());
+    let state = format!("{}/home/.glance", place.scratch.path());
     let lines = logs(&state, "near-miss.log.jsonl");
     let mut ids: Vec<&str> = lines
         .iter()

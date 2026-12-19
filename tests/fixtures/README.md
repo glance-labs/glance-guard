@@ -24,7 +24,7 @@ long text is `{"$text": […]}`: plain parts, and `[text, times]` for a repeat.
 |---|---|
 | `id` | The check's name in the suite. Corpus, crasher and self-security cases open with the ID the ADRs cite, such as `A35`. |
 | `world` | Which world the case starts from |
-| `home`, `glance_home` | `HOME` and `GLANCE_HOME`. Default: `{ROOT}/home` and `{ROOT}/glance`. |
+| `home`, `glance_home` | `HOME`, and the directory the replay links `~/.glance` to. Default: `{ROOT}/home` and `{ROOT}/glance`. |
 | `env` | Environment variables to add |
 | `config` | Keys to set in `config.json`. The judge and the registry lookup are always off. |
 | `owner_turns`, `turns_since` | The owner's messages, and how many messages came after the last one |

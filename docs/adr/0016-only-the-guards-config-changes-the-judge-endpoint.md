@@ -18,9 +18,9 @@ environment, the repository or the agent's settings.
   asks if it is anything else.
 - `judge.proxy` follows the same rule, because a proxy also decides where the
   request goes.
-- Known gap: the environment still sets `GLANCE_HOME`, the folder that holds
-  `config.json`. A repository can use it to point the guard at a config of its
-  own.
+- The config is only as safe as the folder it is read from, so that folder is
+  always `~/.glance`. No variable moves it: a repository's settings can set
+  variables, but not `HOME`.
 
 ## Evidence
 

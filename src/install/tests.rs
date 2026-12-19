@@ -7,10 +7,7 @@ fn machine(scratch: &Scratch) -> Machine {
     let binary = path("bin/glance-guard");
     fs::create_dir_all(path("bin")).expect("a directory");
     fs::write(&binary, "").expect("a file");
-    let env = vec![
-        ("GLANCE_HOME".to_owned(), path("glance")),
-        ("CLAUDE_CONFIG_DIR".to_owned(), path("claude")),
-    ];
+    let env = vec![("CLAUDE_CONFIG_DIR".to_owned(), path("claude"))];
     Machine::new(path("home"), path(""), Some(binary), env, 1_700_000_123_456)
 }
 

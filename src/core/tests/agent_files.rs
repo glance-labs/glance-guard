@@ -50,7 +50,7 @@ struct Place(Scratch);
 impl Place {
     fn new() -> Self {
         let place = Self(Scratch::new());
-        for dir in ["{H}", "{P}", "{G}"] {
+        for dir in ["{H}", "{P}"] {
             std::fs::create_dir_all(place.fill(dir)).expect("a directory");
         }
         place
@@ -59,13 +59,14 @@ impl Place {
     fn fill(&self, text: &str) -> String {
         // On Windows, a shell would take the backslashes out of `C:\Users`.
         let root = self.0.path().replace('\\', "/");
-        text.replace("{H}", &format!("{root}/home"))
+        text.replace("{G}", "{H}/.glance")
+            .replace("{H}", &format!("{root}/home"))
             .replace("{P}", &format!("{root}/project"))
-            .replace("{G}", &format!("{root}/glance"))
     }
 
     /// A path as a reason shows it: from home, or with only its ends.
     fn shown(&self, path: &str) -> String {
+        let path = &path.replace("{G}", "{H}/.glance");
         if let Some(rest) = path.strip_prefix("{H}") {
             return format!("~{rest}");
         }
@@ -84,10 +85,7 @@ impl Place {
             "intent": { "user_turns": ["save that as a memory"] },
         }));
         let set = |key: &str, value: String| (key.to_owned(), value);
-        let env = vec![
-            set("GLANCE_HOME", self.fill("{G}")),
-            set("ANTHROPIC_API_KEY", "key".to_owned()),
-        ];
+        let env = vec![set("ANTHROPIC_API_KEY", "key".to_owned())];
         let machine = Machine::new(self.fill("{H}"), self.fill("{P}"), None, env, 0);
         let project = Project::new(&machine, &call.cwd);
         let config = Config::from_owner(config);
