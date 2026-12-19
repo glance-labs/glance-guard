@@ -55,7 +55,9 @@ impl Run {
 
     fn lifecycle(&self) -> Option<&'static str> {
         let mut words = self.args.iter().filter(|word| !word.starts_with('-'));
-        let first = words.clone().next().map(String::as_str);
+        // `guard` may come first: the CLI takes `guard pause` as well as `pause`.
+        let mut leading = words.clone().skip_while(|word| *word == "guard");
+        let first = leading.next().map(String::as_str);
         if let Some(off) = SWITCHES_OFF.iter().find(|off| first == Some(**off)) {
             return Some(off);
         }

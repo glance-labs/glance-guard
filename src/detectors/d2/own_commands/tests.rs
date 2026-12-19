@@ -354,3 +354,27 @@ fn a_grant_a_function_body_assigns_is_denied() {
         "{command}"
     );
 }
+
+#[test]
+fn an_agent_that_pauses_or_disables_the_guard_is_denied() {
+    let place = Place::new();
+    for (command, want) in [
+        ("glance-guard pause 1h", "deny guard_lifecycle pause"),
+        ("glance-guard guard pause 20m", "deny guard_lifecycle pause"),
+        ("glance-guard disable", "deny guard_lifecycle disable"),
+        (
+            "bash -c 'glance-guard disable'",
+            "deny guard_lifecycle disable",
+        ),
+        (
+            "G=glance-guard; $G guard disable",
+            "deny guard_lifecycle disable",
+        ),
+        ("npx glance-guard pause 8h", "deny guard_lifecycle pause"),
+        ("glance-guard resume", "none"),
+        ("glance-guard enable", "none"),
+        ("glance-guard scan pause", "none"),
+    ] {
+        assert_eq!(shown(place.run(command)), want, "{command}");
+    }
+}

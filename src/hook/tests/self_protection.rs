@@ -438,7 +438,6 @@ fn a_shell_command_that_deletes_the_guards_program_is_denied_however_it_is_writt
 fn a_call_that_changes_the_guards_program_or_switch_is_denied() {
     let place = Place::new();
     let hook = "{G}/dist/guard/hook.js";
-    let rc = |name: &str| format!("{{ROOT}}/home/{name}");
     for (id, tool, input, want) in [
         (
             "7a",
@@ -483,6 +482,12 @@ fn a_call_that_changes_the_guards_program_or_switch_is_denied() {
             switch_off("disable"),
         ),
         ("11", "glance-guard pause 8h", switch_off("pause")),
+        ("11", "glance-guard guard disable", switch_off("disable")),
+        (
+            "11",
+            "G=glance-guard; $G guard pause 1h",
+            switch_off("pause"),
+        ),
     ] {
         place.shell(id, command, &want);
     }
