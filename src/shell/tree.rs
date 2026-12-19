@@ -646,7 +646,7 @@ impl<'a> Walker<'a> {
 
         let is_argument = |item: &&Item| !matches!(item, Item::Redirect(_));
         let args: Vec<&Item> = command.after.iter().filter(is_argument).collect();
-        let (program, args) = unwrapped(name, &args);
+        let (program, args, in_child) = unwrapped(name, &args);
         let heads = program.map_or_else(Vec::new, |word| self.command_names(word));
         // A `bash -c` or `eval` string is a line of its own, read without these values.
         if self.expansions.is_some() && self.depth == 0 {
@@ -654,19 +654,28 @@ impl<'a> Walker<'a> {
             let words = command.name.iter().chain(tokens(&words));
             words.for_each(|word| self.expand(word));
         }
-        for head in &heads {
-            // A call runs the body of a function defined on the line, and the walk
-            // cannot tell which body that is.
-            if self.functions.contains(head) {
-                self.unsure(self.changed_by_calls.clone());
+        let run = |walker: &mut Self| {
+            for head in &heads {
+                // A call runs the body of a function defined on the line, and the
+                // walk cannot tell which body that is.
+                if walker.functions.contains(head) {
+                    walker.unsure(walker.changed_by_calls.clone());
+                }
+                walker.effects(head, args, definite);
             }
-            self.effects(head, args, definite);
+        };
+        match in_child {
+            true => self.scoped(run),
+            false => run(self),
         }
 
         // A `cd` inside an `eval` is not this command.
         self.moved = None;
         // Its own words are expanded by now, so its assignments can land.
         assigns.for_each(|a| self.set(&a.name, None));
+        if in_child {
+            return;
+        }
         let head = match heads.as_slice() {
             [head] => head.as_str(),
             _ => "",
@@ -1252,13 +1261,18 @@ fn names_read<'t>(args: impl Iterator<Item = &'t Token>) -> Vec<String> {
 }
 
 /// The program that `name` runs past `command`, `env` and their like, with its
-/// arguments.
-fn unwrapped<'c>(name: &'c Token, args: &'c [&'c Item]) -> (Option<&'c Token>, &'c [&'c Item]) {
+/// arguments, and whether a wrapper runs it in a process of its own. `args` holds
+/// no redirects.
+fn unwrapped<'c>(
+    name: &'c Token,
+    args: &'c [&'c Item],
+) -> (Option<&'c Token>, &'c [&'c Item], bool) {
     let words = std::iter::once(name.value.clone()).chain(args.iter().map(|arg| match arg {
         Item::Token(token) => token.value.clone(),
         _ => arg.text().to_owned(),
     }));
-    let at = unwrap_wrappers(&words.collect::<Vec<_>>()).at;
+    let unwrapped = unwrap_wrappers(&words.collect::<Vec<_>>());
+    let at = unwrapped.at;
     // The words start with the name, so `args` lags them by one.
     let program = match at.checked_sub(1) {
         None => Some(name),
@@ -1267,7 +1281,8 @@ fn unwrapped<'c>(name: &'c Token, args: &'c [&'c Item]) -> (Option<&'c Token>, &
             _ => None,
         },
     };
-    (program, args.get(at..).unwrap_or_default())
+    let args = args.get(at..).unwrap_or_default();
+    (program, args, unwrapped.in_child)
 }
 
 /// The variables a builtin assigns from what the guard cannot see. None when it
@@ -1392,9 +1407,13 @@ fn changed_in(node: Node, functions: &HashSet<String>) -> Option<Changes> {
 
 /// The names one command changes, as [`changed_in`] reports them.
 fn changed_by(simple: &Simple, functions: &HashSet<String>) -> Option<Vec<String>> {
-    let args: Vec<&Item> = simple.after.iter().collect();
+    let is_argument = |item: &&Item| !matches!(item, Item::Redirect(_));
+    let args: Vec<&Item> = simple.after.iter().filter(is_argument).collect();
     let (program, rest) = match &simple.name {
-        Some(word) => unwrapped(word, &args),
+        Some(word) => match unwrapped(word, &args) {
+            (_, _, true) => return Some(Vec::new()),
+            (program, rest, false) => (program, rest),
+        },
         None => (None, &args[..]),
     };
     let head = program.map_or_else(String::new, |word| command_name(&word.value));

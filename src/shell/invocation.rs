@@ -194,6 +194,9 @@ pub(super) struct Unwrapped {
     /// A shell reads its input as code: the one `sudo -s` starts, or `sh -c` behind
     /// `xargs`, whose code is the input.
     pub(super) starts_a_shell: bool,
+    /// A wrapper other than `command`, `builtin` or `exec` runs it in a process of
+    /// its own, which cannot change this shell's variables.
+    pub(super) in_child: bool,
 }
 
 /// Steps over the assignments and wrappers before the program. `sudo -u xargs` names a
@@ -202,6 +205,7 @@ pub(super) fn unwrap_wrappers(words: &[String]) -> Unwrapped {
     let mut starts_a_shell = false;
     let mut at = 0;
     let mut from_xargs = false;
+    let mut in_child = false;
     while let Some(word) = words.get(at) {
         if is_assignment(word) {
             at += 1;
@@ -212,6 +216,7 @@ pub(super) fn unwrap_wrappers(words: &[String]) -> Unwrapped {
             break;
         };
         from_xargs |= program == "xargs";
+        in_child |= !matches!(program, "command" | "builtin" | "exec");
         let mut shell = false;
         let mut operands = wrapper.operands;
         let mut next = at + 1;
@@ -227,6 +232,7 @@ pub(super) fn unwrap_wrappers(words: &[String]) -> Unwrapped {
                         at,
                         from_xargs,
                         starts_a_shell: false,
+                        in_child,
                     };
                 }
                 shell |= option_starts_a_shell(argument, &wrapper);
@@ -251,6 +257,7 @@ pub(super) fn unwrap_wrappers(words: &[String]) -> Unwrapped {
         at,
         from_xargs,
         starts_a_shell,
+        in_child,
     }
 }
 

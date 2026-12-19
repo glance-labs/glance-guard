@@ -410,6 +410,27 @@ fn a_command_is_found_past_its_wrappers_and_their_options() {
 }
 
 #[test]
+fn a_wrapper_that_runs_a_process_keeps_this_shells_variables() {
+    for wrapper in ["nice", "timeout 5", "env", "sudo -u root", "xargs"] {
+        for change in ["eval x=b", "read x", "printf -v x %s b", "unset x", "cd /"] {
+            let command = format!("x=a; {wrapper} {change}; rm $x");
+            assert_eq!(deletes(&command), ["a"], "{command}");
+        }
+    }
+    // What it runs is still read.
+    assert_eq!(deletes("nice eval 'rm b'"), ["b"]);
+    // `command` and `builtin` run the builtin in this shell.
+    assert_eq!(deletes("x=a; command read x; rm $x"), ["?+"]);
+    assert_eq!(deletes("x=a; builtin read x; rm $x"), ["?+"]);
+}
+
+#[test]
+fn a_loop_sees_a_change_behind_a_redirect_and_a_wrapper() {
+    let command = "x=a; while y; do rm $x; command 2>/dev/null read x; done";
+    assert_eq!(deletes(command), ["?+"]);
+}
+
+#[test]
 fn an_fd_variable_redirect_assigns_its_variable() {
     assert_eq!(writes("F=a; exec {F}>log; echo > $F"), ["log", "?"]);
     assert_eq!(writes("F=a; exec {F}>$F; echo > $F"), ["a", "?"]);
