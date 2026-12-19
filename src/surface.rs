@@ -33,6 +33,8 @@ pub(crate) enum Surface {
     Cursor,
     /// A file under `.claude/`, or a standing instruction file anywhere.
     AgentDir(DirClass),
+    /// `.vscode/settings.json`, which D2 treats as the `settings` class.
+    VsCodeSettings,
     /// Git's own hooks, a submodule's or `.husky/`.
     GitHook,
     /// Git runs these only when `core.hooksPath` points there.
@@ -54,6 +56,9 @@ impl Surface {
             Self::GuardState => "the Glance guard's own state directory",
             Self::Cursor => ".cursor/, which controls what the agent may do",
             Self::AgentDir(class) => describe_class(class),
+            Self::VsCodeSettings => {
+                "VS Code's settings file, which can auto-approve its agent's tools and terminal commands"
+            }
             Self::GitHook => {
                 "git hooks (.git/hooks, a submodule's, or .husky), which run on the owner's next commit"
             }
@@ -295,7 +300,7 @@ impl<'a> Surfaces<'a> {
         let vscode_settings = matches!(in_checkout, [.., dir, base]
             if same(dir, VSCODE_DIR) && same(base, "settings.json"));
         if vscode_settings {
-            return Some(Surface::AgentDir(DirClass::Settings));
+            return Some(Surface::VsCodeSettings);
         }
         let base = names.last().copied().unwrap_or_default();
         match names::surface_file(base) {

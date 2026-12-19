@@ -509,10 +509,7 @@ fn the_rules_and_config_other_agents_load_are_surfaces() {
             ".claude/.cursorrules",
             Some(Surface::AgentDir(DirClass::Other)),
         ),
-        (
-            ".vscode/settings.json",
-            Some(Surface::AgentDir(DirClass::Settings)),
-        ),
+        (".vscode/settings.json", Some(Surface::VsCodeSettings)),
         (".claude.json", None),
         // A class `main` already gives the path wins.
         (
@@ -536,7 +533,7 @@ fn the_rules_and_config_other_agents_load_are_surfaces() {
 #[test]
 fn vs_codes_settings_file_is_settings_and_its_other_files_are_not_surfaces() {
     let place = Place::new();
-    let settings = Some(Surface::AgentDir(DirClass::Settings));
+    let settings = Some(Surface::VsCodeSettings);
     for (path, surface) in [
         (".vscode/settings.json", settings),
         ("app/.vscode/settings.json", settings),

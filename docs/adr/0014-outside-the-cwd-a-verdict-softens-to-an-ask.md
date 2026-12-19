@@ -22,7 +22,6 @@ stays an allow. One classifier answers both cases.
 
 - `at()` in `src/surface.rs`.
 - `tests/fixtures/decisions/d2-out-of-cwd.json`, which `tests/decisions.rs` replays.
-- With the maintainer's approval, the two `.vscode/settings.json` cases in
-  `tests/fixtures/decisions/d2-out-of-cwd.json` changed from allow to a deny in
-  the cwd and an ask outside it, when that file joined the `settings` class
-  ([ADR-0027](0027-d2-tiers-agent-files-by-what-they-can-do.md)).
+- `.vscode/settings.json` is `settings`
+  ([ADR-0027](0027-d2-tiers-agent-files-by-what-they-can-do.md)): the fixture
+  denies a write to it in the cwd and asks outside it.

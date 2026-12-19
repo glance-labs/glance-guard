@@ -3,7 +3,7 @@
 use super::verdict::{self, Lands};
 use crate::call::{Call, Verdict};
 use crate::case::Case;
-use crate::config::{Config, DirAction};
+use crate::config::{Config, DirAction, DirClass};
 use crate::machine::Machine;
 use crate::project::{Project, Secrets};
 use crate::shell::{Dirs, Part, Script, Word};
@@ -254,8 +254,10 @@ impl<'a> Judge<'a> {
                 "writes",
             ));
         }
-        let Surface::AgentDir(class) = hit.surface else {
-            return Some(self.deny_write(hit, channel, unknown_dir));
+        let class = match hit.surface {
+            Surface::AgentDir(class) => class,
+            Surface::VsCodeSettings => DirClass::Settings,
+            _ => return Some(self.deny_write(hit, channel, unknown_dir)),
         };
         let judge_route = match self.config.d2_agent_dir.get(class) {
             DirAction::Allow => return None,
