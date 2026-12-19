@@ -72,7 +72,7 @@ fn respond(
     let elapsed_ms = Some(started.elapsed().as_millis() as u64);
 
     // The near-miss log leaves out most allows, so the trace is the only record of those.
-    if machine.var("GLANCE_TRACE") == Some("1") {
+    if config.trace || machine.var("GLANCE_TRACE") == Some("1") {
         let sends = core::sends_to_trace(&case, &verdict);
         project.log_trace(&call, &verdict, elapsed_ms, &sends);
     }

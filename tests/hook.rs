@@ -228,6 +228,14 @@ fn the_owners_own_switches_come_before_every_check() {
 
 /// A payload the guard cannot read is a call nobody checks.
 #[test]
+fn the_config_turns_the_trace_on_without_the_variable() {
+    let world = World::new(json!({ "trace": true }));
+    let payload = world.payload("Read", "{}");
+    assert_eq!(world.run(&payload, &[("GLANCE_TRACE", "0")]), None);
+    assert_eq!(world.sources(), ["prefilter"]);
+}
+
+#[test]
 fn json_that_only_javascript_reads_is_still_checked() {
     for (what, member) in unusual_members() {
         let world = World::new(json!({ "max_parsed_shell_bytes": 1 }));
