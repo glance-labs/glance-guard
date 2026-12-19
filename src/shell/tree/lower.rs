@@ -56,8 +56,9 @@ pub(super) enum Command {
         names: Vec<Token>,
         body: Script,
     },
-    /// A body that runs any number of times: `while`, `select`, `for ((…))`.
-    /// `binds` is the variable it sets itself.
+    /// A body that does not run once in order here: `while`, `select`,
+    /// `for ((…))`, or a `coproc` beside the line. `binds` is the variable it
+    /// sets itself.
     Repeats {
         binds: Option<String>,
         inside: Vec<Inside>,
@@ -68,7 +69,7 @@ pub(super) enum Command {
         assigns: Vec<String>,
         inside: Vec<Piece>,
     },
-    /// Parts that may or may not run: `if`, `case`, `[[ … ]]`, `coproc`.
+    /// Parts that may or may not run: `if`, `case`, `[[ … ]]`.
     Branches(Vec<Inside>),
 }
 
@@ -83,6 +84,29 @@ pub(super) struct Simple {
     pub(super) name: Option<Token>,
     pub(super) before: Vec<Item>,
     pub(super) after: Vec<Item>,
+    /// How the parser read the operands of `declare` and its like. None when it
+    /// read the command as a plain one, as in `command declare x=b`.
+    pub(super) declarer: Option<Declarer>,
+}
+
+/// What a declaration builtin does to the names it is given.
+#[derive(Default)]
+pub(super) struct Declarer {
+    /// It has a `-` option, so the value it assigns may not be the one written:
+    /// `declare -i x=1+1` assigns 2. A `+` option only takes an attribute away.
+    pub(super) flagged: bool,
+    /// It takes a name that only its run gives, as in `declare $y=b`, or it
+    /// declares a name reference, through which an assignment reaches another
+    /// variable.
+    pub(super) dynamic: bool,
+}
+
+/// The variable a parameter expansion assigns.
+pub(super) enum Assigns {
+    /// `${x:=…}`: the one it names.
+    Name(String),
+    /// `${!p:=…}`: the one that `$p` names, which only its run gives.
+    Indirect,
 }
 
 pub(super) enum Item {
@@ -154,9 +178,9 @@ pub(super) enum Piece {
     /// `${…}`.
     Parameter {
         text: String,
-        /// What `${name:=…}` or `${name=…}` assigns. Only arithmetic reads it: see #81.
-        assigns: Option<String>,
         inside: Vec<Token>,
+        /// What it assigns, as `${x:=…}` and `${x=…}` do. None: nothing.
+        assigns: Option<Assigns>,
     },
     /// `$(…)`, a backtick pair, `<(…)` or `>(…)`.
     Commands {
@@ -428,19 +452,6 @@ fn places(known: &Known) -> Vec<Range<usize>> {
     known.iter().map(|(at, _)| at.clone()).collect()
 }
 
-/// The variables that `${name:=…}` and `${name=…}` assign in this shell.
-fn default_assigns(node: Node, names: &mut Vec<String>) {
-    match node {
-        Node::Piece(Piece::Commands { .. } | Piece::Operand(_)) => return,
-        Node::Piece(Piece::Parameter {
-            assigns: Some(name),
-            ..
-        }) => names.push(name.clone()),
-        _ => {}
-    }
-    node.children(&mut |child| default_assigns(child, names));
-}
-
 /// The variables that arithmetic's own operators assign.
 fn arithmetic_assigns(tree: Option<&ast::ArithmeticExprNode>) -> Vec<String> {
     use ast::{ArithmeticExpr as Expr, ArithmeticLvalue as Target};
@@ -451,7 +462,7 @@ fn arithmetic_assigns(tree: Option<&ast::ArithmeticExprNode>) -> Vec<String> {
             _ => {}
         };
         match &node.kind {
-            // A shell word's `${name:=…}` is read from its pieces.
+            // A shell word's `${name:=…}` is a `Piece::Parameter` of its own.
             Expr::Number(_) | Expr::Variable(_) | Expr::ShellWord(_) => {}
             Expr::Unary { op, expr } => {
                 if matches!(op, Unary::PreIncrement | Unary::PreDecrement) {
@@ -576,20 +587,44 @@ impl Lowering<'_> {
                 });
                 let words = words.chain([decl.variant_span]);
                 self.check_words(decl.span, words, &decl.assignments, redirects);
+                let mut declarer = Declarer::default();
+                let (mut reference, mut named) = (false, false);
                 let operands = decl.operands.iter().map(|operand| match operand {
-                    ast::DeclOperand::Flag(word) | ast::DeclOperand::Dynamic(word) => {
+                    ast::DeclOperand::Flag(word) => {
+                        // Option letters are the builtin's own syntax, not words. The
+                        // parser calls an operand a flag only when it is one literal
+                        // word, so its text is always there.
+                        let text = ast::static_word_text(word, self.parsed);
+                        let letters = text.as_deref().and_then(|t| t.strip_prefix('-'));
+                        declarer.flagged |= letters.is_some();
+                        reference |= letters.is_some_and(|letters| letters.contains('n'));
+                        self.item(word)
+                    }
+                    ast::DeclOperand::Dynamic(word) => {
+                        declarer.dynamic = true;
                         self.item(word)
                     }
                     ast::DeclOperand::Name(name) => {
+                        named = true;
                         let at = range(name.span);
                         (at.start, Item::Token(self.reference(name)))
                     }
-                    ast::DeclOperand::Assignment(assignment) => self.assignment(assignment),
+                    ast::DeclOperand::Assignment(assignment) => {
+                        named = true;
+                        self.assignment(assignment)
+                    }
                 });
                 let args = operands.collect();
                 let at = range(decl.variant_span);
                 let name = plain(decl.variant.as_str(), self.place(at.clone()));
-                return self.simple(Some((at.start, name)), &decl.assignments, args, redirects);
+                let mut command =
+                    self.simple(Some((at.start, name)), &decl.assignments, args, redirects);
+                if let Command::Simple(simple) = &mut command {
+                    // The `-n` of `export` un-exports, and declares no reference.
+                    declarer.dynamic |= reference && named && decl.variant.as_str() != "export";
+                    simple.declarer = Some(declarer);
+                }
+                return command;
             }
             Ast::Binary(binary) => self.binary(binary),
             Ast::Compound(compound) => self.compound(compound),
@@ -633,6 +668,7 @@ impl Lowering<'_> {
             name: name.map(|(_, name)| name),
             before: items(args),
             after: items(after),
+            declarer: None,
         })
     }
 
@@ -763,9 +799,10 @@ impl Lowering<'_> {
                 self.condition(&node.expression, &mut inside);
                 Command::Branches(inside)
             }
-            CompoundCommand::Coproc(node) => {
-                Command::Branches(vec![Inside::Script(self.body(&node.body))])
-            }
+            CompoundCommand::Coproc(node) => Command::Repeats {
+                binds: Some(node.name.as_str().to_owned()),
+                inside: vec![Inside::Script(self.body(&node.body))],
+            },
             // zsh only, and the parser reads bash.
             CompoundCommand::Repeat(_)
             | CompoundCommand::Foreach(_)
@@ -1054,18 +1091,8 @@ impl Lowering<'_> {
             return Piece::Commands { text, script };
         }
         let mut inside = Vec::new();
-        let form = parameter.and_then(ast::ParameterExpansion::bourne);
-        let assigns = match form {
-            Some(Form::Operation {
-                reference,
-                operator,
-                ..
-            }) if matches!(**operator, ast::ParameterOp::AssignDefault) => {
-                Some(reference.name.as_str().to_owned())
-            }
-            _ => None,
-        };
-        match form {
+        let mut assigns = None;
+        match parameter.and_then(ast::ParameterExpansion::bourne) {
             Some(
                 Form::Access { reference }
                 | Form::Length { reference }
@@ -1080,6 +1107,9 @@ impl Lowering<'_> {
             }) => {
                 inside.extend(self.operand_key(reference));
                 let operand = operand_word_ast.as_deref();
+                if let Some(ast::ParameterOp::AssignDefault) = operator.as_deref() {
+                    assigns = Some(Assigns::Indirect);
+                }
                 self.operands(operator.as_deref(), operand, &mut inside);
             }
             Some(Form::Operation {
@@ -1089,6 +1119,9 @@ impl Lowering<'_> {
                 ..
             }) => {
                 inside.extend(self.operand_key(reference));
+                if matches!(**operator, ast::ParameterOp::AssignDefault) {
+                    assigns = Some(Assigns::Name(reference.name.as_str().to_owned()));
+                }
                 self.operands(Some(operator), operand_word_ast.as_deref(), &mut inside);
             }
             Some(Form::Slice {
@@ -1111,8 +1144,8 @@ impl Lowering<'_> {
         let inside = inside.into_iter().map(|(_, token)| token).collect();
         Piece::Parameter {
             text,
-            assigns,
             inside,
+            assigns,
         }
     }
 
@@ -1191,12 +1224,8 @@ impl Lowering<'_> {
             None => self.hides_code |= !self.slice(at.clone()).trim().is_empty(),
         }
         self.check(at, places(&known));
-        let inside: Vec<Piece> = known.into_iter().map(|(_, piece)| piece).collect();
-        let mut assigns = arithmetic_assigns(tree);
-        inside
-            .iter()
-            .for_each(|piece| default_assigns(Node::Piece(piece), &mut assigns));
-        (assigns, inside)
+        let inside = known.into_iter().map(|(_, piece)| piece).collect();
+        (arithmetic_assigns(tree), inside)
     }
 
     fn known_in_arithmetic(&mut self, node: &ast::ArithmeticExprNode, known: &mut Known) {

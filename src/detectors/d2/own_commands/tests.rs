@@ -306,3 +306,51 @@ fn a_grant_is_found_wherever_the_shell_runs_it() {
         assert_eq!(place.run(&command), None, "{command}");
     }
 }
+
+#[test]
+fn a_grant_in_a_variable_with_a_known_value_is_denied() {
+    let place = Place::new();
+    for command in [
+        "x=allow-host; glance-guard $x h.example",
+        r#"x=allow-host; glance-guard "${x}" h.example"#,
+        "export x=allow-host; glance-guard $x h.example",
+        "x=allow-host; (unset x); glance-guard $x h.example",
+        "c=glance-guard; $c allow-host h.example",
+    ] {
+        let verdict = shown(place.run(command));
+        assert_eq!(verdict, "deny self_approval allow-host", "{command}");
+    }
+}
+
+#[test]
+fn a_grant_split_out_of_one_unquoted_value_is_denied() {
+    let place = Place::new();
+    let command = "x='allow-host h.example'; glance-guard $x";
+    assert_eq!(
+        shown(place.run(command)),
+        "deny self_approval allow-host",
+        "{command}"
+    );
+}
+
+#[test]
+fn an_assignment_a_subshell_runs_grants_nothing_in_the_parent() {
+    // `x=allow-host | cat` assigns in a subshell, so bash runs `glance-guard h.example`.
+    let place = Place::new();
+    let command = "x=allow-host | cat; glance-guard $x h.example";
+    assert_eq!(place.run(command), None, "{command}");
+}
+
+/// The gap this asserts against is in `docs/SPEC.md`, under Known gaps. Run it
+/// with `cargo test a_grant_a_function_body_assigns_is_denied -- --ignored`.
+#[test]
+#[ignore = "known gap in docs/SPEC.md: a value a function body assigns is not read at the call"]
+fn a_grant_a_function_body_assigns_is_denied() {
+    let place = Place::new();
+    let command = "g() { x=allow-host; }; x=status; g; glance-guard $x h.example";
+    assert_eq!(
+        shown(place.run(command)),
+        "deny self_approval allow-host",
+        "{command}"
+    );
+}

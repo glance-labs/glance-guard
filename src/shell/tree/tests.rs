@@ -378,15 +378,23 @@ fn arithmetic_forgets_only_the_variables_it_assigns() {
         writes("F=a; while x; do echo > $F; : $((F=1)); done"),
         ["?"]
     );
-    assert_eq!(writes("F=; (( ${F:=a} )); echo > $F"), ["?"]);
-    assert_eq!(writes("F=; : $(( ${F:=a} )); echo > $F"), ["?"]);
-    assert_eq!(writes("F=; (( ${x:-${F:=a}} )); echo > $F"), ["?"]);
-    assert_eq!(writes("F=; (( ${x:-\"${F:=a}\"} )); echo > $F"), ["?"]);
-    assert_eq!(writes("F=; (( ${x#${F:=7}} + 1 )); echo > $F"), ["?"]);
-    assert_eq!(writes("F=; (( ${G:+${F:=a}} )); echo > $F"), ["?"]);
-    assert_eq!(writes("F=; (( ${a[${F:=a}]} )); echo > $F"), ["?"]);
-    // It assigns only a variable that is unset or empty, and `F` is neither.
-    assert_eq!(writes("G=F; F=b; (( ${!G:=1} )); echo > $F"), ["b"]);
+    // `${F:=…}` keeps a value that is set and not empty, and may replace the rest.
+    for word in [
+        "${F:=a}",
+        "${x:-${F:=a}}",
+        "${x:-\"${F:=a}\"}",
+        "${x#${F:=7}} + 1",
+        "${G:+${F:=a}}",
+        "${a[${F:=a}]}",
+    ] {
+        assert_eq!(
+            writes(&format!("F=; (( {word} )); echo > $F")),
+            ["|?"],
+            "{word}"
+        );
+    }
+    assert_eq!(writes("F=; : $(( ${F:=a} )); echo > $F"), ["|?"]);
+    assert_eq!(writes("F=b; (( ${F:=a} )); echo > $F"), ["b"]);
     // bash runs arithmetic that does not parse up to the error, so it asks.
     let reading = reading("F=a; ((F=1 x)); echo > $F");
     assert!(asks(&reading));
@@ -407,6 +415,11 @@ fn an_fd_variable_redirect_assigns_its_variable() {
     assert_eq!(writes("F=a; exec {F}>$F; echo > $F"), ["a", "?"]);
     assert_eq!(writes("F=a; exec {F}>&-; echo > $F"), ["a"]);
     assert_eq!(writes("F=a; exec {F}<&-; echo > $F"), ["a"]);
+}
+
+#[test]
+fn a_function_body_keeps_its_literal_targets() {
+    assert_eq!(deletes("g() { rm -rf ~/.claude; }; g"), ["~/.claude"]);
 }
 
 #[test]
@@ -583,6 +596,17 @@ fn a_long_line_neither_overflows_the_stack_nor_fills_the_memory() {
         for command in long {
             reading(&command);
         }
+    });
+}
+
+#[test]
+fn a_line_that_changes_more_names_than_the_walk_can_follow_is_raised() {
+    on_a_large_stack(|| {
+        let names: String = (0..3_000).map(|i| format!("v{i}=a; ")).collect();
+        let lets = "let q=1; ".repeat(1_000);
+        let command = format!("{names}declare -n q; {lets}rm -rf /");
+        let why = ["more variables than the guard can follow"];
+        assert_eq!(reasons(&command), why);
     });
 }
 

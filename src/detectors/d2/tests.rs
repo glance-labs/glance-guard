@@ -339,6 +339,27 @@ fn setting_the_directory_git_runs_its_hooks_from_asks() {
 }
 
 #[test]
+fn a_value_the_walk_cannot_follow_still_counts_as_possible() {
+    let place = Place::new();
+    for command in [
+        "F=.mcp.json; declare -n r=y; rm $F",
+        "F=a; local F=.mcp.json; rm $F",
+        "g() { unset F; }; F=.mcp.json; g; rm $F",
+        // `${F:=o}` leaves a value that is set and not empty alone.
+        "g() { : ${F:=o}; }; F=.mcp.json; g; rm $F",
+        "F=.mcp.json; for i in 1; do : ${F:=o}; done; rm $F",
+        // An older bash refuses `wait -p` and leaves the value alone.
+        "F=.mcp.json; wait -p F; rm $F",
+    ] {
+        assert_eq!(
+            shown(place.run(command)),
+            "deny shell_delete_resolved .mcp.json",
+            "{command}"
+        );
+    }
+}
+
+#[test]
 fn another_agents_rules_in_git_hooks_are_a_git_hook() {
     let place = Place::new();
     for path in [".git/hooks/.cursorrules", ".husky/.cursorrules"] {
