@@ -86,7 +86,8 @@ def one_line(text: str) -> str:
 
 def summary(notes: str, version: str, repo: str) -> str:
     """The release page's form of `version`'s section: its text above the first
-    `###`, then each group's bold headlines, linked to the full section."""
+    `###`, then each group's bold headlines, or the list that opens a group,
+    linked to the full section."""
     found = section(notes, version)
     if not found:
         fail(f"CHANGELOG.md has no '## {version}' heading")
@@ -94,14 +95,20 @@ def summary(notes: str, version: str, repo: str) -> str:
     link = f"https://github.com/{repo}/blob/v{version}/CHANGELOG.md#{anchor}"
     intro: list[str] = []
     groups: list[tuple[str, list[str]]] = [("", [])]
+    opening = True
     for block in re.split(r"\n\s*\n", found.group(1).strip()):
         headline = re.match(r"\*\*(.+?)\*\*", block, re.S)
         if block.startswith("### "):
             groups.append((block.strip(), []))
-        elif headline:
+            opening = True
+            continue
+        if headline:
             groups[-1][1].append(f"- {one_line(headline.group(1))}")
+        elif opening and re.match(r"[-*+] ", block):
+            groups[-1][1].extend(f"- {one_line(item.strip())}" for item in re.split(r"^[-*+] ", block, flags=re.M)[1:])
         elif block and not groups[-1][0]:
             intro.append(one_line(block))
+        opening = False
     if not intro and not any(items for _, items in groups):
         return "## Changelog\n\nNo user-facing changes are listed for this version.\n"
     parts = ["## Changelog", f"Highlights. Each entry's full explanation is in [CHANGELOG.md]({link}).", *intro]

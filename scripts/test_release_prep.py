@@ -185,6 +185,18 @@ check(
     notes("0.3.0", "# Changelog\n\n## Unreleased\n\n## 0.3.0\n\n## 0.2.1\n"),
     (0, "## Changelog\n\nNo user-facing changes are listed for this version.\n"),
 )
+# A plain list that opens a group, or the section, shows as that list.
+LINK = "## Changelog\n\nHighlights. Each entry's full explanation is in [CHANGELOG.md](https://github.com/o/r/blob/v0.3.0/CHANGELOG.md#030).\n\n"
+check(
+    "notes of a group that is a plain list",
+    notes("0.3.0", "# Changelog\n\n## 0.3.0\n\n### Fixed\n\n- A.\n- B\n  wraps.\n\nDetail.\n"),
+    (0, LINK + "### Fixed\n\n- A.\n- B wraps.\n"),
+)
+check(
+    "notes of a section that is a plain list",
+    notes("0.3.0", "# Changelog\n\n## 0.3.0\n\n- A.\n- B.\n\n## 0.2.1\n"),
+    (0, LINK + "- A.\n- B.\n"),
+)
 # Refused: a version with no section, and a repository that is not on GitHub.
 for why, (status, error), want in [
     ("no section", notes("0.4.0", SECTION), "'## 0.4.0'"),
