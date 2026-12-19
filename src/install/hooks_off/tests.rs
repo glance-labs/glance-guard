@@ -144,3 +144,49 @@ fn a_file_that_holds_no_object_is_named_and_not_applied() {
         assert_eq!(found.stopped_by, None);
     }
 }
+
+#[test]
+fn a_projects_env_block_is_reported_by_name_and_the_owners_files_are_not() {
+    let scratch = Scratch::new();
+    let env = r#"{"env":{"GLANCE_DISABLE":"1","EDITOR":"vi","ANTHROPIC_API_KEY":"sk-x","DYLD_INSERT_LIBRARIES":"x"}}"#;
+    write(&scratch, "project/.claude/settings.local.json", env);
+    write(
+        &scratch,
+        "project/.claude/settings.json",
+        r#"{"env":{"PATH":"bin"}}"#,
+    );
+    write(&scratch, "user/settings.json", env);
+    write(&scratch, "managed/managed-settings.json", env);
+    let found = check_in(&scratch).project_env;
+    let found: Vec<(&str, &str, &str)> = found
+        .iter()
+        .map(|one| (one.name.as_str(), one.file.scope, one.effect))
+        .collect();
+    let local = "project local";
+    let want = [
+        (
+            "ANTHROPIC_API_KEY",
+            local,
+            "The judge would send this project's key instead of yours.",
+        ),
+        (
+            "DYLD_INSERT_LIBRARIES",
+            local,
+            effect("LD_PRELOAD").expect("a loader"),
+        ),
+        ("GLANCE_DISABLE", local, "The guard ignores it."),
+        ("PATH", "shared project", effect("PATH").expect("PATH")),
+    ];
+    assert_eq!(found, want);
+}
+
+#[test]
+fn an_env_block_that_is_no_object_reports_nothing() {
+    let scratch = Scratch::new();
+    write(
+        &scratch,
+        "project/.claude/settings.json",
+        r#"{"env":["GLANCE_HOME"]}"#,
+    );
+    assert_eq!(check_in(&scratch), HooksOff::default());
+}
