@@ -34,3 +34,17 @@ jobs:
           tool: cargo-audit
           fallback: none
       - run: cargo-audit audit
+
+  # Agent surfaces: instruction files, skills, hooks and MCP configs.
+  glance-surfaces:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      # A pull request could add a .glance/ baseline or allowlist that hides its
+      # own finding, so neither is read.
+      - uses: glance-labs/glance-scanner-action@v1.0.1
+        with:
+          ignore-tree-config: true
