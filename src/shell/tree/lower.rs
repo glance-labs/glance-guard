@@ -154,9 +154,10 @@ pub(super) enum Piece {
     Double(Vec<Piece>),
     /// `$x`, `$1`, `$@`: the text with its `$`.
     Variable(String),
-    /// `${…}`.
+    /// `${…}`. It assigns with `${name:=…}` or `${name=…}`.
     Parameter {
         text: String,
+        assigns: Assigns,
         inside: Vec<Token>,
     },
     /// `$(…)`, a backtick pair, `<(…)` or `>(…)`.
@@ -428,7 +429,7 @@ fn places(known: &Known) -> Vec<Range<usize>> {
     known.iter().map(|(at, _)| at.clone()).collect()
 }
 
-fn assigned(tree: Option<&ast::ArithmeticExprNode>) -> Assigns {
+fn arithmetic_assigns(tree: Option<&ast::ArithmeticExprNode>) -> Assigns {
     use ast::{ArithmeticExpr as Expr, ArithmeticLvalue as Target};
     use ast::{ArithmeticPostfixOp as Postfix, ArithmeticUnaryOp as Unary};
     fn collect(node: &ast::ArithmeticExprNode, names: &mut Vec<String>) {
@@ -693,7 +694,7 @@ impl Lowering<'_> {
                     .map(|(at, ast)| {
                         let part = Piece::Arithmetic {
                             text: self.slice(at.clone()).to_owned(),
-                            assigns: assigned(ast),
+                            assigns: arithmetic_assigns(ast),
                             inside: self.arithmetic(at, ast),
                         };
                         Inside::Pieces(vec![part])
@@ -729,7 +730,7 @@ impl Lowering<'_> {
                 }
                 let tree = node.expr_ast.as_ref();
                 Command::Arithmetic {
-                    assigns: assigned(tree),
+                    assigns: arithmetic_assigns(tree),
                     inside: self.arithmetic(at, tree),
                 }
             }
@@ -1036,7 +1037,23 @@ impl Lowering<'_> {
             return Piece::Commands { text, script };
         }
         let mut inside = Vec::new();
-        match parameter.and_then(ast::ParameterExpansion::bourne) {
+        let form = parameter.and_then(ast::ParameterExpansion::bourne);
+        let assigns = match form {
+            Some(Form::Operation {
+                reference,
+                operator,
+                ..
+            }) if matches!(**operator, ast::ParameterOp::AssignDefault) => {
+                Some(vec![reference.name.as_str().to_owned()])
+            }
+            // `${!name:=…}` assigns the variable that `name` holds the name of.
+            Some(Form::Indirect {
+                operator: Some(operator),
+                ..
+            }) if matches!(**operator, ast::ParameterOp::AssignDefault) => None,
+            _ => Some(Vec::new()),
+        };
+        match form {
             Some(
                 Form::Access { reference }
                 | Form::Length { reference }
@@ -1080,7 +1097,11 @@ impl Lowering<'_> {
         // What the parser gave no word for must hold no code.
         self.check(body, inside.iter().map(|(at, _)| at.clone()).collect());
         let inside = inside.into_iter().map(|(_, token)| token).collect();
-        Piece::Parameter { text, inside }
+        Piece::Parameter {
+            text,
+            assigns,
+            inside,
+        }
     }
 
     fn operand(&mut self, word: &ast::Word) -> (Range<usize>, Token) {
@@ -1140,7 +1161,7 @@ impl Lowering<'_> {
         }
         Piece::Arithmetic {
             text,
-            assigns: assigned(tree),
+            assigns: arithmetic_assigns(tree),
             inside: self.arithmetic(range(expression.span()), tree),
         }
     }

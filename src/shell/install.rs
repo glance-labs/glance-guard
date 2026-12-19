@@ -117,7 +117,8 @@ type Words<'a> = Peekable<Iter<'a, String>>;
 
 /// The installs `program` does when run with `args`. The package that one runs can be an
 /// installer too, as in `npx npm@10 i x`, and then the words after it are its own.
-pub(super) fn read(program: &str, args: &[String]) -> Vec<Install> {
+/// `from_xargs`: `xargs` runs it.
+pub(super) fn read(program: &str, args: &[String], from_xargs: bool) -> Vec<Install> {
     let mut installs = Vec::new();
     let mut words = args.iter().peekable();
     let mut next = Some(program.to_owned());
@@ -131,7 +132,10 @@ pub(super) fn read(program: &str, args: &[String]) -> Vec<Install> {
         let Some((install, runs)) = read_one(&program, &mut words) else {
             break;
         };
-        installs.push(install);
+        installs.push(Install {
+            from_xargs,
+            ..install
+        });
         next = runs;
     }
     installs

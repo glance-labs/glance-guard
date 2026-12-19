@@ -418,7 +418,7 @@ impl<'a> Walker<'a> {
             Node::Piece(Piece::Commands { script, .. }) => {
                 self.scoped(|walker| walker.script(script, true));
             }
-            Node::Piece(Piece::Arithmetic { assigns, .. }) => {
+            Node::Piece(Piece::Arithmetic { assigns, .. } | Piece::Parameter { assigns, .. }) => {
                 self.forget_assigned(assigns.clone());
                 self.children(node);
             }
@@ -562,6 +562,7 @@ impl<'a> Walker<'a> {
             _ => arg.text().to_owned(),
         }));
         let at = unwrap_wrappers(&words.collect::<Vec<_>>()).at;
+        // The words start with the name, so `args` lags them by one.
         let program = match at.checked_sub(1) {
             None => Some(name),
             Some(before) => match args.get(before) {
@@ -1085,7 +1086,9 @@ fn assigned_in(node: Node) -> Option<HashSet<String>> {
         };
         let assigns = match node {
             Node::Command(Command::Arithmetic { assigns, .. })
-            | Node::Piece(Piece::Arithmetic { assigns, .. }) => Some(assigns),
+            | Node::Piece(Piece::Arithmetic { assigns, .. } | Piece::Parameter { assigns, .. }) => {
+                Some(assigns)
+            }
             _ => None,
         };
         match assigns {

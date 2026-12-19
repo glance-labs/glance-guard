@@ -85,10 +85,9 @@ pub(super) fn inspect(command: &str) -> Shape {
         shape.deletes.extend(delete_targets(program, args));
         shape.writes.extend(write_targets(program, args));
         let from_xargs = unwrap_wrappers(&words).from_xargs;
-        for mut install in install::read(program, args) {
-            install.from_xargs = from_xargs;
-            shape.installs.push(install);
-        }
+        shape
+            .installs
+            .extend(install::read(program, args, from_xargs));
         let (program, args) = program_after_keyword(&words);
         shape.inline_code.extend(inline_code(program, args));
         shape.commands.push(words);
