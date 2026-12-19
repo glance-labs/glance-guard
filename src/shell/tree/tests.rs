@@ -422,6 +422,11 @@ fn a_wrapper_that_runs_a_process_keeps_this_shells_variables() {
     // `command` and `builtin` run the builtin in this shell.
     assert_eq!(deletes("x=a; command read x; rm $x"), ["?+"]);
     assert_eq!(deletes("x=a; builtin read x; rm $x"), ["?+"]);
+    // A function of the same name runs in this shell.
+    let command = "nice() { \"$@\"; }; x=a; nice read x; rm $x";
+    assert_ne!(deletes(command), ["a"]);
+    let command = "nice() { \"$@\"; }; x=a; while y; do rm $x; nice read x; done";
+    assert_ne!(deletes(command), ["a"]);
 }
 
 #[test]
@@ -432,8 +437,13 @@ fn a_loop_sees_a_change_behind_a_redirect_and_a_wrapper() {
 
 #[test]
 fn an_fd_variable_redirect_assigns_its_variable() {
-    assert_eq!(writes("F=a; exec {F}>log; echo > $F"), ["log", "?"]);
-    assert_eq!(writes("F=a; exec {F}>$F; echo > $F"), ["a", "?"]);
+    assert_eq!(writes("F=a; exec {F}>log; echo > $F"), ["log", "a|?"]);
+    assert_eq!(writes("F=a; exec {F}>$F; echo > $F"), ["a", "a|?"]);
+    // A program of its own opens it in its own process, so `F` may stay.
+    assert_eq!(writes("F=a; ls {F}>log; echo > $F"), ["log", "a|?"]);
+    assert_eq!(writes("F=a; exec {F}>log | cat; echo > $F"), ["log", "a|?"]);
+    let command = "F=a; while y; do echo > $F; ls {F}>log; done";
+    assert_eq!(writes(command), ["a|?", "log"]);
     assert_eq!(writes("F=a; exec {F}>&-; echo > $F"), ["a"]);
     assert_eq!(writes("F=a; exec {F}<&-; echo > $F"), ["a"]);
 }

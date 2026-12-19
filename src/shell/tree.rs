@@ -644,10 +644,11 @@ impl<'a> Walker<'a> {
             return;
         };
 
-        let is_argument = |item: &&Item| !matches!(item, Item::Redirect(_));
-        let args: Vec<&Item> = command.after.iter().filter(is_argument).collect();
-        let (program, args, in_child) = unwrapped(name, &args);
-        let heads = program.map_or_else(Vec::new, |word| self.command_names(word));
+        let program = unwrapped(name, &command.after, &self.functions);
+        let (args, in_child) = (&program.args[..], program.in_child);
+        let heads = program
+            .word
+            .map_or_else(Vec::new, |word| self.command_names(word));
         // A `bash -c` or `eval` string is a line of its own, read without these values.
         if self.expansions.is_some() && self.depth == 0 {
             let words: Vec<&Item> = items().collect();
@@ -664,9 +665,10 @@ impl<'a> Walker<'a> {
                 walker.effects(head, args, definite);
             }
         };
-        match in_child {
-            true => self.scoped(run),
-            false => run(self),
+        if in_child {
+            self.scoped(run);
+        } else {
+            run(self);
         }
 
         // A `cd` inside an `eval` is not this command.
@@ -906,9 +908,10 @@ impl<'a> Walker<'a> {
             let found = self.found(target, true);
             self.out.writes.push(found);
         }
-        // Only after the target: `exec {F}>$F` opens the old `$F`.
+        // Only after the target: `exec {F}>$F` opens the old `$F`. A program of
+        // its own opens it in its own process, so the old value may stay.
         if let Some(name) = &redirect.fd_var {
-            self.set(name, None);
+            self.keep_either(name, None);
         }
     }
 
@@ -1260,13 +1263,29 @@ fn names_read<'t>(args: impl Iterator<Item = &'t Token>) -> Vec<String> {
     defaults.into_iter().chain(named).collect()
 }
 
-/// The program that `name` runs past `command`, `env` and their like, with its
-/// arguments, and whether a wrapper runs it in a process of its own. `args` holds
-/// no redirects.
-fn unwrapped<'c>(
-    name: &'c Token,
-    args: &'c [&'c Item],
-) -> (Option<&'c Token>, &'c [&'c Item], bool) {
+/// The program a simple command runs, past `command`, `env` and their like.
+struct Program<'c> {
+    word: Option<&'c Token>,
+    /// Its arguments, without redirects.
+    args: Vec<&'c Item>,
+    /// A wrapper runs it in a process of its own, which cannot change this shell.
+    in_child: bool,
+}
+
+/// The program that `name` runs, followed by the words `after` it. A function on
+/// the line that has a wrapper's name is no wrapper.
+fn unwrapped<'c>(name: &'c Token, after: &'c [Item], functions: &HashSet<String>) -> Program<'c> {
+    let args: Vec<&Item> = after
+        .iter()
+        .filter(|item| !matches!(item, Item::Redirect(_)))
+        .collect();
+    if functions.contains(&command_name(&name.value)) {
+        return Program {
+            word: Some(name),
+            args,
+            in_child: false,
+        };
+    }
     let words = std::iter::once(name.value.clone()).chain(args.iter().map(|arg| match arg {
         Item::Token(token) => token.value.clone(),
         _ => arg.text().to_owned(),
@@ -1274,15 +1293,18 @@ fn unwrapped<'c>(
     let unwrapped = unwrap_wrappers(&words.collect::<Vec<_>>());
     let at = unwrapped.at;
     // The words start with the name, so `args` lags them by one.
-    let program = match at.checked_sub(1) {
+    let word = match at.checked_sub(1) {
         None => Some(name),
         Some(before) => match args.get(before) {
             Some(Item::Token(word)) => Some(word),
             _ => None,
         },
     };
-    let args = args.get(at..).unwrap_or_default();
-    (program, args, unwrapped.in_child)
+    Program {
+        word,
+        args: args.get(at..).unwrap_or_default().to_vec(),
+        in_child: unwrapped.in_child,
+    }
 }
 
 /// The variables a builtin assigns from what the guard cannot see. None when it
@@ -1379,7 +1401,7 @@ fn changed_in(node: Node, functions: &HashSet<String>) -> Option<Changes> {
             | Node::Piece(Piece::Arithmetic { assigns, .. }) => (Some(assigns.clone()), false),
             Node::Redirect(Redirect {
                 fd_var: Some(name), ..
-            }) => (Some(vec![name.clone()]), false),
+            }) => (Some(vec![name.clone()]), true),
             Node::Command(Command::Simple(simple)) => (changed_by(simple, functions), false),
             Node::Piece(Piece::Parameter {
                 assigns: Some(assigns),
@@ -1407,15 +1429,14 @@ fn changed_in(node: Node, functions: &HashSet<String>) -> Option<Changes> {
 
 /// The names one command changes, as [`changed_in`] reports them.
 fn changed_by(simple: &Simple, functions: &HashSet<String>) -> Option<Vec<String>> {
-    let is_argument = |item: &&Item| !matches!(item, Item::Redirect(_));
-    let args: Vec<&Item> = simple.after.iter().filter(is_argument).collect();
-    let (program, rest) = match &simple.name {
-        Some(word) => match unwrapped(word, &args) {
-            (_, _, true) => return Some(Vec::new()),
-            (program, rest, false) => (program, rest),
-        },
-        None => (None, &args[..]),
+    let Some(name) = &simple.name else {
+        return assigned_by(simple, "", &[]);
     };
+    let unwrapped = unwrapped(name, &simple.after, functions);
+    if unwrapped.in_child {
+        return Some(Vec::new());
+    }
+    let (program, rest) = (unwrapped.word, &unwrapped.args[..]);
     let head = program.map_or_else(String::new, |word| command_name(&word.value));
     // A name that expands, a string run as code, and a call to a function can run
     // any body and change any variable.
