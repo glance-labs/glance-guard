@@ -55,7 +55,12 @@ impl Status {
 
 /// Registers this binary as the hook, in place of any earlier registration.
 pub(crate) fn install(machine: &Machine) -> Result<Installed, String> {
-    let program = durable_program(machine, &std::env::temp_dir())?;
+    install_from(machine, &std::env::temp_dir())
+}
+
+/// [`install`], with `temp` as the temporary directory, which a test cannot move.
+fn install_from(machine: &Machine, temp: &Path) -> Result<Installed, String> {
+    let program = durable_program(machine, temp)?;
     let file = settings_file(machine);
     let mut settings = read_settings(&file)?.unwrap_or_default();
     let entries = pre_tool_use(&mut settings, &file)?;
