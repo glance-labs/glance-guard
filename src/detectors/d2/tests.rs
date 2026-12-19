@@ -216,7 +216,7 @@ fn killing_the_guard_is_denied() {
     assert_eq!(place.run("pkill node"), None);
 }
 
-/// A known false positive. `docs/agents/tests.md` says what to do once it is fixed.
+/// A known false positive, #77. `docs/agents/tests.md` says what to do once it is fixed.
 #[test]
 #[should_panic(expected = "false positive")]
 fn todo_a_process_named_like_the_guard_is_not_the_guard() {

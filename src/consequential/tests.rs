@@ -55,6 +55,7 @@ fn a_send_matters_with_a_body_or_to_a_new_host() {
         ("curl https://a.example", true),
         ("curl https://github.com https://a.example", true),
         ("curl -d x https://github.com", true),
+        ("curl --upload-file x https://github.com", true),
         ("curl $HOST", false),
         ("git push origin main", false),
         ("echo -d x https://a.example", false),

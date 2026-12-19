@@ -73,6 +73,8 @@ fn the_first_quoted_inline_body_is_measured() {
         ("curl -d abc --data=\"abc\"", 0),
         ("curl --data-urlencode 'abc'", 0),
         ("curl -d \"abc", 0),
+        ("curl --data-raw \"a'👀\"", 4),
+        ("curl --data-binary 'a\"b'", 3),
     ] {
         assert_eq!(inline_body(command), length, "{command}");
     }

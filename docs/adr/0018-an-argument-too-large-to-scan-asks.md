@@ -34,5 +34,7 @@ A shell command also has to fit the parse limits, which
 - Crashers C1 and C2 in `tests/fixtures/decisions/crashers.json`.
 - `ask_on_unread_body()` in `src/detectors/d3.rs`, and `d3_scan_cap_bytes`.
   The unread-body rows in `tests/fixtures/decisions/self-security.json` send an
-  MCP call's `body`, because a web fetch sends none. To an allowlisted host,
-  that call goes to the judge, since a body makes it consequential.
+  MCP call's `body`. A web fetch's prompt goes to the model that reads the
+  page, not to the host, though D3 reads it as a body today (#76). To an
+  allowlisted host, the MCP call goes to the judge, since a body makes it
+  consequential.

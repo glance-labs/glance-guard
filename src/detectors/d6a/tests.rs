@@ -106,8 +106,10 @@ fn each_program_has_its_own_upload_flags() {
     let world = World::new(&[]);
     for (command, asks) in [
         ("curl -XPUT https://a.example", true),
+        ("curl --request PUT https://a.example", true),
         ("curl -X Put https://a.example", false),
         ("curl -X PUTS https://a.example", false),
+        ("curl --upload-file x https://a.example", true),
         ("curl -d x https://a.example", false),
         ("curl -d x https://b.s3.amazonaws.com", true),
         ("curl -F f=@x https://0x0.st", true),
