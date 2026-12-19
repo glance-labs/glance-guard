@@ -53,6 +53,11 @@ decided D2 errs toward too long, using two readers:
 - Unpacking an archive or copying a folder into the folder that directly holds
   the running program asks, because one of the files can replace the program
   without being named. Copying one file there under another name does not ask.
+- A command name built from a variable this line changed, and whose new value the
+  walk could not follow, asks. `$EDITOR cmd` and `$CC -o x` do not, since nothing
+  on the line touched them. `CC=$(which gcc); $CC -o x` asks, and that is the same
+  shape as `x=$(echo rm); $x -rf /`: one predicate cannot ask on one and allow the
+  other, and the guard cannot read either program.
 - Where bash and zsh read the same text differently, D2 escalates rather than
   modelling the difference. The guard parses commands as bash, and the host may
   run the command in the owner's login shell, which is zsh on a default macOS

@@ -114,16 +114,13 @@ impl Reads {
         }
     }
 
-    /// None when `name` is not a plain identifier.
-    fn new(name: &str, whole: bool) -> Option<Self> {
-        if !is_identifier(name) {
-            return None;
-        }
-        let name = name.to_owned();
-        Some(match whole {
-            true => Reads::Whole(name),
-            false => Reads::Part(name),
-        })
+    /// None when `name` is not a plain identifier, as `$1` and `$@` are not.
+    fn whole(name: &str) -> Option<Self> {
+        is_identifier(name).then(|| Reads::Whole(name.to_owned()))
+    }
+
+    fn part(name: &str) -> Option<Self> {
+        is_identifier(name).then(|| Reads::Part(name.to_owned()))
     }
 }
 
@@ -329,6 +326,14 @@ impl Piece {
             | Piece::Glob { inside, .. }
             | Piece::ExtendedGlob { inside, .. } => inside,
             _ => &[],
+        }
+    }
+
+    /// The variable it reads, when the parser named one.
+    pub(super) fn reads(&self) -> Option<&Reads> {
+        match self {
+            Piece::Variable { reads, .. } | Piece::Parameter { reads, .. } => reads.as_ref(),
+            _ => None,
         }
     }
 
@@ -985,7 +990,7 @@ impl Lowering<'_> {
                 }
                 // `${x}`, which the parser gives as a variable with braces.
                 WordPart::Variable(name) => {
-                    self.parameter(at.clone(), None, Reads::new(name.as_str(), true))
+                    self.parameter(at.clone(), None, Reads::whole(name.as_str()))
                 }
                 WordPart::Parameter(parameter) => self.parameter(at.clone(), Some(parameter), None),
                 // Older spellings of `${…}`, which the parser no longer makes.
@@ -1000,7 +1005,7 @@ impl Lowering<'_> {
         at.end = at.start + 1 + name.len();
         let text = self.slice(at.clone()).to_owned();
         self.hides_code |= text.strip_prefix('$') != Some(name);
-        let reads = Reads::new(name, true);
+        let reads = Reads::whole(name);
         Piece::Variable { text, reads }
     }
 
@@ -1012,9 +1017,7 @@ impl Lowering<'_> {
             Part::Variable(name) if !self.slice(at.clone()).starts_with("${") => {
                 self.variable(&mut at, name.as_str())
             }
-            Part::Variable(name) => {
-                self.parameter(at.clone(), None, Reads::new(name.as_str(), true))
-            }
+            Part::Variable(name) => self.parameter(at.clone(), None, Reads::whole(name.as_str())),
             Part::CommandSubstitution { body, .. } => self.commands(at.clone(), body, false),
             Part::ArithmeticExpansion {
                 expression,
@@ -1053,8 +1056,11 @@ impl Lowering<'_> {
         match parameter.and_then(ast::ParameterExpansion::bourne) {
             Some(Form::Access { reference }) => {
                 // A subscript takes one element, so the word is not the whole value.
-                let whole = reference.subscript.is_none();
-                reads = Reads::new(reference.name.as_str(), whole);
+                let name = reference.name.as_str();
+                reads = match &reference.subscript {
+                    None => Reads::whole(name),
+                    Some(_) => Reads::part(name),
+                };
                 inside.extend(self.operand_key(reference));
             }
             Some(
@@ -1062,7 +1068,7 @@ impl Lowering<'_> {
                 | Form::Indices { reference }
                 | Form::Transformation { reference, .. },
             ) => {
-                reads = Reads::new(reference.name.as_str(), false);
+                reads = Reads::part(reference.name.as_str());
                 inside.extend(self.operand_key(reference));
             }
             Some(Form::Indirect {
@@ -1071,7 +1077,7 @@ impl Lowering<'_> {
                 operand_word_ast,
                 ..
             }) => {
-                reads = Reads::new(reference.name.as_str(), false);
+                reads = Reads::part(reference.name.as_str());
                 inside.extend(self.operand_key(reference));
                 let operand = operand_word_ast.as_deref();
                 if let Some(ast::ParameterOp::AssignDefault) = operator.as_deref() {
@@ -1085,7 +1091,7 @@ impl Lowering<'_> {
                 operand_word_ast,
                 ..
             }) => {
-                reads = Reads::new(reference.name.as_str(), false);
+                reads = Reads::part(reference.name.as_str());
                 inside.extend(self.operand_key(reference));
                 if matches!(**operator, ast::ParameterOp::AssignDefault) {
                     assigns = Some(Assigns::Name(reference.name.as_str().to_owned()));
@@ -1098,7 +1104,7 @@ impl Lowering<'_> {
                 length_word_ast,
                 ..
             }) => {
-                reads = Reads::new(reference.name.as_str(), false);
+                reads = Reads::part(reference.name.as_str());
                 inside.extend(self.operand_key(reference));
                 inside.push(self.operand(offset_word_ast));
                 inside.extend(length_word_ast.as_ref().map(|word| self.operand(word)));

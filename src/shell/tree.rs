@@ -780,17 +780,16 @@ impl<'a> Walker<'a> {
     /// Whether `word` reads a variable the line changed in a way the walk could
     /// not follow, so the word can name any program, as a lost write target can
     /// name any file. A name the line never changed is not one of those.
+    ///
+    /// Any value that is not known counts, a whole one included: asking only
+    /// about a value that is partly known would allow `x=$(echo rm); $x -rf /`,
+    /// which is the less readable of the two.
     fn reads_lost_value(&self, word: &Token) -> bool {
         let lost = |name: &str| {
-            let kept = self.lookup(name);
-            self.vars.contains_key(name) && !kept.is_some_and(|it| it.iter().all(Word::is_known))
+            let known = |it: Rc<[Word]>| it.iter().all(Word::is_known);
+            self.vars.contains_key(name) && !self.lookup(name).is_some_and(known)
         };
-        let reads_lost = |piece: &Piece| match piece {
-            Piece::Variable { reads, .. } | Piece::Parameter { reads, .. } => {
-                reads.as_ref().is_some_and(|reads| lost(reads.name()))
-            }
-            _ => false,
-        };
+        let reads_lost = |piece: &Piece| piece.reads().is_some_and(|reads| lost(reads.name()));
         any_piece(&word.pieces, &reads_lost)
     }
 
