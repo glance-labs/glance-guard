@@ -1189,25 +1189,19 @@ impl Lowering<'_> {
                 }
                 parts => self.known(parts, false, known),
             },
-            Expr::Indexed { index: inner, .. } | Expr::Parenthesized { expression: inner } => {
-                self.known_in_arithmetic(inner, known, names);
-            }
-            Expr::Unary { expr, .. } | Expr::Postfix { expr, .. } => {
-                let steps = matches!(
-                    &node.kind,
-                    Expr::Postfix { .. }
-                        | Expr::Unary {
-                            op: PreIncrement | PreDecrement,
-                            ..
-                        }
-                );
-                if let (true, Expr::Variable(name) | Expr::Indexed { name, .. }) =
-                    (steps, &expr.kind)
-                {
+            Expr::Postfix { expr, .. }
+            | Expr::Unary {
+                op: PreIncrement | PreDecrement,
+                expr,
+            } => {
+                if let Expr::Variable(name) | Expr::Indexed { name, .. } = &expr.kind {
                     names.push(name.as_str().to_owned());
                 }
                 self.known_in_arithmetic(expr, known, names);
             }
+            Expr::Indexed { index: inner, .. }
+            | Expr::Parenthesized { expression: inner }
+            | Expr::Unary { expr: inner, .. } => self.known_in_arithmetic(inner, known, names),
             Expr::Binary { left, right, .. } => {
                 self.known_in_arithmetic(left, known, names);
                 self.known_in_arithmetic(right, known, names);
