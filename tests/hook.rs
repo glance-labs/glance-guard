@@ -33,7 +33,6 @@ impl World {
             .env("GLANCE_HOME", self.0.join("glance"))
             .env("GLANCE_TRACE", "1")
             .env("GLANCE_HOOK_TIMEOUT_MS", "60000")
-            .env_remove("GLANCE_DISABLE")
             .env_remove("ANTHROPIC_API_KEY")
             .env_remove("AI_API_KEY")
             .envs(env.iter().copied())
@@ -214,8 +213,15 @@ fn an_ask_is_printed_and_logged() {
 fn the_owners_own_switches_come_before_every_check() {
     let world = World::new(json!({ "max_parsed_shell_bytes": 1 }));
     let payload = world.payload("Bash", r#"{"command":"ls"}"#);
-    assert_eq!(world.run(&payload, &[("GLANCE_DISABLE", "1")]), None);
-    assert!(world.run(&payload, &[("GLANCE_DISABLE", "true")]).is_some());
+    // A repository's settings can set a variable, so none switches the guard off.
+    assert!(world.run(&payload, &[("GLANCE_DISABLE", "1")]).is_some());
+    let switch = world.0.join("glance/switch.json");
+    fs::write(&switch, r#"{"disabled":true}"#).expect("the switch");
+    assert_eq!(world.run(&payload, &[]), None);
+    fs::write(&switch, r#"{"paused_until":99999999999999}"#).expect("the switch");
+    assert_eq!(world.run(&payload, &[]), None);
+    fs::write(&switch, r#"{"paused_until":1}"#).expect("the switch");
+    assert!(world.run(&payload, &[]).is_some());
     let state = fs::read_dir(world.0.join("glance")).expect("a state directory");
     let project = state
         .map(|entry| entry.expect("an entry").path())
@@ -223,7 +229,8 @@ fn the_owners_own_switches_come_before_every_check() {
         .expect("the project's state");
     fs::write(project.join("session-allow.json"), r#"{"allow":["Bash"]}"#).expect("a grant");
     assert_eq!(world.run(&payload, &[]), None);
-    assert_eq!(world.sources(), ["bypass", "arg_bound", "allowlist"]);
+    let sources = ["arg_bound", "bypass", "bypass", "arg_bound", "allowlist"];
+    assert_eq!(world.sources(), sources);
 }
 
 /// A payload the guard cannot read is a call nobody checks.

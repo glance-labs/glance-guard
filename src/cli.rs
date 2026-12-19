@@ -11,7 +11,7 @@ use crate::detectors::d7;
 use crate::hook;
 use crate::install::{self, Binary, Unreadable};
 use crate::machine::{self, Machine};
-use crate::project::Project;
+use crate::project::{PAUSES, Project, Switch};
 use crate::{surface, text};
 use serde_json::{Value, json};
 use std::fmt::Write as _;
@@ -26,6 +26,7 @@ const REFUSED: u8 = 2;
 const NOT_RUNNING: u8 = 3;
 
 const GRANTS: &str = "This command grants an exemption from the guard.";
+const SWITCHES: &str = "This command changes whether the guard runs.";
 
 struct Command {
     /// `guard <name>`. A command that does not need `guard` runs with it too.
@@ -59,7 +60,7 @@ impl Opt {
     }
 }
 
-const COMMANDS: [Command; 9] = [
+const COMMANDS: [Command; 13] = [
     Command {
         name: "install",
         needs_guard: true,
@@ -117,6 +118,42 @@ const COMMANDS: [Command; 9] = [
         about: "Show recent blocks, asks and judged calls for this project",
         owner_only: None,
         run: log,
+    },
+    Command {
+        name: "pause",
+        needs_guard: false,
+        takes: Some("<20m|1h|4h|8h>"),
+        options: &[],
+        about: "Switch the guard off for a while; it comes back on by itself",
+        owner_only: Some(SWITCHES),
+        run: pause,
+    },
+    Command {
+        name: "resume",
+        needs_guard: false,
+        takes: None,
+        options: &[],
+        about: "Switch the guard back on now, after pause or disable",
+        owner_only: Some(SWITCHES),
+        run: switch_on,
+    },
+    Command {
+        name: "disable",
+        needs_guard: false,
+        takes: None,
+        options: &[],
+        about: "Switch the guard off until you run enable",
+        owner_only: Some(SWITCHES),
+        run: disable,
+    },
+    Command {
+        name: "enable",
+        needs_guard: false,
+        takes: None,
+        options: &[],
+        about: "Switch the guard back on, after disable or pause",
+        owner_only: Some(SWITCHES),
+        run: switch_on,
     },
     Command {
         name: "allow-write",
@@ -388,8 +425,8 @@ Options:
   -h, --help              Print this help
   -V, --version           Print the version
 
-The commands that install, uninstall, allow or approve are the owner's. They
-refuse to run inside an agent session.",
+The commands that install, uninstall, pause, resume, disable, enable, allow or
+approve are the owner's. They refuse to run inside an agent session.",
     );
     out
 }
@@ -403,7 +440,10 @@ fn install(typed: &Typed) -> Answer {
     if let Some(backup) = installed.backup {
         let _ = writeln!(out, "Backup:    {backup}");
     }
-    out.push_str("\nThe hook engages on your next agent session. Bypass: GLANCE_DISABLE=1");
+    out.push_str(
+        "\nThe hook engages on your next agent session.\n\
+         To switch it off for a while: glance-guard pause <20m|1h|4h|8h>",
+    );
     Answer::done(out)
 }
 
@@ -438,6 +478,7 @@ fn status(typed: &Typed) -> Answer {
         }
     };
     let off = &status.hooks_off;
+    let switch = typed.project().switch();
     let running = match (&status.hook, &off.stopped_by) {
         (None, _) => "NO. The hook is not installed. Run: glance-guard guard install".to_owned(),
         (Some((_, Binary::Missing)), _) => {
@@ -454,7 +495,17 @@ fn status(typed: &Typed) -> Answer {
             }
             why
         }
+        _ if switch == Switch::Disabled => "NO. The guard is disabled.".to_owned(),
+        _ if switch != Switch::On => "NO. The guard is paused.".to_owned(),
         _ => "yes".to_owned(),
+    };
+    let state = match switch {
+        Switch::On => "active".to_owned(),
+        Switch::Paused { until_ms } => format!(
+            "paused, {} left. Run: glance-guard resume",
+            time_left(until_ms - machine.now_ms)
+        ),
+        Switch::Disabled => "disabled. Run: glance-guard enable".to_owned(),
     };
     let mut lines = vec![
         (
@@ -465,11 +516,16 @@ fn status(typed: &Typed) -> Answer {
         ("settings", status.settings.clone()),
         ("state dir", machine.glance_home.clone()),
         ("this project", typed.project().state_dir().to_owned()),
-        ("bypass", "GLANCE_DISABLE=1".to_owned()),
         ("hook runs", runs),
         ("checked for", cwd),
+        ("guard state", state),
         ("guard running", running),
     ];
+    if machine.var("GLANCE_DISABLE").is_some() {
+        let note = "GLANCE_DISABLE is set, and the guard ignores it. To switch the guard off, run \
+            glance-guard pause <20m|1h|4h|8h> or glance-guard disable.";
+        lines.push(("note", note.to_owned()));
+    }
     for switch in &off.no_effect {
         let note = format!(
             "{} is true in {}, but Claude Code applies it only in managed settings, so it has no effect here.",
@@ -492,8 +548,71 @@ fn status(typed: &Typed) -> Answer {
         .map(|(label, value)| format!("{label:<15}: {value}"))
         .collect();
     Answer {
-        status: if status.is_running() { 0 } else { NOT_RUNNING },
+        status: if status.is_running() && switch == Switch::On {
+            0
+        } else {
+            NOT_RUNNING
+        },
         ..Answer::done(lines.join("\n"))
+    }
+}
+
+/// `ms` as whole minutes, rounded up so that a pause never shows as over: `47m`, `3h 05m`.
+fn time_left(ms: i64) -> String {
+    let minutes = (ms + 59_999) / 60_000;
+    match (minutes / 60, minutes % 60) {
+        (0, minutes) => format!("{minutes}m"),
+        (hours, 0) => format!("{hours}h"),
+        (hours, minutes) => format!("{hours}h {minutes:02}m"),
+    }
+}
+
+fn pause(typed: &Typed) -> Answer {
+    let length = typed.argument();
+    let Some((_, minutes)) = PAUSES.iter().find(|(name, _)| *name == length) else {
+        return Answer::failed(format!(
+            "glance-guard pause: {length} is not a length it takes. Use 20m, 1h, 4h or 8h,\n\
+             or glance-guard disable to switch the guard off until you switch it back on."
+        ));
+    };
+    let until_ms = typed.machine.now_ms + minutes * 60_000;
+    switch(
+        typed,
+        Switch::Paused { until_ms },
+        &format!(
+            "The guard is paused for {length}, and switches itself back on after that.\n\
+         To switch it on sooner: glance-guard resume"
+        ),
+    )
+}
+
+fn disable(typed: &Typed) -> Answer {
+    if typed.project().switch() == Switch::Disabled {
+        return Answer::done(
+            "The guard is already disabled. To switch it on: glance-guard enable".to_owned(),
+        );
+    }
+    switch(
+        typed,
+        Switch::Disabled,
+        "The guard is disabled until you switch it back on.\n\
+        To switch it on: glance-guard enable",
+    )
+}
+
+/// `resume` and `enable` both switch the guard on from either pause or disable, so the
+/// owner never has to remember which one they used.
+fn switch_on(typed: &Typed) -> Answer {
+    if typed.project().switch() == Switch::On {
+        return Answer::done("The guard is already on.".to_owned());
+    }
+    switch(typed, Switch::On, "The guard is on again.")
+}
+
+fn switch(typed: &Typed, to: Switch, done: &str) -> Answer {
+    match typed.project().set_switch(to) {
+        Ok(()) => Answer::done(done.to_owned()),
+        Err(error) => not_saved(&error),
     }
 }
 

@@ -129,6 +129,7 @@ fn every_command_that_changes_something_is_the_owners_alone() {
         .map(|command| command.name)
         .collect();
     assert_eq!(reads, ["status", "show", "log", "scan"]);
+    let switches = ["pause 1h", "resume", "disable", "enable"];
     let scratch = Scratch::new();
     for (key, value, refused) in [
         ("CLAUDECODE", "1", true),
@@ -141,7 +142,108 @@ fn every_command_that_changes_something_is_the_owners_alone() {
         let answer = typed(&machine, "allow-host a.example");
         assert_eq!(answer.status == REFUSED, refused, "{key}={value}");
         assert_eq!(answer.err.contains(GRANTS), refused);
+        for line in switches {
+            let answer = typed(&machine, line);
+            assert_eq!(answer.status == REFUSED, refused, "{line}, {key}={value}");
+            assert_eq!(answer.err.contains(SWITCHES), refused, "{line}");
+        }
     }
+}
+
+#[test]
+fn the_owner_pauses_disables_and_switches_the_guard_back_on() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch, &[]);
+    let state = |machine: &Machine| {
+        let status = typed(machine, "guard status").out;
+        let line = status.lines().find(|line| line.starts_with("guard state"));
+        line.expect("a state line")[17..].to_owned()
+    };
+    let out = |line: &str| {
+        let answer = typed(&machine, line);
+        assert_eq!((answer.status, answer.err.as_str()), (0, ""), "{line}");
+        answer.out
+    };
+    assert_eq!(state(&machine), "active");
+    assert_eq!(out("resume"), "The guard is already on.");
+    assert_eq!(
+        out("pause 4h"),
+        "The guard is paused for 4h, and switches itself back on after that.\n\
+         To switch it on sooner: glance-guard resume"
+    );
+    assert_eq!(state(&machine), "paused, 4h left. Run: glance-guard resume");
+    let later = Machine::new(
+        machine.home.clone(),
+        machine.process_dir.clone(),
+        None,
+        machine.env.clone(),
+        machine.now_ms + 3 * 3_600_000 + 1,
+    );
+    assert_eq!(state(&later), "paused, 1h left. Run: glance-guard resume");
+    let over = Machine::new(
+        machine.home.clone(),
+        machine.process_dir.clone(),
+        None,
+        machine.env.clone(),
+        machine.now_ms + 4 * 3_600_000,
+    );
+    assert_eq!(state(&over), "active");
+    assert_eq!(out("resume"), "The guard is on again.");
+    assert_eq!(
+        out("disable"),
+        "The guard is disabled until you switch it back on.\nTo switch it on: glance-guard enable"
+    );
+    assert_eq!(
+        out("disable"),
+        "The guard is already disabled. To switch it on: glance-guard enable"
+    );
+    assert_eq!(state(&machine), "disabled. Run: glance-guard enable");
+    assert_eq!(out("resume"), "The guard is on again.");
+    out("pause 20m");
+    assert_eq!(out("enable"), "The guard is on again.");
+    assert_eq!(out("enable"), "The guard is already on.");
+}
+
+#[test]
+fn a_pause_takes_only_its_four_lengths() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch, &[]);
+    for line in ["pause 2h", "pause 1H", "pause 60m", "pause 0"] {
+        let answer = typed(&machine, line);
+        assert_eq!(answer.status, FAILED, "{line}");
+        assert!(answer.err.contains("Use 20m, 1h, 4h or 8h"), "{line}");
+    }
+    assert_eq!(
+        typed(&machine, "pause").err,
+        "glance-guard pause: missing <20m|1h|4h|8h>\nRun `glance-guard --help` to see the commands."
+    );
+    assert_eq!(Project::new(&machine, scratch.path()).switch(), Switch::On);
+}
+
+#[test]
+fn time_left_is_rounded_up_to_the_minute() {
+    for (ms, shown) in [
+        (1, "1m"),
+        (60_000, "1m"),
+        (60_001, "2m"),
+        (3_600_000, "1h"),
+        (3_600_001, "1h 01m"),
+        (28_800_000, "8h"),
+    ] {
+        assert_eq!(time_left(ms), shown, "{ms}");
+    }
+}
+
+#[test]
+fn status_says_a_left_over_glance_disable_is_ignored() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch, &[("GLANCE_DISABLE", "1")]);
+    let status = typed(&machine, "guard status").out;
+    assert!(status.contains(
+        "note           : GLANCE_DISABLE is set, and the guard ignores it. To switch the guard \
+         off, run glance-guard pause <20m|1h|4h|8h> or glance-guard disable."
+    ));
+    assert!(status.contains("guard state    : active"));
 }
 
 #[test]

@@ -82,7 +82,7 @@ Out of scope, but please open a normal issue:
 - findings that need an attacker who can already change your machine, your
   `PATH`, or the guard's own install from outside the agent
 - the documented off switches used by the person who owns the machine:
-  `GLANCE_DISABLE=1`, `guard uninstall`, and editing `~/.glance/config.json`
+  `pause`, `disable`, `guard uninstall`, and editing `~/.glance/config.json`
 
 ## Safe harbor
 

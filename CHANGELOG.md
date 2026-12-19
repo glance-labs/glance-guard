@@ -4,6 +4,14 @@ Notable changes to the Rust version of Glance guard. Newest first.
 
 ## Unreleased
 
+- **Breaking:** the guard no longer reads `GLANCE_DISABLE`. A repository's
+  `.claude/settings.json` could set it in the hook's environment and switch the
+  guard off without a trace. The owner's off switches are now commands:
+  `glance-guard pause <20m|1h|4h|8h>` and `glance-guard resume`, and
+  `glance-guard disable` and `glance-guard enable`. `guard status` shows whether
+  the guard is active, paused and for how long, or disabled, and warns when
+  `GLANCE_DISABLE` is still set.
+
 ## 0.3.0
 
 - The hook, every detector, the judge and the command line work. Each recorded

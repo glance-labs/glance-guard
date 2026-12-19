@@ -42,8 +42,9 @@ pre-commit install
 Where a module goes is in [docs/agents/modules.md](docs/agents/modules.md), and
 where a test goes is in [docs/agents/tests.md](docs/agents/tests.md).
 
-- **Leave `GLANCE_DISABLE` unset:** with it set to `1` the guard is off, and
-  the corpus reports no catches.
+- **Check that your own guard is on:** with it paused or disabled, the corpus
+  still runs, but your agent session is unguarded. `glance-guard guard status`
+  says which.
 - **Point `GLANCE_HOME` at a scratch directory:** it defaults to your own
   `~/.glance`, and a test must not touch that. CI does the same.
 - **Never assert how long something took in an ordinary test:** a busy machine
@@ -109,7 +110,7 @@ For example:
 
 ```
 fix(d3): Stop missing secrets past the scan cap
-docs: Call GLANCE_DISABLE a bypass
+docs: Call pause and disable the owner's off switches
 ```
 
 The full table is in [docs/agents/git.md](docs/agents/git.md). Fill in the pull
