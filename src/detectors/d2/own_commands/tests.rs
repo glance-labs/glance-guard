@@ -341,10 +341,10 @@ fn an_assignment_a_subshell_runs_grants_nothing_in_the_parent() {
     assert_eq!(place.run(command), None, "{command}");
 }
 
-/// The walk does not run a function body at the call, so `$x` keeps both the
-/// value it had and one it cannot know, and two values are never expanded.
+/// The gap this asserts against is in `docs/SPEC.md`, under Known gaps. Run it
+/// with `cargo test a_grant_a_function_body_assigns_is_denied -- --ignored`.
 #[test]
-#[ignore = "known gap: a value a function body assigns is not read at the call"]
+#[ignore = "known gap in docs/SPEC.md: a value a function body assigns is not read at the call"]
 fn a_grant_a_function_body_assigns_is_denied() {
     let place = Place::new();
     let command = "g() { x=allow-host; }; x=status; g; glance-guard $x h.example";

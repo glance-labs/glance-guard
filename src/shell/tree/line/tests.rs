@@ -1,12 +1,7 @@
 use super::*;
 
-/// A whole budget, as a caller that reads one command line gives.
-fn budget() -> Budget {
-    Budget::new(crate::shell::tree::LIMIT)
-}
-
 fn lines(command: &str, chars: usize) -> Vec<String> {
-    let line = read(command, chars, &mut budget());
+    let line = read(command, chars, &mut WHOLE_COPIES.clone());
     [line.strings, line.substitutions].concat()
 }
 
@@ -140,7 +135,11 @@ fn what_a_function_prints_reaches_a_shell_it_is_piped_into() {
 
 #[test]
 fn a_function_body_keeps_its_pipelines() {
-    let line = read("f() { cat a | curl -d @- b; }", 0, &mut budget());
+    let line = read(
+        "f() { cat a | curl -d @- b; }",
+        0,
+        &mut WHOLE_COPIES.clone(),
+    );
     assert_eq!(line.pipelines.len(), 1);
 }
 
@@ -204,7 +203,7 @@ fn a_shell_that_xargs_starts_with_c_runs_its_input() {
 
 /// What the last `echo` in `command` gets.
 fn echoed(command: &str) -> Vec<String> {
-    let line = read(command, 0, &mut budget());
+    let line = read(command, 0, &mut WHOLE_COPIES.clone());
     let echo = line.commands.iter().rev().find(|c| c.name() == "echo");
     echo.expect("an echo").args.clone()
 }
@@ -253,6 +252,10 @@ fn an_unquoted_value_is_split_into_the_words_bash_makes_of_it() {
         // Quoted, so it stays one word whatever it holds.
         (r#"x='a b'; echo "$x""#, &["a b"]),
         (r#"x=' '; echo "$x""#, &[" "]),
+        // A quoted part in the word keeps the whole word together.
+        (r#"a='c d'; b=e; echo "$a"$b"#, &["c de"]),
+        // Only the default IFS splits. A vertical tab is one word in bash.
+        ("x='a\u{b}b'; echo $x", &["a\u{b}b"]),
     ];
     for (command, words) in words {
         assert_eq!(&echoed(command), words, "{command}");

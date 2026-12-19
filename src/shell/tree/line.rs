@@ -5,7 +5,7 @@
 //! text does not parse, so then the text is split by its quotes as well (ADR-0026).
 
 use super::lower::{Command, Flow, Item, Node, Piece, Redirect, Script, Simple, Token};
-use super::{Budget, MAX_DEPTH, download};
+use super::{MAX_DEPTH, WHOLE_COPIES, download};
 use crate::shell::invocation::Invocation;
 use crate::shell::nested::{
     SHELLS, echo, in_words, pipes_to_shell, printf, runs_printed, substitutions,
@@ -44,10 +44,10 @@ pub(in crate::shell) struct Line {
 
 /// Reads `command`. What `printf` writes is cut off once it is longer than
 /// `chars`, so a line that was cut always overruns the budget that is left.
-pub(in crate::shell) fn read(command: &str, chars: usize, budget: &mut Budget) -> Line {
+pub(in crate::shell) fn read(command: &str, chars: usize, copies: &mut usize) -> Line {
     let mut reader = Reader::new(chars, false, command.len());
     let parsed = super::with_syntax(command, |syntax| {
-        reader.expansions = super::expansions(&syntax.script, budget);
+        reader.expansions = super::expansions(&syntax.script, copies);
         reader.visit(Node::Script(&syntax.script));
     });
     let mut line = reader.line;
@@ -74,12 +74,12 @@ pub(in crate::shell) fn read(command: &str, chars: usize, budget: &mut Budget) -
 /// gets each with its text. A `$(…)` is as deep as the line it is in, because the
 /// parser limits those.
 pub(in crate::shell) fn walk(command: &str, mut visit: impl FnMut(&str, &Line)) {
-    // One budget for every line, so nesting cannot multiply what the walk copies.
-    let mut budget = Budget::new(super::LIMIT);
+    // One allowance for every line, so nesting cannot multiply what they keep.
+    let mut copies = WHOLE_COPIES;
     let mut lines = VecDeque::from([(0, command.to_owned())]);
     while let Some((depth, text)) = lines.pop_front() {
         // With no room for what `printf` repeats, a line is never longer than its source.
-        let line = read(&text, 0, &mut budget);
+        let line = read(&text, 0, &mut copies);
         visit(&text, &line);
         lines.extend(line.substitutions.into_iter().map(|code| (depth, code)));
         if depth < MAX_DEPTH {

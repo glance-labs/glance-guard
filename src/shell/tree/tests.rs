@@ -546,6 +546,17 @@ fn a_long_line_neither_overflows_the_stack_nor_fills_the_memory() {
 }
 
 #[test]
+fn a_line_that_changes_more_names_than_the_walk_can_follow_is_raised() {
+    on_a_large_stack(|| {
+        let names: String = (0..3_000).map(|i| format!("v{i}=a; ")).collect();
+        let lets = "let q=1; ".repeat(1_000);
+        let command = format!("{names}declare -n q; {lets}rm -rf /");
+        let why = ["more variables than the guard can follow"];
+        assert_eq!(reasons(&command), why);
+    });
+}
+
+#[test]
 fn the_budget_is_shared_by_every_string_that_is_read() {
     let command = "eval 'tee a'; eval 'tee b'";
     let chars = command.len() + "tee a".len();

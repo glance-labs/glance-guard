@@ -24,7 +24,8 @@ fn line(command: &str, cwd: &str, budget: &mut Budget, depth: usize) -> Script {
     let mut shape = scan::inspect(command);
     let cds = scan::cd_targets(command);
     let tree = tree::read(command, cwd, budget);
-    let mut line = line::read(command, budget.chars_left(), budget);
+    let chars = budget.chars_left();
+    let mut line = line::read(command, chars, budget.copies());
     if !line.parsed {
         let scanned = shape.writes.iter().chain(&shape.deletes);
         line::add_reading(&mut line.targets, scanned.cloned().collect());

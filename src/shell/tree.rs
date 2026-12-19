@@ -55,17 +55,25 @@ pub(super) struct Budget {
     copies: usize,
 }
 
+/// The whole copy allowance one call starts with.
+pub(super) const WHOLE_COPIES: usize = 16 << 20;
+
 impl Budget {
     pub(super) fn new(limit: super::Size) -> Self {
         Self {
             chars: limit.chars.try_into().unwrap_or(i64::MAX),
             substitutions: limit.substitutions.try_into().unwrap_or(i64::MAX),
-            copies: 16 << 20,
+            copies: WHOLE_COPIES,
         }
     }
 
     pub(super) fn is_spent(&self) -> bool {
         self.chars < 0 || self.substitutions < 0
+    }
+
+    /// What may still be kept, so a second walk of the same text shares it.
+    pub(super) fn copies(&mut self) -> &mut usize {
+        &mut self.copies
     }
 
     pub(super) fn chars_left(&self) -> usize {
@@ -79,6 +87,15 @@ impl Budget {
         self.chars = less(self.chars, size.chars);
         self.substitutions = less(self.substitutions, size.substitutions);
         !self.is_spent()
+    }
+
+    /// Charges `count` values the walk keeps beside the ones it has. False means
+    /// to stop keeping them: a long line can ask for this once per command.
+    fn count(&mut self, count: usize) -> bool {
+        let cost = count.saturating_mul(32);
+        let affordable = cost <= self.copies;
+        self.copies = self.copies.saturating_sub(cost);
+        affordable
     }
 
     /// Charges a copy of `words`. False means to treat them as unknown.
@@ -116,7 +133,7 @@ pub(super) fn read(command: &str, cwd: &str, budget: &mut Budget) -> Reading {
 }
 
 /// The most that is parsed outside of a [`Budget`], as much as D2 reads by default.
-pub(super) const LIMIT: super::Size = super::Size {
+const LIMIT: super::Size = super::Size {
     chars: 262_144,
     substitutions: 4_096,
 };
@@ -132,18 +149,20 @@ fn with_syntax<T>(command: &str, read: impl FnOnce(&lower::Syntax) -> T) -> Opti
 
 /// The words each word with a variable in `script` expands to, by its place, when
 /// its value is one known string. `$PWD` stays as written.
-fn expansions(script: &Script, budget: &mut Budget) -> HashMap<Range<usize>, Vec<String>> {
-    // `budget` has already been charged for this text, so charging it again would
-    // count every string twice. What the walks copy is the cost that nesting
-    // multiplies, so that allowance is the one they share.
-    let mut mine = Budget::new(LIMIT);
-    mine.copies = budget.copies;
+fn expansions(script: &Script, copies: &mut usize) -> HashMap<Range<usize>, Vec<String>> {
+    // The caller has already charged this text, so charging it again would count
+    // every string twice. What the walks keep is the cost nesting multiplies, so
+    // that allowance is the one they share.
+    let mut budget = Budget::new(LIMIT);
+    budget.copies = *copies;
     // The directory is its own text here, so a `$PWD` word expands to itself.
-    let mut walker = Walker::new("$PWD", &mut mine, 0);
-    walker.expansions = Some(HashMap::new());
-    walker.script(script, true);
-    let found = walker.expansions.unwrap_or_default();
-    budget.copies = mine.copies;
+    let found = {
+        let mut walker = Walker::new("$PWD", &mut budget, 0);
+        walker.expansions = Some(HashMap::new());
+        walker.script(script, true);
+        walker.expansions.unwrap_or_default()
+    };
+    *copies = budget.copies;
     found
 }
 
@@ -412,10 +431,9 @@ struct Walker<'a> {
     /// What their bodies change, since a call can run any of them. None: one of
     /// them can change any name.
     changed_by_calls: Option<Vec<String>>,
-    /// The words each word with a variable expands to, by its place, when its
-    /// value is one known string. Some only in the walk that [`line`] asks for,
-    /// and only where a word's value is the one it expands to: not in a function
-    /// body, whose words expand at the call with values this walk does not have.
+    /// The words each word with a variable expands to, by its place. Some only in
+    /// the walk [`line`] asks for, and None inside a function body, whose words
+    /// expand at the call with values this walk does not have.
     expansions: Option<HashMap<Range<usize>, Vec<String>>>,
     cwd: &'a str,
     budget: &'a mut Budget,
@@ -510,21 +528,20 @@ impl<'a> Walker<'a> {
             // is unknown from the definition on and again at each call.
             Command::Function { names, body } => {
                 let changed = changed_in(Node::Script(body), &self.functions);
-                self.may_run(changed.clone());
+                // A call widens every name, so both kinds of change go in together.
+                self.changed_by_calls = match (self.changed_by_calls.take(), &changed) {
+                    (Some(mut all), Some(changed)) => {
+                        all.extend(changed.lost.iter().chain(&changed.kept).cloned());
+                        Some(all)
+                    }
+                    _ => None,
+                };
+                self.may_run(changed);
                 let outer = self.expansions.take();
                 self.children(Node::Command(command));
                 self.expansions = outer;
                 self.functions
                     .extend(names.iter().map(|name| name.value.clone()));
-                // A call widens every name, so both kinds of change go in together.
-                self.changed_by_calls = match (self.changed_by_calls.take(), changed) {
-                    (Some(mut all), Some(changed)) => {
-                        all.extend(changed.lost);
-                        all.extend(changed.kept);
-                        Some(all)
-                    }
-                    _ => None,
-                };
             }
             // What the body assigns is unknown everywhere after this point.
             Command::Repeats { .. } => {
@@ -940,7 +957,20 @@ impl<'a> Walker<'a> {
     /// Where a change is not followed: each name keeps its value beside one that
     /// is not known, so a check that matched it still matches. None is any name.
     fn unsure(&mut self, names: Option<Vec<String>>) {
-        let names = names.unwrap_or_else(|| self.vars.keys().cloned().collect());
+        let names = match names {
+            Some(names) => names,
+            // Nothing is known already, so widening every name changes nothing.
+            None if self.tainted => return,
+            // One command can ask this of every name, and a line can hold many of
+            // both. Past the budget nothing is known, so the line is raised
+            // instead of read with values a later command may have replaced.
+            None if !self.budget.count(self.vars.len()) => {
+                self.tainted = true;
+                self.unread("more variables than the guard can follow", false);
+                return;
+            }
+            None => self.vars.keys().cloned().collect(),
+        };
         names.iter().for_each(|name| self.keep_either(name, None));
     }
 
@@ -995,9 +1025,8 @@ impl<'a> Walker<'a> {
     }
 
     /// Keeps the words `word` expands to, when it has a variable and one known
-    /// value. An expansion the parser read outside quotes is split, as bash
-    /// splits one on `IFS`, which is the default here: a command that changes
-    /// `IFS` taints the walk, so no value of its reaches this point.
+    /// value. A word the parser read with no quoted part is split on the default
+    /// `IFS`, as bash splits one: a command that changes `IFS` taints the walk.
     fn expand(&mut self, word: &Token) {
         let variable =
             |piece: &Piece| matches!(piece, Piece::Variable(_) | Piece::Parameter { .. });
@@ -1005,13 +1034,20 @@ impl<'a> Walker<'a> {
         if !any_piece(&word.pieces, &variable) {
             return;
         }
-        let unquoted = word.pieces.iter().any(variable);
+        // Splitting the whole value would split a quoted part too, which bash
+        // keeps whole, so a word that holds one is left as one word.
+        let quoted = |piece: &Piece| matches!(piece, Piece::Quoted(_) | Piece::Double(_));
+        let unquoted = word.pieces.iter().any(variable) && !word.pieces.iter().any(quoted);
         // Unsplit, so a value with a space is still one known string to split here.
         let values = self.known_strings(word, true);
         if let (Some([value]), Some(found)) = (values.as_deref(), &mut self.expansions) {
-            // The value is a string the parser handed back, not shell text.
+            // The default `IFS`, not every space character. The value is a string
+            // the parser handed back, not shell text.
+            let fields = value
+                .split([' ', '\t', '\n'])
+                .filter(|part| !part.is_empty());
             let words = match unquoted {
-                true => value.split_whitespace().map(str::to_owned).collect(),
+                true => fields.map(str::to_owned).collect(),
                 false => vec![value.clone()],
             };
             found.insert(at, words);
@@ -1262,9 +1298,8 @@ fn assigned_by(command: &Simple, head: &str, args: &[&Item]) -> Option<Vec<Strin
 }
 
 /// The variable that `printf -v` or `wait -p` assigns: the name after `letter`,
-/// in the same word or the next, among the `options` the builtin takes. None
-/// when it is not plain text, so it may be any variable. These letters are the
-/// builtin's own syntax, not words of the shell.
+/// among the `options` the builtin takes, in that word or the next. None when it
+/// is not plain text. These letters are the builtin's syntax, not the shell's.
 fn named_after(args: &[&Item], letter: char, options: &str) -> Option<Vec<String>> {
     let taken = |letters: &str| letters.chars().all(|letter| options.contains(letter));
     let words: Vec<&Token> = tokens(args).collect();
