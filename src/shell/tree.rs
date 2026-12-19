@@ -407,11 +407,10 @@ struct Walker<'a> {
     /// them can change any name.
     changed_by_calls: Option<Vec<String>>,
     /// What each word with a variable expands to, by its place, when that is one
-    /// known string. Kept only for [`line`].
+    /// known string. Some only in the walk that [`line`] asks for, and only
+    /// where a word's value is the one it expands to: not in a function body,
+    /// whose words expand at the call with values this walk does not have.
     expansions: Option<HashMap<Range<usize>, String>>,
-    /// Whether the walk is inside a function body, whose words expand where the
-    /// function is called, with values this walk does not have.
-    in_body: bool,
     cwd: &'a str,
     budget: &'a mut Budget,
     depth: usize,
@@ -429,7 +428,6 @@ impl<'a> Walker<'a> {
             functions: HashSet::new(),
             changed_by_calls: Some(Vec::new()),
             expansions: None,
-            in_body: false,
             cwd,
             budget,
             depth,
@@ -507,9 +505,9 @@ impl<'a> Walker<'a> {
             Command::Function { names, body } => {
                 let changed = changed_in(Node::Script(body), &self.functions);
                 self.may_run(changed.clone());
-                let outer = std::mem::replace(&mut self.in_body, true);
+                let outer = self.expansions.take();
                 self.children(Node::Command(command));
-                self.in_body = outer;
+                self.expansions = outer;
                 self.functions
                     .extend(names.iter().map(|name| name.value.clone()));
                 self.changed_by_calls = match (self.changed_by_calls.take(), changed) {
@@ -625,7 +623,7 @@ impl<'a> Walker<'a> {
         let (program, args) = unwrapped(name, &args);
         let heads = program.map_or_else(Vec::new, |word| self.command_names(word));
         // A `bash -c` or `eval` string is a line of its own, read without these values.
-        if self.expansions.is_some() && self.depth == 0 && !self.in_body {
+        if self.expansions.is_some() && self.depth == 0 {
             let words: Vec<&Item> = items().collect();
             let words = command.name.iter().chain(tokens(&words));
             words.for_each(|word| self.expand(word));
@@ -1289,6 +1287,13 @@ fn changed_in(node: Node, functions: &HashSet<String>) -> Option<Vec<String>> {
             Node::Command(Command::Repeats { binds, .. }) => Some(binds.iter().cloned().collect()),
             Node::Command(Command::Arithmetic(text, _)) => Some(identifiers(text)),
             Node::Command(Command::Simple(simple)) => changed_by(simple, functions),
+            Node::Piece(Piece::Parameter {
+                assigns: Some(assigns),
+                ..
+            }) => match assigns {
+                Assigns::Name(name) => Some(vec![name.clone()]),
+                Assigns::Indirect => None,
+            },
             _ => Some(Vec::new()),
         };
         match (names, found.as_mut()) {
