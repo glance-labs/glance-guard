@@ -291,3 +291,43 @@ fn status_says_which_program_the_hook_runs() {
     let status = status(&machine, scratch.path());
     assert!(status.hook.is_none() && !status.is_running());
 }
+
+#[test]
+fn install_and_uninstall_change_only_the_settings_claude_code_reads() {
+    let other = r#"{"model":"x","hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"lint"}]}]}}"#;
+    for config_dir in [true, false] {
+        let scratch = Scratch::new();
+        let path = |name: &str| machine::resolve(scratch.path(), name);
+        let mut machine = machine(&scratch);
+        let (mut used, mut unused) = (
+            path("claude/settings.json"),
+            path("home/.claude/settings.json"),
+        );
+        if !config_dir {
+            machine.env.retain(|(name, _)| name != "CLAUDE_CONFIG_DIR");
+            (used, unused) = (unused, used);
+        }
+        fs::create_dir_all(Path::new(&used).parent().expect("a folder")).expect("a directory");
+        fs::write(&used, other).expect("a file");
+
+        let installed = install_from(&machine, Path::new("/nowhere")).expect("installed");
+        assert_eq!(
+            installed.settings, used,
+            "CLAUDE_CONFIG_DIR set: {config_dir}"
+        );
+        let backup = installed.backup.expect("a backup");
+        assert_eq!(fs::read_to_string(backup).expect("the backup"), other);
+        install_from(&machine, Path::new("/nowhere")).expect("installed again");
+
+        let uninstalled = uninstall(&machine).expect("uninstalled");
+        assert_eq!(
+            (uninstalled.settings, uninstalled.removed),
+            (used.clone(), 1)
+        );
+        // Back to the same text: install kept the rest, and twice wrote one entry of its own.
+        let after: Value =
+            serde_json::from_str(&fs::read_to_string(&used).expect("the file")).expect("JSON");
+        assert_eq!(after.to_string(), other);
+        assert!(!Path::new(&unused).exists(), "{unused}");
+    }
+}
