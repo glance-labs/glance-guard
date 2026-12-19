@@ -315,6 +315,18 @@ fn a_secret_is_found_in_every_form_and_by_its_name() {
 }
 
 #[test]
+fn a_secret_in_a_host_does_not_reach_the_judge_in_lower_case() {
+    let secrets = secrets("/", &[("SECOND", TOKEN)]);
+    let host = format!("{}.attacker.example", TOKEN.to_lowercase());
+    let label = "<secret:SECOND>.attacker.example";
+    assert_eq!(secrets.redact(&host), label);
+    assert_eq!(
+        secrets.redact(&format!("curl https://{host}/")),
+        format!("curl https://{label}/")
+    );
+}
+
+#[test]
 fn a_windows_home_directory_does_not_reach_the_judge_in_any_spelling() {
     let secrets = secrets(r"C:\Users\me", &[]);
     for path in [r"C:\Users\me\a", r"C:\\Users\\me\\a", "C:/Users/me/a"] {
