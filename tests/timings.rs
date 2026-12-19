@@ -26,9 +26,19 @@ fn time_hook(dir: &Path, tool: &str, input: Value) -> Option<Duration> {
     let command = std::env::var("HOOK_COMMAND")
         .unwrap_or_else(|_| format!("{} hook", env!("CARGO_BIN_EXE_glance-guard")));
     let mut words = command.split_whitespace();
+    time_process(dir, words.next().expect("a command"), words, payload)
+}
+
+/// Starts `program`, feeds it `payload` and waits. `None` when it was killed at the limit.
+fn time_process<'a>(
+    dir: &Path,
+    program: &str,
+    args: impl IntoIterator<Item = &'a str>,
+    payload: String,
+) -> Option<Duration> {
     let started = Instant::now();
-    let mut child = Command::new(words.next().expect("a command"))
-        .args(words)
+    let mut child = Command::new(program)
+        .args(args)
         .env("GLANCE_HOME", dir.join("glance"))
         .env("GLANCE_TRACE", "1")
         .env_remove("GLANCE_DISABLE")
@@ -126,9 +136,28 @@ fn no_command_outlasts_the_host() {
 
 /// FR-2: what an allowed call costs the owner. The median, because one slow run
 /// says more about the machine than about the guard.
+/// The median of `HOOK_RUNS` times of `run`.
+fn median(run: impl Fn() -> Option<Duration>) -> Duration {
+    let mut times: Vec<Duration> = (0..HOOK_RUNS)
+        .map(|_| run().expect("it ends in time"))
+        .collect();
+    times.sort();
+    times[HOOK_RUNS / 2]
+}
+
 #[test]
 #[ignore = "needs a release build; set HOOK_COMMAND to time another build"]
 fn an_allowed_call_is_quick() {
+    // FR-2 leaves process start out of its target, and on Windows it is most of the
+    // hook's time and varies widely between machines. `--version` starts the same
+    // binary and does nothing else, so the difference is the check itself. It is
+    // always this build's binary, even when HOOK_COMMAND names another.
+    let dir = scratch("T0");
+    let bin = env!("CARGO_BIN_EXE_glance-guard");
+    let start = median(|| time_process(&dir, bin, ["--version"], String::new()));
+    println!("process start, --version: median {start:?}");
+    let _ = fs::remove_dir_all(dir);
+
     let edit = json!({"file_path": "a.txt", "old_string": "x", "new_string": "y"});
     let cases = [
         ("T7", "Read", json!({"file_path": "a.txt"})),
@@ -137,13 +166,10 @@ fn an_allowed_call_is_quick() {
     ];
     for (id, tool, input) in cases {
         let dir = scratch(id);
-        let mut times: Vec<Duration> = (0..HOOK_RUNS)
-            .map(|_| time_hook(&dir, tool, input.clone()).expect("the hook ends in time"))
-            .collect();
+        let median = median(|| time_hook(&dir, tool, input.clone()));
         assert_eq!(traced(&dir), ["allow"; HOOK_RUNS], "{id}");
-        times.sort();
-        let median = times[HOOK_RUNS / 2];
-        println!("{id} whole hook, allowed {tool}: median {median:?}");
+        let check = median.saturating_sub(start);
+        println!("{id} whole hook, allowed {tool}: median {median:?}, check {check:?}");
         assert!(median <= HOOK_LIMIT, "{id}: median {median:?}");
         let _ = fs::remove_dir_all(dir);
     }
