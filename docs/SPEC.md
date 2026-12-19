@@ -213,6 +213,11 @@ Where the guard falls short of a requirement.
   command also refuses to run inside an agent session, so this loses one layer of
   two. `a_grant_a_function_body_assigns_is_denied` asserts the right verdict and is
   ignored until the walk can give it.
+- **FR-6:** a command name the walk cannot read runs unasked in two places. A
+  parameter expansion the walk does not resolve, such as `${x#q}` or `${x:-rm}`, is
+  left as written while the value it reads is known. An assignment through a name
+  reference, as in `declare -n y=x; y=rm; $x f`, changes a name the walk never saw,
+  so the word looks like it reads a variable this line never changed.
 - **FR-11:** for a write that the judge rules on, the judge also sees the start
   of the new file content, with candidate secrets redacted.
 - **FR-13:** data piped from another command cannot be measured, as in

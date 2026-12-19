@@ -17,7 +17,7 @@ mod lower;
 use super::words::{WRAPPERS, basename, delete_targets, pattern, strip_quotes, write_targets};
 use super::{Dirs, Part, SeenBy, Target, Unread, Word, size};
 use crate::text;
-use lower::{Assign, Assigns, Command, Item, Node, Piece, Redirect, Script, Simple, Token};
+use lower::{Assign, Assigns, Command, Item, Node, Piece, Reads, Redirect, Script, Simple, Token};
 use regex::Regex;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -329,7 +329,9 @@ fn any_piece(pieces: &[Piece], found: &dyn Fn(&Piece) -> bool) -> bool {
 /// `$x` and the piece right after it, joined, when `found` picks that piece.
 fn after_variable(word: &Token, found: impl Fn(&Piece) -> bool) -> Option<String> {
     word.pieces.windows(2).find_map(|pair| match pair {
-        [Piece::Variable(name), next] if found(next) => Some(format!("{name}{}", text_of(next))),
+        [Piece::Variable { text, .. }, next] if found(next) => {
+            Some(format!("{text}{}", text_of(next)))
+        }
         _ => None,
     })
 }
@@ -760,8 +762,8 @@ impl<'a> Walker<'a> {
         }
         names.truncate(MAX_VALUES);
         // A known value that splits, zsh syntax, or a value the line changed out of
-        // the walk's reach hides the program. A plain unknown (`$CC -o x`) does not
-        // ask for its name alone.
+        // the walk's reach hides the program. A variable the line never changed
+        // (`$CC -o x`) does not ask for its name alone.
         let splits = |word: &Word| word.is_known() && word.render().contains(text::is_space);
         if self.resolve(word, true).iter().any(splits)
             || ZSH_WORDS.iter().any(|check| check(word).is_some())
@@ -784,8 +786,8 @@ impl<'a> Walker<'a> {
             self.vars.contains_key(name) && !kept.is_some_and(|it| it.iter().all(Word::is_known))
         };
         let reads_lost = |piece: &Piece| match piece {
-            Piece::Variable(text) | Piece::Parameter { text, .. } => {
-                variable_name(text).is_some_and(lost)
+            Piece::Variable { reads, .. } | Piece::Parameter { reads, .. } => {
+                reads.as_ref().is_some_and(|reads| lost(reads.name()))
             }
             _ => false,
         };
@@ -1048,7 +1050,7 @@ impl<'a> Walker<'a> {
     /// `IFS`, as bash splits one: a command that changes `IFS` taints the walk.
     fn expand(&mut self, word: &Token) {
         let variable =
-            |piece: &Piece| matches!(piece, Piece::Variable(_) | Piece::Parameter { .. });
+            |piece: &Piece| matches!(piece, Piece::Variable { .. } | Piece::Parameter { .. });
         let Some(at) = word.at.clone() else { return };
         if !any_piece(&word.pieces, &variable) {
             return;
@@ -1156,8 +1158,8 @@ impl<'a> Walker<'a> {
                 }
                 words
             }
-            Piece::Variable(text) | Piece::Parameter { text, .. } => {
-                let Some(name) = variable_name(text) else {
+            Piece::Variable { reads, .. } | Piece::Parameter { reads, .. } => {
+                let Some(Reads::Whole(name)) = reads else {
                     return vec![unknown(splits)];
                 };
                 let value = self.lookup(name);
@@ -1243,15 +1245,6 @@ fn is_absolute(text: &str) -> bool {
 fn runs_string(flag: &str) -> bool {
     let letters = flag.strip_prefix('-').unwrap_or_default();
     letters.contains('c') && letters.bytes().all(|b| b.is_ascii_alphabetic())
-}
-
-/// The variable a `$x` or `${x}` piece reads, when it names one plainly.
-fn variable_name(text: &str) -> Option<&str> {
-    let name = text.strip_prefix('$').unwrap_or_default();
-    let braced = name
-        .strip_prefix('{')
-        .and_then(|rest| rest.strip_suffix('}'));
-    Some(braced.unwrap_or(name)).filter(|name| is_identifier(name))
 }
 
 fn is_identifier(text: &str) -> bool {

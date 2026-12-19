@@ -362,17 +362,21 @@ fn a_value_the_walk_cannot_follow_still_counts_as_possible() {
 #[test]
 fn a_command_name_the_walk_lost_asks_and_one_it_never_knew_does_not() {
     let place = Place::new();
-    let why = "the command name $x expands to a program the guard cannot read";
-    for command in [
-        "x=rm; read 'x' <<< rm; $x -rf /",
-        "true && x=rm; $x -rf /",
-        "x=rm; printf -vx rm; $x -rf /",
-        "x=rm; IFS=,; $x -rf /",
+    for (command, word) in [
+        ("x=rm; read 'x' <<< rm; $x -rf /", "$x"),
+        ("true && x=rm; $x -rf /", "$x"),
+        ("x=rm; printf -vx rm; $x -rf /", "$x"),
+        ("x=rm; IFS=,; $x -rf /", "$x"),
+        // Every spelling that reads the lost value, not the plain one alone.
+        ("x=rm; read x <<< rm; ${x[0]} -rf /", "${x[0]}"),
+        ("x=rm; read x <<< rm; ${x:-ls} -rf /", "${x:-ls}"),
+        ("p=rm; read 'x' <<< p; ${!x} -rf /", "${!x}"),
     ] {
+        let why = format!("the command name {word} expands to a program the guard cannot read");
         let want = format!("ask shell_unmodeled {why}");
         assert_eq!(shown(place.run(command)), want, "{command}");
     }
-    for command in ["$EDITOR -rf /", "$x -rf /"] {
+    for command in ["$EDITOR -rf /", "${EDITOR[0]} -rf /", "$x -rf /"] {
         assert_eq!(shown(place.run(command)), "none", "{command}");
     }
 }

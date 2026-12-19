@@ -9,6 +9,7 @@
 mod mask;
 mod scan;
 
+use super::is_identifier;
 use crate::shell::Unread;
 use mask::{ends_word, mask};
 use scan::{Scan, ansi_c, unescape};
@@ -97,6 +98,35 @@ pub(super) struct Declarer {
     pub(super) dynamic: bool,
 }
 
+/// The variable an expansion reads, as the parser names it. A name that is not
+/// a plain identifier, such as `$1` or `$@`, is none.
+pub(super) enum Reads {
+    /// `$x` and `${x}`: its whole value, which can stand in the word's place.
+    Whole(String),
+    /// `${x#a}`, `${x[0]}`, `${!x}`: something the shell makes of its value.
+    Part(String),
+}
+
+impl Reads {
+    pub(super) fn name(&self) -> &str {
+        match self {
+            Reads::Whole(name) | Reads::Part(name) => name,
+        }
+    }
+
+    /// None when `name` is not a plain identifier.
+    fn new(name: &str, whole: bool) -> Option<Self> {
+        if !is_identifier(name) {
+            return None;
+        }
+        let name = name.to_owned();
+        Some(match whole {
+            true => Reads::Whole(name),
+            false => Reads::Part(name),
+        })
+    }
+}
+
 /// The variable a parameter expansion assigns.
 pub(super) enum Assigns {
     /// `${x:=…}`: the one it names.
@@ -168,13 +198,17 @@ pub(super) enum Piece {
     /// `"…"` or `$"…"`.
     Double(Vec<Piece>),
     /// `$x`, `$1`, `$@`: the text with its `$`.
-    Variable(String),
+    Variable {
+        text: String,
+        reads: Option<Reads>,
+    },
     /// `${…}`.
     Parameter {
         text: String,
         inside: Vec<Token>,
         /// What it assigns, as `${x:=…}` and `${x=…}` do. None: nothing.
         assigns: Option<Assigns>,
+        reads: Option<Reads>,
     },
     /// `$(…)`, a backtick pair, `<(…)` or `>(…)`.
     Commands {
@@ -315,7 +349,7 @@ impl Piece {
                 let inside: String = inside.iter().map(Piece::value).collect();
                 format!("[{inside}]")
             }
-            Piece::Variable(text)
+            Piece::Variable { text, .. }
             | Piece::Parameter { text, .. }
             | Piece::Commands { text, .. }
             | Piece::Arithmetic { text, .. }
@@ -949,9 +983,13 @@ impl Lowering<'_> {
                     self.hides_code |= !self.slice(at.clone()).ends_with([')', ']']);
                     self.expansion(at.clone(), expression, expression_ast.as_deref())
                 }
-                WordPart::Parameter(parameter) => self.parameter(at.clone(), Some(parameter)),
+                // `${x}`, which the parser gives as a variable with braces.
+                WordPart::Variable(name) => {
+                    self.parameter(at.clone(), None, Reads::new(name.as_str(), true))
+                }
+                WordPart::Parameter(parameter) => self.parameter(at.clone(), Some(parameter), None),
                 // Older spellings of `${…}`, which the parser no longer makes.
-                _ => self.parameter(at.clone(), None),
+                _ => self.parameter(at.clone(), None, None),
             };
             known.push((at, piece));
         }
@@ -962,7 +1000,8 @@ impl Lowering<'_> {
         at.end = at.start + 1 + name.len();
         let text = self.slice(at.clone()).to_owned();
         self.hides_code |= text.strip_prefix('$') != Some(name);
-        Piece::Variable(text)
+        let reads = Reads::new(name, true);
+        Piece::Variable { text, reads }
     }
 
     fn heredoc(&mut self, part: &ast::HeredocBodyPartNode, known: &mut Known) {
@@ -973,14 +1012,16 @@ impl Lowering<'_> {
             Part::Variable(name) if !self.slice(at.clone()).starts_with("${") => {
                 self.variable(&mut at, name.as_str())
             }
-            Part::Variable(_) => self.parameter(at.clone(), None),
+            Part::Variable(name) => {
+                self.parameter(at.clone(), None, Reads::new(name.as_str(), true))
+            }
             Part::CommandSubstitution { body, .. } => self.commands(at.clone(), body, false),
             Part::ArithmeticExpansion {
                 expression,
                 expression_ast,
                 ..
             } => self.expansion(at.clone(), expression, expression_ast.as_deref()),
-            Part::Parameter(parameter) => self.parameter(at.clone(), Some(parameter)),
+            Part::Parameter(parameter) => self.parameter(at.clone(), Some(parameter), None),
         };
         known.push((at, piece));
     }
@@ -989,6 +1030,7 @@ impl Lowering<'_> {
         &mut self,
         at: Range<usize>,
         parameter: Option<&ast::ParameterExpansion>,
+        mut reads: Option<Reads>,
     ) -> Piece {
         use ast::BourneParameterExpansion as Form;
         let text = self.slice(at.clone()).to_owned();
@@ -1009,18 +1051,27 @@ impl Lowering<'_> {
         let mut inside = Vec::new();
         let mut assigns = None;
         match parameter.and_then(ast::ParameterExpansion::bourne) {
+            Some(Form::Access { reference }) => {
+                // A subscript takes one element, so the word is not the whole value.
+                let whole = reference.subscript.is_none();
+                reads = Reads::new(reference.name.as_str(), whole);
+                inside.extend(self.operand_key(reference));
+            }
             Some(
-                Form::Access { reference }
-                | Form::Length { reference }
+                Form::Length { reference }
                 | Form::Indices { reference }
                 | Form::Transformation { reference, .. },
-            ) => inside.extend(self.operand_key(reference)),
+            ) => {
+                reads = Reads::new(reference.name.as_str(), false);
+                inside.extend(self.operand_key(reference));
+            }
             Some(Form::Indirect {
                 reference,
                 operator,
                 operand_word_ast,
                 ..
             }) => {
+                reads = Reads::new(reference.name.as_str(), false);
                 inside.extend(self.operand_key(reference));
                 let operand = operand_word_ast.as_deref();
                 if let Some(ast::ParameterOp::AssignDefault) = operator.as_deref() {
@@ -1034,6 +1085,7 @@ impl Lowering<'_> {
                 operand_word_ast,
                 ..
             }) => {
+                reads = Reads::new(reference.name.as_str(), false);
                 inside.extend(self.operand_key(reference));
                 if matches!(**operator, ast::ParameterOp::AssignDefault) {
                     assigns = Some(Assigns::Name(reference.name.as_str().to_owned()));
@@ -1046,6 +1098,7 @@ impl Lowering<'_> {
                 length_word_ast,
                 ..
             }) => {
+                reads = Reads::new(reference.name.as_str(), false);
                 inside.extend(self.operand_key(reference));
                 inside.push(self.operand(offset_word_ast));
                 inside.extend(length_word_ast.as_ref().map(|word| self.operand(word)));
@@ -1062,6 +1115,7 @@ impl Lowering<'_> {
             text,
             inside,
             assigns,
+            reads,
         }
     }
 
