@@ -58,12 +58,16 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
+          # Read through the API, so this job runs no code from the repository.
+          section=$(gh api "repos/$REPO/contents/CHANGELOG.md?ref=$TAG" -H "Accept: application/vnd.github.raw" |
+            awk -v heading="## ${TAG#v}" '$0 == heading { found = 1; next } /^## / { found = 0 } found && (NF || started) { started = 1; print }')
+          body=$(gh release view "$TAG" --repo "$REPO" --json body --jq .body)
+          # Notes before the upload, and only once, so a re-run of this job can finish it.
+          if [[ "$body" != "$section"* ]]; then
+            printf '%s\n\n%s\n' "$section" "$body" > notes.md
+            gh release edit "$TAG" --repo "$REPO" --notes-file notes.md
+          fi
           gh release upload "$TAG" release/* --repo "$REPO"
-          # The version's CHANGELOG section goes above the notes the release already has.
-          gh api "repos/$REPO/contents/CHANGELOG.md?ref=$TAG" -H "Accept: application/vnd.github.raw" |
-            awk -v heading="## ${TAG#v}" '$0 == heading { found = 1; next } /^## / { found = 0 } found' > notes.md
-          gh release view "$TAG" --repo "$REPO" --json body --jq .body >> notes.md
-          gh release edit "$TAG" --repo "$REPO" --notes-file notes.md
 
   # Last, because a crates.io version can never be replaced.
   publish:
