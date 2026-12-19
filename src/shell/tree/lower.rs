@@ -154,7 +154,7 @@ pub(super) enum Piece {
     /// `${…}`.
     Parameter {
         text: String,
-        /// What `${name:=…}` or `${name=…}` assigns. Read only in arithmetic so far.
+        /// What `${name:=…}` or `${name=…}` assigns. Only arithmetic reads it: see #81.
         assigns: Option<String>,
         inside: Vec<Token>,
     },
@@ -429,7 +429,7 @@ fn places(known: &Known) -> Vec<Range<usize>> {
 }
 
 /// The variables that `${name:=…}` and `${name=…}` assign in this shell.
-fn defaults(node: Node, names: &mut Vec<String>) {
+fn default_assigns(node: Node, names: &mut Vec<String>) {
     match node {
         Node::Piece(Piece::Commands { .. } | Piece::Operand(_)) => return,
         Node::Piece(Piece::Parameter {
@@ -438,7 +438,7 @@ fn defaults(node: Node, names: &mut Vec<String>) {
         }) => names.push(name.clone()),
         _ => {}
     }
-    node.children(&mut |child| defaults(child, names));
+    node.children(&mut |child| default_assigns(child, names));
 }
 
 /// The variables that arithmetic's own operators assign.
@@ -1195,7 +1195,7 @@ impl Lowering<'_> {
         let mut assigns = arithmetic_assigns(tree);
         inside
             .iter()
-            .for_each(|piece| defaults(Node::Piece(piece), &mut assigns));
+            .for_each(|piece| default_assigns(Node::Piece(piece), &mut assigns));
         (assigns, inside)
     }
 
