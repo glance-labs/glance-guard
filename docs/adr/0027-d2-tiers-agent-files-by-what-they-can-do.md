@@ -31,9 +31,9 @@ In a project, agents' instruction files outside the agent folder can be
 hook script, an MCP config, a git hook, a file under `.cursor/` or a file in
 home, can take that rule instead. A judged ask is one the judge may clear.
 
-In any agent's dot folder, every file under `hooks/` but a Markdown one is a hook
-script. A write or a delete denies, as the `hooks` class does. An agent runs whatever file its
-hook config names, so the extension says nothing.
+In any dot folder, every file under `hooks/` but a Markdown one is a hook
+script. A write or a delete denies, as the `hooks` class does. An agent runs
+whatever file its hook config names, so the extension says nothing.
 
 - **Deny where one write changes what the agent may do or run:** settings grant
   permissions, and hooks and plugins run code. A definition is loaded when it
