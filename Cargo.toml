@@ -1,6 +1,6 @@
 [package]
 name = "glance-guard"
-version = "0.0.0"
+version = "0.3.0"
 description = "Checks each tool call an AI coding agent makes before it runs, and stops the ones that do not serve what you asked for"
 edition = "2024"
 rust-version = "1.99"

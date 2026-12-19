@@ -4,6 +4,8 @@ Notable changes to the Rust version of Glance guard. Newest first.
 
 ## Unreleased
 
+## 0.3.0
+
 - The hook, every detector, the judge and the command line work. Each recorded
   decision of the TypeScript version, 0.2.0, comes out the same, except for the
   differences below.
