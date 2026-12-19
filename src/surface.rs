@@ -19,8 +19,8 @@ use crate::config::DirClass;
 use crate::machine::{self, Machine};
 use names::{
     CLAUDE_DIR, CURSOR_DIR, DEFINITION_DIRS, GIT_DIR, HOME_CONFIG_FILES, HOOKS_DIR, HUSKY_DIR,
-    NameKind, SCRIPTS, WINDSURF_DIR, WORKTREES_DIR, below, has_extension, is_dot_folder,
-    is_skill_dir, is_under, same, segments,
+    NameKind, SCRIPTS, VSCODE_DIR, WINDSURF_DIR, WORKTREES_DIR, below, has_extension,
+    is_dot_folder, is_skill_dir, is_under, same, segments,
 };
 use std::path::Path;
 
@@ -290,6 +290,12 @@ impl<'a> Surfaces<'a> {
         }
         if holds(CLAUDE_DIR) {
             return Some(Surface::AgentDir(self.class(names)));
+        }
+        // VS Code's settings can auto-approve its agent's tools and terminal commands.
+        let vscode_settings = matches!(in_checkout, [.., dir, base]
+            if same(dir, VSCODE_DIR) && same(base, "settings.json"));
+        if vscode_settings {
+            return Some(Surface::AgentDir(DirClass::Settings));
         }
         let base = names.last().copied().unwrap_or_default();
         match names::surface_file(base) {

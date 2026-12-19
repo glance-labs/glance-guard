@@ -30,6 +30,8 @@ In a project, agents' instruction files outside the agent folder can be
 `.windsurf/`. A file there that another rule also covers, such as a skill, a
 hook script, an MCP config, a git hook, a file under `.cursor/` or a file in
 home, can take that rule instead. A judged ask is one the judge may clear.
+VS Code's `.vscode/settings.json` is `settings`, because it can auto-approve the
+tools and terminal commands of VS Code's agent.
 
 - **Deny where one write changes what the agent may do or run:** settings grant
   permissions, and hooks and plugins run code. A definition is loaded when it
