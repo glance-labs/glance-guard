@@ -72,3 +72,13 @@ fn a_byte_that_is_not_text_keeps_the_other_settings() {
     let config = b"{\"note\": \"\xff\", \"detectors\": {\"d7_viral_installer\": true}}";
     assert!(load(Some(config)).detectors.d7_viral_installer);
 }
+
+#[test]
+fn the_hook_time_limit_is_never_too_short_to_decide() {
+    let ms = |raw: Value| Config::from_owner(&json!({ "hook_timeout_ms": raw })).hook_timeout_ms;
+    assert_eq!(ms(json!(60_000)), 60_000);
+    assert_eq!(ms(json!("1")), 8000);
+    for short in [json!(1), json!(0), json!(-1), json!(999)] {
+        assert_eq!(ms(short.clone()), HOOK_TIMEOUT_FLOOR_MS, "{short}");
+    }
+}

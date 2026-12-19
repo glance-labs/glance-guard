@@ -155,7 +155,14 @@ pub(crate) struct Config {
     pub(crate) d5_registry_cache_ttl_days: f64,
     pub(crate) d5_negative_cache_ttl_days: f64,
     pub(crate) fail_open_on_guard_error: bool,
+    /// How long the whole hook may take, never under [`HOOK_TIMEOUT_FLOOR_MS`].
+    pub(crate) hook_timeout_ms: u64,
 }
+
+/// The shortest time the hook may take. A hook that runs out of time gives no
+/// verdict, so a limit shorter than its checks would switch the guard off. They
+/// take milliseconds, and a cold start on a slow disk well under this.
+pub(crate) const HOOK_TIMEOUT_FLOOR_MS: u64 = 1000;
 
 impl Config {
     /// The settings in `config.json`, or the defaults when it is missing or is not JSON.
@@ -220,6 +227,7 @@ impl Config {
             d5_registry_cache_ttl_days: top.number("d5_registry_cache_ttl_days", 7.0),
             d5_negative_cache_ttl_days: top.number("d5_negative_cache_ttl_days", 1.0),
             fail_open_on_guard_error: top.flag("fail_open_on_guard_error", true),
+            hook_timeout_ms: (top.count("hook_timeout_ms", 8000) as u64).max(HOOK_TIMEOUT_FLOOR_MS),
         }
     }
 }
