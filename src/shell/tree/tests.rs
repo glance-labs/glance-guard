@@ -380,6 +380,11 @@ fn arithmetic_forgets_only_the_variables_it_assigns() {
     );
     assert_eq!(writes("F=; (( ${F:=a} )); echo > $F"), ["?"]);
     assert_eq!(writes("F=; : $(( ${F:=a} )); echo > $F"), ["?"]);
+    assert_eq!(writes("F=; (( ${x:-${F:=a}} )); echo > $F"), ["?"]);
+    assert_eq!(writes("F=; (( ${x:-\"${F:=a}\"} )); echo > $F"), ["?"]);
+    assert_eq!(writes("F=; (( ${x#${F:=7}} + 1 )); echo > $F"), ["?"]);
+    assert_eq!(writes("F=; (( ${G:+${F:=a}} )); echo > $F"), ["?"]);
+    assert_eq!(writes("F=; (( ${a[${F:=a}]} )); echo > $F"), ["?"]);
     // It assigns only a variable that is unset or empty, and `F` is neither.
     assert_eq!(writes("G=F; F=b; (( ${!G:=1} )); echo > $F"), ["b"]);
     // bash runs arithmetic that does not parse up to the error, so it asks.

@@ -154,6 +154,8 @@ pub(super) enum Piece {
     /// `${…}`.
     Parameter {
         text: String,
+        /// What `${name:=…}` or `${name=…}` assigns. Read only in arithmetic so far.
+        assigns: Option<String>,
         inside: Vec<Token>,
     },
     /// `$(…)`, a backtick pair, `<(…)` or `>(…)`.
@@ -426,7 +428,20 @@ fn places(known: &Known) -> Vec<Range<usize>> {
     known.iter().map(|(at, _)| at.clone()).collect()
 }
 
-/// Arithmetic the parser cannot read assigns nothing here. The command asks instead.
+/// The variables that `${name:=…}` and `${name=…}` assign in this shell.
+fn defaults(node: Node, names: &mut Vec<String>) {
+    match node {
+        Node::Piece(Piece::Commands { .. } | Piece::Operand(_)) => return,
+        Node::Piece(Piece::Parameter {
+            assigns: Some(name),
+            ..
+        }) => names.push(name.clone()),
+        _ => {}
+    }
+    node.children(&mut |child| defaults(child, names));
+}
+
+/// The variables that arithmetic's own operators assign.
 fn arithmetic_assigns(tree: Option<&ast::ArithmeticExprNode>) -> Vec<String> {
     use ast::{ArithmeticExpr as Expr, ArithmeticLvalue as Target};
     use ast::{ArithmeticPostfixOp as Postfix, ArithmeticUnaryOp as Unary};
@@ -436,8 +451,8 @@ fn arithmetic_assigns(tree: Option<&ast::ArithmeticExprNode>) -> Vec<String> {
             _ => {}
         };
         match &node.kind {
-            Expr::Number(_) | Expr::Variable(_) => {}
-            Expr::ShellWord(word) => defaults(&word.parts, names),
+            // A shell word's `${name:=…}` is read from its pieces.
+            Expr::Number(_) | Expr::Variable(_) | Expr::ShellWord(_) => {}
             Expr::Unary { op, expr } => {
                 if matches!(op, Unary::PreIncrement | Unary::PreDecrement) {
                     name_of(expr);
@@ -473,26 +488,6 @@ fn arithmetic_assigns(tree: Option<&ast::ArithmeticExprNode>) -> Vec<String> {
                     collect(index, names);
                 }
                 collect(value, names);
-            }
-        }
-    }
-    /// `${name:=…}` and `${name=…}` assign too.
-    fn defaults(parts: &[ast::WordPartNode], names: &mut Vec<String>) {
-        use ast::BourneParameterExpansion as Form;
-        let assigns =
-            |operator: &ast::ParameterOp| matches!(operator, ast::ParameterOp::AssignDefault);
-        for part in parts {
-            match &part.kind {
-                WordPart::DoubleQuoted { parts, .. } => defaults(parts, names),
-                WordPart::Parameter(parameter) => match parameter.bourne() {
-                    Some(Form::Operation {
-                        reference,
-                        operator,
-                        ..
-                    }) if assigns(operator) => push(names, &reference.name),
-                    _ => {}
-                },
-                _ => {}
             }
         }
     }
@@ -714,10 +709,12 @@ impl Lowering<'_> {
                     .into_iter()
                     .filter_map(|(span, ast)| Some((range(span?), ast.as_ref())))
                     .map(|(at, ast)| {
+                        let text = self.slice(at.clone()).to_owned();
+                        let (assigns, inside) = self.arithmetic(at, ast);
                         let part = Piece::Arithmetic {
-                            text: self.slice(at.clone()).to_owned(),
-                            assigns: arithmetic_assigns(ast),
-                            inside: self.arithmetic(at, ast),
+                            text,
+                            assigns,
+                            inside,
                         };
                         Inside::Pieces(vec![part])
                     })
@@ -750,11 +747,8 @@ impl Lowering<'_> {
                 if !is_one_group(self.slice(whole.clone())) {
                     return Command::Subshell(self.reparse_at(whole));
                 }
-                let tree = node.expr_ast.as_ref();
-                Command::Arithmetic {
-                    assigns: arithmetic_assigns(tree),
-                    inside: self.arithmetic(at, tree),
-                }
+                let (assigns, inside) = self.arithmetic(at, node.expr_ast.as_ref());
+                Command::Arithmetic { assigns, inside }
             }
             CompoundCommand::Time(node) => {
                 let timed = node.command.iter().map(|stmt| {
@@ -1060,7 +1054,18 @@ impl Lowering<'_> {
             return Piece::Commands { text, script };
         }
         let mut inside = Vec::new();
-        match parameter.and_then(ast::ParameterExpansion::bourne) {
+        let form = parameter.and_then(ast::ParameterExpansion::bourne);
+        let assigns = match form {
+            Some(Form::Operation {
+                reference,
+                operator,
+                ..
+            }) if matches!(**operator, ast::ParameterOp::AssignDefault) => {
+                Some(reference.name.as_str().to_owned())
+            }
+            _ => None,
+        };
+        match form {
             Some(
                 Form::Access { reference }
                 | Form::Length { reference }
@@ -1104,7 +1109,11 @@ impl Lowering<'_> {
         // What the parser gave no word for must hold no code.
         self.check(body, inside.iter().map(|(at, _)| at.clone()).collect());
         let inside = inside.into_iter().map(|(_, token)| token).collect();
-        Piece::Parameter { text, inside }
+        Piece::Parameter {
+            text,
+            assigns,
+            inside,
+        }
     }
 
     fn operand(&mut self, word: &ast::Word) -> (Range<usize>, Token) {
@@ -1162,10 +1171,11 @@ impl Lowering<'_> {
             let script = self.reparse_at(inner);
             return Piece::Commands { text, script };
         }
+        let (assigns, inside) = self.arithmetic(range(expression.span()), tree);
         Piece::Arithmetic {
             text,
-            assigns: arithmetic_assigns(tree),
-            inside: self.arithmetic(range(expression.span()), tree),
+            assigns,
+            inside,
         }
     }
 
@@ -1173,7 +1183,7 @@ impl Lowering<'_> {
         &mut self,
         at: Range<usize>,
         tree: Option<&ast::ArithmeticExprNode>,
-    ) -> Vec<Piece> {
+    ) -> (Vec<String>, Vec<Piece>) {
         let mut known = Known::new();
         match tree {
             Some(tree) => self.known_in_arithmetic(tree, &mut known),
@@ -1181,7 +1191,12 @@ impl Lowering<'_> {
             None => self.hides_code |= !self.slice(at.clone()).trim().is_empty(),
         }
         self.check(at, places(&known));
-        known.into_iter().map(|(_, piece)| piece).collect()
+        let inside: Vec<Piece> = known.into_iter().map(|(_, piece)| piece).collect();
+        let mut assigns = arithmetic_assigns(tree);
+        inside
+            .iter()
+            .for_each(|piece| defaults(Node::Piece(piece), &mut assigns));
+        (assigns, inside)
     }
 
     fn known_in_arithmetic(&mut self, node: &ast::ArithmeticExprNode, known: &mut Known) {
