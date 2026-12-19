@@ -2,7 +2,7 @@ use super::*;
 
 fn installs(line: &str) -> Vec<Install> {
     let words: Vec<String> = line.split_whitespace().map(str::to_owned).collect();
-    read(&words[0], &words[1..])
+    read(&words[0], &words[1..], false)
 }
 
 fn install(line: &str) -> Option<Install> {
@@ -293,7 +293,7 @@ fn an_install_of_what_is_pinned_names_nothing() {
         assert!(install.packages.is_empty(), "{line}");
     }
     // An empty word stands where the subcommand would be.
-    let empty = read("npm", &[String::new(), "x".to_owned()]);
+    let empty = read("npm", &[String::new(), "x".to_owned()], false);
     assert!(empty[0].packages.is_empty());
 }
 
@@ -328,18 +328,19 @@ fn every_word_counts_as_it_is_where_the_package_is_unclear() {
 #[test]
 fn a_huge_install_is_read_to_its_end() {
     let words = |line: String| line.split(' ').map(str::to_owned).collect::<Vec<_>>();
-    let chain = read("npx", &words(format!("{}a", "npx ".repeat(20_000))));
+    let chain = read("npx", &words(format!("{}a", "npx ".repeat(20_000))), false);
     assert_eq!(chain.len(), 20_001);
     assert_eq!(chain[20_000].packages, ["a"]);
 
     let flags = read(
         "npm",
         &words(format!("exec {}-p a", "-p x ".repeat(20_000))),
+        false,
     );
     assert!(flags[0].packages.contains(&"a".to_owned()));
 
     let names: String = (0..20_000).map(|at| format!(" a{at}")).collect();
-    let many = read("npm", &words(format!("i{names}")));
+    let many = read("npm", &words(format!("i{names}")), false);
     assert_eq!(many[0].packages.len(), 20_000);
 }
 
@@ -431,7 +432,7 @@ fn an_install_from_a_url_or_a_repository_names_no_package() {
     }
     // A name before the URL, in one word: `pip install 'x @ git+https://h/a'`.
     let words = ["install".to_owned(), "x @ git+https://h/a".to_owned()];
-    assert!(read("pip", &words)[0].remote_source);
+    assert!(read("pip", &words, false)[0].remote_source);
 }
 
 #[test]
