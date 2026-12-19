@@ -249,8 +249,8 @@ impl Walk {
                 self.paths.forget(sets_variables);
                 prints
             }
-            Command::Arithmetic { assigns, inside } => {
-                self.paths.forget(!assigns.is_empty());
+            Command::Arithmetic { names, inside } => {
+                self.paths.forget(!names.is_empty());
                 self.pieces(inside).and(None)
             }
         };
@@ -495,8 +495,8 @@ impl Walk {
                     })
                 }
                 _ => {
-                    if let Piece::Arithmetic { assigns, .. } = piece {
-                        self.paths.forget(!assigns.is_empty());
+                    if let Piece::Arithmetic { names, .. } = piece {
+                        self.paths.forget(!names.is_empty());
                     }
                     self.children(Node::Piece(piece));
                     None

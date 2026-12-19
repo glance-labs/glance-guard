@@ -469,8 +469,8 @@ impl<'a> Walker<'a> {
             Node::Piece(Piece::Commands { script, .. }) => {
                 self.scoped(|walker| walker.script(script, true));
             }
-            Node::Piece(Piece::Arithmetic { assigns, .. }) => {
-                self.forget(assigns.clone());
+            Node::Piece(Piece::Arithmetic { names, .. }) => {
+                self.forget(names.clone());
                 self.children(node);
             }
             // `${x:=…}` assigns, and keeps a value that is known and not empty.
@@ -549,8 +549,8 @@ impl<'a> Walker<'a> {
                 self.may_run(changed_in(Node::Command(command), &self.functions));
                 self.children(Node::Command(command));
             }
-            Command::Arithmetic { assigns, .. } => {
-                self.forget(assigns.clone());
+            Command::Arithmetic { names, .. } => {
+                self.forget(names.clone());
                 self.children(Node::Command(command));
             }
             Command::Branches(_) => self.children(Node::Command(command)),
@@ -1397,8 +1397,8 @@ fn changed_in(node: Node, functions: &HashSet<String>) -> Option<Changes> {
             Node::Command(Command::Repeats { binds, .. }) => {
                 (Some(binds.iter().cloned().collect()), false)
             }
-            Node::Command(Command::Arithmetic { assigns, .. })
-            | Node::Piece(Piece::Arithmetic { assigns, .. }) => (Some(assigns.clone()), false),
+            Node::Command(Command::Arithmetic { names, .. })
+            | Node::Piece(Piece::Arithmetic { names, .. }) => (Some(names.clone()), false),
             Node::Redirect(Redirect {
                 fd_var: Some(name), ..
             }) => (Some(vec![name.clone()]), true),
