@@ -418,7 +418,7 @@ impl<'a> Walker<'a> {
             Node::Piece(Piece::Commands { script, .. }) => {
                 self.scoped(|walker| walker.script(script, true));
             }
-            Node::Piece(Piece::Arithmetic { assigns, .. } | Piece::Parameter { assigns, .. }) => {
+            Node::Piece(Piece::Arithmetic { assigns, .. }) => {
                 self.forget_assigned(assigns.clone());
                 self.children(node);
             }
@@ -837,7 +837,7 @@ impl<'a> Walker<'a> {
         names.into_iter().for_each(|name| self.set(&name, None));
     }
 
-    /// None: it can assign any variable, so none is known any more.
+    /// None: it can assign a variable it does not name, so none is known any more.
     fn forget_assigned(&mut self, names: Option<impl IntoIterator<Item = String>>) {
         match names {
             Some(names) => self.forget(names),
@@ -1078,7 +1078,7 @@ fn names_read<'t>(args: impl Iterator<Item = &'t Token>) -> Vec<String> {
     defaults.into_iter().chain(named).collect()
 }
 
-/// None when it holds arithmetic that the parser could not read.
+/// None when it can assign a variable it does not name.
 fn assigned_in(node: Node) -> Option<HashSet<String>> {
     fn collect(node: Node, names: &mut Option<HashSet<String>>) {
         let Some(found) = names else {
@@ -1086,19 +1086,17 @@ fn assigned_in(node: Node) -> Option<HashSet<String>> {
         };
         let assigns = match node {
             Node::Command(Command::Arithmetic { assigns, .. })
-            | Node::Piece(Piece::Arithmetic { assigns, .. } | Piece::Parameter { assigns, .. }) => {
-                Some(assigns)
-            }
+            | Node::Piece(Piece::Arithmetic { assigns, .. }) => Some(assigns),
             _ => None,
         };
         match assigns {
             Some(None) => *names = None,
             Some(Some(assigned)) => found.extend(assigned.iter().cloned()),
-            None => collect_named(node, found),
+            None => collect_by_name(node, found),
         }
         node.children(&mut |child| collect(child, names));
     }
-    fn collect_named(node: Node, names: &mut HashSet<String>) {
+    fn collect_by_name(node: Node, names: &mut HashSet<String>) {
         match node {
             Node::Assign(assign) => {
                 names.insert(assign.name.clone());

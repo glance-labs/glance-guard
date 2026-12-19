@@ -71,8 +71,8 @@ pub(super) enum Command {
     Branches(Vec<Inside>),
 }
 
-/// The variables arithmetic assigns. None when the parser could not read it, so it
-/// can assign any.
+/// The variables arithmetic assigns. None when it can assign one whose name it does
+/// not show.
 pub(super) type Assigns = Option<Vec<String>>;
 
 pub(super) enum Inside {
@@ -154,10 +154,9 @@ pub(super) enum Piece {
     Double(Vec<Piece>),
     /// `$x`, `$1`, `$@`: the text with its `$`.
     Variable(String),
-    /// `${…}`. It assigns with `${name:=…}` or `${name=…}`.
+    /// `${…}`.
     Parameter {
         text: String,
-        assigns: Assigns,
         inside: Vec<Token>,
     },
     /// `$(…)`, a backtick pair, `<(…)` or `>(…)`.
@@ -429,18 +428,18 @@ fn places(known: &Known) -> Vec<Range<usize>> {
     known.iter().map(|(at, _)| at.clone()).collect()
 }
 
+/// Arithmetic the parser cannot read assigns nothing: bash cannot run it either.
 fn arithmetic_assigns(tree: Option<&ast::ArithmeticExprNode>) -> Assigns {
     use ast::{ArithmeticExpr as Expr, ArithmeticLvalue as Target};
     use ast::{ArithmeticPostfixOp as Postfix, ArithmeticUnaryOp as Unary};
-    fn collect(node: &ast::ArithmeticExprNode, names: &mut Vec<String>) {
+    fn collect(node: &ast::ArithmeticExprNode, names: &mut Assigns) {
         let mut name_of = |target: &ast::ArithmeticExprNode| match &target.kind {
-            Expr::Variable(name) | Expr::Indexed { name, .. } => {
-                names.push(name.as_str().to_owned());
-            }
+            Expr::Variable(name) | Expr::Indexed { name, .. } => push(names, name),
             _ => {}
         };
         match &node.kind {
-            Expr::Number(_) | Expr::Variable(_) | Expr::ShellWord(_) => {}
+            Expr::Number(_) | Expr::Variable(_) => {}
+            Expr::ShellWord(word) => defaults(&word.parts, names),
             Expr::Unary { op, expr } => {
                 if matches!(op, Unary::PreIncrement | Unary::PreDecrement) {
                     name_of(expr);
@@ -471,7 +470,7 @@ fn arithmetic_assigns(tree: Option<&ast::ArithmeticExprNode>) -> Assigns {
             }
             Expr::Assignment { target, value, .. } => {
                 let (Target::Variable(name) | Target::Indexed { name, .. }) = target;
-                names.push(name.as_str().to_owned());
+                push(names, name);
                 if let Target::Indexed { index, .. } = target {
                     collect(index, names);
                 }
@@ -479,9 +478,41 @@ fn arithmetic_assigns(tree: Option<&ast::ArithmeticExprNode>) -> Assigns {
             }
         }
     }
-    let mut names = Vec::new();
-    collect(tree?, &mut names);
-    Some(names)
+    /// `${name:=…}` and `${name=…}` assign too. `${!name:=…}` assigns the variable
+    /// whose name `name` holds.
+    fn defaults(parts: &[ast::WordPartNode], names: &mut Assigns) {
+        use ast::BourneParameterExpansion as Form;
+        let assigns =
+            |operator: &ast::ParameterOp| matches!(operator, ast::ParameterOp::AssignDefault);
+        for part in parts {
+            match &part.kind {
+                WordPart::DoubleQuoted { parts, .. } => defaults(parts, names),
+                WordPart::Parameter(parameter) => match parameter.bourne() {
+                    Some(Form::Operation {
+                        reference,
+                        operator,
+                        ..
+                    }) if assigns(operator) => push(names, &reference.name),
+                    Some(Form::Indirect {
+                        operator: Some(operator),
+                        ..
+                    }) if assigns(operator) => *names = None,
+                    _ => {}
+                },
+                _ => {}
+            }
+        }
+    }
+    fn push(names: &mut Assigns, name: &ast::Name) {
+        if let Some(names) = names {
+            names.push(name.as_str().to_owned());
+        }
+    }
+    let mut names = Some(Vec::new());
+    if let Some(tree) = tree {
+        collect(tree, &mut names);
+    }
+    names
 }
 
 fn range(span: ast::Span) -> Range<usize> {
@@ -1037,23 +1068,7 @@ impl Lowering<'_> {
             return Piece::Commands { text, script };
         }
         let mut inside = Vec::new();
-        let form = parameter.and_then(ast::ParameterExpansion::bourne);
-        let assigns = match form {
-            Some(Form::Operation {
-                reference,
-                operator,
-                ..
-            }) if matches!(**operator, ast::ParameterOp::AssignDefault) => {
-                Some(vec![reference.name.as_str().to_owned()])
-            }
-            // `${!name:=…}` assigns the variable that `name` holds the name of.
-            Some(Form::Indirect {
-                operator: Some(operator),
-                ..
-            }) if matches!(**operator, ast::ParameterOp::AssignDefault) => None,
-            _ => Some(Vec::new()),
-        };
-        match form {
+        match parameter.and_then(ast::ParameterExpansion::bourne) {
             Some(
                 Form::Access { reference }
                 | Form::Length { reference }
@@ -1097,11 +1112,7 @@ impl Lowering<'_> {
         // What the parser gave no word for must hold no code.
         self.check(body, inside.iter().map(|(at, _)| at.clone()).collect());
         let inside = inside.into_iter().map(|(_, token)| token).collect();
-        Piece::Parameter {
-            text,
-            assigns,
-            inside,
-        }
+        Piece::Parameter { text, inside }
     }
 
     fn operand(&mut self, word: &ast::Word) -> (Range<usize>, Token) {

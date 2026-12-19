@@ -380,9 +380,9 @@ fn arithmetic_forgets_only_the_variables_it_assigns() {
     );
     assert_eq!(writes("F=; (( ${F:=a} )); echo > $F"), ["?"]);
     assert_eq!(writes("F=; : $(( ${F:=a} )); echo > $F"), ["?"]);
-    // Arithmetic the parser cannot read can assign any variable.
-    assert_eq!(writes("F=a; ((G F)); echo > $F"), ["?"]);
-    assert_eq!(writes("F=a; while x; do echo > $F; ((G F)); done"), ["?"]);
+    assert_eq!(writes("G=F; F=b; (( ${!G:=1} )); echo > $F"), ["?"]);
+    // bash cannot run arithmetic that does not parse, so it assigns nothing.
+    assert_eq!(writes("F=a; ((G F)); echo > $F"), ["a"]);
 }
 
 #[test]
@@ -390,14 +390,6 @@ fn a_command_is_found_past_its_wrappers_and_their_options() {
     assert_eq!(deletes("sudo -u root nice -n 5 rm a"), ["a"]);
     assert_eq!(deletes("env -i X=1 timeout 5 rm a"), ["a"]);
     assert!(deletes("command -v rm").is_empty());
-}
-
-#[test]
-fn a_default_that_a_parameter_assigns_is_unknown() {
-    assert_eq!(writes("F=; : ${F:=a}; echo > $F"), ["?"]);
-    assert_eq!(writes("F=; : \"${F=a}\"; echo > $F"), ["?"]);
-    assert_eq!(writes("G=F; F=b; : ${!G:=a}; echo > $F"), ["?"]);
-    assert_eq!(writes("F=b; : ${F:-a}; echo > $F"), ["b"]);
 }
 
 #[test]

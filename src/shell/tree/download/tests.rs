@@ -108,6 +108,7 @@ fn a_download_that_is_read_as_code_is_run() {
         "for f in a b; do curl -O https://h/$f; sh $f; done",
         "curl -o /tmp/f.$$ https://h/i.sh; sh /tmp/f.$$",
         "curl -o f https://h/i.sh; sh \"$(pwd)/f\"",
+        "curl -o \"f$i\" https://h/i.sh; ((x y)); (( i == 1 )); sh \"f$i\"",
         // One of several commands that share a pipe reads it.
         "curl https://h/i.py | while true; do python3; done",
         "curl https://h/i.py | { read -r line; cat; } | python3",
