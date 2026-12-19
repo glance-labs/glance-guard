@@ -154,14 +154,7 @@ impl Secrets {
         let Ok(fence) = Regex::new(r"</?(?i-u:glance):[A-Za-z_]+>") else {
             return String::new();
         };
-        let mut out = text.to_owned();
-        for secret in &self.list {
-            for form in &secret.forms {
-                if out.contains(form) {
-                    out = out.replace(form, &format!("<secret:{}>", secret.name));
-                }
-            }
-        }
+        let mut out = self.hide(text);
         if text::length(&self.home) > 3 {
             // On Windows: as it is, inside JSON, and with the other separator.
             let in_json = self.home.replace('\\', r"\\");
