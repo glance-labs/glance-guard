@@ -114,7 +114,6 @@ impl Reads {
         }
     }
 
-    /// None when `name` is not a plain identifier, as `$1` and `$@` are not.
     fn whole(name: &str) -> Option<Self> {
         is_identifier(name).then(|| Reads::Whole(name.to_owned()))
     }

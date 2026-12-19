@@ -778,8 +778,8 @@ impl<'a> Walker<'a> {
     }
 
     /// Whether `word` reads a variable the line changed in a way the walk could
-    /// not follow, so the word can name any program, as a lost write target can
-    /// name any file. A name the line never changed is not one of those.
+    /// not follow, so the word can name any program. A name the line never
+    /// changed is not one of those.
     ///
     /// Any value that is not known counts, a whole one included: asking only
     /// about a value that is partly known would allow `x=$(echo rm); $x -rf /`,
