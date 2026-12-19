@@ -380,9 +380,13 @@ fn arithmetic_forgets_only_the_variables_it_assigns() {
     );
     assert_eq!(writes("F=; (( ${F:=a} )); echo > $F"), ["?"]);
     assert_eq!(writes("F=; : $(( ${F:=a} )); echo > $F"), ["?"]);
-    assert_eq!(writes("G=F; F=b; (( ${!G:=1} )); echo > $F"), ["?"]);
-    // bash cannot run arithmetic that does not parse, so it assigns nothing.
-    assert_eq!(writes("F=a; ((G F)); echo > $F"), ["a"]);
+    // It assigns only a variable that is unset or empty, and `F` is neither.
+    assert_eq!(writes("G=F; F=b; (( ${!G:=1} )); echo > $F"), ["b"]);
+    // bash runs arithmetic that does not parse up to the error, so it asks.
+    let reading = reading("F=a; ((F=1 x)); echo > $F");
+    assert!(asks(&reading));
+    assert_eq!(can_be(&reading.writes), ["a"]);
+    assert_eq!(writes("F=a; (( )); echo > $F"), ["a"]);
 }
 
 #[test]
@@ -395,6 +399,9 @@ fn a_command_is_found_past_its_wrappers_and_their_options() {
 #[test]
 fn an_fd_variable_redirect_assigns_its_variable() {
     assert_eq!(writes("F=a; exec {F}>log; echo > $F"), ["log", "?"]);
+    assert_eq!(writes("F=a; exec {F}>$F; echo > $F"), ["a", "?"]);
+    assert_eq!(writes("F=a; exec {F}>&-; echo > $F"), ["a"]);
+    assert_eq!(writes("F=a; exec {F}<&-; echo > $F"), ["a"]);
 }
 
 #[test]

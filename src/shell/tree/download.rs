@@ -5,7 +5,7 @@
 //! is handed to has to read it as code, and a file has to be the same for certain.
 
 use super::lower::{
-    self, Assigns, Command, Flow, Inside, Item, Node, Piece, Redirect, Script, Simple, Token,
+    self, Command, Flow, Inside, Item, Node, Piece, Redirect, Script, Simple, Token,
 };
 use super::{Budget, MAX_DEPTH, READERS, line};
 use crate::shell::invocation::{name, unwrap_wrappers};
@@ -250,7 +250,7 @@ impl Walk {
                 prints
             }
             Command::Arithmetic { assigns, inside } => {
-                self.paths.forget(can_assign(assigns));
+                self.paths.forget(!assigns.is_empty());
                 self.pieces(inside).and(None)
             }
         };
@@ -496,7 +496,7 @@ impl Walk {
                 }
                 _ => {
                     if let Piece::Arithmetic { assigns, .. } = piece {
-                        self.paths.forget(can_assign(assigns));
+                        self.paths.forget(!assigns.is_empty());
                     }
                     self.children(Node::Piece(piece));
                     None
@@ -578,11 +578,6 @@ impl<'t> Words<'t> {
         self.values.push(value.to_owned());
         self.substitutions.push(substitution);
     }
-}
-
-/// Arithmetic that can change a variable.
-fn can_assign(assigns: &Assigns) -> bool {
-    assigns.as_ref().is_none_or(|names| !names.is_empty())
 }
 
 type PathId = usize;

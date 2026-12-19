@@ -64,16 +64,13 @@ pub(super) enum Command {
     },
     /// `((…))`.
     Arithmetic {
-        assigns: Assigns,
+        /// The variables it assigns.
+        assigns: Vec<String>,
         inside: Vec<Piece>,
     },
     /// Parts that may or may not run: `if`, `case`, `[[ … ]]`, `coproc`.
     Branches(Vec<Inside>),
 }
-
-/// The variables arithmetic assigns. None when it can assign one whose name it does
-/// not show.
-pub(super) type Assigns = Option<Vec<String>>;
 
 pub(super) enum Inside {
     Script(Script),
@@ -109,7 +106,7 @@ pub(super) struct Redirect {
     pub(super) writes: bool,
     pub(super) target: Option<Token>,
     /// The variable `{name}>…` sets to the descriptor it opens.
-    pub(super) assigns: Option<String>,
+    pub(super) fd_var: Option<String>,
     /// What a here-document expands.
     pub(super) inside: Vec<Piece>,
     pub(super) flow: Flow,
@@ -167,7 +164,8 @@ pub(super) enum Piece {
     /// `$((…))` or `$[…]`, or a part of a `for ((…))`.
     Arithmetic {
         text: String,
-        assigns: Assigns,
+        /// The variables it assigns.
+        assigns: Vec<String>,
         inside: Vec<Piece>,
     },
     /// A `$(…)` that is a whole operand of an arithmetic expression.
@@ -428,11 +426,11 @@ fn places(known: &Known) -> Vec<Range<usize>> {
     known.iter().map(|(at, _)| at.clone()).collect()
 }
 
-/// Arithmetic the parser cannot read assigns nothing: bash cannot run it either.
-fn arithmetic_assigns(tree: Option<&ast::ArithmeticExprNode>) -> Assigns {
+/// Arithmetic the parser cannot read assigns nothing here. The command asks instead.
+fn arithmetic_assigns(tree: Option<&ast::ArithmeticExprNode>) -> Vec<String> {
     use ast::{ArithmeticExpr as Expr, ArithmeticLvalue as Target};
     use ast::{ArithmeticPostfixOp as Postfix, ArithmeticUnaryOp as Unary};
-    fn collect(node: &ast::ArithmeticExprNode, names: &mut Assigns) {
+    fn collect(node: &ast::ArithmeticExprNode, names: &mut Vec<String>) {
         let mut name_of = |target: &ast::ArithmeticExprNode| match &target.kind {
             Expr::Variable(name) | Expr::Indexed { name, .. } => push(names, name),
             _ => {}
@@ -478,9 +476,8 @@ fn arithmetic_assigns(tree: Option<&ast::ArithmeticExprNode>) -> Assigns {
             }
         }
     }
-    /// `${name:=…}` and `${name=…}` assign too. `${!name:=…}` assigns the variable
-    /// whose name `name` holds.
-    fn defaults(parts: &[ast::WordPartNode], names: &mut Assigns) {
+    /// `${name:=…}` and `${name=…}` assign too.
+    fn defaults(parts: &[ast::WordPartNode], names: &mut Vec<String>) {
         use ast::BourneParameterExpansion as Form;
         let assigns =
             |operator: &ast::ParameterOp| matches!(operator, ast::ParameterOp::AssignDefault);
@@ -493,22 +490,16 @@ fn arithmetic_assigns(tree: Option<&ast::ArithmeticExprNode>) -> Assigns {
                         operator,
                         ..
                     }) if assigns(operator) => push(names, &reference.name),
-                    Some(Form::Indirect {
-                        operator: Some(operator),
-                        ..
-                    }) if assigns(operator) => *names = None,
                     _ => {}
                 },
                 _ => {}
             }
         }
     }
-    fn push(names: &mut Assigns, name: &ast::Name) {
-        if let Some(names) = names {
-            names.push(name.as_str().to_owned());
-        }
+    fn push(names: &mut Vec<String>, name: &ast::Name) {
+        names.push(name.as_str().to_owned());
     }
-    let mut names = Some(Vec::new());
+    let mut names = Vec::new();
     if let Some(tree) = tree {
         collect(tree, &mut names);
     }
@@ -851,7 +842,7 @@ impl Lowering<'_> {
         use ast::RedirectKind::{
             Append, Clobber, DupOutput, HereString, Input, Output, OutputBoth, ReadWrite,
         };
-        let assigns = redirect
+        let fd_var = redirect
             .fd_var
             .as_ref()
             .map(|name| name.as_str().to_owned());
@@ -879,7 +870,7 @@ impl Lowering<'_> {
                     at: place,
                     writes: false,
                     target: None,
-                    assigns,
+                    fd_var,
                     inside: inside.into_iter().map(|(_, piece)| piece).collect(),
                 };
             }
@@ -911,8 +902,9 @@ impl Lowering<'_> {
             flow,
             at: self.place(range(redirect.span)),
             writes,
+            // `{name}>&-` closes the descriptor `name` holds, and keeps it.
+            fd_var: fd_var.filter(|_| target.value != "-"),
             target: Some(target),
-            assigns,
             inside: Vec::new(),
         }
     }
@@ -1183,8 +1175,10 @@ impl Lowering<'_> {
         tree: Option<&ast::ArithmeticExprNode>,
     ) -> Vec<Piece> {
         let mut known = Known::new();
-        if let Some(tree) = tree {
-            self.known_in_arithmetic(tree, &mut known);
+        match tree {
+            Some(tree) => self.known_in_arithmetic(tree, &mut known),
+            // bash runs it up to the error, and that part can assign.
+            None => self.hides_code |= !self.slice(at.clone()).trim().is_empty(),
         }
         self.check(at, places(&known));
         known.into_iter().map(|(_, piece)| piece).collect()

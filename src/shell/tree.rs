@@ -419,7 +419,7 @@ impl<'a> Walker<'a> {
                 self.scoped(|walker| walker.script(script, true));
             }
             Node::Piece(Piece::Arithmetic { assigns, .. }) => {
-                self.forget_assigned(assigns.clone());
+                self.forget(assigns.clone());
                 self.children(node);
             }
             _ => self.children(node),
@@ -455,18 +455,18 @@ impl<'a> Walker<'a> {
             Command::For {
                 name, words, body, ..
             } => {
-                self.forget_assigned(assigned_in(Node::Script(body)));
+                self.forget(assigned_in(Node::Script(body)));
                 let values = words.as_ref().and_then(|words| self.loop_values(words));
                 self.set(name, values);
                 self.script(body, false);
             }
             // What the body assigns is unknown everywhere after this point.
             Command::Repeats { .. } | Command::Function { .. } => {
-                self.forget_assigned(assigned_in(Node::Command(command)));
+                self.forget(assigned_in(Node::Command(command)));
                 self.children(Node::Command(command));
             }
             Command::Arithmetic { assigns, .. } => {
-                self.forget_assigned(assigns.clone());
+                self.forget(assigns.clone());
                 self.children(Node::Command(command));
             }
             Command::Branches(_) => self.children(Node::Command(command)),
@@ -784,12 +784,13 @@ impl<'a> Walker<'a> {
     }
 
     fn redirect(&mut self, redirect: &Redirect) {
-        if let Some(name) = &redirect.assigns {
-            self.set(name, None);
-        }
         if let Some(target) = redirect.target.as_ref().filter(|_| redirect.writes) {
             let found = self.found(target, true);
             self.out.writes.push(found);
+        }
+        // Only after the target: `exec {F}>$F` opens the old `$F`.
+        if let Some(name) = &redirect.fd_var {
+            self.set(name, None);
         }
     }
 
@@ -835,14 +836,6 @@ impl<'a> Walker<'a> {
 
     fn forget(&mut self, names: impl IntoIterator<Item = String>) {
         names.into_iter().for_each(|name| self.set(&name, None));
-    }
-
-    /// None: it can assign a variable it does not name, so none is known any more.
-    fn forget_assigned(&mut self, names: Option<impl IntoIterator<Item = String>>) {
-        match names {
-            Some(names) => self.forget(names),
-            None => self.tainted = true,
-        }
     }
 
     fn lookup(&self, name: &str) -> Value {
@@ -1078,26 +1071,13 @@ fn names_read<'t>(args: impl Iterator<Item = &'t Token>) -> Vec<String> {
     defaults.into_iter().chain(named).collect()
 }
 
-/// None when it can assign a variable it does not name.
-fn assigned_in(node: Node) -> Option<HashSet<String>> {
-    fn collect(node: Node, names: &mut Option<HashSet<String>>) {
-        let Some(found) = names else {
-            return;
-        };
-        let assigns = match node {
-            Node::Command(Command::Arithmetic { assigns, .. })
-            | Node::Piece(Piece::Arithmetic { assigns, .. }) => Some(assigns),
-            _ => None,
-        };
-        match assigns {
-            Some(None) => *names = None,
-            Some(Some(assigned)) => found.extend(assigned.iter().cloned()),
-            None => collect_by_name(node, found),
-        }
-        node.children(&mut |child| collect(child, names));
-    }
-    fn collect_by_name(node: Node, names: &mut HashSet<String>) {
+fn assigned_in(node: Node) -> HashSet<String> {
+    fn collect(node: Node, names: &mut HashSet<String>) {
         match node {
+            Node::Command(Command::Arithmetic { assigns, .. })
+            | Node::Piece(Piece::Arithmetic { assigns, .. }) => {
+                names.extend(assigns.iter().cloned());
+            }
             Node::Assign(assign) => {
                 names.insert(assign.name.clone());
             }
@@ -1106,8 +1086,7 @@ fn assigned_in(node: Node) -> Option<HashSet<String>> {
             }
             Node::Command(Command::Repeats { binds, .. }) => names.extend(binds.clone()),
             Node::Redirect(Redirect {
-                assigns: Some(name),
-                ..
+                fd_var: Some(name), ..
             }) => {
                 names.insert(name.clone());
             }
@@ -1124,8 +1103,9 @@ fn assigned_in(node: Node) -> Option<HashSet<String>> {
             }
             _ => {}
         }
+        node.children(&mut |child| collect(child, names));
     }
-    let mut names = Some(HashSet::new());
+    let mut names = HashSet::new();
     collect(node, &mut names);
     names
 }
