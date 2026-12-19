@@ -14,7 +14,8 @@ pub(super) mod download;
 pub(super) mod line;
 mod lower;
 
-use super::words::{WRAPPERS, basename, delete_targets, pattern, strip_quotes, write_targets};
+use super::invocation::unwrap_wrappers;
+use super::words::{basename, delete_targets, pattern, strip_quotes, write_targets};
 use super::{Dirs, Part, SeenBy, Target, Unread, Word, size};
 use crate::text;
 use lower::{Assign, Assigns, Command, Item, Node, Piece, Reads, Redirect, Script, Simple, Token};
@@ -470,8 +471,8 @@ impl<'a> Walker<'a> {
             Node::Piece(Piece::Commands { script, .. }) => {
                 self.scoped(|walker| walker.script(script, true));
             }
-            Node::Piece(Piece::Arithmetic { text, .. }) => {
-                self.forget(identifiers(text));
+            Node::Piece(Piece::Arithmetic { names, .. }) => {
+                self.forget(names.clone());
                 self.children(node);
             }
             // `${x:=…}` assigns, and keeps a value that is known and not empty.
@@ -550,8 +551,8 @@ impl<'a> Walker<'a> {
                 self.may_run(changed_in(Node::Command(command), &self.functions));
                 self.children(Node::Command(command));
             }
-            Command::Arithmetic(text, _) => {
-                self.forget(identifiers(text));
+            Command::Arithmetic { names, .. } => {
+                self.forget(names.clone());
                 self.children(Node::Command(command));
             }
             Command::Branches(_) => self.children(Node::Command(command)),
@@ -645,29 +646,40 @@ impl<'a> Walker<'a> {
             return;
         };
 
-        let is_argument = |item: &&Item| !matches!(item, Item::Redirect(_));
-        let args: Vec<&Item> = command.after.iter().filter(is_argument).collect();
-        let (program, args) = unwrapped(name, &args);
-        let heads = program.map_or_else(Vec::new, |word| self.command_names(word));
+        let program = unwrapped(name, &command.after, &self.functions);
+        let (args, in_child) = (&program.args[..], program.in_child);
+        let heads = program
+            .word
+            .map_or_else(Vec::new, |word| self.command_names(word));
         // A `bash -c` or `eval` string is a line of its own, read without these values.
         if self.expansions.is_some() && self.depth == 0 {
             let words: Vec<&Item> = items().collect();
             let words = command.name.iter().chain(tokens(&words));
             words.for_each(|word| self.expand(word));
         }
-        for head in &heads {
-            // A call runs the body of a function defined on the line, and the walk
-            // cannot tell which body that is.
-            if self.functions.contains(head) {
-                self.unsure(self.changed_by_calls.clone());
+        let run = |walker: &mut Self| {
+            for head in &heads {
+                // A call runs the body of a function defined on the line, and the
+                // walk cannot tell which body that is.
+                if walker.functions.contains(head) {
+                    walker.unsure(walker.changed_by_calls.clone());
+                }
+                walker.effects(head, args, definite);
             }
-            self.effects(head, args, definite);
+        };
+        if in_child {
+            self.scoped(run);
+        } else {
+            run(self);
         }
 
         // A `cd` inside an `eval` is not this command.
         self.moved = None;
         // Its own words are expanded by now, so its assignments can land.
         assigns.for_each(|a| self.set(&a.name, None));
+        if in_child {
+            return;
+        }
         let head = match heads.as_slice() {
             [head] => head.as_str(),
             _ => "",
@@ -915,6 +927,11 @@ impl<'a> Walker<'a> {
         if let Some(target) = redirect.target.as_ref().filter(|_| redirect.writes) {
             let found = self.found(target, true);
             self.out.writes.push(found);
+        }
+        // Only after the target: `exec {F}>$F` opens the old `$F`. A program of
+        // its own opens it in its own process, so the old value may stay.
+        if let Some(name) = &redirect.fd_var {
+            self.keep_either(name, None);
         }
     }
 
@@ -1251,12 +1268,6 @@ fn is_identifier(text: &str) -> bool {
     text.bytes().all(word) && text.bytes().next().is_some_and(|b| !b.is_ascii_digit())
 }
 
-fn identifiers(text: &str) -> Vec<String> {
-    static NAME: LazyLock<Regex> = LazyLock::new(|| pattern("[A-Za-z_][A-Za-z0-9_]*"));
-    let names = NAME.find_iter(text);
-    names.map(|name| name.as_str().to_owned()).collect()
-}
-
 fn command_name(text: &str) -> String {
     basename(&strip_quotes(text)).to_owned()
 }
@@ -1269,22 +1280,48 @@ fn names_read<'t>(args: impl Iterator<Item = &'t Token>) -> Vec<String> {
     defaults.into_iter().chain(named).collect()
 }
 
-/// The program that `name` runs past `command`, `env` and their like, with its
-/// arguments.
-fn unwrapped<'c>(name: &'c Token, args: &'c [&'c Item]) -> (Option<&'c Token>, &'c [&'c Item]) {
-    let (mut program, mut args) = (Some(name), args);
-    while let Some(word) = program
-        && WRAPPERS.contains(&command_name(&word.text).as_str())
-    {
-        let next = args.iter().position(|arg| matches!(arg, Item::Token(_)));
-        let (skipped, rest) = args.split_at(next.map_or(args.len(), |at| at + 1));
-        program = match skipped.last() {
-            Some(Item::Token(word)) if next.is_some() => Some(word),
-            _ => None,
+/// The program a simple command runs, past `command`, `env` and their like.
+struct Program<'c> {
+    word: Option<&'c Token>,
+    /// Its arguments, without redirects.
+    args: Vec<&'c Item>,
+    /// As in [`Unwrapped`].
+    in_child: bool,
+}
+
+/// The program that `name` runs, followed by the words `after` it. A function on
+/// the line that has a wrapper's name is no wrapper.
+fn unwrapped<'c>(name: &'c Token, after: &'c [Item], functions: &HashSet<String>) -> Program<'c> {
+    let args: Vec<&Item> = after
+        .iter()
+        .filter(|item| !matches!(item, Item::Redirect(_)))
+        .collect();
+    if functions.contains(&command_name(&name.value)) {
+        return Program {
+            word: Some(name),
+            args,
+            in_child: false,
         };
-        args = rest;
     }
-    (program, args)
+    let words = std::iter::once(name.value.clone()).chain(args.iter().map(|arg| match arg {
+        Item::Token(token) => token.value.clone(),
+        _ => arg.text().to_owned(),
+    }));
+    let unwrapped = unwrap_wrappers(&words.collect::<Vec<_>>());
+    let at = unwrapped.at;
+    // The words start with the name, so `args` lags them by one.
+    let word = match at.checked_sub(1) {
+        None => Some(name),
+        Some(before) => match args.get(before) {
+            Some(Item::Token(word)) => Some(word),
+            _ => None,
+        },
+    };
+    Program {
+        word,
+        args: args.get(at..).unwrap_or_default().to_vec(),
+        in_child: unwrapped.in_child,
+    }
 }
 
 /// The variables a builtin assigns from what the guard cannot see. None when it
@@ -1377,7 +1414,11 @@ fn changed_in(node: Node, functions: &HashSet<String>) -> Option<Changes> {
             Node::Command(Command::Repeats { binds, .. }) => {
                 (Some(binds.iter().cloned().collect()), false)
             }
-            Node::Command(Command::Arithmetic(text, _)) => (Some(identifiers(text)), false),
+            Node::Command(Command::Arithmetic { names, .. })
+            | Node::Piece(Piece::Arithmetic { names, .. }) => (Some(names.clone()), false),
+            Node::Redirect(Redirect {
+                fd_var: Some(name), ..
+            }) => (Some(vec![name.clone()]), true),
             Node::Command(Command::Simple(simple)) => (changed_by(simple, functions), false),
             Node::Piece(Piece::Parameter {
                 assigns: Some(assigns),
@@ -1405,11 +1446,15 @@ fn changed_in(node: Node, functions: &HashSet<String>) -> Option<Changes> {
 
 /// The names one command changes, as [`changed_in`] reports them.
 fn changed_by(simple: &Simple, functions: &HashSet<String>) -> Option<Vec<String>> {
-    let args: Vec<&Item> = simple.after.iter().collect();
-    let (program, rest) = match &simple.name {
-        Some(word) => unwrapped(word, &args),
-        None => (None, &args[..]),
+    let Some(name) = &simple.name else {
+        return assigned_by(simple, "", &[]);
     };
+    let program = unwrapped(name, &simple.after, functions);
+    if program.in_child {
+        return Some(Vec::new());
+    }
+    let rest = &program.args[..];
+    let program = program.word;
     let head = program.map_or_else(String::new, |word| command_name(&word.value));
     // A name that expands, a string run as code, and a call to a function can run
     // any body and change any variable.

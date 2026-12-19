@@ -364,6 +364,72 @@ fn a_value_is_followed_into_the_words_that_use_it() {
 }
 
 #[test]
+fn arithmetic_forgets_the_variables_it_can_assign() {
+    assert_eq!(writes("F=a; ((F++)); echo > $F"), ["?"]);
+    assert_eq!(writes("F=a; : $((G=$((F=1)))); echo > $F"), ["?"]);
+    assert_eq!(
+        writes("F=a; for ((F=0; F<2; F++)); do :; done; echo > $F"),
+        ["?"]
+    );
+    assert_eq!(
+        writes("F=a; while x; do echo > $F; : $((F=1)); done"),
+        ["?"]
+    );
+    // `${F:=…}` keeps a value that is set and not empty, and may replace the rest.
+    assert_eq!(writes("F=; (( ${F:=a} )); echo > $F"), ["|?"]);
+    assert_eq!(writes("F=b; (( ${F:=a} )); echo > $F"), ["b"]);
+    // bash runs arithmetic that does not parse up to the error, so it asks.
+    let reading = reading("F=a; ((F=1 x)); echo > $F");
+    assert!(asks(&reading));
+    assert_eq!(can_be(&reading.writes), ["a"]);
+    assert_eq!(writes("F=a; (( )); echo > $F"), ["a"]);
+}
+
+#[test]
+fn a_command_is_found_past_its_wrappers_and_their_options() {
+    assert_eq!(deletes("sudo -u root nice -n 5 rm a"), ["a"]);
+    assert_eq!(deletes("env -i X=1 timeout 5 rm a"), ["a"]);
+    assert!(deletes("command -v rm").is_empty());
+}
+
+#[test]
+fn a_wrapper_that_runs_a_process_keeps_this_shells_variables() {
+    for wrapper in ["nice", "timeout 5", "env", "sudo -u root", "xargs"] {
+        for change in ["eval x=b", "read x", "printf -v x %s b", "unset x", "cd /"] {
+            let command = format!("x=a; {wrapper} {change}; rm $x");
+            assert_eq!(deletes(&command), ["a"], "{command}");
+        }
+    }
+    // What it runs is still read.
+    assert_eq!(deletes("nice eval 'rm b'"), ["b"]);
+    // `command` and `builtin` run the builtin in this shell.
+    assert_eq!(deletes("x=a; command read x; rm $x"), ["?+"]);
+    assert_eq!(deletes("x=a; builtin read x; rm $x"), ["?+"]);
+    // A function of the same name runs in this shell.
+    let command = "nice() { \"$@\"; }; x=a; nice read x; rm $x";
+    assert_eq!(deletes(command), ["a|?+"]);
+    let command = "nice() { \"$@\"; }; x=a; while y; do rm $x; nice read x; done";
+    assert_eq!(deletes(command), ["a|?+"]);
+}
+
+#[test]
+fn a_loop_sees_a_change_behind_a_redirect_and_a_wrapper() {
+    let command = "x=a; while y; do rm $x; command 2>/dev/null read x; done";
+    assert_eq!(deletes(command), ["?+"]);
+}
+
+#[test]
+fn an_fd_variable_redirect_assigns_its_variable() {
+    assert_eq!(writes("F=a; exec {F}>log; echo > $F"), ["log", "a|?"]);
+    assert_eq!(writes("F=a; exec {F}>$F; echo > $F"), ["a", "a|?"]);
+    // A program of its own opens it in its own process, so `F` may stay.
+    assert_eq!(writes("F=a; ls {F}>log; echo > $F"), ["log", "a|?"]);
+    assert_eq!(writes("F=a; exec {F}>log | cat; echo > $F"), ["log", "a|?"]);
+    let command = "F=a; while y; do echo > $F; ls {F}>log; done";
+    assert_eq!(writes(command), ["a|?", "log"]);
+}
+
+#[test]
 fn a_function_body_keeps_its_literal_targets() {
     assert_eq!(deletes("g() { rm -rf ~/.claude; }; g"), ["~/.claude"]);
 }

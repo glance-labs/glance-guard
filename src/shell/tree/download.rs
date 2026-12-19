@@ -232,10 +232,12 @@ impl Walk {
             }
             Command::Repeats { inside, .. } | Command::Branches(inside) => {
                 self.may_not_run = true;
-                // `select` or `for ((…))`.
-                let sets_variables = matches!(command, Command::Repeats { .. })
-                    && !matches!(inside[..], [Inside::Script(_), ..]);
-                self.paths.forget(sets_variables);
+                // `select` and `coproc` set their variable; a `for ((…))` part forgets its own.
+                let binds = match command {
+                    Command::Repeats { binds, .. } => binds.as_deref(),
+                    _ => None,
+                };
+                binds.into_iter().for_each(|name| self.paths.assign(name));
                 let prints = self.scoped(|walk| {
                     inside.iter().fold(None, |prints, part| {
                         let next = match part {
@@ -246,12 +248,12 @@ impl Walk {
                         walk.join(prints, next)
                     })
                 });
-                self.paths.forget(sets_variables);
+                binds.into_iter().for_each(|name| self.paths.assign(name));
                 prints
             }
-            Command::Arithmetic(text, pieces) => {
-                self.paths.forget(assigns(text));
-                self.pieces(pieces).and(None)
+            Command::Arithmetic { names, inside } => {
+                names.iter().for_each(|name| self.paths.assign(name));
+                self.pieces(inside).and(None)
             }
         };
         self.may_not_run = !certain;
@@ -495,8 +497,8 @@ impl Walk {
                     })
                 }
                 _ => {
-                    if let Piece::Arithmetic { text, .. } = piece {
-                        self.paths.forget(assigns(text));
+                    if let Piece::Arithmetic { names, .. } = piece {
+                        names.iter().for_each(|name| self.paths.assign(name));
                     }
                     self.children(Node::Piece(piece));
                     None
@@ -578,11 +580,6 @@ impl<'t> Words<'t> {
         self.values.push(value.to_owned());
         self.substitutions.push(substitution);
     }
-}
-
-/// Arithmetic that can change a variable.
-fn assigns(code: &str) -> bool {
-    ["=", "++", "--"].iter().any(|sign| code.contains(sign))
 }
 
 type PathId = usize;
