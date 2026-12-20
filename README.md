@@ -100,6 +100,10 @@ refusal. The guard also blocks any shell command an agent runs that names
 `glance-guard` together with one of them, even in a commit message. An
 exemption only counts if a person granted it.
 
+`glance-guard log --trace` shows every call, allowed ones included, while the
+trace is on. It is off by default. Turn it on with `{"trace": true}` in
+`~/.glance/config.json`, or run the agent with `GLANCE_TRACE=1`.
+
 ## Turning it off
 
 ```bash
