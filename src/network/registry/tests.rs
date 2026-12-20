@@ -3,7 +3,7 @@ use super::super::tests::{Answer, Server, machine};
 use super::*;
 use crate::call::{Decision, Source};
 use crate::case::Case;
-use crate::config::Config;
+use crate::config::{Config, D5_ONLINE_MS};
 use crate::detectors::d5;
 use crate::machine::Machine;
 use crate::project::Project;
@@ -29,7 +29,8 @@ fn look_up_on(
     packages: &[Package],
 ) -> Vec<Lookup> {
     let config = Config::from_owner(&config);
-    online(server, machine, &config).registry(packages)
+    let until = machine.until(std::time::Duration::from_millis(D5_ONLINE_MS));
+    online(server, machine, &config).registry(packages, until)
 }
 
 fn online<'a>(server: &Server, machine: &'a Machine, config: &'a Config) -> Online<'a> {

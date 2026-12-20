@@ -1,6 +1,7 @@
 //! What the guard reads once about the machine: home, directories, variables, time.
 
 use std::path::{Component, Path, PathBuf};
+use std::time::{Duration, Instant};
 
 pub(crate) struct Machine {
     pub(crate) home: String,
@@ -16,6 +17,9 @@ pub(crate) struct Machine {
     pub(crate) env: Vec<(String, String)>,
     /// Milliseconds since 1970.
     pub(crate) now_ms: i64,
+    /// When the hook must be done waiting, to leave time to log and print its answer.
+    /// `None` outside the hook.
+    pub(crate) answer_by: Option<Instant>,
 }
 
 /// Where the owner gave the state directory.
@@ -74,6 +78,7 @@ impl Machine {
             executable,
             env,
             now_ms,
+            answer_by: None,
         }
     }
 
@@ -89,6 +94,13 @@ impl Machine {
         self.state_dir_from.map(|_| self.glance_home.as_str())
     }
 
+    /// When a step that may take `budget` must stop: never past [`Self::answer_by`],
+    /// however long the steps before it took. A step with no time left does not start.
+    pub(crate) fn until(&self, budget: Duration) -> Instant {
+        let own = Instant::now() + budget;
+        self.answer_by.map_or(own, |by| own.min(by))
+    }
+
     /// A variable's value. One set to `""` counts as unset.
     pub(crate) fn var(&self, name: &str) -> Option<&str> {
         let found = self.env.iter().find(|(key, _)| key == name);
@@ -96,6 +108,11 @@ impl Machine {
             .map(|(_, value)| value.as_str())
             .filter(|value| !value.is_empty())
     }
+}
+
+/// The time from now to `until`, zero once it has passed.
+pub(crate) fn left(until: Instant) -> Duration {
+    until.saturating_duration_since(Instant::now())
 }
 
 /// The path with every symlink resolved, or `None` when it does not exist.

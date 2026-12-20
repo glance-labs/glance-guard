@@ -8,15 +8,13 @@ mod hooks_off;
 
 pub(crate) use hooks_off::{HooksOff, NOT_CHECKED, Unreadable};
 
+use crate::config::HOST_HOOK_TIMEOUT_S;
 use crate::machine::{self, Machine};
 use crate::{surface, text};
 use serde_json::{Map, Value, json};
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, ErrorKind, Write};
 use std::path::Path;
-
-/// How long Claude Code waits for the hook, in seconds. The hook gives up before that.
-const TIMEOUT_S: u32 = 15;
 
 pub(crate) struct Installed {
     pub(crate) settings: String,
@@ -71,7 +69,7 @@ fn install_from(machine: &Machine, temp: &Path) -> Result<Installed, String> {
     remove_ours(entries, &program);
     entries.push(json!({
         "matcher": "*",
-        "hooks": [{ "type": "command", "command": hook_command(&program, machine.given_state_dir()), "timeout": TIMEOUT_S }],
+        "hooks": [{ "type": "command", "command": hook_command(&program, machine.given_state_dir()), "timeout": HOST_HOOK_TIMEOUT_S }],
     }));
 
     let failed = |error| format!("Could not write {file}: {error}. It was not changed.");

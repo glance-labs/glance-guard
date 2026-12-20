@@ -83,3 +83,16 @@ fn only_the_part_of_a_path_that_exists_is_looked_for() {
         Path::new(root)
     );
 }
+
+#[test]
+fn a_step_never_waits_past_the_time_the_hook_keeps_to_answer() {
+    let mut machine = Machine::new("/h".into(), "/".into(), None, Vec::new(), 0);
+    let hour = Duration::from_secs(3600);
+    let before = Instant::now();
+    assert!(machine.until(hour) >= before + hour, "no hook, no deadline");
+    let soon = before + Duration::from_secs(1);
+    machine.answer_by = Some(soon);
+    assert_eq!(machine.until(hour), soon);
+    machine.answer_by = Some(before);
+    assert_eq!(machine.until(hour), before, "already past it");
+}

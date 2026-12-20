@@ -632,6 +632,7 @@ fn status(typed: &Typed) -> Answer {
         ("state dir", where_state),
         ("this project", typed.project().state_dir().to_owned()),
         ("bypass", "GLANCE_DISABLE=1".to_owned()),
+        ("hook time limit", time_limit(&Config::load(machine))),
         ("hook runs", runs),
     ];
     if let Some(problem) = &broken {
@@ -685,6 +686,22 @@ fn state_dir(machine: &Machine) -> String {
         Some(StateDirFrom::Hook) => format!("{dir} (from the installed hook)"),
         None => dir.clone(),
     }
+}
+
+/// The hook's time limit in force, and why it differs from `hook_timeout_ms` if it does.
+fn time_limit(config: &Config) -> String {
+    let limit = config.hook_timeout_ms;
+    let in_force = format!("{} s", limit as f64 / 1000.0);
+    let Some(set) = &config.hook_timeout_set else {
+        return in_force;
+    };
+    let why = match set.as_f64() {
+        None => "is not a number of milliseconds, so it was ignored",
+        Some(ms) if (ms as u64) < limit => "raised to what the checks that are on need",
+        Some(ms) if (ms as u64) > limit => "lowered to end before Claude Code stops the hook",
+        Some(_) => return in_force,
+    };
+    format!("{in_force} (hook_timeout_ms: {set}, {why})")
 }
 
 fn show(typed: &Typed) -> Answer {

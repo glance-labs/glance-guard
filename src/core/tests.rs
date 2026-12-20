@@ -16,7 +16,7 @@ struct Model {
 }
 
 impl Network for Model {
-    fn registry(&self, _: &[Package]) -> Vec<Lookup> {
+    fn registry(&self, _: &[Package], _: std::time::Instant) -> Vec<Lookup> {
         panic!("no test here installs a package")
     }
 

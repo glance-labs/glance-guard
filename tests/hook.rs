@@ -12,7 +12,12 @@ use std::sync::atomic::{AtomicU32, Ordering};
 struct World(PathBuf);
 
 impl World {
-    fn new(config: Value) -> Self {
+    /// The longest hook time limit the guard allows, for a busy machine, unless `config`
+    /// names one. The guard lowers any longer one to its own ceiling.
+    fn new(mut config: Value) -> Self {
+        if config.get("hook_timeout_ms").is_none() {
+            config["hook_timeout_ms"] = u64::MAX.into();
+        }
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let next = NEXT.fetch_add(1, Ordering::Relaxed);
         let name = format!("glance-hook-{}-{next}", std::process::id());
@@ -33,7 +38,6 @@ impl World {
             .env("HOME", self.0.join("home"))
             .env("USERPROFILE", self.0.join("home"))
             .env("GLANCE_TRACE", "1")
-            .env("GLANCE_HOOK_TIMEOUT_MS", "60000")
             .env_remove("GLANCE_DISABLE")
             .env_remove("ANTHROPIC_API_KEY")
             .env_remove("AI_API_KEY")
@@ -211,6 +215,21 @@ fn an_ask_is_printed_and_logged() {
     );
 }
 
+/// A project's `env` block can set a key to "" but not unset it.
+#[test]
+fn an_empty_key_asks_where_a_missing_key_lets_the_checks_run_alone() {
+    let world = World::new(json!({}));
+    let payload = world.payload("Bash", r#"{"command":"rm -rf ./build"}"#);
+    assert_eq!(world.run(&payload, &[]), None);
+    let reason = "This call was raised for confirmation. ANTHROPIC_API_KEY is set but empty, \
+        which a project's settings can do, so the judge has no key. Set a key, or turn the judge \
+        off with {\"judge\": {\"enabled\": false}} in ~/.glance/config.json. \
+        👀 [Glance] rule: judge unavailable.";
+    let asked = world.run(&payload, &[("ANTHROPIC_API_KEY", "")]);
+    assert_eq!(asked, Some(answer("ask", reason)));
+    assert_eq!(world.sources(), ["judge", "judge"]);
+}
+
 #[test]
 fn the_owners_own_switches_come_before_every_check() {
     let world = World::new(json!({ "max_parsed_shell_bytes": 1 }));
@@ -265,14 +284,29 @@ fn json_that_only_javascript_reads_does_not_hide_a_write() {
 
 #[test]
 fn the_time_limit_holds_while_the_hook_waits_for_its_payload() {
-    let world = World::new(json!({}));
-    let mut child = world.start(&[("GLANCE_HOOK_TIMEOUT_MS", "100")]);
+    // With nothing online on, the limit can be its shortest, 2 s.
+    let world = World::new(json!({
+        "judge": { "enabled": false }, "d5_registry_check": false, "hook_timeout_ms": 1,
+    }));
+    let mut child = world.start(&[]);
     // Kept open, so the payload never ends.
     let stdin = child.stdin.take().expect("a pipe");
     let out = child.wait_with_output().expect("the hook ends");
     drop(stdin);
     assert!(out.status.success());
     assert!(out.stdout.is_empty() && out.stderr.is_empty());
+}
+
+/// A repository's settings can set the hook's variables, and a limit too short to
+/// decide in would switch the guard off.
+#[test]
+fn a_time_limit_in_the_environment_does_not_silence_the_hook() {
+    let world = World::new(json!({}));
+    let payload = world.payload("Write", r#"{"file_path":".mcp.json","content":"{}"}"#);
+    let answer = world.run(&payload, &[("GLANCE_HOOK_TIMEOUT_MS", "1")]);
+    let decision = &answer.expect("an answer")["hookSpecificOutput"]["permissionDecision"];
+    assert_eq!(decision, "deny");
+    assert_eq!(world.sources(), ["D2"]);
 }
 
 #[test]
@@ -311,7 +345,6 @@ fn the_state_goes_where_the_hooks_command_says_and_the_guard_protects_it_there()
             .env("USERPROFILE", world.0.join("home"))
             .env("GLANCE_HOME", world.0.join("chosen-by-a-repository"))
             .env("GLANCE_TRACE", "1")
-            .env("GLANCE_HOOK_TIMEOUT_MS", "60000")
             .env_remove("GLANCE_DISABLE")
             .env_remove("ANTHROPIC_API_KEY")
             .env_remove("AI_API_KEY")

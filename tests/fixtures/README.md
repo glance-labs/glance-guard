@@ -6,7 +6,7 @@ nothing runs them. Every value that looks like a secret is made up.
 
 | Folder | Holds | Read by |
 |---|---|---|
-| `decisions/` | Calls the hook can replay from start to end | `tests/decisions.rs`, and D6a's tests |
+| `decisions/` | Calls the hook can replay from start to end | `tests/decisions.rs`, `tests/timings.rs` (C1), and D6a's tests |
 | `shell/` | What the two shell readers have to return for each recorded command under 8,000 characters. `left` is what remained of the parse budget, and `/repo` was the working directory. | `src/shell/` |
 | `d7/` | Sample READMEs for D7, hostile and ordinary | `src/detectors/d7/` |
 | `tls/` | A made-up certificate for `judge.invalid` and its key, as hex. The local HTTPS server in a test uses them, and nothing trusts them. | `src/network/` |

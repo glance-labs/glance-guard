@@ -24,9 +24,9 @@ fn every_first_commit_is_dated_and_every_remote_is_listed() {
     // The guard's own limit is too short for a commit on a busy machine.
     let limit = Duration::from_secs(60);
     let git = |machine, args: &[&str]| run(&mut git(machine, dir, args), limit).expect("git runs");
-    assert_eq!(first_commits(&early, dir), None, "not a repository");
+    assert_eq!(first_commits(&early, dir, limit), None, "not a repository");
     git(&late, &["init", "--quiet", "--initial-branch=main"]);
-    assert_eq!(first_commits(&early, dir), None, "no commit yet");
+    assert_eq!(first_commits(&early, dir, limit), None, "no commit yet");
     git(&late, &["commit", "--quiet", "--allow-empty", "-m", "a"]);
     git(&late, &["checkout", "--quiet", "--orphan", "other"]);
     git(&early, &["commit", "--quiet", "--allow-empty", "-m", "b"]);
@@ -41,7 +41,7 @@ fn every_first_commit_is_dated_and_every_remote_is_listed() {
             "main",
         ],
     );
-    let times = first_commits(&late, dir).expect("two commits");
+    let times = first_commits(&late, dir, limit).expect("two commits");
     assert_eq!(times.lines().count(), 2, "{times}");
     assert!(
         times.contains("1500000000") && times.contains("1600000000"),
@@ -68,6 +68,9 @@ fn a_directory_that_is_missing_is_no_answer() {
 mod limits {
     use super::*;
 
+    /// Long enough for a busy machine.
+    const LIMIT: Duration = Duration::from_secs(60);
+
     fn sh(script: &str, limit: Duration) -> Option<String> {
         run(Command::new("/bin/sh").args(["-c", script]), limit)
     }
@@ -80,15 +83,16 @@ mod limits {
             let script = format!("echo $$ > '{pid}'; {script}");
             assert_eq!(sh(&script, Duration::from_millis(500)), None);
             let pid = std::fs::read_to_string(&pid).expect("it started");
-            let alive = sh(&format!("kill -0 {pid}"), TIME_LIMIT);
+            let alive = sh(&format!("kill -0 {pid}"), LIMIT);
             assert_eq!(alive, None, "{script}");
         }
     }
 
     #[test]
-    fn a_failure_or_too_much_output_is_no_answer() {
-        assert_eq!(sh("echo out", TIME_LIMIT).as_deref(), Some("out\n"));
-        assert_eq!(sh("echo out; exit 1", TIME_LIMIT), None);
-        assert_eq!(sh("yes", TIME_LIMIT), None);
+    fn a_failure_too_much_output_or_no_time_is_no_answer() {
+        assert_eq!(sh("echo out", LIMIT).as_deref(), Some("out\n"));
+        assert_eq!(sh("echo out", Duration::ZERO), None, "no time left");
+        assert_eq!(sh("echo out; exit 1", LIMIT), None);
+        assert_eq!(sh("yes", LIMIT), None);
     }
 }
