@@ -427,12 +427,26 @@ mod owner {
         let (_, out, _) = run(&["guard", "status", "--state-dir", &state]);
         let line = format!("\nstate dir      : {state} (from --state-dir)\n");
         assert!(out.contains(&line), "{out}");
-        let (status, _, _) = run(&["allow-host", "a.example", "--state-dir", &state]);
-        assert_eq!(status, Some(0));
+        // A grant needs a terminal (ADR-0029), so a logged call stands in for the state.
         let (_, out, _) = run(&["guard", "show", &format!("--state-dir={state}")]);
-        assert!(out.contains("\n  a.example\n"), "{out}");
-        let (_, out, _) = run(&["guard", "show"]);
-        assert!(out.contains("\n  a.example\n"), "{out}");
+        let project = out
+            .lines()
+            .next()
+            .and_then(|line| line.strip_prefix("project: "));
+        let project = project.expect("the project's state directory").to_owned();
+        assert!(project.starts_with(&state), "{project}");
+        fs::create_dir_all(&project).expect("the state directory");
+        let line =
+            r#"{"ts":1700000123,"decision":"deny","source":"D2","tool":"Bash","reason":"why"}"#;
+        fs::write(
+            format!("{project}/near-miss.log.jsonl"),
+            format!("{line}\n"),
+        )
+        .expect("a log");
+        let (_, out, _) = run(&["log", "--json", "--state-dir", &state]);
+        assert_eq!(out, format!("{line}\n"));
+        let (_, out, _) = run(&["log", "--json"]);
+        assert_eq!(out, format!("{line}\n"));
         let (_, out, _) = run(&["guard", "status"]);
         let line = format!("\nstate dir      : {state} (from the installed hook)\n");
         assert!(out.contains(&line), "{out}");
