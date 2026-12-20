@@ -99,7 +99,7 @@ impl<'a> Message<'a> {
                 content: &attached["prompt"],
             };
         }
-        let field = |name| present([&entry["message"][name], &entry[name]]);
+        let field = |name| first_present([&entry["message"][name], &entry[name]]);
         Self {
             entry,
             role: field("role"),
@@ -134,13 +134,16 @@ impl<'a> Message<'a> {
         if let Some(text) = self.content.as_str() {
             return text.to_owned();
         }
-        let texts: Vec<String> = self.blocks("text").map(|b| string(&b["text"])).collect();
+        let texts: Vec<String> = self
+            .blocks("text")
+            .map(|b| string_or_empty(&b["text"]))
+            .collect();
         text::trim(&texts.join("\n")).to_owned()
     }
 
     fn tools(&self) -> impl Iterator<Item = ToolUse<'a>> {
         self.blocks("tool_use").map(|block| ToolUse {
-            name: string(&block["name"]),
+            name: string_or_empty(&block["name"]),
             input: &block["input"],
         })
     }
@@ -153,7 +156,7 @@ struct ToolUse<'a> {
 
 impl ToolUse<'_> {
     fn argument<const N: usize>(&self, names: [&str; N]) -> &Value {
-        present(names.map(|name| &self.input[name]))
+        first_present(names.map(|name| &self.input[name]))
     }
 
     fn fetches(&self) -> bool {
@@ -162,8 +165,8 @@ impl ToolUse<'_> {
 
     fn brings_in_text(&self) -> bool {
         match self.name.as_str() {
-            "Read" => is_document(&string(self.argument(["file_path", "path"]))),
-            "Bash" => downloads(&string(self.argument(["command"]))),
+            "Read" => is_document(&string_or_empty(self.argument(["file_path", "path"]))),
+            "Bash" => downloads(&string_or_empty(self.argument(["command"]))),
             _ => self.fetches(),
         }
     }
@@ -172,13 +175,13 @@ impl ToolUse<'_> {
     fn record(&self) -> ActionRecord {
         let names_file = ["file_path", "path", "notebook_path"]
             .iter()
-            .any(|name| !string(&self.input[name]).is_empty());
+            .any(|name| !string_or_empty(&self.input[name]).is_empty());
         let target = if self.name == "Bash" {
-            string(self.argument(["command"]))
+            string_or_empty(self.argument(["command"]))
         } else if self.fetches() {
-            string(self.argument(["url", "query"]))
+            string_or_empty(self.argument(["url", "query"]))
         } else if names_file {
-            string(self.argument(["file_path", "path", "notebook_path"]))
+            string_or_empty(self.argument(["file_path", "path", "notebook_path"]))
         } else if self.input.is_null() {
             "{}".to_owned()
         } else {
@@ -197,14 +200,15 @@ impl ToolUse<'_> {
     }
 }
 
-fn present<const N: usize>(values: [&Value; N]) -> &Value {
+fn first_present<const N: usize>(values: [&Value; N]) -> &Value {
     let mut values = values.into_iter();
     values
         .find(|value| !value.is_null())
         .unwrap_or(&Value::Null)
 }
 
-fn string(value: &Value) -> String {
+/// What [`text::string`] gives, except that a missing value is empty.
+fn string_or_empty(value: &Value) -> String {
     match value {
         Value::Null => String::new(),
         value => text::string(value).into_owned(),
