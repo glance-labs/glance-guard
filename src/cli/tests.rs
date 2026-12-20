@@ -213,14 +213,15 @@ fn a_command_uses_the_installed_hooks_state_dir_unless_the_owner_gives_one() {
     assert!(out.contains("hook installed : true"), "{out}");
 }
 
-/// With several guard hooks the first one's folder counts, and status says they differ.
+/// With several guard hooks the commands use the first one's folder, and status says they differ.
 #[test]
 fn status_warns_when_the_guards_hooks_name_different_state_dirs() {
     let scratch = Scratch::new();
     let path = |name: &str| machine::resolve(scratch.path(), name);
     let settings = path("claude");
-    let warning = "hook commands  : several guard hooks with different --state-dir; the first \
-                   one counts. Run glance-guard guard install to keep only it.";
+    let warning = "hook commands  : several guard hooks with different --state-dir; grants go \
+                   to the first one's folder and the others never see them. Run glance-guard \
+                   guard install to keep only the first.";
     for (commands, warns) in [
         (&["hook --state-dir /a", "hook --state-dir /b"][..], true),
         (&["hook --state-dir /a", "hook"], true),
@@ -266,6 +267,11 @@ fn status_names_a_hook_argument_the_hook_does_not_take() {
         "guard running  : NO. Claude Code blocks every tool call: see hook command."
     );
     assert_eq!(status.status, NOT_RUNNING);
+    let home = &machine.glance_home;
+    assert_eq!(
+        line("state dir"),
+        format!("state dir      : {home} (the hook command is broken)")
+    );
     // A folder the broken command names is kept, quoted for the shell.
     hook_in(&settings, "settings.json", "--state-dir '/my state' --wat");
     let status = typed(&machine, "guard status");
@@ -273,6 +279,8 @@ fn status_names_a_hook_argument_the_hook_does_not_take() {
                 blocked. Run glance-guard guard install --state-dir \"/my state\", which keeps \
                 the state where it is.";
     assert!(status.out.contains(hint), "{}", status.out);
+    let label = format!("state dir      : {home} (the hook command is broken; it names /my state)");
+    assert!(status.out.contains(&label), "{}", status.out);
     // Without the problem, there is no such line.
     hook_in(&settings, "settings.json", "--state-dir /x");
     let status = typed(&machine, "guard status");

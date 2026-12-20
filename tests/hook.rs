@@ -385,6 +385,7 @@ fn a_hook_command_with_an_argument_the_hook_does_not_take_blocks_every_call() {
         (&["hook", "--state-dir"], no_path, plain),
         (&["hook", "--state-dir="], no_path, plain),
         (&["--state-dir=", "hook"], no_path, plain),
+        (&["--state-dir", "hook"], no_path, plain),
         (
             &["hook", "--state-dir", "my state", "extra"],
             "extra, which the hook does not take",

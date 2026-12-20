@@ -215,7 +215,7 @@ pub fn run() -> ExitCode {
     let args = std::env::args_os().skip(1);
     let args: Vec<String> = args.map(|arg| arg.to_string_lossy().into_owned()).collect();
     // The host's command and not the owner's: it answers on its own terms.
-    if let Some(at) = install::hook_word(&args) {
+    if let Some(at) = install::hook_position(&args) {
         let mut arguments = args;
         arguments.remove(at);
         return run_hook(arguments);
@@ -241,7 +241,9 @@ fn run_hook(arguments: Vec<String>) -> ExitCode {
             if !std::io::stdin().is_terminal() {
                 let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
             }
-            let (command, effect) = reinstall(&arguments);
+            let ReinstallHint {
+                command, effect, ..
+            } = reinstall_hint(&arguments);
             print(&Answer {
                 status: REFUSED,
                 ..Answer::failed(format!(
@@ -261,8 +263,7 @@ fn with_installed_state_dir(machine: Machine) -> Machine {
     if machine.state_dir_from.is_some() {
         return machine;
     }
-    let installed = install::installed_hooks(&machine).into_iter().next();
-    match installed.map(|(_, arguments)| hook_state_dir(arguments)) {
+    match install::installed_hook(&machine).map(|(_, arguments)| hook_state_dir(arguments)) {
         Some(Ok(Some(dir))) => machine.with_state_dir(&dir, StateDirFrom::Hook),
         _ => machine,
     }
@@ -285,12 +286,20 @@ fn named_state_dir(arguments: &[String]) -> Option<String> {
 }
 
 /// The command that rewrites a broken hook command, and what it does to the state.
-fn reinstall(arguments: &[String]) -> (String, &'static str) {
-    match named_state_dir(arguments) {
+struct ReinstallHint {
+    command: String,
+    effect: &'static str,
+    /// The folder the broken command names, which `command` keeps.
+    state_dir: Option<String>,
+}
+
+fn reinstall_hint(arguments: &[String]) -> ReinstallHint {
+    let state_dir = named_state_dir(arguments);
+    let (command, effect) = match &state_dir {
         Some(dir) => (
             format!(
                 "glance-guard guard install --state-dir {}",
-                install::quote(&dir)
+                install::quote(dir)
             ),
             "keeps the state where it is",
         ),
@@ -298,6 +307,11 @@ fn reinstall(arguments: &[String]) -> (String, &'static str) {
             "glance-guard guard install".to_owned(),
             "puts the state back in ~/.glance",
         ),
+    };
+    ReinstallHint {
+        command,
+        effect,
+        state_dir,
     }
 }
 
@@ -305,26 +319,23 @@ fn reinstall(arguments: &[String]) -> (String, &'static str) {
 fn take_state_dir(args: Vec<String>) -> Result<(Option<String>, Vec<String>), String> {
     let mut state_dir = None;
     let mut rest = Vec::new();
-    let mut args = args.into_iter();
-    while let Some(arg) = args.next() {
-        let value = if arg == "--state-dir" {
-            args.next()
-        } else if let Some(joined) = arg.strip_prefix("--state-dir=") {
-            Some(joined.to_owned())
-        } else {
-            let end = arg == "--";
-            rest.push(arg);
-            if end {
-                rest.extend(args.by_ref());
+    let mut at = 0;
+    while let Some(arg) = args.get(at) {
+        let Some((path, taken)) = install::state_dir_flag(&args[at..]) else {
+            if arg == "--" {
+                rest.extend_from_slice(&args[at..]);
+                break;
             }
+            rest.push(arg.clone());
+            at += 1;
             continue;
         };
-        // Another option in its place is a missing value, not a folder named `--json`.
-        let value = value.filter(|value| !value.is_empty() && !value.starts_with('-'));
-        state_dir =
-            Some(value.ok_or(
-                "--state-dir needs <path>\nRun `glance-guard --help` to see the commands.",
-            )?);
+        at += taken;
+        // Another option in its place is a missing path, not a folder named `--json`.
+        let path = path.filter(|path| !path.is_empty() && !path.starts_with('-'));
+        let path =
+            path.ok_or("--state-dir needs <path>\nRun `glance-guard --help` to see the commands.")?;
+        state_dir = Some(path.to_owned());
     }
     Ok((state_dir, rest))
 }
@@ -542,17 +553,18 @@ fn broken_hook_note(machine: &Machine) -> Option<String> {
     if machine.given_state_dir().is_some() {
         return None;
     }
-    let (_, arguments) = install::installed_hooks(machine).into_iter().next()?;
+    let (_, arguments) = install::installed_hook(machine)?;
     let problem = hook_state_dir(arguments.clone()).err()?;
     let mut note = format!(
         "State dir: {}, as the old hook command had {problem}.\n",
         machine.glance_home
     );
-    if named_state_dir(&arguments).is_some() {
-        let (command, _) = reinstall(&arguments);
+    let hint = reinstall_hint(&arguments);
+    if hint.state_dir.is_some() {
         let _ = writeln!(
             note,
-            "To keep the old hook's folder instead, run: {command}"
+            "To keep the old hook's folder instead, run: {}",
+            hint.command
         );
     }
     Some(note)
@@ -578,8 +590,7 @@ fn status(typed: &Typed) -> Answer {
         }
     };
     let off = &status.hooks_off;
-    let arguments = status.hook_arguments.first().cloned().unwrap_or_default();
-    let broken = hook_state_dir(arguments.clone()).err();
+    let broken = hook_state_dir(status.hook_arguments.clone()).err();
     let running = match (&status.hook, &off.stopped_by) {
         (None, _) => "NO. The hook is not installed. Run: glance-guard guard install".to_owned(),
         (Some((_, Binary::Missing)), _) => {
@@ -601,6 +612,15 @@ fn status(typed: &Typed) -> Answer {
         }
         _ => "yes".to_owned(),
     };
+    let hint = reinstall_hint(&status.hook_arguments);
+    let mut where_state = state_dir(machine);
+    if broken.is_some() && machine.state_dir_from.is_none() {
+        where_state.push_str(" (the hook command is broken");
+        if let Some(dir) = &hint.state_dir {
+            let _ = write!(where_state, "; it names {dir}");
+        }
+        where_state.push(')');
+    }
     let mut lines = vec![
         (
             "version",
@@ -608,23 +628,21 @@ fn status(typed: &Typed) -> Answer {
         ),
         ("hook installed", status.hook.is_some().to_string()),
         ("settings", status.settings.clone()),
-        ("state dir", state_dir(machine)),
+        ("state dir", where_state),
         ("this project", typed.project().state_dir().to_owned()),
         ("bypass", "GLANCE_DISABLE=1".to_owned()),
         ("hook runs", runs),
     ];
     if let Some(problem) = &broken {
-        let (command, effect) = reinstall(&arguments);
+        let (command, effect) = (&hint.command, hint.effect);
         let fix = format!("every call will be blocked. Run {command}, which {effect}.");
         lines.push(("hook command", format!("has {problem}; {fix}")));
     }
-    let dirs: Vec<_> = status
-        .hook_arguments
-        .iter()
-        .map(|a| named_state_dir(a))
-        .collect();
+    let hooks = install::installed_hooks(machine);
+    let dirs: Vec<_> = hooks.iter().map(|(_, a)| named_state_dir(a)).collect();
     if dirs.windows(2).any(|pair| pair[0] != pair[1]) {
-        let fix = "the first one counts. Run glance-guard guard install to keep only it.";
+        let fix = "grants go to the first one's folder and the others never see them. \
+                   Run glance-guard guard install to keep only the first.";
         let warning = format!("several guard hooks with different --state-dir; {fix}");
         lines.push(("hook commands", warning));
     }

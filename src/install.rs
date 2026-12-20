@@ -33,8 +33,8 @@ pub(crate) struct Status {
     pub(crate) settings: String,
     /// The program the hook names, or `None` when there is no hook.
     pub(crate) hook: Option<(String, Binary)>,
-    /// What each of the guard's hook commands passes besides `hook`, the one that counts first.
-    pub(crate) hook_arguments: Vec<Vec<String>>,
+    /// What the hook's command passes besides `hook`.
+    pub(crate) hook_arguments: Vec<String>,
     pub(crate) hooks_off: HooksOff,
 }
 
@@ -124,18 +124,24 @@ pub(crate) fn status(machine: &Machine, cwd: &str) -> Status {
         managed: hooks_off::MANAGED_DIR,
         user: &surface::claude_config_dir(machine),
     });
-    let hooks = installed_hooks(machine);
-    let hook = hooks.first().map(|(program, _)| {
-        let binary = identify(machine, program, &this_program(machine));
-        (program.clone(), binary)
-    });
-    let hook_arguments = hooks.into_iter().map(|(_, arguments)| arguments).collect();
+    let (hook, hook_arguments) = match installed_hook(machine) {
+        Some((program, arguments)) => {
+            let binary = identify(machine, &program, &this_program(machine));
+            (Some((program, binary)), arguments)
+        }
+        None => (None, Vec::new()),
+    };
     Status {
         settings,
         hook,
         hook_arguments,
         hooks_off,
     }
+}
+
+/// The guard hook that counts: the first in the user's settings.
+pub(crate) fn installed_hook(machine: &Machine) -> Option<(String, Vec<String>)> {
+    installed_hooks(machine).into_iter().next()
 }
 
 /// The guard's hooks in the user's settings, the one file `install` writes: each
@@ -278,23 +284,37 @@ fn registered_program(hook: &Value, this: &str) -> Option<(String, Vec<String>)>
         }
         let after = words[at + 1..].iter().take_while(|word| !operator(word));
         let mut arguments: Vec<String> = after.cloned().collect();
-        arguments.remove(hook_word(&arguments)?);
+        arguments.remove(hook_position(&arguments)?);
         Some((program.clone(), arguments))
     })
 }
 
 /// Where `hook` is in the words after the guard's program. Only `--state-dir`
-/// may come before it, as the binary reads its arguments.
-pub(crate) fn hook_word(words: &[String]) -> Option<usize> {
+/// may come before it, as the binary reads its arguments. A last `hook` that the
+/// flag would take as its path still counts, so the hook refuses the missing path.
+pub(crate) fn hook_position(words: &[String]) -> Option<usize> {
     let mut at = 0;
     loop {
-        match words.get(at)?.as_str() {
-            "hook" => return Some(at),
-            "--state-dir" => at += 2,
-            word if word.starts_with("--state-dir=") => at += 1,
-            _ => return None,
+        if *words.get(at)? == "hook" {
+            return Some(at);
         }
+        let (path, taken) = state_dir_flag(&words[at..])?;
+        if taken == 2 && path == Some("hook") && at + 2 == words.len() {
+            return Some(at + 1);
+        }
+        at += taken;
     }
+}
+
+/// The `--state-dir` flag at the start of `words`, in either spelling: its path,
+/// if it has one, and how many words it takes. `None` when it is not the flag.
+pub(crate) fn state_dir_flag(words: &[String]) -> Option<(Option<&str>, usize)> {
+    let first = words.first()?;
+    if first == "--state-dir" {
+        return Some((words.get(1).map(String::as_str), 2));
+    }
+    let joined = first.strip_prefix("--state-dir=")?;
+    Some((Some(joined), 1))
 }
 
 /// A command's words with their quotes taken off, as far as [`hook_command`]

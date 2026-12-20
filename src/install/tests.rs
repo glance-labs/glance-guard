@@ -165,7 +165,9 @@ fn only_the_guards_own_hook_is_taken_for_it() {
         (r"C:\tools\Glance-Guard.exe hook", true),
         ("/x/glance-guard --state-dir /s hook", true),
         ("/x/glance-guard --state-dir=/s hook", true),
-        ("/x/glance-guard --state-dir hook", false),
+        // The hook runs it and refuses the missing path, so it is the guard's.
+        ("/x/glance-guard --state-dir hook", true),
+        ("/x/glance-guard --state-dir hook --wat", false),
         ("/x/glance-guard --wat hook", false),
         ("/x/glance-guard status", false),
         ("/x/glance-guard", false),
