@@ -94,9 +94,11 @@ glance-guard approve-tool <name>  accept a tool's changed definition (D1)
 glance-guard scan <files...>      check prompts or docs for a viral kit installer (D7), read-only
 ```
 
-The three grant commands in the middle are **yours, not the agent's**. They
-refuse to run inside an agent session, and the guard blocks an agent that tries
-to run them through a shell. An exemption only counts if a person granted it.
+The three grant commands in the middle are **yours, not the agent's**. They run
+only from your own terminal: a script, a pipe or an agent session gets a
+refusal. The guard also blocks any shell command an agent runs that names
+`glance-guard` together with one of them, even in a commit message. An
+exemption only counts if a person granted it.
 
 ## Turning it off
 

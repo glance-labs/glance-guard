@@ -10,5 +10,6 @@ invisible on Linux. Resolve both sides of every path comparison.
 **Any new CLI verb that grants an exemption is an attack surface, and needs the
 same treatment as `allow-write`.** `glance-guard allow-write` was invocable by
 the agent itself as a Bash call, which is not a write verb, so it bypassed every
-deterministic rule. D2 "channel 0" plus the independent `CLAUDECODE` check close
-it.
+deterministic rule. D2 "channel 0" and the `CLAUDECODE` check did not close it:
+the agent unset the variable, and ran the CLI through shapes D2 did not read. A
+terminal check and D2's text backstop do (ADR-0029).

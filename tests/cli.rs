@@ -470,27 +470,31 @@ mod owner {
         assert_eq!((out.status.code(), stderr(&out).as_str()), (Some(0), ""));
     }
 
+    /// A grant that runs here is in the unit tests: no terminal reaches this binary.
     #[test]
-    fn a_grant_is_shown_and_logged_calls_are_read_back() {
+    fn a_grant_refuses_without_a_terminal_and_logged_calls_are_read_back() {
         let scratch = Scratch::new("grant");
         let run = |args: &[&str]| {
             let out = scratch.command(BINARY).args(args).output();
             let out = out.expect("the binary runs");
             (out.status.code(), stdout(&out), stderr(&out))
         };
-        let (status, out, _) = run(&["allow-host", "https://Files.Example.com/up?x"]);
-        assert_eq!(
-            (status, out.as_str()),
-            (Some(0), "Allowed files.example.com for project.\n")
-        );
-        let (status, out, _) = run(&["guard", "allow-write", "notes/a.md"]);
-        let file = scratch.path("project/notes/a.md");
-        assert_eq!(status, Some(0));
-        assert!(out.starts_with(&format!("Exempted {file} from D2 for this project.\n")));
+        for (name, args) in [
+            ("allow-write", &["guard", "allow-write", "CLAUDE.md"][..]),
+            ("allow-host", &["allow-host", "evil.example"]),
+            ("approve-tool", &["approve-tool", "--session", "t"]),
+        ] {
+            let says = format!(
+                "glance-guard {name} changes what the guard lets through, so it only runs \
+                 from your own terminal.\n\n\
+                 Its input here is not a terminal, as when a script, a pipe or an agent runs it.\n"
+            );
+            assert_eq!(run(args), (Some(2), String::new(), says), "{name}");
+            assert!(!Path::new(&scratch.path("glance")).exists(), "{name} wrote");
+        }
         let (status, out, _) = run(&["guard", "show"]);
         assert_eq!(status, Some(0));
-        assert!(out.contains("\n  files.example.com\n"), "{out}");
-        assert!(out.contains(&format!("\nwrite exemptions (1):\n  {file}\n")));
+        assert!(out.contains("\nwrite exemptions (0)"), "{out}");
 
         // `show` prints the state directory, where the log goes.
         let state = out

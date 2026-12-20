@@ -3,11 +3,12 @@
 //! The commands that grant an exemption or switch the guard are the owner's
 //! alone, so they refuse to run inside an agent session (ADR-0003). D2 stops an
 //! agent that starts one as well, because the caller can unset what is read here.
+//! The ones in `OWNER_ONLY` also need a terminal, which a caller cannot unset (ADR-0029).
 
 mod card;
 
 use crate::config::Config;
-use crate::detectors::d7;
+use crate::detectors::{d2::OWNER_ONLY, d7};
 use crate::hook;
 use crate::install::{self, Binary, Unreadable};
 use crate::machine::{self, Machine};
@@ -20,7 +21,7 @@ use std::process::ExitCode;
 
 // Not 2: Claude Code reads a hook's exit 2 as a block.
 const FAILED: u8 = 1;
-/// Nothing but an agent's call gets this one, and a block is what it should read as.
+/// A command the caller may not run here. An agent should read it as a block.
 const REFUSED: u8 = 2;
 /// The LSB code for "program is not running" (ADR-0007).
 const NOT_RUNNING: u8 = 3;
@@ -219,7 +220,7 @@ pub fn run() -> ExitCode {
     }
     let machine = Machine::read();
     let color = card::wants_color(&machine, std::io::stdout().is_terminal());
-    let answer = execute(&args, &machine, color);
+    let answer = execute(&args, &machine, color, std::io::stdin().is_terminal());
     // `println!` panics when the reader is gone, as in `log | head`.
     let line = |text: &str| match text {
         "" => String::new(),
@@ -230,7 +231,8 @@ pub fn run() -> ExitCode {
     ExitCode::from(answer.status)
 }
 
-fn execute(args: &[String], machine: &Machine, color: bool) -> Answer {
+/// `typing` is whether stdin is a terminal, where a person can be typing.
+fn execute(args: &[String], machine: &Machine, color: bool, typing: bool) -> Answer {
     let own = args.split(|arg| arg == "--").next().unwrap_or_default();
     match args.first().map(String::as_str) {
         Some("-V" | "--version") => return Answer::done(env!("CARGO_PKG_VERSION").to_owned()),
@@ -269,6 +271,18 @@ fn execute(args: &[String], machine: &Machine, color: bool) -> Answer {
                  {why} Run it yourself from\n\
                  your own terminal, outside the agent, so the decision is a person's.\n\n\
                  If you are the owner and this is your own shell, unset CLAUDECODE first."
+            ))
+        };
+    }
+    // No variable can switch this off: an agent can set any variable it can unset.
+    if !typing && OWNER_ONLY.contains(&command.name) {
+        let name = command.full_name();
+        return Answer {
+            status: REFUSED,
+            ..Answer::failed(format!(
+                "{name} changes what the guard lets through, so it only runs from your own \
+                 terminal.\n\n\
+                 Its input here is not a terminal, as when a script, a pipe or an agent runs it."
             ))
         };
     }
@@ -389,7 +403,8 @@ Options:
   -V, --version           Print the version
 
 The commands that install, uninstall, allow or approve are the owner's. They
-refuse to run inside an agent session.",
+refuse to run inside an agent session, and the ones that allow or approve run
+only from your own terminal.",
     );
     out
 }

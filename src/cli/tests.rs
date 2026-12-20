@@ -14,8 +14,12 @@ fn machine(scratch: &Scratch, env: &[(&str, &str)]) -> Machine {
 }
 
 fn typed(machine: &Machine, line: &str) -> Answer {
+    run_in(machine, line, true)
+}
+
+fn run_in(machine: &Machine, line: &str, typing: bool) -> Answer {
     let args: Vec<String> = line.split_whitespace().map(str::to_owned).collect();
-    execute(&args, machine, false)
+    execute(&args, machine, false, typing)
 }
 
 #[test]
@@ -142,6 +146,69 @@ fn every_command_that_changes_something_is_the_owners_alone() {
         assert_eq!(answer.status == REFUSED, refused, "{key}={value}");
         assert_eq!(answer.err.contains(GRANTS), refused);
     }
+}
+
+#[test]
+fn the_owner_only_commands_run_only_from_a_terminal() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch, &[]);
+    let owners = COMMANDS
+        .iter()
+        .filter(|command| command.owner_only.is_some());
+    let owners: Vec<&str> = owners.map(|command| command.name).collect();
+    assert!(OWNER_ONLY.iter().all(|name| owners.contains(name)));
+    for line in [
+        "allow-write a",
+        "guard allow-host a.example",
+        "approve-tool --session t",
+    ] {
+        let answer = run_in(&machine, line, false);
+        let name = line.trim_start_matches("guard ").split(' ').next();
+        let name = name.expect("a command");
+        let says = format!(
+            "glance-guard {name} changes what the guard lets through, so it only runs from \
+             your own terminal.\n\n\
+             Its input here is not a terminal, as when a script, a pipe or an agent runs it."
+        );
+        assert_eq!(
+            answer,
+            Answer {
+                status: REFUSED,
+                ..Answer::failed(says)
+            },
+            "{line}"
+        );
+    }
+    assert!(!std::path::Path::new(&machine.glance_home).exists());
+    for line in ["guard status", "guard show", "log", "--version"] {
+        let answer = run_in(&machine, line, false);
+        assert_ne!(answer.status, REFUSED, "{line}: {}", answer.err);
+    }
+}
+
+#[test]
+fn a_grant_is_saved_and_shown() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch, &[]);
+    let answer = typed(&machine, "allow-host https://Files.Example.com/up?x");
+    let project = std::path::Path::new(scratch.path()).file_name();
+    let project = project.expect("a name").to_string_lossy();
+    let allowed = format!("Allowed files.example.com for {project}.");
+    assert_eq!(answer, Answer::done(allowed));
+    let answer = typed(&machine, "guard allow-write notes/a.md");
+    let file = machine::resolve(scratch.path(), "notes/a.md");
+    assert_eq!(answer.status, 0, "{}", answer.err);
+    assert!(
+        answer
+            .out
+            .starts_with(&format!("Exempted {file} from D2 for this project.\n"))
+    );
+    let shown = typed(&machine, "guard show").out;
+    assert!(shown.contains("\n  files.example.com\n"), "{shown}");
+    assert!(
+        shown.contains(&format!("\nwrite exemptions (1):\n  {file}")),
+        "{shown}"
+    );
 }
 
 #[test]
