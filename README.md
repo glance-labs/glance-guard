@@ -98,6 +98,10 @@ The three grant commands in the middle are **yours, not the agent's**. They
 refuse to run inside an agent session, and the guard blocks an agent that tries
 to run them through a shell. An exemption only counts if a person granted it.
 
+`glance-guard log --trace` shows every call, allowed ones included, while the
+trace is on. It is off by default. Turn it on with `{"trace": true}` in
+`~/.glance/config.json`, or run the agent with `GLANCE_TRACE=1`.
+
 ## Turning it off
 
 ```bash

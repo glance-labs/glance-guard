@@ -162,6 +162,8 @@ pub(crate) struct Config {
     /// `hook_timeout_ms` as `config.json` has it, if it has it, so that `guard status`
     /// can say why the limit in force differs.
     pub(crate) hook_timeout_set: Option<Value>,
+    /// Every call goes in the trace, as `GLANCE_TRACE=1` also does.
+    pub(crate) trace: bool,
 }
 
 /// How long Claude Code waits for the hook, in seconds. The installer writes it, and
@@ -260,6 +262,7 @@ impl Config {
             fail_open_on_guard_error: top.flag("fail_open_on_guard_error", true),
             hook_timeout_ms: top.count("hook_timeout_ms", 9000) as u64,
             hook_timeout_set: top.0.get("hook_timeout_ms").cloned(),
+            trace: top.flag("trace", false),
         };
         config.hook_timeout_ms = config
             .hook_timeout_ms
