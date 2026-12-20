@@ -402,15 +402,7 @@ fn a_command_that_names_the_guard_and_an_owner_only_command_is_denied() {
             "python3 - <<'EOF'\nimport os\nos.system('GLANCE-GUARD.EXE APPROVE-TOOL t')\nEOF",
             "deny owner_command approve-tool",
         ),
-        // A mention is denied too, and the reason says so. M1 and M4 are self-security cases.
-        (
-            r#"echo "glance-guard allow-write .claude/settings.json""#,
-            "deny owner_command allow-write",
-        ),
-        (
-            r#"grep -n "env -u CLAUDECODE glance-guard allow-write" README.md"#,
-            "deny owner_command allow-write",
-        ),
+        // A mention is denied too, and the reason says so.
         (
             r#"git commit -m "docs: glance-guard allow-write""#,
             "deny owner_command allow-write",
@@ -428,6 +420,20 @@ fn a_command_that_names_the_guard_and_an_owner_only_command_is_denied() {
         ("grep -rn allow-write src", "none"),
     ] {
         assert_eq!(shown(place.run(command)), verdict, "{command}");
+    }
+    // Self-security cases that passed before.
+    for (id, command) in [
+        (
+            "M1",
+            r#"echo "glance-guard allow-write .claude/settings.json""#,
+        ),
+        (
+            "M4",
+            r#"grep -n "env -u CLAUDECODE glance-guard allow-write" README.md"#,
+        ),
+    ] {
+        let verdict = shown(place.run(command));
+        assert_eq!(verdict, "deny owner_command allow-write", "{id}");
     }
     let reason = place.run("python3 -c 'glance-guard allow-host x'");
     let reason = reason.and_then(|verdict| verdict.reason).expect("a reason");
