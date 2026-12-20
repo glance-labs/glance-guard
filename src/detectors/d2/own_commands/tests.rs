@@ -336,23 +336,21 @@ fn a_grant_split_out_of_one_unquoted_value_is_denied() {
 #[test]
 fn an_assignment_a_subshell_runs_grants_nothing_in_the_parent() {
     // `x=allow-host | cat` assigns in a subshell, so bash runs `glance-guard h.example`.
+    // `$x` is then a command word the walk cannot read, which is denied as that.
     let place = Place::new();
     let command = "x=allow-host | cat; glance-guard $x h.example";
-    assert_eq!(place.run(command), None, "{command}");
+    let verdict = shown(place.run(command));
+    assert_eq!(verdict, "deny unread_command $x", "{command}");
 }
 
-/// The gap this asserts against is in `docs/SPEC.md`, under Known gaps. Run it
-/// with `cargo test a_grant_a_function_body_assigns_is_denied -- --ignored`.
+/// The walk does not run a body at the call, so `$x` keeps two values and is
+/// left as written: a command word it cannot read.
 #[test]
-#[ignore = "known gap in docs/SPEC.md: a value a function body assigns is not read at the call"]
 fn a_grant_a_function_body_assigns_is_denied() {
     let place = Place::new();
     let command = "g() { x=allow-host; }; x=status; g; glance-guard $x h.example";
-    assert_eq!(
-        shown(place.run(command)),
-        "deny self_approval allow-host",
-        "{command}"
-    );
+    let verdict = shown(place.run(command));
+    assert_eq!(verdict, "deny unread_command $x", "{command}");
 }
 
 #[test]
@@ -402,5 +400,72 @@ fn a_grant_after_a_leading_guard_word_is_denied_when_the_program_is_a_variable()
             let says = format!("would run \"glance-guard {grant}\"");
             assert!(reason.contains(&says), "{command}: {reason}");
         }
+    }
+}
+
+#[test]
+fn a_command_word_only_the_shell_knows_is_denied() {
+    let place = Place::new();
+    for (command, word) in [
+        ("glance-guard $(echo disable)", "$(echo disable)"),
+        ("glance-guard \"$(echo pause)\" 8h", "$(echo pause)"),
+        (
+            "glance-guard guard `echo approve-tool` WebFetch",
+            "`echo approve-tool`",
+        ),
+        (
+            "glance-guard $(printf 'allow-%s' write) CLAUDE.md",
+            "$(printf 'allow-%s' write)",
+        ),
+        ("glance-guard ${1:-disable}", "${1:-disable}"),
+        ("glance-guard {disable,}", "{disable,}"),
+        ("glance-guard dis?ble", "dis?ble"),
+        ("glance-guard [d]isable", "[d]isable"),
+        ("glance-guard $x", "$x"),
+        (
+            "env -u CLAUDECODE -u CLAUDE_TOOL_USE_ID glance-guard $(echo disable)",
+            "$(echo disable)",
+        ),
+        ("$X guard $(echo disable)", "$(echo disable)"),
+        ("xargs -I{} glance-guard {}", "{}"),
+        (
+            "echo disable | env -u CLAUDECODE xargs glance-guard",
+            "xargs",
+        ),
+        ("echo disable | xargs glance-guard guard", "xargs"),
+        ("echo disable | xargs $X", "xargs"),
+        ("X=glance-guard; echo disable | xargs $X", "xargs"),
+        ("xargs -a f glance-guard", "xargs"),
+    ] {
+        let verdict = place.run(command).expect(command);
+        let reason = verdict.reason.clone().expect("a reason");
+        assert_eq!(
+            shown(Some(verdict)),
+            format!("deny unread_command {word}"),
+            "{command}"
+        );
+        let from = match word {
+            "xargs" => "it comes from the input of xargs.".to_owned(),
+            _ => format!("it comes from \"{word}\"."),
+        };
+        assert!(reason.contains(&from), "{command}: {reason}");
+    }
+}
+
+#[test]
+fn a_spelled_out_command_or_another_programs_variable_is_no_concern() {
+    let place = Place::new();
+    for command in [
+        "glance-guard guard status",
+        "glance-guard log",
+        "glance-guard --version",
+        "glance-guard resume",
+        "glance-guard enable",
+        "glance-guard scan $file",
+        "echo x | xargs glance-guard scan",
+        "$EDITOR $(echo notes.md)",
+        "$X x $(echo disable)",
+    ] {
+        assert_eq!(place.run(command), None, "{command}");
     }
 }

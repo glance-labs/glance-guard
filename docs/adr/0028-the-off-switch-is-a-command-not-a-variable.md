@@ -18,7 +18,9 @@ own state directory, `~/.glance`, and that four owner commands write it:
 
 The commands refuse to run inside an agent session, and D2 denies an agent that
 runs `pause` or `disable`, as for the grant commands
-([ADR-0003](0003-grant-commands-are-the-owners.md)). D2 also denies a write to
+([ADR-0003](0003-grant-commands-are-the-owners.md)). It also denies a run of the
+guard whose command word only the shell knows, as in `$(echo disable)` or the
+input of `xargs`, since that word can be either. D2 also denies a write to
 the state directory, so an agent cannot write the file itself. A file that is
 missing or cannot be read leaves the guard on. The hook ignores
 `GLANCE_DISABLE`, and `guard status` says so when it is set.

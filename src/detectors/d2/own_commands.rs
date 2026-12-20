@@ -16,6 +16,9 @@ const GRANTS: [&str; 3] = ["allow-write", "allow-host", "approve-tool"];
 /// The commands that switch the guard off. Those that switch it on are harmless.
 const SWITCHES_OFF: [&str; 2] = ["pause", "disable"];
 
+/// What the shell expands at run time: substitutions, variables, braces and patterns.
+const EXPANDS: [char; 7] = ['$', '`', '{', '*', '?', '[', '('];
+
 pub(super) fn check(judge: &Judge, script: &Script, visited: &Landing) -> Option<Verdict> {
     let commands = || script.commands.iter();
     let runs: Vec<Run> = commands().filter_map(|c| guard_run(judge, c)).collect();
@@ -29,6 +32,10 @@ pub(super) fn check(judge: &Judge, script: &Script, visited: &Landing) -> Option
     }
     if let Some(subcommand) = runs.iter().find_map(Run::switch_off) {
         return Some(verdict::switch_off(subcommand));
+    }
+    // The syntax tree's reading comes last and keeps a `$(…)` whole.
+    if let Some(word) = runs.iter().rev().find_map(Run::unread) {
+        return Some(verdict::unread_command(&word));
     }
     if let Some(subcommand) = runs.iter().find_map(Run::lifecycle) {
         return Some(verdict::lifecycle(subcommand));
@@ -47,6 +54,8 @@ struct Run {
     args: Vec<String>,
     /// The program is a variable, so only the words after it say it is the guard.
     is_guess: bool,
+    /// `xargs` adds its input to the words, so the command can come from there.
+    from_xargs: bool,
 }
 
 impl Run {
@@ -69,6 +78,21 @@ impl Run {
     fn switch_off(&self) -> Option<&'static str> {
         let first = self.subcommand()?;
         SWITCHES_OFF.into_iter().find(|off| *off == first)
+    }
+
+    /// The command word when only the shell knows it, as in `$(echo disable)`, or
+    /// when `xargs` supplies it. It can be a grant or a switch-off, so it is
+    /// refused. A guessed program has to lead with `guard` to count.
+    fn unread(&self) -> Option<String> {
+        let Some(word) = self.subcommand() else {
+            return self.from_xargs.then(|| "xargs".to_owned());
+        };
+        if !word.contains(EXPANDS) {
+            return None;
+        }
+        let leads = self.args.iter().find(|word| !word.starts_with('-'));
+        let leads_with_guard = leads.is_some_and(|word| word == "guard");
+        (!self.is_guess || leads_with_guard).then(|| word.to_owned())
     }
 
     fn lifecycle(&self) -> Option<&'static str> {
@@ -111,6 +135,7 @@ fn guard_run(judge: &Judge, command: &Invocation) -> Option<Run> {
     Some(Run {
         args: args.collect(),
         is_guess,
+        from_xargs: command.from_xargs,
     })
 }
 

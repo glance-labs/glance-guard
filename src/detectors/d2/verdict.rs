@@ -81,6 +81,27 @@ pub(super) fn switch_off(subcommand: &str) -> Verdict {
     .with("subcommand", subcommand)
 }
 
+/// `word` is the command word as written, or `xargs` when its input supplies it.
+/// A written word that is unread holds `$` or the like, so it is never `xargs`.
+pub(super) fn unread_command(word: &str) -> Verdict {
+    let explanation = format!(
+        "This call runs glance-guard, and which of its commands runs is left to \
+         the shell: it comes from {}. The guard cannot read it beforehand, and it \
+         could grant the agent an exemption or switch the guard off.",
+        match word {
+            "xargs" => "the input of xargs".to_owned(),
+            _ => format!("\"{word}\""),
+        }
+    );
+    deny(
+        "D2 self-protection",
+        &explanation,
+        "The owner can run it from their own shell, outside the agent.",
+        "unread_command",
+    )
+    .with("subcommand", word)
+}
+
 pub(super) fn package_install(manager: &str) -> Verdict {
     let explanation = format!(
         "This call would run \"{manager}\" on glance-guard. Installing another \
