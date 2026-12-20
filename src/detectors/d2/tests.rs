@@ -23,9 +23,8 @@ impl Place {
         }
         let program = path("home/bin/glance-guard");
         fs::write(&program, "").expect("a file");
-        let env = vec![("GLANCE_HOME".to_owned(), path("glance"))];
         Self {
-            machine: Machine::new(path("home"), path("repo"), Some(program), env, 0),
+            machine: Machine::new(path("home"), path("repo"), Some(program), Vec::new(), 0),
             config: Config::from_owner(&Value::Null),
             scratch,
         }

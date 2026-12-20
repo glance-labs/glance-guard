@@ -21,6 +21,14 @@ already known are in [Known gaps](#known-gaps).
   makes, a subagent's included. If the guard fails, by default the call goes
   back to the host's own permission flow with no approval from the guard
   ([ADR-0002](adr/0002-failure-policy.md)).
+
+  One exception: if the hook's command has an argument the hook does not take,
+  such as a misspelt `--state-dir`, the hook blocks every call (exit 2) and
+  names that argument. Deferring there would turn the guard off with nobody
+  told. The owner fixes it by running `glance-guard guard install` in their
+  own terminal. If the broken command names a folder, the hook and
+  `guard status` suggest `guard install --state-dir <that folder>` instead,
+  because a plain `guard install` moves the state back to `~/.glance`.
 - **FR-2, a quiet allow:** An `allow` adds no output and no prompt, and never
   skips the host's own prompt ([ADR-0001](adr/0001-allow-defers-to-the-host.md)).
   Design target: the check takes under 10 ms for 95% of allowed calls, not
@@ -117,13 +125,17 @@ Claude Code ◄── deny or ask ─── adapter ◄─ Verdict ──┘
   can change its endpoint
   ([ADR-0016](adr/0016-only-the-guards-config-changes-the-judge-endpoint.md)).
 - **Hook:** the entry point. The host starts a new process
-  for each call ([ADR-0006](adr/0006-one-process-per-call.md)). If it is still
-  waiting after 8 seconds, it exits without a verdict and the host decides.
+  for each call ([ADR-0006](adr/0006-one-process-per-call.md)). Every wait in it,
+  for the network or for `git`, ends early enough to leave half a second to log
+  and print the answer, and a wait cut short asks. If it is still running at its
+  time limit, `hook_timeout_ms`, it exits without a verdict and the host decides.
 - **CLI:** the owner's commands. The hook and the CLI are the same binary.
 
 ### State
 
-What the guard keeps between calls is in `~/.glance/`, which D2 protects:
+What the guard keeps between calls is in its state directory, which D2 protects.
+That is `~/.glance/`, or the folder the owner gives the hook and the commands
+with `--state-dir <path>`:
 
 | File | Holds |
 |---|---|
@@ -184,15 +196,16 @@ Each limit is a key in `config.json`, unless the table says otherwise.
 | `d4_bulk_egress_kb`: size of a send | 64 KB | D4 asks |
 | `intent_window_turns`: owner messages in the intent window | 5 | Older messages are left out |
 | `intent_char_cap`: length of each of those messages | 2,000 characters | The message is cut |
-| `judge.timeout_ms`: wait for the judge | 5 s | The judge asks |
+| `judge.timeout_ms`: wait for the judge, never over 10 s | 5 s | The judge asks |
 | `d5_registry_timeout_ms`: wait for a registry | 1.5 s | D5 asks |
-| All registry lookups for one call (fixed) | 2 s | D5 asks |
+| All of D5's online steps for one call: the registry lookups, then `git log` for when the project started (fixed) | 2 s | D5 asks, or dates the project by its oldest manifest |
+| `git remote -v`, for the project's own hosts (fixed) | 1 s | The project's remotes are not known hosts |
 | Registry response size (fixed) | 5 MB | D5 asks |
 | Packages of one command that D5 checks (fixed) | 100 | D5 asks |
 | `d5_registry_cache_ttl_days`: how long D5 trusts "this package exists" | 7 days | D5 looks it up again |
 | `d5_negative_cache_ttl_days`: how long D5 trusts "no such package" | 1 day | D5 looks it up again |
 | `d5_fresh_days`: age under which a package is new | 90 days | The package is not new, unless it was published after the project started |
-| The whole hook (environment variable `GLANCE_HOOK_TIMEOUT_MS`) | 8 s | The hook gives no verdict, and the host decides |
+| `hook_timeout_ms`: the whole hook, never under 1 s plus `git remote -v`'s 1 s plus the online steps that are on (D5's 2 s, then `judge.timeout_ms`), and never over 14 s, under the host's 15 s. `guard status` shows the limit in force. | 9 s | Each wait stops 0.5 s before the limit and asks. Past the limit, the hook gives no verdict and the host decides. |
 
 ## Known gaps
 

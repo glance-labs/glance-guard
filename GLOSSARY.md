@@ -192,6 +192,13 @@ agent surface in `glance-scanner`, which doesn't include git hooks or the
 guard's own install.
 _Avoid_: agent harness, D7's name for an overlapping set of directories
 
+**State directory**:
+The folder where the guard keeps its config, grants, baselines and logs:
+`~/.glance`, or the one the owner names with `--state-dir` on the hook's command
+and the CLI. No variable moves it, so a repository cannot. D2 protects the one
+the hook was given.
+_Avoid_: glance home, and `GLANCE_HOME`, which no longer exists
+
 **Skill directory**:
 A `skills/` directory that an agent reads skills from, such as a project-root
 `skills/` or `.agents/skills`. Every file under it is part of the **Control

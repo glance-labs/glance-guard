@@ -14,7 +14,7 @@ use std::process::Command;
 struct ClaudeCli;
 
 impl Network for ClaudeCli {
-    fn registry(&self, _: &[Package]) -> Vec<Lookup> {
+    fn registry(&self, _: &[Package], _: std::time::Instant) -> Vec<Lookup> {
         panic!("the judge looks nothing up")
     }
 

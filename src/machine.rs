@@ -1,23 +1,39 @@
 //! What the guard reads once about the machine: home, directories, variables, time.
 
 use std::path::{Component, Path, PathBuf};
+use std::time::{Duration, Instant};
 
 pub(crate) struct Machine {
     pub(crate) home: String,
     /// The guard process's own directory. `$PWD` in a tool's path argument means this one.
     pub(crate) process_dir: String,
-    /// Where the guard keeps its state, with symlinks resolved.
+    /// Where the guard keeps its state, with symlinks resolved: `~/.glance`, or
+    /// the folder the owner gave with `--state-dir`.
     pub(crate) glance_home: String,
+    /// Who moved `glance_home` from `~/.glance`, if anyone did.
+    pub(crate) state_dir_from: Option<StateDirFrom>,
     /// The running binary, which D2 protects.
     pub(crate) executable: Option<String>,
     pub(crate) env: Vec<(String, String)>,
     /// Milliseconds since 1970.
     pub(crate) now_ms: i64,
+    /// When the hook must be done waiting, to leave time to log and print its answer.
+    /// `None` outside the hook.
+    pub(crate) answer_by: Option<Instant>,
+}
+
+/// Where the owner gave the state directory.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StateDirFrom {
+    /// `--state-dir`, typed with this command.
+    Flag,
+    /// The `--state-dir` in the guard's hook command, in the owner's settings.
+    Hook,
 }
 
 impl Machine {
-    /// Reads this process's surroundings.
-    pub(crate) fn read() -> Self {
+    /// Reads this process's surroundings. `state_dir` is the owner's `--state-dir`.
+    pub(crate) fn read(state_dir: Option<&str>) -> Self {
         // `vars` panics on a value that is not Unicode, and a panic lets the call through.
         let env: Vec<(String, String)> = std::env::vars_os()
             .map(|(k, v)| {
@@ -37,7 +53,11 @@ impl Machine {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |since| since.as_millis() as i64);
         let executable = std::env::current_exe().ok().map(|path| display(&path));
-        Self::new(home, process_dir, executable, env, now_ms)
+        let machine = Self::new(home, process_dir, executable, env, now_ms);
+        match state_dir {
+            Some(dir) => machine.with_state_dir(dir, StateDirFrom::Flag),
+            None => machine,
+        }
     }
 
     pub(crate) fn new(
@@ -47,21 +67,38 @@ impl Machine {
         env: Vec<(String, String)>,
         now_ms: i64,
     ) -> Self {
-        let set = env
-            .iter()
-            .find(|(key, value)| key == "GLANCE_HOME" && !value.is_empty());
-        let glance_home = match set {
-            Some((_, dir)) => dir.clone(),
-            None => display(&Path::new(&home).join(".glance")),
-        };
+        // Never from a variable: a repository's settings can set variables, but
+        // neither `HOME` nor the hook's command line.
+        let glance_home = display(&Path::new(&home).join(".glance"));
         Self {
             glance_home: canonical(&resolve(&process_dir, &glance_home)),
+            state_dir_from: None,
             home,
             process_dir,
             executable,
             env,
             now_ms,
+            answer_by: None,
         }
+    }
+
+    /// Keeps the state in `dir` instead. A relative one is under the process's directory.
+    pub(crate) fn with_state_dir(mut self, dir: &str, from: StateDirFrom) -> Self {
+        self.glance_home = canonical(&resolve(&self.process_dir, dir));
+        self.state_dir_from = Some(from);
+        self
+    }
+
+    /// The state directory, when the owner gave it rather than it being `~/.glance`.
+    pub(crate) fn given_state_dir(&self) -> Option<&str> {
+        self.state_dir_from.map(|_| self.glance_home.as_str())
+    }
+
+    /// When a step that may take `budget` must stop: never past [`Self::answer_by`],
+    /// however long the steps before it took. A step with no time left does not start.
+    pub(crate) fn until(&self, budget: Duration) -> Instant {
+        let own = Instant::now() + budget;
+        self.answer_by.map_or(own, |by| own.min(by))
     }
 
     /// A variable's value. One set to `""` counts as unset.
@@ -71,6 +108,11 @@ impl Machine {
             .map(|(_, value)| value.as_str())
             .filter(|value| !value.is_empty())
     }
+}
+
+/// The time from now to `until`, zero once it has passed.
+pub(crate) fn left(until: Instant) -> Duration {
+    until.saturating_duration_since(Instant::now())
 }
 
 /// The path with every symlink resolved, or `None` when it does not exist.

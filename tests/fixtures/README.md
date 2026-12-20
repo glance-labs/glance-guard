@@ -6,7 +6,7 @@ nothing runs them. Every value that looks like a secret is made up.
 
 | Folder | Holds | Read by |
 |---|---|---|
-| `decisions/` | Calls the hook can replay from start to end | `tests/decisions.rs`, and D6a's tests |
+| `decisions/` | Calls the hook can replay from start to end | `tests/decisions.rs`, `tests/timings.rs` (C1), and D6a's tests |
 | `shell/` | What the two shell readers have to return for each recorded command under 8,000 characters. `left` is what remained of the parse budget, and `/repo` was the working directory. | `src/shell/` |
 | `d7/` | Sample READMEs for D7, hostile and ordinary | `src/detectors/d7/` |
 | `tls/` | A made-up certificate for `judge.invalid` and its key, as hex. The local HTTPS server in a test uses them, and nothing trusts them. | `src/network/` |
@@ -24,7 +24,7 @@ long text is `{"$text": […]}`: plain parts, and `[text, times]` for a repeat.
 |---|---|
 | `id` | The check's name in the suite. Corpus, crasher and self-security cases open with the ID the ADRs cite, such as `A35`. |
 | `world` | Which world the case starts from |
-| `home`, `glance_home` | `HOME` and `GLANCE_HOME`. Default: `{ROOT}/home` and `{ROOT}/glance`. |
+| `home`, `glance_home` | `HOME`, and the directory the replay links `~/.glance` to. Default: `{ROOT}/home` and `{ROOT}/glance`. |
 | `env` | Environment variables to add |
 | `config` | Keys to set in `config.json`. The judge and the registry lookup are always off. |
 | `owner_turns`, `turns_since` | The owner's messages, and how many messages came after the last one |

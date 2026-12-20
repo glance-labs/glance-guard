@@ -65,7 +65,6 @@ mod owner {
                 .env("HOME", self.path("home"))
                 .env("USERPROFILE", self.path("home"))
                 .env("CLAUDE_CONFIG_DIR", self.path("home/.claude"))
-                .env("GLANCE_HOME", self.path("glance"))
                 // So that a binary in this directory is not in the temporary one.
                 .env("TMPDIR", self.path("tmp"))
                 .current_dir(self.path("project"));
@@ -289,10 +288,11 @@ mod owner {
         let want = format!(
             "hook installed : {installed}\nsettings       : {settings}\n\
              state dir      : {}\nbypass         : GLANCE_DISABLE=1\n\
-             hook runs      : {runs}\nchecked for    : {}\nguard running  : {}\n\
+             hook time limit: 9 s\nhook runs      : {runs}\nchecked for    : {}\n\
+             guard running  : {}\n\
              not checked    : --settings on the claude command line, server-managed settings, an \
              MDM profile or registry policy",
-            scratch.path("glance"),
+            scratch.path("home/.glance"),
             scratch.path(cwd),
             says.replace("{R}", root.trim_end_matches('/')),
         );
@@ -401,6 +401,54 @@ mod owner {
             assert!(stdout(&out.expect("the binary runs")).starts_with("Removed 1 hook entry"));
             assert!(hook_commands(&scratch).is_empty());
         }
+    }
+
+    /// A test setup keeps its state apart. Every command finds it with the same flag,
+    /// or without one from the installed hook.
+    #[test]
+    fn a_state_dir_is_used_by_the_hook_and_every_command_given_it() {
+        let scratch = Scratch::new("state-dir");
+        let binary = installed_at(&scratch, "bin");
+        let run = |args: &[&str]| {
+            let out = scratch.command(&binary).args(args).output();
+            let out = out.expect("the binary runs");
+            (out.status.code(), stdout(&out), stderr(&out))
+        };
+        let state = scratch.path("test-state");
+        let (status, out, err) = run(&["guard", "install", "--state-dir", "../test-state"]);
+        assert_eq!(status, Some(0), "{err}");
+        let line = format!("\nState dir: {state} (from --state-dir)\n");
+        assert!(out.contains(&line), "{out}");
+        assert_eq!(
+            hook_commands(&scratch),
+            [format!("{binary} hook --state-dir {state}")]
+        );
+
+        let (_, out, _) = run(&["guard", "status", "--state-dir", &state]);
+        let line = format!("\nstate dir      : {state} (from --state-dir)\n");
+        assert!(out.contains(&line), "{out}");
+        let (status, _, _) = run(&["allow-host", "a.example", "--state-dir", &state]);
+        assert_eq!(status, Some(0));
+        let (_, out, _) = run(&["guard", "show", &format!("--state-dir={state}")]);
+        assert!(out.contains("\n  a.example\n"), "{out}");
+        let (_, out, _) = run(&["guard", "show"]);
+        assert!(out.contains("\n  a.example\n"), "{out}");
+        let (_, out, _) = run(&["guard", "status"]);
+        let line = format!("\nstate dir      : {state} (from the installed hook)\n");
+        assert!(out.contains(&line), "{out}");
+        let (status, out, err) = run(&["guard", "install"]);
+        assert_eq!(status, Some(0), "{err}");
+        let line = format!("\nState dir: {state} (from the installed hook)\n");
+        assert!(out.contains(&line), "{out}");
+        assert_eq!(
+            hook_commands(&scratch),
+            [format!("{binary} hook --state-dir {state}")]
+        );
+        assert!(!Path::new(&scratch.path("home/.glance")).exists());
+
+        let (status, out, err) = run(&["log", "--state-dir"]);
+        assert_eq!((status, out.as_str()), (Some(1), ""));
+        assert!(err.starts_with("--state-dir needs <path>\n"), "{err}");
     }
 
     #[test]
@@ -535,7 +583,10 @@ mod owner {
                 let out = out.expect("the binary runs");
                 assert_eq!(out.status.code(), Some(2), "{name} {key}");
                 assert!(stderr(&out).contains(&format!("{name}: refusing to run inside")));
-                assert!(!Path::new(&scratch.path("glance")).exists(), "{name} wrote");
+                assert!(
+                    !Path::new(&scratch.path("home/.glance")).exists(),
+                    "{name} wrote"
+                );
                 assert!(
                     !Path::new(&scratch.path("home/.claude")).exists(),
                     "{name} wrote"

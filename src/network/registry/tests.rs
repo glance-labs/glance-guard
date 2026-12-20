@@ -3,7 +3,7 @@ use super::super::tests::{Answer, Server, machine};
 use super::*;
 use crate::call::{Decision, Source};
 use crate::case::Case;
-use crate::config::Config;
+use crate::config::{Config, D5_ONLINE_MS};
 use crate::detectors::d5;
 use crate::machine::Machine;
 use crate::project::Project;
@@ -29,7 +29,8 @@ fn look_up_on(
     packages: &[Package],
 ) -> Vec<Lookup> {
     let config = Config::from_owner(&config);
-    online(server, machine, &config).registry(packages)
+    let until = machine.until(std::time::Duration::from_millis(D5_ONLINE_MS));
+    online(server, machine, &config).registry(packages, until)
 }
 
 fn online<'a>(server: &Server, machine: &'a Machine, config: &'a Config) -> Online<'a> {
@@ -216,8 +217,15 @@ fn an_answer_is_remembered_and_an_outage_is_not() {
         _ => Answer::Reply(500, String::new()),
     });
     let scratch = Scratch::new();
+    // A home that does not exist yet, so the state directory has to be made.
     let home = format!("{}/new/home", scratch.path());
-    let machine = machine(&scratch, &[("GLANCE_HOME", &home)]);
+    let machine = Machine::new(
+        home,
+        scratch.path().to_owned(),
+        None,
+        Vec::new(),
+        1_797_376_000_000,
+    );
     let packages = ["old", "gone", "down"].map(|name| package(Registry::Npm, name));
     let first = look_up_on(&server, &machine, json!({}), &packages);
     assert_eq!(look_up_on(&server, &machine, json!({}), &packages), first);

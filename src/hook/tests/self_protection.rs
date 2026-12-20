@@ -37,7 +37,7 @@ fn published(package: &str) -> Option<i64> {
 }
 
 impl Network for Registry {
-    fn registry(&self, packages: &[Package]) -> Vec<Lookup> {
+    fn registry(&self, packages: &[Package], _: std::time::Instant) -> Vec<Lookup> {
         let answer = |package: &Package| match published(&package.name) {
             Some(seconds) => Lookup::Present {
                 first_publish: Some(seconds * 1000),
@@ -78,9 +78,8 @@ impl Place {
             fs::write(path, text).expect("a file");
         }
         std::os::unix::fs::symlink(format!("{root}/g"), format!("{root}/link")).expect("a link");
-        let env = vec![("GLANCE_HOME".to_owned(), format!("{root}/glance"))];
         let home = format!("{root}/home");
-        let machine = Machine::new(home, root, Some(program), env, 1_797_376_078_000);
+        let machine = Machine::new(home, root, Some(program), Vec::new(), 1_797_376_078_000);
         Self { scratch, machine }
     }
 
@@ -99,7 +98,7 @@ impl Place {
             "cwd": format!("{}/{folder}", self.scratch.path()), "permission_mode": mode,
             "tool_name": tool, "tool_input": input, "tool_use_id": "t",
         });
-        let state = format!("{}/glance", self.scratch.path());
+        let state = format!("{}/home/.glance", self.scratch.path());
         let _ = fs::remove_dir_all(&state);
         let payload = payload.to_string().into_bytes();
         let config = Config::load(&self.machine);
