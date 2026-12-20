@@ -24,5 +24,5 @@ would have to wait for it to finish starting before it could judge a call.
 ## Evidence
 
 - `secrets()` in `src/project/secrets.rs` gathers them once per process.
-- `run()` and `time_limit()` in `src/hook.rs`.
+- `run()` in `src/hook.rs`, and `hook_timeout_ms` in `src/config.rs`.
 - `hooks_that_run_at_once_each_deny_and_each_log_one_whole_line()` in `src/hook/tests/answers.rs`.

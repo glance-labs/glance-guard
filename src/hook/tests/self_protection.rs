@@ -37,7 +37,7 @@ fn published(package: &str) -> Option<i64> {
 }
 
 impl Network for Registry {
-    fn registry(&self, packages: &[Package]) -> Vec<Lookup> {
+    fn registry(&self, packages: &[Package], _: std::time::Instant) -> Vec<Lookup> {
         let answer = |package: &Package| match published(&package.name) {
             Some(seconds) => Lookup::Present {
                 first_publish: Some(seconds * 1000),

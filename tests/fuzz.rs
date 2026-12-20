@@ -71,7 +71,6 @@ impl Fuzzer {
             .env("HOME", self.dir.join("home"))
             .env("GLANCE_HOME", self.dir.join("glance"))
             .env("GLANCE_TRACE", "1")
-            .env("GLANCE_HOOK_TIMEOUT_MS", HANG.as_millis().to_string())
             .env_remove("GLANCE_DISABLE")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -376,7 +375,7 @@ fn no_input_crashes_or_hangs_the_guard() {
     }
     let config = json!({
         "judge": { "enabled": false }, "d5_registry_check": false,
-        "fail_open_on_guard_error": false,
+        "fail_open_on_guard_error": false, "hook_timeout_ms": HANG.as_millis() as u64,
     });
     fs::write(dir.join("glance/config.json"), config.to_string()).expect("a config");
     #[cfg(unix)]

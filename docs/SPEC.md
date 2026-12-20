@@ -116,8 +116,10 @@ Claude Code ◄── deny or ask ─── adapter ◄─ Verdict ──┘
   can change its endpoint
   ([ADR-0016](adr/0016-only-the-guards-config-changes-the-judge-endpoint.md)).
 - **Hook:** the entry point. The host starts a new process
-  for each call ([ADR-0006](adr/0006-one-process-per-call.md)). If it is still
-  waiting after 8 seconds, it exits without a verdict and the host decides.
+  for each call ([ADR-0006](adr/0006-one-process-per-call.md)). Every wait in it,
+  for the network or for `git`, ends early enough to leave half a second to log
+  and print the answer, and a wait cut short asks. If it is still running at its
+  time limit, `hook_timeout_ms`, it exits without a verdict and the host decides.
 - **CLI:** the owner's commands. The hook and the CLI are the same binary.
 
 ### State
@@ -183,15 +185,16 @@ Each limit is a key in `config.json`, unless the table says otherwise.
 | `d4_bulk_egress_kb`: size of a send | 64 KB | D4 asks |
 | `intent_window_turns`: owner messages in the intent window | 5 | Older messages are left out |
 | `intent_char_cap`: length of each of those messages | 2,000 characters | The message is cut |
-| `judge.timeout_ms`: wait for the judge | 5 s | The judge asks |
+| `judge.timeout_ms`: wait for the judge, never over 10 s | 5 s | The judge asks |
 | `d5_registry_timeout_ms`: wait for a registry | 1.5 s | D5 asks |
-| All registry lookups for one call (fixed) | 2 s | D5 asks |
+| All of D5's online steps for one call: the registry lookups, then `git log` for when the project started (fixed) | 2 s | D5 asks, or dates the project by its oldest manifest |
+| `git remote -v`, for the project's own hosts (fixed) | 1 s | The project's remotes are not known hosts |
 | Registry response size (fixed) | 5 MB | D5 asks |
 | Packages of one command that D5 checks (fixed) | 100 | D5 asks |
 | `d5_registry_cache_ttl_days`: how long D5 trusts "this package exists" | 7 days | D5 looks it up again |
 | `d5_negative_cache_ttl_days`: how long D5 trusts "no such package" | 1 day | D5 looks it up again |
 | `d5_fresh_days`: age under which a package is new | 90 days | The package is not new, unless it was published after the project started |
-| The whole hook (environment variable `GLANCE_HOOK_TIMEOUT_MS`) | 8 s | The hook gives no verdict, and the host decides |
+| `hook_timeout_ms`: the whole hook, never under 1 s plus `git remote -v`'s 1 s plus the online steps that are on (D5's 2 s, then `judge.timeout_ms`), and never over 14 s, under the host's 15 s. `guard status` shows the limit in force. | 9 s | Each wait stops 0.5 s before the limit and asks. Past the limit, the hook gives no verdict and the host decides. |
 
 ## Known gaps
 

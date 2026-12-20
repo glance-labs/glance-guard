@@ -213,3 +213,22 @@ fn a_command_in_a_deleted_directory_fails() {
     machine.process_dir = String::new();
     assert_eq!(typed(&machine, "allow-host a.example").status, FAILED);
 }
+
+#[test]
+fn status_says_when_the_hook_time_limit_is_not_the_one_set() {
+    let limit = |raw| time_limit(&Config::from_owner(&raw));
+    assert_eq!(limit(json!({})), "9 s");
+    assert_eq!(limit(json!({ "hook_timeout_ms": 9500 })), "9.5 s");
+    assert_eq!(
+        limit(json!({ "hook_timeout_ms": 1 })),
+        "9 s (hook_timeout_ms: 1, raised to what the checks that are on need)"
+    );
+    assert_eq!(
+        limit(json!({ "hook_timeout_ms": 60_000 })),
+        "14 s (hook_timeout_ms: 60000, lowered to end before Claude Code stops the hook)"
+    );
+    assert_eq!(
+        limit(json!({ "hook_timeout_ms": "1" })),
+        "9 s (hook_timeout_ms: \"1\", is not a number of milliseconds, so it was ignored)"
+    );
+}
