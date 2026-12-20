@@ -487,7 +487,8 @@ mod owner {
             let says = format!(
                 "glance-guard {name} changes what the guard lets through, so it only runs \
                  from your own terminal.\n\n\
-                 Its input here is not a terminal, as when a script, a pipe or an agent runs it.\n"
+                 Its input here is not a terminal, as when a script, a pipe or an agent runs it.\n\n\
+                 Type it in your own terminal.\n"
             );
             assert_eq!(run(args), (Some(2), String::new(), says), "{name}");
             assert!(!Path::new(&scratch.path("glance")).exists(), "{name} wrote");

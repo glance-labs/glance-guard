@@ -13,13 +13,19 @@ fn machine(scratch: &Scratch, env: &[(&str, &str)]) -> Machine {
     Machine::new(path("home"), scratch.path().to_owned(), None, env, 0)
 }
 
+/// Typed at a terminal.
 fn typed(machine: &Machine, line: &str) -> Answer {
-    run_in(machine, line, true)
+    execute_line(machine, line, true)
 }
 
-fn run_in(machine: &Machine, line: &str, typing: bool) -> Answer {
+/// Run with a stdin that is not a terminal, as a script or an agent runs it.
+fn piped(machine: &Machine, line: &str) -> Answer {
+    execute_line(machine, line, false)
+}
+
+fn execute_line(machine: &Machine, line: &str, stdin_is_terminal: bool) -> Answer {
     let args: Vec<String> = line.split_whitespace().map(str::to_owned).collect();
-    execute(&args, machine, false, typing)
+    execute(&args, machine, false, stdin_is_terminal)
 }
 
 #[test]
@@ -129,7 +135,7 @@ fn an_option_is_read_in_every_usual_form() {
 fn every_command_that_changes_something_is_the_owners_alone() {
     let reads: Vec<&str> = COMMANDS
         .iter()
-        .filter(|command| command.owner_only.is_none())
+        .filter(|command| command.agent_refusal.is_none())
         .map(|command| command.name)
         .collect();
     assert_eq!(reads, ["status", "show", "log", "scan"]);
@@ -149,26 +155,27 @@ fn every_command_that_changes_something_is_the_owners_alone() {
 }
 
 #[test]
-fn the_owner_only_commands_run_only_from_a_terminal() {
+fn the_grant_commands_run_only_from_a_terminal() {
     let scratch = Scratch::new();
     let machine = machine(&scratch, &[]);
     let owners = COMMANDS
         .iter()
-        .filter(|command| command.owner_only.is_some());
+        .filter(|command| command.agent_refusal.is_some());
     let owners: Vec<&str> = owners.map(|command| command.name).collect();
-    assert!(OWNER_ONLY.iter().all(|name| owners.contains(name)));
+    assert!(GRANT_COMMANDS.iter().all(|name| owners.contains(name)));
     for line in [
         "allow-write a",
         "guard allow-host a.example",
         "approve-tool --session t",
     ] {
-        let answer = run_in(&machine, line, false);
+        let answer = piped(&machine, line);
         let name = line.trim_start_matches("guard ").split(' ').next();
         let name = name.expect("a command");
         let says = format!(
             "glance-guard {name} changes what the guard lets through, so it only runs from \
              your own terminal.\n\n\
-             Its input here is not a terminal, as when a script, a pipe or an agent runs it."
+             Its input here is not a terminal, as when a script, a pipe or an agent runs it.\n\n\
+             Type it in your own terminal."
         );
         assert_eq!(
             answer,
@@ -181,7 +188,7 @@ fn the_owner_only_commands_run_only_from_a_terminal() {
     }
     assert!(!std::path::Path::new(&machine.glance_home).exists());
     for line in ["guard status", "guard show", "log", "--version"] {
-        let answer = run_in(&machine, line, false);
+        let answer = piped(&machine, line);
         assert_ne!(answer.status, REFUSED, "{line}: {}", answer.err);
     }
 }

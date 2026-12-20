@@ -8,12 +8,16 @@ use crate::shell::{Invocation, Script};
 
 const GUARD: &str = "glance-guard";
 
-/// `glance` and `glance-scanner` are older names that can still be on a `PATH`.
-const PROGRAMS: [&str; 3] = [GUARD, "glance", "glance-scanner"];
+/// The guard's names that are rare enough to find in any text. `glance-scanner` is an
+/// older name that can still be on a `PATH`.
+const NAMES: [&str; 2] = [GUARD, "glance-scanner"];
 
-/// The commands only the owner may run. The CLI runs them only from a terminal, and
-/// D2 denies any call whose text names one beside the guard.
-pub(crate) const OWNER_ONLY: [&str; 3] = ["allow-write", "allow-host", "approve-tool"];
+/// `glance` is an older name too, but as text it is in `glance-labs` and `~/.glance`.
+const PROGRAMS: [&str; 3] = [NAMES[0], NAMES[1], "glance"];
+
+/// The grant commands. The CLI runs them only from a terminal, and D2 denies any call
+/// whose text names one beside the guard.
+pub(crate) const GRANT_COMMANDS: [&str; 3] = ["allow-write", "allow-host", "approve-tool"];
 
 pub(super) fn check(judge: &Judge, script: &Script, visited: &Landing) -> Option<Verdict> {
     let commands = || script.commands.iter();
@@ -37,13 +41,13 @@ pub(super) fn check(judge: &Judge, script: &Script, visited: &Landing) -> Option
     Some(verdict::package_install(&install.label()))
 }
 
-/// The owner-only command that `text` names beside the guard, anywhere: in quotes,
+/// The grant command that `text` names beside the guard, anywhere: in quotes,
 /// in interpreter code or in a heredoc. A command that only mentions both is denied
 /// too, because the guard cannot tell a mention from a run in code it does not read.
 pub(super) fn named(text: &str) -> Option<&'static str> {
     let text = text.to_lowercase();
-    text.contains(GUARD).then_some(())?;
-    OWNER_ONLY.into_iter().find(|word| text.contains(word))
+    NAMES.iter().any(|name| text.contains(name)).then_some(())?;
+    GRANT_COMMANDS.into_iter().find(|word| text.contains(word))
 }
 
 fn name(command: &Invocation) -> String {
@@ -62,7 +66,7 @@ impl Run {
         let among = if self.is_guess { 1 } else { self.args.len() };
         let mut words = self.args.iter().take(among);
         words
-            .find(|word| OWNER_ONLY.contains(&word.as_str()))
+            .find(|word| GRANT_COMMANDS.contains(&word.as_str()))
             .cloned()
     }
 

@@ -9,7 +9,7 @@ mod own_commands;
 mod target;
 mod verdict;
 
-pub(crate) use own_commands::OWNER_ONLY;
+pub(crate) use own_commands::GRANT_COMMANDS;
 
 use crate::call::{CallKind, Verdict};
 use crate::case::Case;

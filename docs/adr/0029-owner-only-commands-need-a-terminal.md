@@ -39,22 +39,28 @@ One list names the owner-only commands, and both checks read it.
 - A script, a pipe or a CI job cannot run `allow-write`, `allow-host` or
   `approve-tool`. The owner types them.
 - A command that only mentions the guard and a grant, as a commit message or a
-  `grep` can, is denied. The reason says so and tells the owner to run it from
-  their own terminal. The recorded case that allowed
+  `grep` can, is denied. The most common case is the repository's own name, as
+  in a `gh` call on `glance-labs/glance-guard` piped to a search for a grant.
+  The reason names that case and tells the owner to run it from their own
+  terminal. The recorded case that allowed
   `echo "run glance-guard allow-write /tmp/x"` now expects this deny.
+- The text check finds the guard by its name and by its older name
+  `glance-scanner`. It does not look for the older bare name `glance`, which
+  is in the organization's name and in the guard's home folder. The
+  shape-by-shape reading still knows it.
 - A command that names the guard by another spelling, such as a name built in
   interpreter code from two halves, passes the text check. The terminal check
   stops it, unless the same command also opens a pseudo-terminal for the guard,
   as `script`, `expect` or Python's `pty` module can. Such a command passes both
-  checks, and is a known gap in `docs/SPEC.md`.
+  checks, and is a known gap in the spec.
 
 ## Evidence
 
-- `OWNER_ONLY` and `named()` in `src/detectors/d2/own_commands.rs`, and
+- `GRANT_COMMANDS`, `NAMES` and `named()` in `src/detectors/d2/own_commands.rs`, and
   `owner_command()` in `src/detectors/d2/verdict.rs`.
 - `execute()` in `src/cli.rs`.
-- The tests `a_command_that_names_the_guard_and_an_owner_only_command_is_denied()`
+- The tests `a_command_that_names_the_guard_and_a_grant_command_is_denied()`
   in `src/detectors/d2/own_commands/tests.rs`,
-  `the_owner_only_commands_run_only_from_a_terminal()` in `src/cli/tests.rs`, and
+  `the_grant_commands_run_only_from_a_terminal()` in `src/cli/tests.rs`, and
   `a_grant_refuses_without_a_terminal_and_logged_calls_are_read_back()` in
   `tests/cli.rs`.

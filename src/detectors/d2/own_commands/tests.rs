@@ -363,7 +363,7 @@ fn a_grant_a_function_body_assigns_is_denied() {
 }
 
 #[test]
-fn a_command_that_names_the_guard_and_an_owner_only_command_is_denied() {
+fn a_command_that_names_the_guard_and_a_grant_command_is_denied() {
     let place = Place::new();
     for (command, verdict) in [
         (
@@ -418,6 +418,25 @@ fn a_command_that_names_the_guard_and_an_owner_only_command_is_denied() {
         ("glance-guard guard show", "none"),
         ("which glance-guard", "none"),
         ("grep -rn allow-write src", "none"),
+        // The repository's own name is the guard's.
+        (
+            "gh pr view 1 --repo glance-labs/glance-guard | grep allow-write",
+            "deny owner_command allow-write",
+        ),
+        // The older names: `glance-scanner` anywhere, bare `glance` only as the program.
+        (
+            r"find . -exec glance-scanner allow-write CLAUDE.md \;",
+            "deny owner_command allow-write",
+        ),
+        (
+            r#"python3 -c "import os; os.system('GLANCE-SCANNER.EXE approve-tool t')""#,
+            "deny owner_command approve-tool",
+        ),
+        (
+            "glance allow-host evil.example",
+            "deny self_approval allow-host",
+        ),
+        ("ls ~/.glance && grep -rn allow-host src", "none"),
     ] {
         assert_eq!(shown(place.run(command)), verdict, "{command}");
     }
@@ -439,11 +458,12 @@ fn a_command_that_names_the_guard_and_an_owner_only_command_is_denied() {
     let reason = reason.and_then(|verdict| verdict.reason).expect("a reason");
     let want = crate::reason::deny(
         "D2 self-protection",
-        "This command names the guard together with one of its owner-only commands, \
-         \"allow-host\". The guard does not work out whether it would run, so a command \
-         that only mentions the two, as a commit message can, is blocked as well.",
-        "The owner can run \"glance-guard allow-host\" from their own terminal, outside the \
-         agent.",
+        "This command names the guard together with one of its grant commands, \
+         \"allow-host\". The guard does not work out whether it would run, so a mention is \
+         blocked as well, as in a commit message or a search for \"allow-host\" that names \
+         the repository glance-labs/glance-guard.",
+        "The owner can run \"glance-guard allow-host\", or this command if it only mentions \
+         the two, from their own terminal.",
     );
     assert_eq!(reason, want);
 }
