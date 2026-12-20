@@ -305,7 +305,6 @@ fn the_state_goes_where_the_hooks_command_says_and_the_guard_protects_it_there()
     let world = World::new(json!({}));
     let hook = |args: &[&str], payload: &[u8]| {
         let mut child = Command::new(env!("CARGO_BIN_EXE_glance-guard"))
-            .arg("hook")
             .args(args)
             .current_dir(world.0.join("project"))
             .env("HOME", world.0.join("home"))
@@ -332,10 +331,15 @@ fn the_state_goes_where_the_hooks_command_says_and_the_guard_protects_it_there()
 
     // Relative to the directory the hook runs in.
     let ls = world.payload("Bash", r#"{"command":"ls"}"#);
-    let out = hook(&["--state-dir", "../test-state"], &ls);
+    let out = hook(&["hook", "--state-dir", "../test-state"], &ls);
     assert!(out.status.success());
     assert_eq!(String::from_utf8_lossy(&out.stderr), "");
     assert!(traced("test-state"));
+    assert!(!traced("home/.glance"));
+    // Before `hook` as well, as a hand-written command may put it.
+    let out = hook(&["--state-dir", "../before-hook", "hook"], &ls);
+    assert!(out.status.success());
+    assert!(traced("before-hook"));
     assert!(!traced("home/.glance"));
     assert!(!world.0.join("chosen-by-a-repository").exists());
 
@@ -343,7 +347,7 @@ fn the_state_goes_where_the_hooks_command_says_and_the_guard_protects_it_there()
     let file = json!({ "file_path": state.join("config.json"), "content": "{}" });
     let write = world.payload("Write", file.to_string());
     let state = state.to_string_lossy().into_owned();
-    let out = hook(&[&format!("--state-dir={state}")], &write);
+    let out = hook(&["hook", &format!("--state-dir={state}")], &write);
     let answer: Value = serde_json::from_slice(&out.stdout).expect("an answer");
     let answer = &answer["hookSpecificOutput"];
     assert_eq!(answer["permissionDecision"], "deny");
@@ -363,19 +367,36 @@ fn the_state_goes_where_the_hooks_command_says_and_the_guard_protects_it_there()
 fn a_hook_command_with_an_argument_the_hook_does_not_take_blocks_every_call() {
     let world = World::new(json!({}));
     let ls = world.payload("Bash", r#"{"command":"ls"}"#);
-    for (args, has) in [
+    let no_path = "--state-dir without a <path>";
+    let plain = (
+        "glance-guard guard install",
+        "puts the state back in ~/.glance",
+    );
+    let kept = (
+        r#"glance-guard guard install --state-dir "my state""#,
+        "keeps the state where it is",
+    );
+    for (args, has, (command, effect)) in [
         (
-            &["--stat-dir", "x"][..],
+            &["hook", "--stat-dir", "x"][..],
             "--stat-dir, which the hook does not take",
+            plain,
         ),
-        (&["--state-dir"], "--state-dir without a <path>"),
+        (&["hook", "--state-dir"], no_path, plain),
+        (&["hook", "--state-dir="], no_path, plain),
+        (&["--state-dir=", "hook"], no_path, plain),
         (
-            &["--state-dir", "x", "extra"],
+            &["hook", "--state-dir", "my state", "extra"],
             "extra, which the hook does not take",
+            kept,
+        ),
+        (
+            &["--state-dir", "my state", "hook", "extra"],
+            "extra, which the hook does not take",
+            kept,
         ),
     ] {
         let mut child = Command::new(env!("CARGO_BIN_EXE_glance-guard"))
-            .arg("hook")
             .args(args)
             .current_dir(world.0.join("project"))
             .env("HOME", world.0.join("home"))
@@ -390,7 +411,7 @@ fn a_hook_command_with_an_argument_the_hook_does_not_take_blocks_every_call() {
             .take()
             .expect("a pipe")
             .write_all(&ls)
-            .expect("read");
+            .expect("the payload is written");
         let out = child.wait_with_output().expect("the hook ends");
         assert_eq!(out.status.code(), Some(2), "{args:?}");
         assert!(out.stdout.is_empty());
@@ -400,9 +421,11 @@ fn a_hook_command_with_an_argument_the_hook_does_not_take_blocks_every_call() {
             format!(
                 "glance-guard hook: the hook command has {has}.\n\
                  The guard blocks every tool call until the owner runs\n\
-                 `glance-guard guard install` in their own terminal, which rewrites it.\n"
+                 `{command}` in their own terminal,\n\
+                 which rewrites it and {effect}.\n"
             )
         );
     }
     assert!(!world.0.join("project/x").exists());
+    assert!(!world.0.join("project/my state").exists());
 }

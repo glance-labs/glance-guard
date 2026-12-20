@@ -146,9 +146,16 @@ fn status_says_where_the_state_is_and_why() {
 
 /// Writes a guard hook with `arguments` into the settings file `name` under `dir`.
 fn hook_in(dir: &str, name: &str, arguments: &str) {
-    let command = format!("glance-guard hook {arguments}");
-    let hook = json!({ "type": "command", "command": command });
-    let settings = json!({ "hooks": { "PreToolUse": [{ "matcher": "*", "hooks": [hook] }] } });
+    hooks_in(dir, name, &[&format!("hook {arguments}")]);
+}
+
+/// Writes a guard hook for each of `commands`, the words after the program.
+fn hooks_in(dir: &str, name: &str, commands: &[&str]) {
+    let hooks: Vec<Value> = commands
+        .iter()
+        .map(|command| json!({ "type": "command", "command": format!("glance-guard {command}") }))
+        .collect();
+    let settings = json!({ "hooks": { "PreToolUse": [{ "matcher": "*", "hooks": hooks }] } });
     std::fs::create_dir_all(dir).expect("a directory");
     let file = machine::resolve(dir, name);
     std::fs::write(file, settings.to_string()).expect("the settings");
@@ -167,7 +174,7 @@ fn a_command_uses_the_installed_hooks_state_dir_unless_the_owner_gives_one() {
         "settings.local.json",
         "--state-dir /from-the-project",
     );
-    let plain = installed_state_dir(machine(&scratch, &[]));
+    let plain = with_installed_state_dir(machine(&scratch, &[]));
     assert_eq!(plain.glance_home, path("home/.glance"));
     assert_eq!(plain.state_dir_from, None);
 
@@ -176,7 +183,7 @@ fn a_command_uses_the_installed_hooks_state_dir_unless_the_owner_gives_one() {
         "settings.json",
         &format!("--state-dir {}", path("hook-state")),
     );
-    let from_hook = installed_state_dir(machine(&scratch, &[]));
+    let from_hook = with_installed_state_dir(machine(&scratch, &[]));
     assert_eq!(
         from_hook.given_state_dir(),
         Some(path("hook-state").as_str())
@@ -189,9 +196,52 @@ fn a_command_uses_the_installed_hooks_state_dir_unless_the_owner_gives_one() {
     assert!(out.contains(&says), "{out}");
 
     let flag = machine(&scratch, &[]).with_state_dir("typed", StateDirFrom::Flag);
-    let flag = installed_state_dir(flag);
+    let flag = with_installed_state_dir(flag);
     assert_eq!(flag.given_state_dir(), Some(path("typed").as_str()));
     assert_eq!(flag.state_dir_from, Some(StateDirFrom::Flag));
+
+    // The hook takes the flag before `hook` too, so the commands do.
+    let before = path("before-hook");
+    hooks_in(
+        &path("claude"),
+        "settings.json",
+        &[&format!("--state-dir {before} hook")],
+    );
+    let from_hook = with_installed_state_dir(machine(&scratch, &[]));
+    assert_eq!(from_hook.given_state_dir(), Some(before.as_str()));
+    let out = typed(&from_hook, "guard status").out;
+    assert!(out.contains("hook installed : true"), "{out}");
+}
+
+/// With several guard hooks the first one's folder counts, and status says they differ.
+#[test]
+fn status_warns_when_the_guards_hooks_name_different_state_dirs() {
+    let scratch = Scratch::new();
+    let path = |name: &str| machine::resolve(scratch.path(), name);
+    let settings = path("claude");
+    let warning = "hook commands  : several guard hooks with different --state-dir; the first \
+                   one counts. Run glance-guard guard install to keep only it.";
+    for (commands, warns) in [
+        (&["hook --state-dir /a", "hook --state-dir /b"][..], true),
+        (&["hook --state-dir /a", "hook"], true),
+        (&["hook --state-dir /a", "--state-dir=/a hook"], false),
+        (&["hook", "hook"], false),
+    ] {
+        hooks_in(&settings, "settings.json", commands);
+        let machine = with_installed_state_dir(machine(&scratch, &[]));
+        let out = typed(&machine, "guard status").out;
+        assert_eq!(out.contains(warning), warns, "{commands:?}\n{out}");
+    }
+    hooks_in(
+        &settings,
+        "settings.json",
+        &["hook --state-dir /a", "hook --state-dir /b"],
+    );
+    let machine = with_installed_state_dir(machine(&scratch, &[]));
+    assert_eq!(
+        machine.given_state_dir(),
+        Some(machine::canonical(&machine::resolve(scratch.path(), "/a")).as_str())
+    );
 }
 
 /// Such a hook blocks every call, so status says so and how to fix it.
@@ -209,17 +259,55 @@ fn status_names_a_hook_argument_the_hook_does_not_take() {
     assert_eq!(
         line("hook command"),
         "hook command   : has --stat-dir, which the hook does not take; every call will be \
-         blocked. Run glance-guard guard install."
+         blocked. Run glance-guard guard install, which puts the state back in ~/.glance."
     );
     assert_eq!(
         line("guard running"),
         "guard running  : NO. Claude Code blocks every tool call: see hook command."
     );
     assert_eq!(status.status, NOT_RUNNING);
+    // A folder the broken command names is kept, quoted for the shell.
+    hook_in(&settings, "settings.json", "--state-dir '/my state' --wat");
+    let status = typed(&machine, "guard status");
+    let hint = "hook command   : has --wat, which the hook does not take; every call will be \
+                blocked. Run glance-guard guard install --state-dir \"/my state\", which keeps \
+                the state where it is.";
+    assert!(status.out.contains(hint), "{}", status.out);
     // Without the problem, there is no such line.
     hook_in(&settings, "settings.json", "--state-dir /x");
     let status = typed(&machine, "guard status");
     assert!(!status.out.contains("hook command"), "{}", status.out);
+}
+
+/// A plain `guard install` over a broken hook command says where the state now is.
+#[test]
+fn a_plain_install_over_a_broken_hook_says_where_the_state_goes() {
+    let scratch = Scratch::new();
+    let plain = machine(&scratch, &[]);
+    let settings = machine::resolve(scratch.path(), "claude");
+    let home = &plain.glance_home;
+    hook_in(&settings, "settings.json", "--stat-dir /x");
+    assert_eq!(
+        broken_hook_note(&plain),
+        Some(format!(
+            "State dir: {home}, as the old hook command had --stat-dir, which the hook does \
+             not take.\n"
+        ))
+    );
+    hook_in(&settings, "settings.json", "--state-dir /x --wat");
+    assert_eq!(
+        broken_hook_note(&plain),
+        Some(format!(
+            "State dir: {home}, as the old hook command had --wat, which the hook does not \
+             take.\nTo keep the old hook's folder instead, run: glance-guard guard install \
+             --state-dir /x\n"
+        ))
+    );
+    hook_in(&settings, "settings.json", "--state-dir /x");
+    assert_eq!(broken_hook_note(&plain), None);
+    let flag = machine(&scratch, &[]).with_state_dir("y", StateDirFrom::Flag);
+    hook_in(&settings, "settings.json", "--wat");
+    assert_eq!(broken_hook_note(&flag), None);
 }
 
 #[test]

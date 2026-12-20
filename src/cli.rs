@@ -215,17 +215,16 @@ pub fn run() -> ExitCode {
     let args = std::env::args_os().skip(1);
     let args: Vec<String> = args.map(|arg| arg.to_string_lossy().into_owned()).collect();
     // The host's command and not the owner's: it answers on its own terms.
-    if args.first().is_some_and(|arg| arg == "hook") {
-        return run_hook(args[1..].to_vec(), None);
+    if let Some(at) = install::hook_word(&args) {
+        let mut arguments = args;
+        arguments.remove(at);
+        return run_hook(arguments);
     }
     let (state_dir, args) = match take_state_dir(args) {
         Ok(found) => found,
         Err(wrong) => return print(&Answer::failed(wrong)),
     };
-    if args.first().is_some_and(|arg| arg == "hook") {
-        return run_hook(args[1..].to_vec(), state_dir);
-    }
-    let machine = installed_state_dir(Machine::read(state_dir.as_deref()));
+    let machine = with_installed_state_dir(Machine::read(state_dir.as_deref()));
     let color = card::wants_color(&machine, std::io::stdout().is_terminal());
     print(&execute(&args, &machine, color))
 }
@@ -234,20 +233,22 @@ pub fn run() -> ExitCode {
 ///
 /// Not exit 1: Claude Code would run the call unchecked, and nobody would notice
 /// that the guard is off. Exit 2 blocks it and shows Claude the reason.
-fn run_hook(arguments: Vec<String>, state_dir: Option<String>) -> ExitCode {
-    match hook_state_dir(arguments) {
-        Ok(given) => hook::run(given.or(state_dir)),
+fn run_hook(arguments: Vec<String>) -> ExitCode {
+    match hook_state_dir(arguments.clone()) {
+        Ok(state_dir) => hook::run(state_dir),
         Err(problem) => {
             // Claude Code may still be writing the payload, and a closed pipe is another failure.
             if !std::io::stdin().is_terminal() {
                 let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
             }
+            let (command, effect) = reinstall(&arguments);
             print(&Answer {
                 status: REFUSED,
                 ..Answer::failed(format!(
                     "glance-guard hook: the hook command has {problem}.\n\
                      The guard blocks every tool call until the owner runs\n\
-                     `glance-guard guard install` in their own terminal, which rewrites it."
+                     `{command}` in their own terminal,\n\
+                     which rewrites it and {effect}."
                 ))
             })
         }
@@ -256,18 +257,18 @@ fn run_hook(arguments: Vec<String>, state_dir: Option<String>) -> ExitCode {
 
 /// `machine` in the installed hook's state directory, unless the owner gave one.
 /// Else a grant made without `--state-dir` goes where the hook never looks.
-fn installed_state_dir(machine: Machine) -> Machine {
+fn with_installed_state_dir(machine: Machine) -> Machine {
     if machine.state_dir_from.is_some() {
         return machine;
     }
-    let installed = install::installed_hook(&machine).map(|(_, arguments)| arguments);
-    match installed.map(hook_state_dir) {
+    let installed = install::installed_hooks(&machine).into_iter().next();
+    match installed.map(|(_, arguments)| hook_state_dir(arguments)) {
         Some(Ok(Some(dir))) => machine.with_state_dir(&dir, StateDirFrom::Hook),
         _ => machine,
     }
 }
 
-/// The state directory in what the hook's command passes after `hook`, or what
+/// The state directory in what the hook's command passes besides `hook`, or what
 /// in it the hook cannot take.
 fn hook_state_dir(arguments: Vec<String>) -> Result<Option<String>, String> {
     let no_path = |_| "--state-dir without a <path>".to_owned();
@@ -275,6 +276,28 @@ fn hook_state_dir(arguments: Vec<String>) -> Result<Option<String>, String> {
     match rest.first() {
         Some(extra) => Err(format!("{extra}, which the hook does not take")),
         None => Ok(state_dir),
+    }
+}
+
+/// The state directory a hook command names, even one the hook cannot run.
+fn named_state_dir(arguments: &[String]) -> Option<String> {
+    take_state_dir(arguments.to_vec()).ok()?.0
+}
+
+/// The command that rewrites a broken hook command, and what it does to the state.
+fn reinstall(arguments: &[String]) -> (String, &'static str) {
+    match named_state_dir(arguments) {
+        Some(dir) => (
+            format!(
+                "glance-guard guard install --state-dir {}",
+                install::quote(&dir)
+            ),
+            "keeps the state where it is",
+        ),
+        None => (
+            "glance-guard guard install".to_owned(),
+            "puts the state back in ~/.glance",
+        ),
     }
 }
 
@@ -485,6 +508,7 @@ refuse to run inside an agent session.",
 }
 
 fn install(typed: &Typed) -> Answer {
+    let replaced = broken_hook_note(typed.machine);
     let installed = match install::install(typed.machine) {
         Ok(installed) => installed,
         Err(why) => return Answer::failed(why),
@@ -496,6 +520,7 @@ fn install(typed: &Typed) -> Answer {
     if typed.machine.given_state_dir().is_some() {
         let _ = writeln!(out, "State dir: {}", state_dir(typed.machine));
     }
+    out.push_str(&replaced.unwrap_or_default());
     out.push_str("\nThe hook engages on your next agent session. Bypass: GLANCE_DISABLE=1");
     Answer::done(out)
 }
@@ -509,6 +534,28 @@ fn uninstall(typed: &Typed) -> Answer {
             done.removed, done.settings
         )),
     }
+}
+
+/// Where a plain `guard install` keeps the state when the hook command it
+/// replaces is broken, as that command's folder is not read then.
+fn broken_hook_note(machine: &Machine) -> Option<String> {
+    if machine.given_state_dir().is_some() {
+        return None;
+    }
+    let (_, arguments) = install::installed_hooks(machine).into_iter().next()?;
+    let problem = hook_state_dir(arguments.clone()).err()?;
+    let mut note = format!(
+        "State dir: {}, as the old hook command had {problem}.\n",
+        machine.glance_home
+    );
+    if named_state_dir(&arguments).is_some() {
+        let (command, _) = reinstall(&arguments);
+        let _ = writeln!(
+            note,
+            "To keep the old hook's folder instead, run: {command}"
+        );
+    }
+    Some(note)
 }
 
 fn status(typed: &Typed) -> Answer {
@@ -531,7 +578,8 @@ fn status(typed: &Typed) -> Answer {
         }
     };
     let off = &status.hooks_off;
-    let broken = hook_state_dir(status.hook_arguments.clone()).err();
+    let arguments = status.hook_arguments.first().cloned().unwrap_or_default();
+    let broken = hook_state_dir(arguments.clone()).err();
     let running = match (&status.hook, &off.stopped_by) {
         (None, _) => "NO. The hook is not installed. Run: glance-guard guard install".to_owned(),
         (Some((_, Binary::Missing)), _) => {
@@ -565,9 +613,20 @@ fn status(typed: &Typed) -> Answer {
         ("bypass", "GLANCE_DISABLE=1".to_owned()),
         ("hook runs", runs),
     ];
-    if let Some(problem) = broken.as_ref().filter(|_| status.hook.is_some()) {
-        let fix = "every call will be blocked. Run glance-guard guard install.";
+    if let Some(problem) = &broken {
+        let (command, effect) = reinstall(&arguments);
+        let fix = format!("every call will be blocked. Run {command}, which {effect}.");
         lines.push(("hook command", format!("has {problem}; {fix}")));
+    }
+    let dirs: Vec<_> = status
+        .hook_arguments
+        .iter()
+        .map(|a| named_state_dir(a))
+        .collect();
+    if dirs.windows(2).any(|pair| pair[0] != pair[1]) {
+        let fix = "the first one counts. Run glance-guard guard install to keep only it.";
+        let warning = format!("several guard hooks with different --state-dir; {fix}");
+        lines.push(("hook commands", warning));
     }
     lines.extend([("checked for", cwd), ("guard running", running)]);
     for switch in &off.no_effect {

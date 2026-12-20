@@ -144,6 +144,11 @@ fn a_command_comes_back_as_the_program_it_names() {
     let hook = json!({ "command": format!("{plain} hook --wat 2>/dev/null | cat") });
     let found = registered_program(&hook, plain).map(|(_, arguments)| arguments);
     assert_eq!(found, Some(vec!["--wat".to_owned()]));
+    // The binary takes `--state-dir` before `hook` as well.
+    let hook = json!({ "command": format!("{plain} --state-dir /s hook --wat") });
+    let found = registered_program(&hook, plain).map(|(_, arguments)| arguments);
+    let arguments = ["--state-dir", "/s", "--wat"].map(str::to_owned);
+    assert_eq!(found, Some(arguments.to_vec()));
 }
 
 #[test]
@@ -158,6 +163,10 @@ fn only_the_guards_own_hook_is_taken_for_it() {
         (r"/my\ apps/glance-guard hook", true),
         (r#""C:/Program Files/glance-guard.exe" hook"#, true),
         (r"C:\tools\Glance-Guard.exe hook", true),
+        ("/x/glance-guard --state-dir /s hook", true),
+        ("/x/glance-guard --state-dir=/s hook", true),
+        ("/x/glance-guard --state-dir hook", false),
+        ("/x/glance-guard --wat hook", false),
         ("/x/glance-guard status", false),
         ("/x/glance-guard", false),
         ("/x/my-glance-guard hook", false),

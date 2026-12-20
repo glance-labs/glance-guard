@@ -33,8 +33,8 @@ pub(crate) struct Status {
     pub(crate) settings: String,
     /// The program the hook names, or `None` when there is no hook.
     pub(crate) hook: Option<(String, Binary)>,
-    /// What the hook's command passes after `hook`.
-    pub(crate) hook_arguments: Vec<String>,
+    /// What each of the guard's hook commands passes besides `hook`, the one that counts first.
+    pub(crate) hook_arguments: Vec<Vec<String>>,
     pub(crate) hooks_off: HooksOff,
 }
 
@@ -124,13 +124,12 @@ pub(crate) fn status(machine: &Machine, cwd: &str) -> Status {
         managed: hooks_off::MANAGED_DIR,
         user: &surface::claude_config_dir(machine),
     });
-    let (hook, hook_arguments) = match installed_hook(machine) {
-        Some((program, arguments)) => {
-            let binary = identify(machine, &program, &this_program(machine));
-            (Some((program, binary)), arguments)
-        }
-        None => (None, Vec::new()),
-    };
+    let hooks = installed_hooks(machine);
+    let hook = hooks.first().map(|(program, _)| {
+        let binary = identify(machine, program, &this_program(machine));
+        (program.clone(), binary)
+    });
+    let hook_arguments = hooks.into_iter().map(|(_, arguments)| arguments).collect();
     Status {
         settings,
         hook,
@@ -139,18 +138,23 @@ pub(crate) fn status(machine: &Machine, cwd: &str) -> Status {
     }
 }
 
-/// The guard's hook in the user's settings, the one file `install` writes: its
-/// program, and what its command passes after `hook`. Project settings are never
-/// read, so a repository cannot change the answer.
-pub(crate) fn installed_hook(machine: &Machine) -> Option<(String, Vec<String>)> {
-    let settings = read_settings(&settings_file(machine)).ok().flatten()?;
-    let this = this_program(machine);
-    let entries = settings.get("hooks")?.get("PreToolUse")?.as_array()?;
-    let mut hooks = entries
-        .iter()
+/// The guard's hooks in the user's settings, the one file `install` writes: each
+/// one's program, and what its command passes besides `hook`. Project settings
+/// are never read, so a repository cannot change the answer.
+pub(crate) fn installed_hooks(machine: &Machine) -> Vec<(String, Vec<String>)> {
+    let settings = read_settings(&settings_file(machine)).ok().flatten();
+    let entries = settings
+        .as_ref()
+        .and_then(|settings| settings.get("hooks")?.get("PreToolUse")?.as_array());
+    let hooks = entries
+        .into_iter()
+        .flatten()
         .filter_map(|entry| entry.get("hooks")?.as_array())
         .flatten();
-    hooks.find_map(|hook| registered_program(hook, &this))
+    let this = this_program(machine);
+    hooks
+        .filter_map(|hook| registered_program(hook, &this))
+        .collect()
 }
 
 /// Claude Code reads the user's settings from here, and `install` writes them here.
@@ -235,7 +239,7 @@ fn hook_command(program: &str, state_dir: Option<&str>) -> String {
 }
 
 /// `word` as one word for a shell.
-fn quote(word: &str) -> String {
+pub(crate) fn quote(word: &str) -> String {
     let plain = |c: char| c.is_ascii_alphanumeric() || "/._-+:@".contains(c);
     if word.chars().all(plain) {
         return word.to_owned();
@@ -253,8 +257,8 @@ fn quote(word: &str) -> String {
 /// What a backslash makes literal between double quotes.
 const ESCAPED: [char; 4] = ['"', '\\', '$', '`'];
 
-/// The guard's program in a hook's command, and the words after `hook` up to a
-/// redirect or the next command. `None` when it is another tool's hook.
+/// The guard's program in a hook's command, and its other words up to a redirect
+/// or the next command. `None` when it is another tool's hook.
 ///
 /// `this` is the running binary, which the owner may have given another name.
 fn registered_program(hook: &Value, this: &str) -> Option<(String, Vec<String>)> {
@@ -264,15 +268,33 @@ fn registered_program(hook: &Value, this: &str) -> Option<(String, Vec<String>)>
         let name = name.to_ascii_lowercase();
         ["glance-guard", "glance-guard.exe"].contains(&name.as_str()) || program == for_shell(this)
     };
-    let at = words
-        .windows(2)
-        .position(|pair| pair[1] == "hook" && is_guard(&pair[0]))?;
     let operator = |word: &&String| {
         let word = word.trim_start_matches(|c: char| c.is_ascii_digit());
         word.starts_with(['<', '>', '|', ';', '&'])
     };
-    let arguments = words[at + 2..].iter().take_while(|word| !operator(word));
-    Some((words[at].clone(), arguments.cloned().collect()))
+    words.iter().enumerate().find_map(|(at, program)| {
+        if !is_guard(program) {
+            return None;
+        }
+        let after = words[at + 1..].iter().take_while(|word| !operator(word));
+        let mut arguments: Vec<String> = after.cloned().collect();
+        arguments.remove(hook_word(&arguments)?);
+        Some((program.clone(), arguments))
+    })
+}
+
+/// Where `hook` is in the words after the guard's program. Only `--state-dir`
+/// may come before it, as the binary reads its arguments.
+pub(crate) fn hook_word(words: &[String]) -> Option<usize> {
+    let mut at = 0;
+    loop {
+        match words.get(at)?.as_str() {
+            "hook" => return Some(at),
+            "--state-dir" => at += 2,
+            word if word.starts_with("--state-dir=") => at += 1,
+            _ => return None,
+        }
+    }
 }
 
 /// A command's words with their quotes taken off, as far as [`hook_command`]
