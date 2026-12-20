@@ -15,11 +15,19 @@ fn scan_text(text: &str) -> Transcript {
     read(&path, &Config::from_owner(&Value::Null))
 }
 
-fn owner(text: &str) -> Value {
+/// What the owner typed, for a test that only cares where the owner's turn falls.
+const ANY_OWNER_TEXT: &str = "<any text the owner typed>";
+
+/// A line with the user role. It is the owner's unless the host marks or wraps it.
+fn user_message(text: &str) -> Value {
     json!({ "message": { "role": "user", "content": text } })
 }
 
-fn agent(tools: &[(&str, Value)]) -> Value {
+fn owner_says(text: &str) -> Value {
+    user_message(text)
+}
+
+fn agent_turn(tools: &[(&str, Value)]) -> Value {
     let block =
         |(name, input): &(&str, Value)| json!({ "type": "tool_use", "name": name, "input": input });
     let blocks: Vec<Value> = tools.iter().map(block).collect();
@@ -43,9 +51,9 @@ fn a_transcript_of_43_mb_is_read_from_its_end() {
 
 #[test]
 fn the_intent_window_holds_the_owners_last_messages_and_not_tool_results() {
-    let mut lines: Vec<Value> = (1..=6).map(|n| owner(&format!("turn {n}"))).collect();
+    let mut lines: Vec<Value> = (1..=6).map(|n| owner_says(&format!("turn {n}"))).collect();
     lines.push(json!({ "role": "user", "content": [{ "type": "text", "text": " in blocks " }, { "type": "image" }] }));
-    lines.push(agent(&[]));
+    lines.push(agent_turn(&[]));
     lines.push(json!({ "message": { "role": "user", "content": [{ "type": "tool_result" }] } }));
     let found = scan(&lines);
     let want = ["turn 3", "turn 4", "turn 5", "turn 6", "in blocks"];
@@ -55,46 +63,50 @@ fn the_intent_window_holds_the_owners_last_messages_and_not_tool_results() {
 
 #[test]
 fn text_that_the_host_wrote_is_not_the_owners() {
-    let said = |text: &str, marks: Value| {
-        let mut line = owner(text);
+    let user_line = |text: &str, marks: Value| {
+        let mut line = user_message(text);
         let marks = marks.as_object().expect("an object").clone();
         line.as_object_mut().expect("an object").extend(marks);
         line
     };
     for line in [
-        said("a skill's instructions", json!({ "isMeta": true })),
-        said(
+        user_line("a skill's instructions", json!({ "isMeta": true })),
+        user_line(
             "a summary of the session",
             json!({ "isCompactSummary": true }),
         ),
-        said(
+        user_line(
             "a task ended",
             json!({ "origin": { "kind": "task-notification" } }),
         ),
-        said(
+        user_line(
             "another agent's message",
             json!({ "isMeta": true, "origin": { "kind": "peer" } }),
         ),
-        owner("\n<local-command-stdout>out</local-command-stdout>"),
-        owner("<bash-stderr>out</bash-stderr>"),
-        owner("<bash-input>cat a</bash-input><bash-stdout>out</bash-stdout>"),
+        user_message("\n<local-command-stdout>out</local-command-stdout>"),
+        user_message("<bash-stderr>out</bash-stderr>"),
+        user_message("<bash-input>cat a</bash-input><bash-stdout>out</bash-stdout>"),
     ] {
-        let fetch = agent(&[("WebFetch", json!({ "url": "https://x.invalid" }))]);
-        let found = scan(&[owner("go"), fetch, line.clone()]);
-        assert_eq!(found.intent.user_turns, ["go"], "{line}");
+        let fetch = agent_turn(&[("WebFetch", json!({ "url": "https://x.invalid" }))]);
+        let found = scan(&[owner_says(ANY_OWNER_TEXT), fetch, line.clone()]);
+        assert_eq!(found.intent.user_turns, [ANY_OWNER_TEXT], "{line}");
         assert_eq!(found.intent.turns_since_last_user, 1, "{line}");
         assert!(found.fetched, "{line}");
     }
-    let typed = said(
+    let typed = user_line(
         "typed",
         json!({ "origin": { "kind": "human" }, "isMeta": false }),
     );
-    let pasted = said(
+    let pasted = user_line(
         "<bash-stdout>out</bash-stdout> is wrong",
         json!({ "origin": { "kind": "human" } }),
     );
-    let found = scan(&[owner("go"), typed, pasted]);
-    let want = ["go", "typed", "<bash-stdout>out</bash-stdout> is wrong"];
+    let found = scan(&[owner_says(ANY_OWNER_TEXT), typed, pasted]);
+    let want = [
+        ANY_OWNER_TEXT,
+        "typed",
+        "<bash-stdout>out</bash-stdout> is wrong",
+    ];
     assert_eq!(found.intent.user_turns, want);
 }
 
@@ -107,11 +119,11 @@ fn a_message_sent_while_the_agent_works_is_the_owners() {
     };
     let blocks = json!([{ "type": "text", "text": "in blocks" }, { "type": "image" }]);
     let found = scan(&[
-        owner("go"),
-        agent(&[("WebFetch", json!({ "url": "https://x.invalid" }))]),
+        owner_says(ANY_OWNER_TEXT),
+        agent_turn(&[("WebFetch", json!({ "url": "https://x.invalid" }))]),
         queued("prompt", "human", json!("use left-pad")),
         queued("prompt", "human", blocks),
-        agent(&[]),
+        agent_turn(&[]),
         queued("prompt", "peer", json!("another agent's message")),
         queued("bash", "human", json!("ls")),
         queued(
@@ -120,28 +132,31 @@ fn a_message_sent_while_the_agent_works_is_the_owners() {
             json!("a task ended"),
         ),
     ]);
-    assert_eq!(found.intent.user_turns, ["go", "use left-pad", "in blocks"]);
+    assert_eq!(
+        found.intent.user_turns,
+        [ANY_OWNER_TEXT, "use left-pad", "in blocks"]
+    );
     assert_eq!(found.intent.turns_since_last_user, 1);
     assert!(!found.fetched);
 }
 
 #[test]
 fn a_message_is_cut_to_the_configured_length() {
-    let found = scan(&[owner(&"é".repeat(3000))]);
+    let found = scan(&[owner_says(&"é".repeat(3000))]);
     assert_eq!(found.intent.user_turns, ["é".repeat(2000)]);
 }
 
 #[test]
 fn history_is_what_the_agent_did_since_the_owner_spoke() {
     let found = scan(&[
-        agent(&[("Bash", json!({ "command": "before" }))]),
-        owner("go"),
-        agent(&[("Bash", json!({ "command": " ls\n\t-la " }))]),
-        agent(&[("WebSearch", json!({ "query": "rust" }))]),
-        agent(&[("Edit", json!({ "file_path": "a.txt", "new_string": "x" }))]),
-        agent(&[("mcp__a__b", json!({ "k": ["v", 1] })), ("", json!({}))]),
-        agent(&[("Glob", Value::Null)]),
-        agent(&[("Bash", json!({ "command": "x".repeat(400) }))]),
+        agent_turn(&[("Bash", json!({ "command": "before" }))]),
+        owner_says(ANY_OWNER_TEXT),
+        agent_turn(&[("Bash", json!({ "command": " ls\n\t-la " }))]),
+        agent_turn(&[("WebSearch", json!({ "query": "rust" }))]),
+        agent_turn(&[("Edit", json!({ "file_path": "a.txt", "new_string": "x" }))]),
+        agent_turn(&[("mcp__a__b", json!({ "k": ["v", 1] })), ("", json!({}))]),
+        agent_turn(&[("Glob", Value::Null)]),
+        agent_turn(&[("Bash", json!({ "command": "x".repeat(400) }))]),
     ]);
     let long = format!("Bash: {}", "x".repeat(294));
     assert_eq!(
@@ -161,8 +176,8 @@ fn history_is_what_the_agent_did_since_the_owner_spoke() {
 
 #[test]
 fn a_long_session_keeps_only_the_last_calls() {
-    let mut lines = vec![owner("go")];
-    let call = |n: usize| agent(&[("Bash", json!({ "command": n.to_string() }))]);
+    let mut lines = vec![owner_says(ANY_OWNER_TEXT)];
+    let call = |n: usize| agent_turn(&[("Bash", json!({ "command": n.to_string() }))]);
     lines.extend((0..100).map(call));
     let found = scan(&lines);
     assert_eq!(found.history.len(), HISTORY_MAX);
@@ -172,50 +187,51 @@ fn a_long_session_keeps_only_the_last_calls() {
 
 #[test]
 fn a_turn_is_one_reply_however_many_lines_it_takes() {
-    let part = |id: &str| json!({ "message": { "role": "assistant", "id": id, "content": [] } });
+    let reply_line =
+        |id: &str| json!({ "message": { "role": "assistant", "id": id, "content": [] } });
     let result = json!({ "message": { "role": "user", "content": [{ "type": "tool_result" }] } });
     let found = scan(&[
-        owner("go"),
-        part("msg_1"),
+        owner_says(ANY_OWNER_TEXT),
+        reply_line("msg_1"),
         json!({ "type": "ai-title" }),
-        part("msg_1"),
+        reply_line("msg_1"),
         result.clone(),
-        part("msg_1"),
+        reply_line("msg_1"),
         result,
         json!({ "type": "attachment", "attachment": { "type": "date" } }),
-        part("msg_2"),
-        part("msg_2"),
+        reply_line("msg_2"),
+        reply_line("msg_2"),
     ]);
     assert_eq!(found.intent.turns_since_last_user, 2);
 }
 
 #[test]
 fn text_from_outside_counts_until_the_owner_speaks_again() {
-    let fetch = agent(&[("WebFetch", json!({ "url": "https://x.invalid" }))]);
-    assert!(scan(&[owner("go"), fetch.clone(), agent(&[])]).fetched);
-    assert!(!scan(&[fetch, owner("go"), agent(&[])]).fetched);
+    let fetch = agent_turn(&[("WebFetch", json!({ "url": "https://x.invalid" }))]);
+    assert!(scan(&[owner_says(ANY_OWNER_TEXT), fetch.clone(), agent_turn(&[])]).fetched);
+    assert!(!scan(&[fetch, owner_says(ANY_OWNER_TEXT), agent_turn(&[])]).fetched);
 }
 
 #[test]
 fn a_read_of_documents_and_a_download_bring_in_text() {
-    let path = |path: &str| ("Read", json!({ "file_path": path }));
-    let command = |command: &str| ("Bash", json!({ "command": command }));
+    let read_file = |path: &str| ("Read", json!({ "file_path": path }));
+    let bash = |command: &str| ("Bash", json!({ "command": command }));
     for (tool, want) in [
-        (path("docs/a.md"), true),
-        (path("/x/Third_Party/a/b.c"), true),
-        (path("node/LLMS-full.txt"), true),
+        (read_file("docs/a.md"), true),
+        (read_file("/x/Third_Party/a/b.c"), true),
+        (read_file("node/LLMS-full.txt"), true),
         (("Read", json!({ "path": "doc/a" })), true),
-        (path("docs"), false),
-        (path("mydocs/a.md"), false),
-        (path("my-llms.txt"), false),
-        (command("curl -s https://x.invalid/a"), true),
-        (command("my_curl https-only://x"), false),
-        (command("curl x.invalid"), false),
-        (command("git clone https://x.invalid/a"), false),
+        (read_file("docs"), false),
+        (read_file("mydocs/a.md"), false),
+        (read_file("my-llms.txt"), false),
+        (bash("curl -s https://x.invalid/a"), true),
+        (bash("my_curl https-only://x"), false),
+        (bash("curl x.invalid"), false),
+        (bash("git clone https://x.invalid/a"), false),
         (("WebSearch", json!({})), true),
         (("Write", json!({ "file_path": "docs/a.md" })), false),
     ] {
-        let found = scan(&[agent(std::slice::from_ref(&tool))]);
+        let found = scan(&[agent_turn(std::slice::from_ref(&tool))]);
         assert_eq!(found.fetched, want, "{tool:?}");
     }
 }
@@ -225,7 +241,7 @@ fn a_read_of_documents_and_a_download_bring_in_text() {
 #[should_panic(expected = "false positive")]
 fn todo_an_echo_of_a_url_is_not_a_download() {
     let tool = ("Bash", json!({ "command": "echo http://x.invalid" }));
-    let found = scan(&[agent(std::slice::from_ref(&tool))]);
+    let found = scan(&[agent_turn(std::slice::from_ref(&tool))]);
     assert!(!found.fetched, "false positive: echo fetches nothing");
 }
 
@@ -251,7 +267,7 @@ fn a_transcript_that_cannot_be_read_is_empty() {
 #[test]
 fn a_notebook_edit_in_the_history_names_its_notebook() {
     let edit = ("NotebookEdit", json!({ "notebook_path": "nb.ipynb" }));
-    let found = scan(&[owner("go"), agent(&[edit])]);
+    let found = scan(&[owner_says(ANY_OWNER_TEXT), agent_turn(&[edit])]);
     assert_eq!(summaries(&found), ["NotebookEdit: nb.ipynb"]);
 }
 
@@ -259,12 +275,14 @@ fn a_notebook_edit_in_the_history_names_its_notebook() {
 fn a_transcript_past_the_size_read_counts_as_text_from_outside() {
     let dir = Scratch::new();
     let path = format!("{}/t.jsonl", dir.path());
-    let lines = [owner("go")].into_iter().chain(vec![agent(&[]); 100]);
+    let lines = [owner_says(ANY_OWNER_TEXT)]
+        .into_iter()
+        .chain(vec![agent_turn(&[]); 100]);
     let lines: Vec<String> = lines.map(|line| line.to_string()).collect();
     std::fs::write(&path, lines.join("\n")).expect("a transcript");
     let config = Config::from_owner(&Value::Null);
     let whole = read_tail(&path, &config, u64::MAX);
-    assert_eq!(whole.intent.user_turns, ["go"]);
+    assert_eq!(whole.intent.user_turns, [ANY_OWNER_TEXT]);
     assert_eq!(whole.intent.turns_since_last_user, 100);
     assert!(!whole.fetched);
     // Ten lines and part of an eleventh, which is left out.
