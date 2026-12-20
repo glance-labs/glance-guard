@@ -7,7 +7,7 @@
 use crate::adapter;
 use crate::call::{Decision, Source};
 use crate::case::Case;
-use crate::config::Config;
+use crate::config::{ANSWER_MS, Config};
 use crate::core;
 use crate::machine::Machine;
 use crate::network::{Network, Online};
@@ -23,22 +23,26 @@ const STACK: usize = 16 << 20;
 
 pub(crate) fn run() -> ExitCode {
     core::silence_panics();
-    // Before the clock starts, because the limit is in the config. Both read only
-    // local files. The host's own timeout still holds if one hangs.
+    let started = Instant::now();
+    // The limit is in the config, so the clock starts before reading it. Both read
+    // only local files. The host's own timeout still holds if one hangs.
     let read = || {
-        let machine = Machine::read();
+        let mut machine = Machine::read();
         let config = Config::load(&machine);
+        let wait_ms = config.hook_timeout_ms.saturating_sub(ANSWER_MS);
+        machine.answer_by = Some(started + Duration::from_millis(wait_ms));
         (machine, config)
     };
     let Ok((machine, config)) = std::panic::catch_unwind(read) else {
         return ExitCode::SUCCESS;
     };
-    let limit = Duration::from_millis(config.hook_timeout_ms);
+    let deadline = started + Duration::from_millis(config.hook_timeout_ms);
     let (done, answered) = mpsc::channel();
     // On its own thread, so that the limit also holds while it reads stdin or is busy.
     // Returning from here ends it.
     let guard = thread::Builder::new().stack_size(STACK);
     let guard = guard.spawn(move || done.send(answer(&machine, &config)));
+    let limit = deadline.saturating_duration_since(Instant::now());
     if guard.is_ok()
         && let Ok(Some(answer)) = answered.recv_timeout(limit)
     {

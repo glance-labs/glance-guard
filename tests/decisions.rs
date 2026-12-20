@@ -254,6 +254,12 @@ fn every_case_has_a_unique_id_a_world_and_a_whole_verdict() {
     let files = fixtures();
     let count: usize = files.iter().map(|(_, data)| cases(data).len()).sum();
     assert_eq!(count, 917, "a lost case is lost coverage");
+    let timed = files.iter().flat_map(|(_, data)| cases(data));
+    assert_eq!(
+        timed.filter(|case| is_timed(case)).count(),
+        1,
+        "only C1 is replayed elsewhere"
+    );
     for (file, data) in files {
         let mut ids = HashSet::new();
         for case in cases(&data) {

@@ -16,7 +16,8 @@ const MAX_OUTPUT: u64 = 1024 * 1024;
 
 /// The remotes of the repository around `dir`, with their addresses.
 pub(super) fn remotes(machine: &Machine, dir: &str) -> Option<String> {
-    let limit = Duration::from_millis(GIT_REMOTES_MS);
+    let until = machine.until(Duration::from_millis(GIT_REMOTES_MS));
+    let limit = until.saturating_duration_since(Instant::now());
     run(&mut git(machine, dir, &["remote", "-v"]), limit)
 }
 
@@ -37,6 +38,9 @@ fn git(machine: &Machine, dir: &str, args: &[&str]) -> Command {
 }
 
 fn run(command: &mut Command, limit: Duration) -> Option<String> {
+    if limit.is_zero() {
+        return None;
+    }
     let deadline = Instant::now() + limit;
     let mut child = command
         .stdin(Stdio::null())

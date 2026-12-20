@@ -4,7 +4,6 @@
 //! host, a query string, or a header that says anything about this machine.
 
 use super::{Lookup, Online, Package, Registry, http};
-use crate::config::D5_ONLINE_MS;
 use crate::machine;
 use serde_json::value::RawValue;
 use serde_json::{Map, Value, json};
@@ -16,14 +15,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 pub(super) const NPM: &str = "registry.npmjs.org";
 pub(super) const PYPI: &str = "pypi.org";
-
-/// For all of a call's lookups together. The configured timeout starts over whenever
-/// data arrives, so a slow answer could outlast the hook and lose every verdict.
-const LIMIT: Duration = Duration::from_millis(D5_ONLINE_MS);
 
 /// A command can name thousands of packages.
 const THREADS: usize = 32;
@@ -58,7 +53,10 @@ impl Origins {
     }
 }
 
-pub(super) fn look_up(packages: &[Package], online: &Online) -> Vec<Lookup> {
+/// `until` holds for all of a call's lookups together. The configured timeout starts
+/// over whenever data arrives, so a slow answer could outlast the hook and lose every
+/// verdict.
+pub(super) fn look_up(packages: &[Package], until: Instant, online: &Online) -> Vec<Lookup> {
     if !online.config.d5_registry_check {
         let off = Lookup::Unavailable("registry check disabled".to_owned());
         return vec![off; packages.len()];
@@ -68,7 +66,7 @@ pub(super) fn look_up(packages: &[Package], online: &Online) -> Vec<Lookup> {
     let waiting: Vec<usize> = (0..packages.len())
         .filter(|&at| answers[at].is_none())
         .collect();
-    let timed_out = ask(packages, waiting, online, |at, answer| {
+    let timed_out = ask(packages, waiting, until, online, |at, answer| {
         cache.put(&packages[at], &answer);
         answers[at] = Some(answer);
     });
@@ -87,10 +85,10 @@ pub(super) fn look_up(packages: &[Package], online: &Online) -> Vec<Lookup> {
 fn ask(
     packages: &[Package],
     waiting: Vec<usize>,
+    deadline: Instant,
     online: &Online,
     mut answered: impl FnMut(usize, Lookup),
 ) -> bool {
-    let deadline = Instant::now() + LIMIT;
     let idle_ms = online.config.d5_registry_timeout_ms;
     let jobs: Vec<(usize, Registry, String)> = waiting
         .into_iter()

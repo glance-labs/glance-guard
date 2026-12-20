@@ -268,11 +268,11 @@ fn a_file_over_the_limit_is_not_read() {
 
 #[test]
 fn a_project_without_commits_starts_with_its_oldest_manifest() {
-    const LIMIT: Duration = Duration::from_secs(60);
+    let until = Instant::now() + Duration::from_secs(60);
     let scratch = Scratch::new();
     let machine = machine(&scratch);
     assert_eq!(
-        Project::new(&machine, scratch.path()).started_at(LIMIT),
+        Project::new(&machine, scratch.path()).started_at(until),
         None
     );
     for (file, seconds) in [
@@ -287,7 +287,7 @@ fn a_project_without_commits_starts_with_its_oldest_manifest() {
         file.expect("a file").set_modified(time).expect("a time");
     }
     let project = Project::new(&machine, scratch.path());
-    assert_eq!(project.started_at(LIMIT), Some(1_500_000_000_000));
+    assert_eq!(project.started_at(until), Some(1_500_000_000_000));
 }
 
 #[test]

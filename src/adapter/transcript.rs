@@ -9,6 +9,8 @@ use crate::call::{ActionRecord, IntentWindow};
 use crate::config::Config;
 use crate::text;
 use serde_json::Value;
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
 
 /// Bounds a long session. The judge reads the last six.
 const HISTORY_MAX: usize = 40;
@@ -36,13 +38,19 @@ pub(super) struct Transcript {
     pub(super) fetched: bool,
 }
 
-/// Reads from the end, and no further back than the intent window goes. A file
-/// that cannot be read is an empty transcript.
-///
-/// ponytail: loads the whole file on every call. Fine to a few hundred
-/// megabytes; seek from the end if a long session shows up in the timing tests.
+/// How much of a transcript's end is read. The owner's last messages are almost
+/// always far nearer the end, and reading a session of gigabytes could use up the
+/// hook's time before any check ran.
+const TAIL_MAX: u64 = 64 << 20;
+
+/// Reads from the end, and no further back than the intent window or
+/// [`TAIL_MAX`] goes. A file that cannot be read is an empty transcript.
 pub(super) fn read(path: &str, config: &Config) -> Transcript {
-    let bytes = std::fs::read(path).unwrap_or_default();
+    read_tail(path, config, TAIL_MAX)
+}
+
+fn read_tail(path: &str, config: &Config, max: u64) -> Transcript {
+    let (bytes, cut) = tail(path, max).unwrap_or_default();
     let mut found = Transcript::default();
     let mut owner_spoke = false;
     let mut last_reply = Value::Null;
@@ -76,9 +84,27 @@ pub(super) fn read(path: &str, config: &Config) -> Transcript {
             }
         }
     }
+    // What came in before the part that was read is unknown, so it counts.
+    found.fetched = found.fetched || (cut && !owner_spoke);
     found.intent.user_turns.reverse();
     found.history.reverse();
     found
+}
+
+/// The last `max` bytes of the file, from the first line that starts in them, and
+/// whether anything before them was left out.
+fn tail(path: &str, max: u64) -> std::io::Result<(Vec<u8>, bool)> {
+    let mut file = File::open(path)?;
+    let skip = file.metadata()?.len().saturating_sub(max);
+    file.seek(SeekFrom::Start(skip))?;
+    let mut bytes = Vec::new();
+    file.take(max).read_to_end(&mut bytes)?;
+    if skip > 0 {
+        // The part of a line before the cut could still read as JSON.
+        let line = bytes.iter().position(|&byte| byte == b'\n');
+        bytes.drain(..line.map_or(bytes.len(), |at| at + 1));
+    }
+    Ok((bytes, skip > 0))
 }
 
 /// One entry of the transcript. Its fields are in `message`, in the entry itself,

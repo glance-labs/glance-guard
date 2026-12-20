@@ -192,9 +192,12 @@ fn a_500mb_argument_gets_its_recorded_verdict_in_time() {
     let fixture: Value =
         serde_json::from_str(&fs::read_to_string(fixture).expect("the fixture")).expect("JSON");
     let cases = fixture["cases"].as_array().expect("cases");
+    assert_eq!(cases.len(), 22, "a lost case is lost coverage");
     let is_c1 = |case: &&Value| case["id"].as_str().is_some_and(|id| id.starts_with("C1 "));
     let case = cases.iter().find(is_c1).expect("C1");
     // Plain parts and `[text, times]` repeats, as `tests/fixtures/README.md` says.
+    // `tests/decisions.rs` reads them too, but each file in `tests/` builds as a crate
+    // of its own, and a module both could share would be a test crate as well.
     let parts = case["call"]["tool_input"]["command"]["$text"].as_array();
     let part = |part: &Value| match part.as_str() {
         Some(text) => text.to_owned(),

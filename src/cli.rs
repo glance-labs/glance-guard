@@ -14,7 +14,6 @@ use crate::machine::{self, Machine};
 use crate::project::Project;
 use crate::{surface, text};
 use serde_json::{Value, json};
-use std::cmp::Ordering;
 use std::fmt::Write as _;
 use std::io::{IsTerminal, Write as _};
 use std::process::ExitCode;
@@ -501,14 +500,18 @@ fn status(typed: &Typed) -> Answer {
 
 /// The hook's time limit in force, and why it differs from `hook_timeout_ms` if it does.
 fn time_limit(config: &Config) -> String {
-    let s = |ms: u64| format!("{} s", ms as f64 / 1000.0);
-    let (set, limit) = (config.hook_timeout_set_ms, config.hook_timeout_ms);
-    let why = match set.cmp(&limit) {
-        Ordering::Equal => return s(limit),
-        Ordering::Less => "raised to what the checks that are on need",
-        Ordering::Greater => "lowered to end before Claude Code stops the hook",
+    let limit = config.hook_timeout_ms;
+    let in_force = format!("{} s", limit as f64 / 1000.0);
+    let Some(set) = &config.hook_timeout_set else {
+        return in_force;
     };
-    format!("{} (hook_timeout_ms {}, {why})", s(limit), s(set))
+    let why = match set.as_f64() {
+        None => "is not a number of milliseconds, so it was ignored",
+        Some(ms) if (ms as u64) < limit => "raised to what the checks that are on need",
+        Some(ms) if (ms as u64) > limit => "lowered to end before Claude Code stops the hook",
+        Some(_) => return in_force,
+    };
+    format!("{in_force} (hook_timeout_ms: {set}, {why})")
 }
 
 fn show(typed: &Typed) -> Answer {

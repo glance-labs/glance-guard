@@ -26,7 +26,7 @@ impl<F: Fn(&Package) -> Lookup> Fake<F> {
 }
 
 impl<F: Fn(&Package) -> Lookup> Network for Fake<F> {
-    fn registry(&self, packages: &[Package]) -> Vec<Lookup> {
+    fn registry(&self, packages: &[Package], _: std::time::Instant) -> Vec<Lookup> {
         self.asked.borrow_mut().extend_from_slice(packages);
         packages.iter().map(&self.answer).collect()
     }

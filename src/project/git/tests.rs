@@ -89,8 +89,9 @@ mod limits {
     }
 
     #[test]
-    fn a_failure_or_too_much_output_is_no_answer() {
+    fn a_failure_too_much_output_or_no_time_is_no_answer() {
         assert_eq!(sh("echo out", LIMIT).as_deref(), Some("out\n"));
+        assert_eq!(sh("echo out", Duration::ZERO), None, "no time left");
         assert_eq!(sh("echo out; exit 1", LIMIT), None);
         assert_eq!(sh("yes", LIMIT), None);
     }

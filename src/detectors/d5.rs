@@ -8,7 +8,7 @@
 
 use crate::call::{Call, CallKind, Decision, Source, Verdict};
 use crate::case::Case;
-use crate::config::{D5_ONLINE_MS, D5Mode};
+use crate::config::D5Mode;
 use crate::network::{Lookup, Network, Package, Registry};
 use crate::project::named_by_owner;
 use crate::shell::{self, Install, Scan, Size};
@@ -16,7 +16,7 @@ use crate::{reason, text};
 use regex::Regex;
 use serde_json::{Map, Value, json};
 use std::sync::LazyLock;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 const RULE: &str = "D5 unowned-install";
 const RULE_DOWNLOAD: &str = "D5 remote-execute";
@@ -325,15 +325,15 @@ fn check_registry(case: &Case, network: &dyn Network, fetched: bool, findings: &
         return;
     }
     // The lookups and the `git` run after them share one budget, which the hook's limit counts.
-    let deadline = Instant::now() + Duration::from_millis(D5_ONLINE_MS);
+    let until = case.project.online_until();
     let answers = if case.config.d5_registry_check {
-        network.registry(&packages)
+        network.registry(&packages, until)
     } else {
         let off = Lookup::Unavailable("registry check disabled".to_owned());
         vec![off; packages.len()]
     };
     for ((finding, package), answer) in asked.into_iter().zip(&packages).zip(answers) {
-        settle(case, finding, package, &answer, fetched, deadline);
+        settle(case, finding, package, &answer, fetched, until);
     }
 }
 
@@ -352,7 +352,7 @@ fn settle(
     package: &Package,
     answer: &Lookup,
     fetched: bool,
-    deadline: Instant,
+    until: Instant,
 ) {
     let (name, host) = (&package.name, package.registry.host());
     let status = match answer {
@@ -378,7 +378,7 @@ fn settle(
             let first = first_publish.map(|ms| ms.div_euclid(1000));
             registry["firstPublish"] = json!(first);
             match first {
-                Some(first) => judge_age(case, name, first.saturating_mul(1000), fetched, deadline),
+                Some(first) => judge_age(case, name, first.saturating_mul(1000), fetched, until),
                 None => {
                     let fact = format!("`{name}` exists but {host} reported no first-publish date");
                     (Decision::Ask, fact)
@@ -397,7 +397,7 @@ fn judge_age(
     name: &str,
     first_publish: i64,
     fetched: bool,
-    deadline: Instant,
+    until: Instant,
 ) -> (Decision, String) {
     let age = case.machine().now_ms.saturating_sub(first_publish);
     let days = age.div_euclid(DAY_MS);
@@ -407,9 +407,7 @@ fn judge_age(
         false => Decision::Ask,
     };
     let window = case.config.d5_fresh_days;
-    let started = case
-        .project
-        .started_at(deadline.saturating_duration_since(Instant::now()));
+    let started = case.project.started_at(until);
     if started.is_some_and(|started| first_publish > started) {
         return (new, format!("{published}, after this project started"));
     }

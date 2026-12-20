@@ -5,6 +5,7 @@
 //! dependency sections and lockfile entries.
 
 use super::{Project, git};
+use crate::config::D5_ONLINE_MS;
 use crate::machine;
 use crate::text::{self, is_space};
 use regex::Regex;
@@ -14,7 +15,7 @@ use std::fs;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::LazyLock;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 const MANIFESTS: [&str; 15] = [
     "package.json",
@@ -85,10 +86,12 @@ impl Project<'_> {
 
     /// When the project started, in milliseconds since 1970 and cut to a whole second.
     ///
-    /// The first commit, or the oldest manifest when git has none or takes longer than
-    /// `limit`. This runs `git`, so ask only when a registry gave a date to compare it with.
-    pub(crate) fn started_at(&self, limit: Duration) -> Option<i64> {
+    /// The first commit, or the oldest manifest when git has none or is still running
+    /// at `until`. This runs `git`, so ask only when a registry gave a date to compare
+    /// it with.
+    pub(crate) fn started_at(&self, until: Instant) -> Option<i64> {
         *self.started_at.get_or_init(|| {
+            let limit = until.saturating_duration_since(Instant::now());
             let commits = git::first_commits(self.machine, &self.dir(), limit);
             let commits = commits.unwrap_or_default();
             // A merged history has several first commits, in no useful order.
@@ -97,6 +100,12 @@ impl Project<'_> {
             let oldest = || self.manifests().files.iter().filter_map(modified).min();
             Some(first.or_else(oldest)?.saturating_mul(1000))
         })
+    }
+
+    /// When D5's online steps for a call must end: its registry lookups, then `git log`
+    /// in [`Self::started_at`].
+    pub(crate) fn online_until(&self) -> Instant {
+        self.machine.until(Duration::from_millis(D5_ONLINE_MS))
     }
 
     fn manifests(&self) -> &Manifests {

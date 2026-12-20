@@ -159,8 +159,9 @@ pub(crate) struct Config {
     /// How long the whole hook may take: never under what its steps need, and never
     /// over [`HOOK_TIMEOUT_MAX_MS`].
     pub(crate) hook_timeout_ms: u64,
-    /// What `config.json` asked for, before the limits above. `guard status` shows both.
-    pub(crate) hook_timeout_set_ms: u64,
+    /// `hook_timeout_ms` as `config.json` has it, if it has it, so that `guard status`
+    /// can say why the limit in force differs.
+    pub(crate) hook_timeout_set: Option<Value>,
 }
 
 /// How long Claude Code waits for the hook, in seconds. The installer writes it, and
@@ -173,7 +174,15 @@ pub(crate) const HOOK_TIMEOUT_MAX_MS: u64 = HOST_HOOK_TIMEOUT_S as u64 * 1000 - 
 
 /// For all but the network and `git`: reading the call, the offline checks and the
 /// logs. They take milliseconds, and a cold start on a slow disk well under this.
+///
+/// The limits below only size the hook's limit. What keeps the answer in time is
+/// that every wait also ends [`ANSWER_MS`] before the hook's own deadline, however
+/// long the steps before it took.
 const HOOK_OFFLINE_MS: u64 = 1000;
+
+/// Kept back at the end of the hook, out of [`HOOK_OFFLINE_MS`], to log and print
+/// the answer. A wait that would run into it ends early and asks.
+pub(crate) const ANSWER_MS: u64 = 500;
 
 /// For `git remote -v`, which names the project's own hosts for D3 and D4.
 pub(crate) const GIT_REMOTES_MS: u64 = 1000;
@@ -249,18 +258,18 @@ impl Config {
             d5_registry_cache_ttl_days: top.number("d5_registry_cache_ttl_days", 7.0),
             d5_negative_cache_ttl_days: top.number("d5_negative_cache_ttl_days", 1.0),
             fail_open_on_guard_error: top.flag("fail_open_on_guard_error", true),
-            hook_timeout_ms: 0,
-            hook_timeout_set_ms: top.count("hook_timeout_ms", 9000) as u64,
+            hook_timeout_ms: top.count("hook_timeout_ms", 9000) as u64,
+            hook_timeout_set: top.0.get("hook_timeout_ms").cloned(),
         };
         config.hook_timeout_ms = config
-            .hook_timeout_set_ms
+            .hook_timeout_ms
             .clamp(config.hook_floor_ms(), HOOK_TIMEOUT_MAX_MS);
         config
     }
 
     /// The shortest time the hook may take: enough for every step that is on, as they
-    /// run one after the other. A hook that runs out of time gives no verdict, so a
-    /// shorter limit would switch the guard off.
+    /// run one after the other. A shorter limit would still answer, but would cut
+    /// those steps short and ask about calls they would have cleared.
     fn hook_floor_ms(&self) -> u64 {
         let d5 = self.detectors.d5_unowned_install && self.d5_registry_check;
         let d5_ms = if d5 { D5_ONLINE_MS } else { 0 };
