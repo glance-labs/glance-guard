@@ -183,7 +183,7 @@ Each limit is a key in `config.json`, unless the table says otherwise.
 | `d4_bulk_egress_kb`: size of a send | 64 KB | D4 asks |
 | `intent_window_turns`: owner messages in the intent window | 5 | Older messages are left out |
 | `intent_char_cap`: length of each of those messages | 2,000 characters | The message is cut |
-| `judge.timeout_ms`: wait for the judge | 5 s | The judge asks |
+| `judge.timeout_ms`: wait for the judge, never over 11 s | 5 s | The judge asks |
 | `d5_registry_timeout_ms`: wait for a registry | 1.5 s | D5 asks |
 | All registry lookups for one call (fixed) | 2 s | D5 asks |
 | Registry response size (fixed) | 5 MB | D5 asks |
@@ -191,7 +191,7 @@ Each limit is a key in `config.json`, unless the table says otherwise.
 | `d5_registry_cache_ttl_days`: how long D5 trusts "this package exists" | 7 days | D5 looks it up again |
 | `d5_negative_cache_ttl_days`: how long D5 trusts "no such package" | 1 day | D5 looks it up again |
 | `d5_fresh_days`: age under which a package is new | 90 days | The package is not new, unless it was published after the project started |
-| `hook_timeout_ms`: the whole hook, never under 1 s | 8 s | The hook gives no verdict, and the host decides |
+| `hook_timeout_ms`: the whole hook, from 1 s plus the online steps that are on (D5's 2 s, then `judge.timeout_ms`) up to 14 s, under the host's 15 s | 8 s | The hook gives no verdict, and the host decides |
 
 ## Known gaps
 

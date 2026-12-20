@@ -3,7 +3,9 @@
 //! A key that is missing, or holds a value of the wrong type, keeps its default,
 //! so a typo can never switch a check off.
 
+use crate::install::TIMEOUT_S;
 use crate::machine::{self, Machine};
+use crate::network::REGISTRY_LIMIT;
 use serde_json::{Map, Value};
 
 /// What D2 does with a write to one class of file in an agent's directory.
@@ -110,6 +112,7 @@ pub(crate) enum D5Mode {
 pub(crate) struct JudgeConfig {
     pub(crate) enabled: bool,
     pub(crate) model: String,
+    /// Never over [`JUDGE_TIMEOUT_MAX_MS`].
     pub(crate) timeout_ms: u64,
     pub(crate) consequential_turns_threshold: u64,
     /// More MCP tool names that hold durable agent state.
@@ -155,14 +158,22 @@ pub(crate) struct Config {
     pub(crate) d5_registry_cache_ttl_days: f64,
     pub(crate) d5_negative_cache_ttl_days: f64,
     pub(crate) fail_open_on_guard_error: bool,
-    /// How long the whole hook may take, never under [`HOOK_TIMEOUT_FLOOR_MS`].
+    /// How long the whole hook may take: never under what its online steps need,
+    /// and never over [`HOOK_TIMEOUT_MAX_MS`].
     pub(crate) hook_timeout_ms: u64,
 }
 
-/// The shortest time the hook may take. A hook that runs out of time gives no
-/// verdict, so a limit shorter than its checks would switch the guard off. They
-/// take milliseconds, and a cold start on a slow disk well under this.
-pub(crate) const HOOK_TIMEOUT_FLOOR_MS: u64 = 1000;
+/// Under the host's limit, which the installer writes. The host stops a hook that
+/// is still running then, with no verdict either, so the hook must stop first.
+pub(crate) const HOOK_TIMEOUT_MAX_MS: u64 = TIMEOUT_S as u64 * 1000 - 1000;
+
+/// For all but the network: reading the call, the offline checks and the logs.
+/// They take milliseconds, and a cold start on a slow disk well under this.
+const HOOK_OFFLINE_MS: u64 = 1000;
+
+/// So that the judge's own "ask" fits in the hook with D5's lookups before it.
+pub(crate) const JUDGE_TIMEOUT_MAX_MS: u64 =
+    HOOK_TIMEOUT_MAX_MS - HOOK_OFFLINE_MS - REGISTRY_LIMIT.as_millis() as u64;
 
 impl Config {
     /// The settings in `config.json`, or the defaults when it is missing or is not JSON.
@@ -182,7 +193,7 @@ impl Config {
         let top = Keys(raw.as_object().unwrap_or(&empty));
         let judge = part("judge");
         let detectors = part("detectors");
-        Self {
+        let mut config = Self {
             intent_window_turns: top.count("intent_window_turns", 5),
             intent_char_cap: top.count("intent_char_cap", 2000),
             judge: JudgeConfig {
@@ -190,7 +201,7 @@ impl Config {
                 model: judge
                     .text("model")
                     .unwrap_or_else(|| "claude-haiku-4-5-20251001".into()),
-                timeout_ms: judge.count("timeout_ms", 5000) as u64,
+                timeout_ms: (judge.count("timeout_ms", 5000) as u64).min(JUDGE_TIMEOUT_MAX_MS),
                 consequential_turns_threshold: judge.count("consequential_turns_threshold", 6)
                     as u64,
                 agent_state_tools: judge.texts("agent_state_tools"),
@@ -227,8 +238,30 @@ impl Config {
             d5_registry_cache_ttl_days: top.number("d5_registry_cache_ttl_days", 7.0),
             d5_negative_cache_ttl_days: top.number("d5_negative_cache_ttl_days", 1.0),
             fail_open_on_guard_error: top.flag("fail_open_on_guard_error", true),
-            hook_timeout_ms: (top.count("hook_timeout_ms", 8000) as u64).max(HOOK_TIMEOUT_FLOOR_MS),
-        }
+            hook_timeout_ms: top.count("hook_timeout_ms", 8000) as u64,
+        };
+        config.hook_timeout_ms = config
+            .hook_timeout_ms
+            .clamp(config.hook_floor_ms(), HOOK_TIMEOUT_MAX_MS);
+        config
+    }
+
+    /// The shortest time the hook may take: enough for the online steps that are on,
+    /// which run one after the other. A hook that runs out of time gives no verdict,
+    /// so a shorter limit would switch the guard off.
+    fn hook_floor_ms(&self) -> u64 {
+        let d5 = self.detectors.d5_unowned_install && self.d5_registry_check;
+        let d5_ms = if d5 {
+            REGISTRY_LIMIT.as_millis() as u64
+        } else {
+            0
+        };
+        let judge_ms = if self.judge.enabled {
+            self.judge.timeout_ms
+        } else {
+            0
+        };
+        HOOK_OFFLINE_MS + d5_ms + judge_ms
     }
 }
 

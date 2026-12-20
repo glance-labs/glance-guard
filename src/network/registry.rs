@@ -22,7 +22,7 @@ pub(super) const PYPI: &str = "pypi.org";
 
 /// For all of a call's lookups together. The configured timeout starts over whenever
 /// data arrives, so a slow answer could outlast the hook and lose every verdict.
-const LIMIT: Duration = Duration::from_secs(2);
+pub(crate) const LIMIT: Duration = Duration::from_secs(2);
 
 /// A command can name thousands of packages.
 const THREADS: usize = 32;

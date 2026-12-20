@@ -74,11 +74,44 @@ fn a_byte_that_is_not_text_keeps_the_other_settings() {
 }
 
 #[test]
-fn the_hook_time_limit_is_never_too_short_to_decide() {
-    let ms = |raw: Value| Config::from_owner(&json!({ "hook_timeout_ms": raw })).hook_timeout_ms;
-    assert_eq!(ms(json!(60_000)), 60_000);
-    assert_eq!(ms(json!("1")), 8000);
+fn the_hook_time_limit_covers_the_online_steps_that_are_on() {
+    let ms = |raw: Value| Config::from_owner(&raw).hook_timeout_ms;
+    let offline = json!({ "judge": { "enabled": false }, "d5_registry_check": false });
+    // 1 s offline, 2 s for D5's lookups and 5 s for the judge.
+    assert_eq!(ms(json!({ "hook_timeout_ms": 1 })), 8000);
+    assert_eq!(ms(json!({ "hook_timeout_ms": 10_000 })), 10_000);
+    assert_eq!(
+        ms(json!({ "hook_timeout_ms": 1, "judge": { "timeout_ms": 9000 } })),
+        12_000
+    );
+    assert_eq!(
+        ms(json!({ "hook_timeout_ms": 1, "judge": { "enabled": false } })),
+        3000
+    );
+    assert_eq!(
+        ms(json!({ "hook_timeout_ms": 1, "detectors": { "d5_unowned_install": false } })),
+        6000
+    );
     for short in [json!(1), json!(0), json!(-1), json!(999)] {
-        assert_eq!(ms(short.clone()), HOOK_TIMEOUT_FLOOR_MS, "{short}");
+        let mut config = offline.clone();
+        config["hook_timeout_ms"] = short.clone();
+        assert_eq!(ms(config), 1000, "{short}");
     }
+    let mut typo = offline;
+    typo["hook_timeout_ms"] = json!("1");
+    assert_eq!(ms(typo), 8000);
+}
+
+#[test]
+fn the_hook_time_limit_ends_before_the_host_stops_the_hook() {
+    let config = |raw: Value| Config::from_owner(&raw);
+    assert_eq!(HOOK_TIMEOUT_MAX_MS, 14_000);
+    assert_eq!(
+        config(json!({ "hook_timeout_ms": 60_000 })).hook_timeout_ms,
+        14_000
+    );
+    let slow_judge = config(json!({ "judge": { "timeout_ms": 60_000 } }));
+    assert_eq!(slow_judge.judge.timeout_ms, JUDGE_TIMEOUT_MAX_MS);
+    assert_eq!(JUDGE_TIMEOUT_MAX_MS, 11_000);
+    assert_eq!(slow_judge.hook_timeout_ms, 14_000);
 }

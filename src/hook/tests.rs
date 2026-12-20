@@ -1,6 +1,3 @@
-#[cfg(unix)]
-use super::*;
-
 // These make links and write Unix paths.
 #[cfg(unix)]
 mod answers;

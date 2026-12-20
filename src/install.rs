@@ -16,7 +16,7 @@ use std::io::{self, ErrorKind, Write};
 use std::path::Path;
 
 /// How long Claude Code waits for the hook, in seconds. The hook gives up before that.
-const TIMEOUT_S: u32 = 15;
+pub(crate) const TIMEOUT_S: u32 = 15;
 
 pub(crate) struct Installed {
     pub(crate) settings: String,

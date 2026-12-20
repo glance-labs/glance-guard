@@ -12,10 +12,11 @@ use std::sync::atomic::{AtomicU32, Ordering};
 struct World(PathBuf);
 
 impl World {
-    /// A hook time limit long enough for a busy machine, unless `config` names one.
+    /// The longest hook time limit the guard allows, for a busy machine, unless `config`
+    /// names one.
     fn new(mut config: Value) -> Self {
         if config.get("hook_timeout_ms").is_none() {
-            config["hook_timeout_ms"] = 60_000.into();
+            config["hook_timeout_ms"] = 14_000.into();
         }
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let next = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -259,7 +260,10 @@ fn json_that_only_javascript_reads_does_not_hide_a_write() {
 
 #[test]
 fn the_time_limit_holds_while_the_hook_waits_for_its_payload() {
-    let world = World::new(json!({ "hook_timeout_ms": 1 }));
+    // With nothing online on, the limit can be its shortest, 1 s.
+    let world = World::new(json!({
+        "judge": { "enabled": false }, "d5_registry_check": false, "hook_timeout_ms": 1,
+    }));
     let mut child = world.start(&[]);
     // Kept open, so the payload never ends.
     let stdin = child.stdin.take().expect("a pipe");

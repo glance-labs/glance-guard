@@ -142,9 +142,9 @@ fn replay(root: &Path, world: &Value, case: &Value) -> Value {
     fs::create_dir_all(&state).expect("a state directory");
 
     // No model and no registry: a replay must not depend on the network. The time
-    // limit is for the timing tests: one case is 500 MB, and the files replay at once.
+    // limit is the longest the guard allows, for the timing tests: one case is 500 MB, and the files replay at once.
     let mut config = json!({
-        "d5_registry_check": false, "judge": {"enabled": false}, "hook_timeout_ms": 60_000,
+        "d5_registry_check": false, "judge": {"enabled": false}, "hook_timeout_ms": 14_000,
     });
     if let Some(changes) = case["config"].as_object() {
         for (key, value) in changes {
