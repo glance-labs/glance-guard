@@ -293,6 +293,7 @@ struct ReinstallHint {
     state_dir: Option<String>,
 }
 
+/// How to fix a broken hook command with these arguments, keeping the folder it names.
 fn reinstall_hint(arguments: &[String]) -> ReinstallHint {
     let state_dir = named_state_dir(arguments);
     let (command, effect) = match &state_dir {
@@ -634,8 +635,10 @@ fn status(typed: &Typed) -> Answer {
         ("hook runs", runs),
     ];
     if let Some(problem) = &broken {
-        let (command, effect) = (&hint.command, hint.effect);
-        let fix = format!("every call will be blocked. Run {command}, which {effect}.");
+        let fix = format!(
+            "every call will be blocked. Run {}, which {}.",
+            hint.command, hint.effect
+        );
         lines.push(("hook command", format!("has {problem}; {fix}")));
     }
     let hooks = install::installed_hooks(machine);
