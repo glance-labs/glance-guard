@@ -178,8 +178,8 @@ pub(crate) const HOOK_TIMEOUT_MAX_MS: u64 = HOST_HOOK_TIMEOUT_S as u64 * 1000 - 
 /// logs. They take milliseconds, and a cold start on a slow disk well under this.
 ///
 /// The limits below only size the hook's limit. What keeps the answer in time is
-/// that every wait also ends [`ANSWER_RESERVE_MS`] before the hook's own deadline, however
-/// long the steps before it took.
+/// that every wait also ends [`ANSWER_RESERVE_MS`] before the hook's own
+/// deadline, however long the steps before it took.
 const HOOK_OFFLINE_MS: u64 = 1000;
 
 /// Kept back at the end of the hook, out of [`HOOK_OFFLINE_MS`], to log and print
