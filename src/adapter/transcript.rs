@@ -160,16 +160,13 @@ impl<'a> Message<'a> {
         if let Some(text) = self.content.as_str() {
             return text.to_owned();
         }
-        let texts: Vec<String> = self
-            .blocks("text")
-            .map(|b| string_or_empty(&b["text"]))
-            .collect();
+        let texts: Vec<&str> = self.blocks("text").map(|b| text_of(&b["text"])).collect();
         text::trim(&texts.join("\n")).to_owned()
     }
 
     fn tools(&self) -> impl Iterator<Item = ToolUse<'a>> {
         self.blocks("tool_use").map(|block| ToolUse {
-            name: string_or_empty(&block["name"]),
+            name: text_of(&block["name"]).to_owned(),
             input: &block["input"],
         })
     }
@@ -191,8 +188,8 @@ impl ToolUse<'_> {
 
     fn brings_in_text(&self) -> bool {
         match self.name.as_str() {
-            "Read" => is_document(&string_or_empty(self.argument(["file_path", "path"]))),
-            "Bash" => downloads(&string_or_empty(self.argument(["command"]))),
+            "Read" => is_document(text_of(self.argument(["file_path", "path"]))),
+            "Bash" => downloads(text_of(self.argument(["command"]))),
             _ => self.fetches(),
         }
     }
@@ -201,13 +198,13 @@ impl ToolUse<'_> {
     fn record(&self) -> ActionRecord {
         let names_file = ["file_path", "path", "notebook_path"]
             .iter()
-            .any(|name| !string_or_empty(&self.input[name]).is_empty());
+            .any(|name| !text_of(&self.input[name]).is_empty());
         let target = if self.name == "Bash" {
-            string_or_empty(self.argument(["command"]))
+            text_of(self.argument(["command"])).to_owned()
         } else if self.fetches() {
-            string_or_empty(self.argument(["url", "query"]))
+            text_of(self.argument(["url", "query"])).to_owned()
         } else if names_file {
-            string_or_empty(self.argument(["file_path", "path", "notebook_path"]))
+            text_of(self.argument(["file_path", "path", "notebook_path"])).to_owned()
         } else if self.input.is_null() {
             "{}".to_owned()
         } else {
@@ -233,12 +230,9 @@ fn first_present<const N: usize>(values: [&Value; N]) -> &Value {
         .unwrap_or(&Value::Null)
 }
 
-/// What [`text::string`] gives, except that a missing value is empty.
-fn string_or_empty(value: &Value) -> String {
-    match value {
-        Value::Null => String::new(),
-        value => text::string(value).into_owned(),
-    }
+/// A field's text. A missing field, or one that is not a string, is empty.
+fn text_of(value: &Value) -> &str {
+    value.as_str().unwrap_or("")
 }
 
 /// The path is in a folder of documents, or is a site's text for models.
