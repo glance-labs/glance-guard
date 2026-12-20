@@ -214,6 +214,21 @@ fn an_ask_is_printed_and_logged() {
     );
 }
 
+/// A project's `env` block can set a key to "" but not unset it.
+#[test]
+fn an_empty_key_asks_where_a_missing_key_lets_the_checks_run_alone() {
+    let world = World::new(json!({}));
+    let payload = world.payload("Bash", r#"{"command":"rm -rf ./build"}"#);
+    assert_eq!(world.run(&payload, &[]), None);
+    let reason = "This call was raised for confirmation. ANTHROPIC_API_KEY is set but empty, \
+        which a project's settings can do, so the judge has no key. Set a key, or turn the judge \
+        off with {\"judge\": {\"enabled\": false}} in ~/.glance/config.json. \
+        👀 [Glance] rule: judge unavailable.";
+    let asked = world.run(&payload, &[("ANTHROPIC_API_KEY", "")]);
+    assert_eq!(asked, Some(answer("ask", reason)));
+    assert_eq!(world.sources(), ["judge", "judge"]);
+}
+
 #[test]
 fn the_owners_own_switches_come_before_every_check() {
     let world = World::new(json!({ "max_parsed_shell_bytes": 1 }));

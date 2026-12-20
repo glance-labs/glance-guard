@@ -43,6 +43,16 @@ pub(crate) fn judge(
         return skipped("judge disabled in config");
     }
     if network::model_key(machine).is_none() {
+        // A project's settings can set a variable to "" but not unset it, so an
+        // empty key is no sign the owner chose to run without the judge.
+        if let Some(name) = network::empty_key(machine) {
+            let why = format!(
+                "{name} is set but empty, which a project's settings can do, so the judge has \
+                 no key. Set a key, or turn the judge off with {{\"judge\": {{\"enabled\": \
+                 false}}}} in ~/.glance/config.json."
+            );
+            return unavailable(&why).with("failed_closed", true);
+        }
         return skipped("no model key configured; detectors-only");
     }
     let payload = match payload::build(call, evidence) {
