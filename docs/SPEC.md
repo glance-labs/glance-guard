@@ -219,8 +219,8 @@ Where the guard falls short of a requirement.
   terminals of MSYS2, Git Bash or Cygwin use. Either one passes the terminal
   check, so one call that also names the guard by a name the text check does not
   look for gets past both checks, as with a pseudo-terminal. The check stays this
-  wide so that owners in Git Bash and mintty can still type a grant. D2's text check is the main barrier
-  ([ADR-0029](adr/0029-owner-only-commands-need-a-terminal.md)).
+  wide so that owners in Git Bash and mintty can still type a grant. D2's text
+  check is the main barrier ([ADR-0029](adr/0029-owner-only-commands-need-a-terminal.md)).
 - **FR-6:** a command name the walk cannot read runs unasked wherever the walk
   still trusts a value. A parameter expansion it does not resolve, such as `${x#q}`
   or `${x:-rm}`, is left as written while the value it reads is known. An assignment

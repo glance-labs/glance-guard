@@ -58,9 +58,9 @@ One list names the owner-only commands, and both checks read it.
   and a named pipe of the kind the MSYS2, Git Bash or Cygwin terminals use.
   Either one passes the terminal check, as a pseudo-terminal does, and a command
   that also names the guard by a name the text check does not look for passes
-  both checks. We keep the wider
-  check because owners in Git Bash and mintty must still be able to type a
-  grant, and the text check is the main barrier. The spec lists this gap too.
+  both checks. We keep the wider check because owners in Git Bash and mintty
+  must still be able to type a grant, and the text check is the main barrier.
+  The spec lists this gap too.
 
 ## Evidence
 
