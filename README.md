@@ -155,6 +155,11 @@ are allowed. **A missing key never turns an allowed call into a blocked one, wit
 one exception:** D2 asks before a write to agent memory or standing instructions,
 and only the judge can clear that ask. Without a key it stays an ask.
 
+A key variable that is set but empty is not a missing key: the judge asks about
+each call it would have ruled on, and the reason names the variable. A project's
+settings can empty a variable but not unset it, so this cannot be the way to run
+without the judge. Turn it off in `config.json` instead.
+
 ## The agent's own files (D2)
 
 A write under `~/.claude` or a project's `.claude/` is sorted by what the file

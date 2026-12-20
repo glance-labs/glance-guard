@@ -67,6 +67,17 @@ pub(crate) fn model_key(machine: &Machine) -> Option<&str> {
     machine.var("AI_API_KEY").or_else(fallback)
 }
 
+/// The first key variable that is present but empty.
+pub(crate) fn empty_key(machine: &Machine) -> Option<&'static str> {
+    let empty = |name: &&str| {
+        machine
+            .env
+            .iter()
+            .any(|(key, value)| key == name && value.is_empty())
+    };
+    ["AI_API_KEY", "ANTHROPIC_API_KEY"].into_iter().find(empty)
+}
+
 /// The real network.
 pub(crate) struct Online<'a> {
     machine: &'a Machine,
