@@ -53,12 +53,19 @@ One list names the owner-only commands, and both checks read it.
   stops it, unless the same command also opens a pseudo-terminal for the guard,
   as `script`, `expect` or Python's `pty` module can. Such a command passes both
   checks, and is a known gap in the spec.
+- On Windows, the system counts more kinds of input as a terminal: a console,
+  and a named pipe of the kind the MSYS2 and Git Bash terminals use. Either one
+  passes the terminal check, as a pseudo-terminal does, and a command that also
+  builds the guard's name at run time passes both checks. We keep the wider
+  check because owners in Git Bash and mintty must still be able to type a
+  grant, and the text check is the main barrier. The spec lists this gap too.
 
 ## Evidence
 
 - `GRANT_COMMANDS`, `NAMES` and `named()` in `src/detectors/d2/own_commands.rs`, and
   `owner_command()` in `src/detectors/d2/verdict.rs`.
-- `execute()` in `src/cli.rs`.
+- `execute()` and `run()` in `src/cli.rs`, which asks the standard library
+  whether stdin is a terminal.
 - The tests `a_command_that_names_the_guard_and_a_grant_command_is_denied()`
   in `src/detectors/d2/own_commands/tests.rs`,
   `the_grant_commands_run_only_from_a_terminal()` in `src/cli/tests.rs`, and
