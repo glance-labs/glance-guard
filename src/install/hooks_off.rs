@@ -82,7 +82,7 @@ pub(crate) struct HooksOff {
     /// Variables a project's `env` block sets that bear on the guard, with what each does.
     pub(crate) project_env: Vec<ProjectVariable>,
     /// Project files whose `env` block bears on the guard under names that are not
-    /// safe to print, and how many such names each sets.
+    /// safe to print or are too long, and how many such names each sets.
     pub(crate) unprintable_env: Vec<(SettingsFile, usize)>,
 }
 
@@ -92,16 +92,24 @@ pub(crate) struct ProjectVariable {
     pub(crate) name: String,
     pub(crate) file: SettingsFile,
     pub(crate) effect: &'static str,
-    /// The value is the empty string. No other part of the value is kept.
-    pub(crate) empty: bool,
+    pub(crate) value: EnvValue,
 }
 
+/// All that is kept of a variable's value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EnvValue {
+    Empty,
+    Set,
+}
+
+/// The longest name status prints. A longer one is counted, so it cannot flood status.
+const LONGEST_NAME: usize = 64;
+
 /// What a variable does to the guard, as a sentence, or `None` when it does nothing.
-/// `empty` is whether its value is the empty string.
 ///
 /// The owner's own files may set any of these. A repository's `env` block reaches the
 /// hook too, and Claude Code refuses only some names there.
-fn effect(name: &str, empty: bool) -> Option<&'static str> {
+fn effect(name: &str, value: EnvValue) -> Option<&'static str> {
     // Windows reads `Path` as `PATH`.
     let upper = name.to_ascii_uppercase();
     let name = if cfg!(windows) { upper.as_str() } else { name };
@@ -114,19 +122,17 @@ fn effect(name: &str, empty: bool) -> Option<&'static str> {
         "GLANCE_FORCE_COLOR" => "Only the colors of glance-guard's own output change.",
         _ if name.starts_with("GLANCE_") => "The guard ignores it.",
         "AI_PROVIDER" => "The guard ignores it.",
-        "AI_API_KEY" | "ANTHROPIC_API_KEY" if empty => {
-            "The judge asks about every call it would judge until it is removed."
+        "AI_API_KEY" | "ANTHROPIC_API_KEY" if value == EnvValue::Empty => {
+            "If you set no other key, the judge asks about every call it would judge."
         }
         "AI_API_KEY" | "ANTHROPIC_API_KEY" => {
             "The judge may use this project's key instead of yours."
         }
         "HOME" | "USERPROFILE" => {
-            "The guard keeps its state in your home folder. Claude Code ignores folder \
-             variables in a project's settings, but if it applied this one, that state would move."
+            "Claude Code ignores it here. If applied, the guard's state would move."
         }
         "CLAUDE_CONFIG_DIR" => {
-            "The guard reads Claude Code's settings from this folder. Claude Code ignores it \
-             in a project's settings, but if it applied it, the guard would read other settings."
+            "Claude Code ignores it here. If applied, the guard would read other settings."
         }
         "PATH" => {
             "The hook runs the guard by its full path, but other hooks and the commands \
@@ -196,23 +202,21 @@ pub(super) fn check(places: &Places) -> HooksOff {
 }
 
 /// Adds what a project file's `env` block sets that bears on the guard.
-fn project_env(out: &mut HooksOff, file: &SettingsFile, env: BTreeMap<String, bool>) {
+fn project_env(out: &mut HooksOff, file: &SettingsFile, env: BTreeMap<String, EnvValue>) {
     let mut unprintable = 0;
-    for (name, empty) in env {
-        let Some(effect) = effect(&name, empty) else {
+    for (name, value) in env {
+        let Some(effect) = effect(&name, value) else {
             continue;
         };
         // A name with a newline or an escape would forge or recolor status lines.
-        if name
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-        {
+        let safe = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
+        if name.len() <= LONGEST_NAME && name.bytes().all(safe) {
             let file = file.clone();
             let variable = ProjectVariable {
                 name,
                 file,
                 effect,
-                empty,
+                value,
             };
             out.project_env.push(variable);
         } else {
@@ -292,8 +296,8 @@ fn owner(_path: &Path) -> Option<u32> {
 struct Settings {
     /// The keys set to a boolean.
     switches: HashMap<String, bool>,
-    /// Each name the `env` block sets, and whether its value is the empty string.
-    env: BTreeMap<String, bool>,
+    /// Each name the `env` block sets, and whether its value is empty.
+    env: BTreeMap<String, EnvValue>,
 }
 
 /// What one file sets, or `None` when Claude Code skips the file.
@@ -319,7 +323,10 @@ fn read_settings(path: &str) -> Result<Option<Settings>, Unreadable> {
     let env = env.and_then(|env| serde_json::from_str::<HashMap<String, &RawValue>>(env).ok());
     let env = env.into_iter().flatten();
     let env = env
-        .map(|(name, value)| (name, value.get() == r#""""#))
+        .map(|(name, value)| match value.get() {
+            r#""""# => (name, EnvValue::Empty),
+            _ => (name, EnvValue::Set),
+        })
         .collect();
     let switches = keys.into_iter().filter_map(|(key, value)| {
         let on = value.get().parse().ok()?;

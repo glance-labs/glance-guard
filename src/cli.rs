@@ -9,7 +9,7 @@ mod card;
 use crate::config::Config;
 use crate::detectors::d7;
 use crate::hook;
-use crate::install::{self, Binary, Unreadable};
+use crate::install::{self, Binary, EnvValue, Unreadable};
 use crate::machine::{self, Machine};
 use crate::project::Project;
 use crate::{surface, text};
@@ -479,10 +479,9 @@ fn status(typed: &Typed) -> Answer {
     }
     // Paths are shorter where they are under the directory just named.
     for variable in &off.project_env {
-        let set = if variable.empty {
-            "set to an empty value"
-        } else {
-            "set"
+        let set = match variable.value {
+            EnvValue::Empty => "set to an empty value",
+            EnvValue::Set => "set",
         };
         let note = format!(
             "{} is {set} in {}. {}",

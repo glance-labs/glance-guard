@@ -6,7 +6,7 @@
 
 mod hooks_off;
 
-pub(crate) use hooks_off::{HooksOff, NOT_CHECKED, Unreadable};
+pub(crate) use hooks_off::{EnvValue, HooksOff, NOT_CHECKED, Unreadable};
 
 use crate::machine::{self, Machine};
 use crate::{surface, text};
