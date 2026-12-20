@@ -32,8 +32,12 @@ and no environment variable, and make no network request. Whoever calls them
 passes the time, the home directory and the config in as values. A test then
 builds the input and asserts on the verdict, with nothing to stub.
 
-- **`Machine` holds what is read once:** the home directory, the environment
-  and the time.
+- **`Machine` holds what is read once:** the home directory, the environment,
+  the time, and the hook's deadline (`answer_by`, `None` outside the hook).
+- **Only the hook, `Project` and `Network` read the monotonic clock:** the hook
+  takes its deadline, `Machine::until` caps a step's own budget at it, and
+  `machine::left` is the time left before a deadline. `Project` fixes D5's online
+  deadline the first time D5 asks for it, and D5 passes that value on.
 - **`Project` holds what is read on demand:** files, symlinks, git and the saved
   allowlists. It owns every cache over them. There is no trait for it: a test
   uses a temporary directory.

@@ -4,7 +4,7 @@
 //! tool call becomes an argument. Every failure is `None`.
 
 use crate::config::GIT_REMOTES_MS;
-use crate::machine::Machine;
+use crate::machine::{self, Machine};
 use std::io::Read;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
@@ -16,8 +16,7 @@ const MAX_OUTPUT: u64 = 1024 * 1024;
 
 /// The remotes of the repository around `dir`, with their addresses.
 pub(super) fn remotes(machine: &Machine, dir: &str) -> Option<String> {
-    let until = machine.until(Duration::from_millis(GIT_REMOTES_MS));
-    let limit = until.saturating_duration_since(Instant::now());
+    let limit = machine::left(machine.until(Duration::from_millis(GIT_REMOTES_MS)));
     run(&mut git(machine, dir, &["remote", "-v"]), limit)
 }
 

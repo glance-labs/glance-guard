@@ -85,6 +85,11 @@ impl Machine {
     }
 }
 
+/// The time from now to `until`, zero once it has passed.
+pub(crate) fn left(until: Instant) -> Duration {
+    until.saturating_duration_since(Instant::now())
+}
+
 /// The path with every symlink resolved, or `None` when it does not exist.
 ///
 /// Every other name stays as written. `canonicalize` would answer with the case

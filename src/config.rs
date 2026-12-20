@@ -178,13 +178,13 @@ pub(crate) const HOOK_TIMEOUT_MAX_MS: u64 = HOST_HOOK_TIMEOUT_S as u64 * 1000 - 
 /// logs. They take milliseconds, and a cold start on a slow disk well under this.
 ///
 /// The limits below only size the hook's limit. What keeps the answer in time is
-/// that every wait also ends [`ANSWER_MS`] before the hook's own deadline, however
+/// that every wait also ends [`ANSWER_RESERVE_MS`] before the hook's own deadline, however
 /// long the steps before it took.
 const HOOK_OFFLINE_MS: u64 = 1000;
 
 /// Kept back at the end of the hook, out of [`HOOK_OFFLINE_MS`], to log and print
 /// the answer. A wait that would run into it ends early and asks.
-pub(crate) const ANSWER_MS: u64 = 500;
+pub(crate) const ANSWER_RESERVE_MS: u64 = 500;
 
 /// For `git remote -v`, which names the project's own hosts for D3 and D4.
 pub(crate) const GIT_REMOTES_MS: u64 = 1000;

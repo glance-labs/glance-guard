@@ -8,7 +8,7 @@ mod model;
 mod registry;
 
 use crate::config::Config;
-use crate::machine::Machine;
+use crate::machine::{self, Machine};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -97,10 +97,7 @@ impl Network for Online<'_> {
         let request = model::Request::new(&self.config.judge, key, prompt)?;
         let trust = self.trust.clone();
         let budget = Duration::from_millis(self.config.judge.timeout_ms);
-        let limit = self
-            .machine
-            .until(budget)
-            .saturating_duration_since(Instant::now());
+        let limit = machine::left(self.machine.until(budget));
         within(limit, move || request.send(trust))?
     }
 }

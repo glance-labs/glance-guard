@@ -194,7 +194,7 @@ Each limit is a key in `config.json`, unless the table says otherwise.
 | `d5_registry_cache_ttl_days`: how long D5 trusts "this package exists" | 7 days | D5 looks it up again |
 | `d5_negative_cache_ttl_days`: how long D5 trusts "no such package" | 1 day | D5 looks it up again |
 | `d5_fresh_days`: age under which a package is new | 90 days | The package is not new, unless it was published after the project started |
-| `hook_timeout_ms`: the whole hook, never under 1 s plus `git remote -v`'s 1 s plus the online steps that are on (D5's 2 s, then `judge.timeout_ms`), and never over 14 s, under the host's 15 s. `guard status` shows the limit in force. | 9 s | A wait that would end less than 0.5 s before it ends then and asks. Past the limit, the hook gives no verdict and the host decides. |
+| `hook_timeout_ms`: the whole hook, never under 1 s plus `git remote -v`'s 1 s plus the online steps that are on (D5's 2 s, then `judge.timeout_ms`), and never over 14 s, under the host's 15 s. `guard status` shows the limit in force. | 9 s | Each wait stops 0.5 s before the limit and asks. Past the limit, the hook gives no verdict and the host decides. |
 
 ## Known gaps
 

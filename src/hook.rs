@@ -7,9 +7,9 @@
 use crate::adapter;
 use crate::call::{Decision, Source};
 use crate::case::Case;
-use crate::config::{ANSWER_MS, Config};
+use crate::config::{ANSWER_RESERVE_MS, Config};
 use crate::core;
-use crate::machine::Machine;
+use crate::machine::{self, Machine};
 use crate::network::{Network, Online};
 use crate::project::Project;
 use std::io::{self, Read, Write};
@@ -29,7 +29,7 @@ pub(crate) fn run() -> ExitCode {
     let read = || {
         let mut machine = Machine::read();
         let config = Config::load(&machine);
-        let wait_ms = config.hook_timeout_ms.saturating_sub(ANSWER_MS);
+        let wait_ms = config.hook_timeout_ms.saturating_sub(ANSWER_RESERVE_MS);
         machine.answer_by = Some(started + Duration::from_millis(wait_ms));
         (machine, config)
     };
@@ -42,9 +42,8 @@ pub(crate) fn run() -> ExitCode {
     // Returning from here ends it.
     let guard = thread::Builder::new().stack_size(STACK);
     let guard = guard.spawn(move || done.send(answer(&machine, &config)));
-    let limit = deadline.saturating_duration_since(Instant::now());
     if guard.is_ok()
-        && let Ok(Some(answer)) = answered.recv_timeout(limit)
+        && let Ok(Some(answer)) = answered.recv_timeout(machine::left(deadline))
     {
         // `print!` would panic when the host has closed the pipe.
         let mut stdout = io::stdout();

@@ -87,11 +87,11 @@ impl Project<'_> {
     /// When the project started, in milliseconds since 1970 and cut to a whole second.
     ///
     /// The first commit, or the oldest manifest when git has none or is still running
-    /// at `until`. This runs `git`, so ask only when a registry gave a date to compare
-    /// it with.
-    pub(crate) fn started_at(&self, until: Instant) -> Option<i64> {
+    /// at [`Self::online_until`]. This runs `git`, so ask only when a registry gave a
+    /// date to compare it with.
+    pub(crate) fn started_at(&self) -> Option<i64> {
         *self.started_at.get_or_init(|| {
-            let limit = until.saturating_duration_since(Instant::now());
+            let limit = machine::left(self.online_until());
             let commits = git::first_commits(self.machine, &self.dir(), limit);
             let commits = commits.unwrap_or_default();
             // A merged history has several first commits, in no useful order.
@@ -103,9 +103,12 @@ impl Project<'_> {
     }
 
     /// When D5's online steps for a call must end: its registry lookups, then `git log`
-    /// in [`Self::started_at`].
+    /// in [`Self::started_at`]. Fixed the first time it is asked for, so D5 gets it as
+    /// a value and never reads the clock.
     pub(crate) fn online_until(&self) -> Instant {
-        self.machine.until(Duration::from_millis(D5_ONLINE_MS))
+        *self
+            .online_until
+            .get_or_init(|| self.machine.until(Duration::from_millis(D5_ONLINE_MS)))
     }
 
     fn manifests(&self) -> &Manifests {

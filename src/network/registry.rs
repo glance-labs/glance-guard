@@ -126,8 +126,7 @@ fn ask(
     }
     drop(done);
     while left > 0 {
-        let time = deadline.saturating_duration_since(Instant::now());
-        match answers.recv_timeout(time) {
+        match answers.recv_timeout(machine::left(deadline)) {
             Ok((at, answer)) => answered(at, answer),
             Err(RecvTimeoutError::Timeout) => return true,
             // The threads stop at the deadline by themselves, or never started.

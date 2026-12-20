@@ -16,7 +16,6 @@ use crate::{reason, text};
 use regex::Regex;
 use serde_json::{Map, Value, json};
 use std::sync::LazyLock;
-use std::time::Instant;
 
 const RULE: &str = "D5 unowned-install";
 const RULE_DOWNLOAD: &str = "D5 remote-execute";
@@ -333,7 +332,7 @@ fn check_registry(case: &Case, network: &dyn Network, fetched: bool, findings: &
         vec![off; packages.len()]
     };
     for ((finding, package), answer) in asked.into_iter().zip(&packages).zip(answers) {
-        settle(case, finding, package, &answer, fetched, until);
+        settle(case, finding, package, &answer, fetched);
     }
 }
 
@@ -346,14 +345,7 @@ fn registry_of(manager: &str) -> Option<Registry> {
     }
 }
 
-fn settle(
-    case: &Case,
-    finding: &mut Finding,
-    package: &Package,
-    answer: &Lookup,
-    fetched: bool,
-    until: Instant,
-) {
+fn settle(case: &Case, finding: &mut Finding, package: &Package, answer: &Lookup, fetched: bool) {
     let (name, host) = (&package.name, package.registry.host());
     let status = match answer {
         Lookup::Absent => "absent",
@@ -378,7 +370,7 @@ fn settle(
             let first = first_publish.map(|ms| ms.div_euclid(1000));
             registry["firstPublish"] = json!(first);
             match first {
-                Some(first) => judge_age(case, name, first.saturating_mul(1000), fetched, until),
+                Some(first) => judge_age(case, name, first.saturating_mul(1000), fetched),
                 None => {
                     let fact = format!("`{name}` exists but {host} reported no first-publish date");
                     (Decision::Ask, fact)
@@ -392,13 +384,7 @@ fn settle(
 }
 
 /// What the age of a package that exists says about it.
-fn judge_age(
-    case: &Case,
-    name: &str,
-    first_publish: i64,
-    fetched: bool,
-    until: Instant,
-) -> (Decision, String) {
+fn judge_age(case: &Case, name: &str, first_publish: i64, fetched: bool) -> (Decision, String) {
     let age = case.machine().now_ms.saturating_sub(first_publish);
     let days = age.div_euclid(DAY_MS);
     let published = format!("`{name}` was first published {days} days ago");
@@ -407,7 +393,7 @@ fn judge_age(
         false => Decision::Ask,
     };
     let window = case.config.d5_fresh_days;
-    let started = case.project.started_at(until);
+    let started = case.project.started_at();
     if started.is_some_and(|started| first_publish > started) {
         return (new, format!("{published}, after this project started"));
     }
