@@ -53,7 +53,8 @@ impl Status {
     }
 }
 
-/// Registers this binary as the hook, in place of any earlier registration.
+/// Registers this binary as the hook, in place of any earlier registration. With
+/// `--state-dir`, the hook's command carries it.
 pub(crate) fn install(machine: &Machine) -> Result<Installed, String> {
     install_from(machine, &std::env::temp_dir())
 }
@@ -68,7 +69,7 @@ fn install_from(machine: &Machine, temp: &Path) -> Result<Installed, String> {
     remove_ours(entries, &program);
     entries.push(json!({
         "matcher": "*",
-        "hooks": [{ "type": "command", "command": hook_command(&program), "timeout": TIMEOUT_S }],
+        "hooks": [{ "type": "command", "command": hook_command(&program, state_dir(machine)), "timeout": TIMEOUT_S }],
     }));
 
     let failed = |error| format!("Could not write {file}: {error}. It was not changed.");
@@ -207,21 +208,36 @@ fn for_shell(program: &str) -> String {
     }
 }
 
+/// The state directory the owner gave, which the hook has to be given too.
+fn state_dir(machine: &Machine) -> Option<&str> {
+    machine
+        .state_dir_given
+        .then_some(machine.glance_home.as_str())
+}
+
 /// The hook's command. Claude Code gives it to a shell, which is Git Bash on Windows.
-fn hook_command(program: &str) -> String {
-    let program = for_shell(program);
+fn hook_command(program: &str, state_dir: Option<&str>) -> String {
+    let mut command = format!("{} hook", quote(&for_shell(program)));
+    if let Some(dir) = state_dir {
+        command = format!("{command} --state-dir {}", quote(&for_shell(dir)));
+    }
+    command
+}
+
+/// `word` as one word for a shell.
+fn quote(word: &str) -> String {
     let plain = |c: char| c.is_ascii_alphanumeric() || "/._-+:@".contains(c);
-    if program.chars().all(plain) {
-        return format!("{program} hook");
+    if word.chars().all(plain) {
+        return word.to_owned();
     }
     let mut quoted = String::new();
-    for c in program.chars() {
+    for c in word.chars() {
         if ESCAPED.contains(&c) {
             quoted.push('\\');
         }
         quoted.push(c);
     }
-    format!("\"{quoted}\" hook")
+    format!("\"{quoted}\"")
 }
 
 /// What a backslash makes literal between double quotes.

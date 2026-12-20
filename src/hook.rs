@@ -21,14 +21,15 @@ use std::time::{Duration, Instant};
 /// The shell reader needs this much (ADR-0026). A stack overflow cannot be caught.
 const STACK: usize = 16 << 20;
 
-pub(crate) fn run() -> ExitCode {
+/// `state_dir` is the owner's `--state-dir`, from the hook's command.
+pub(crate) fn run(state_dir: Option<String>) -> ExitCode {
     core::silence_panics();
     let limit = time_limit(std::env::var("GLANCE_HOOK_TIMEOUT_MS").ok().as_deref());
     let (done, answered) = mpsc::channel();
     // On its own thread, so that the limit also holds while it reads stdin or is busy.
     // Returning from here ends it.
     let guard = thread::Builder::new().stack_size(STACK);
-    let guard = guard.spawn(move || done.send(answer()));
+    let guard = guard.spawn(move || done.send(answer(state_dir.as_deref())));
     if guard.is_ok()
         && let Ok(Some(answer)) = answered.recv_timeout(limit)
     {
@@ -49,10 +50,10 @@ fn time_limit(setting: Option<&str>) -> Duration {
 }
 
 /// What to print for the payload on stdin, after the logs are written.
-fn answer() -> Option<String> {
+fn answer(state_dir: Option<&str>) -> Option<String> {
     let mut payload = Vec::new();
     io::stdin().read_to_end(&mut payload).ok()?;
-    let machine = Machine::read();
+    let machine = Machine::read(state_dir);
     let config = Config::load(&machine);
     respond(payload, &machine, &config, &Online::new(&machine, &config))
 }

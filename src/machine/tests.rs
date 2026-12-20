@@ -51,13 +51,22 @@ fn a_real_path_keeps_the_names_that_are_not_links_as_written() {
 }
 
 /// A repository's settings can set any variable but `HOME`, so none moves the state.
+/// Only the owner's `--state-dir` does.
 #[test]
-fn the_state_directory_is_always_in_home_whatever_the_variables_say() {
+fn the_state_directory_moves_for_the_owners_flag_and_no_variable() {
     let scratch = crate::tests::Scratch::new();
     let home = resolve(scratch.path(), "home");
     let env = vec![("GLANCE_HOME".to_owned(), "state".to_owned())];
     let machine = Machine::new(home.clone(), scratch.path().into(), None, env, 0);
     assert_eq!(machine.glance_home, resolve(&home, ".glance"));
+    assert!(!machine.state_dir_given);
+
+    let moved = machine.with_state_dir("a/../test-state");
+    assert_eq!(moved.glance_home, resolve(scratch.path(), "test-state"));
+    assert!(moved.state_dir_given);
+    let absolute = resolve(scratch.path(), "elsewhere");
+    let moved = moved.with_state_dir(&absolute);
+    assert_eq!(moved.glance_home, absolute);
 }
 
 #[test]

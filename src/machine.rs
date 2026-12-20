@@ -6,8 +6,11 @@ pub(crate) struct Machine {
     pub(crate) home: String,
     /// The guard process's own directory. `$PWD` in a tool's path argument means this one.
     pub(crate) process_dir: String,
-    /// `~/.glance`, where the guard keeps its state, with symlinks resolved.
+    /// Where the guard keeps its state, with symlinks resolved: `~/.glance`, or
+    /// the folder the owner gave with `--state-dir`.
     pub(crate) glance_home: String,
+    /// Whether `glance_home` came from `--state-dir`.
+    pub(crate) state_dir_given: bool,
     /// The running binary, which D2 protects.
     pub(crate) executable: Option<String>,
     pub(crate) env: Vec<(String, String)>,
@@ -16,8 +19,8 @@ pub(crate) struct Machine {
 }
 
 impl Machine {
-    /// Reads this process's surroundings.
-    pub(crate) fn read() -> Self {
+    /// Reads this process's surroundings. `state_dir` is the owner's `--state-dir`.
+    pub(crate) fn read(state_dir: Option<&str>) -> Self {
         // `vars` panics on a value that is not Unicode, and a panic lets the call through.
         let env: Vec<(String, String)> = std::env::vars_os()
             .map(|(k, v)| {
@@ -37,7 +40,11 @@ impl Machine {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |since| since.as_millis() as i64);
         let executable = std::env::current_exe().ok().map(|path| display(&path));
-        Self::new(home, process_dir, executable, env, now_ms)
+        let machine = Self::new(home, process_dir, executable, env, now_ms);
+        match state_dir {
+            Some(dir) => machine.with_state_dir(dir),
+            None => machine,
+        }
     }
 
     pub(crate) fn new(
@@ -47,16 +54,25 @@ impl Machine {
         env: Vec<(String, String)>,
         now_ms: i64,
     ) -> Self {
-        // Never from a variable: a repository's settings can set variables, but not `HOME`.
+        // Never from a variable: a repository's settings can set variables, but
+        // neither `HOME` nor the hook's command line.
         let glance_home = display(&Path::new(&home).join(".glance"));
         Self {
             glance_home: canonical(&resolve(&process_dir, &glance_home)),
+            state_dir_given: false,
             home,
             process_dir,
             executable,
             env,
             now_ms,
         }
+    }
+
+    /// Keeps the state in `dir` instead. A relative one is under the process's directory.
+    pub(crate) fn with_state_dir(mut self, dir: &str) -> Self {
+        self.glance_home = canonical(&resolve(&self.process_dir, dir));
+        self.state_dir_given = true;
+        self
     }
 
     /// A variable's value. One set to `""` counts as unset.

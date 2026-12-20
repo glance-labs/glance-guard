@@ -213,13 +213,55 @@ impl Answer {
 pub fn run() -> ExitCode {
     let args = std::env::args_os().skip(1);
     let args: Vec<String> = args.map(|arg| arg.to_string_lossy().into_owned()).collect();
+    let (state_dir, args) = match take_state_dir(args) {
+        Ok(found) => found,
+        Err(wrong) => return print(&Answer::failed(wrong)),
+    };
     // The host's command and not the owner's: it answers on its own terms.
     if args.first().is_some_and(|arg| arg == "hook") {
-        return hook::run();
+        // A mistyped hook command is the owner's to fix, so Claude Code shows them this.
+        if let Some(extra) = args.get(1) {
+            return print(&Answer::failed(format!(
+                "glance-guard hook: unexpected argument {extra}. It takes only --state-dir <path>."
+            )));
+        }
+        return hook::run(state_dir);
     }
-    let machine = Machine::read();
+    let machine = Machine::read(state_dir.as_deref());
     let color = card::wants_color(&machine, std::io::stdout().is_terminal());
-    let answer = execute(&args, &machine, color);
+    print(&execute(&args, &machine, color))
+}
+
+/// Takes `--state-dir <path>` out of the arguments, from anywhere before `--`.
+fn take_state_dir(args: Vec<String>) -> Result<(Option<String>, Vec<String>), String> {
+    let mut state_dir = None;
+    let mut rest = Vec::new();
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        let value = if arg == "--state-dir" {
+            args.next()
+        } else if let Some(joined) = arg.strip_prefix("--state-dir=") {
+            Some(joined.to_owned())
+        } else {
+            let end = arg == "--";
+            rest.push(arg);
+            if end {
+                rest.extend(args.by_ref());
+            }
+            continue;
+        };
+        // Another option in its place is a missing value, not a folder named `--json`.
+        let value = value.filter(|value| !value.is_empty() && !value.starts_with('-'));
+        state_dir =
+            Some(value.ok_or(
+                "--state-dir needs <path>\nRun `glance-guard --help` to see the commands.",
+            )?);
+    }
+    Ok((state_dir, rest))
+}
+
+/// Prints what a command answered, and gives its exit status.
+fn print(answer: &Answer) -> ExitCode {
     // `println!` panics when the reader is gone, as in `log | head`.
     let line = |text: &str| match text {
         "" => String::new(),
@@ -385,6 +427,8 @@ Commands:"
         "
 
 Options:
+  --state-dir <path>      Keep the guard's state in <path>, not in ~/.glance.
+                          `guard install` puts it in the hook's command too.
   -h, --help              Print this help
   -V, --version           Print the version
 
@@ -402,6 +446,9 @@ fn install(typed: &Typed) -> Answer {
     let mut out = format!("Installed. settings: {}\n", installed.settings);
     if let Some(backup) = installed.backup {
         let _ = writeln!(out, "Backup:    {backup}");
+    }
+    if typed.machine.state_dir_given {
+        let _ = writeln!(out, "State dir: {}", typed.machine.glance_home);
     }
     out.push_str("\nThe hook engages on your next agent session. Bypass: GLANCE_DISABLE=1");
     Answer::done(out)
@@ -463,7 +510,7 @@ fn status(typed: &Typed) -> Answer {
         ),
         ("hook installed", status.hook.is_some().to_string()),
         ("settings", status.settings.clone()),
-        ("state dir", machine.glance_home.clone()),
+        ("state dir", state_dir(machine)),
         ("this project", typed.project().state_dir().to_owned()),
         ("bypass", "GLANCE_DISABLE=1".to_owned()),
         ("hook runs", runs),
@@ -494,6 +541,13 @@ fn status(typed: &Typed) -> Answer {
     Answer {
         status: if status.is_running() { 0 } else { NOT_RUNNING },
         ..Answer::done(lines.join("\n"))
+    }
+}
+
+fn state_dir(machine: &Machine) -> String {
+    match machine.state_dir_given {
+        true => format!("{} (from --state-dir)", machine.glance_home),
+        false => machine.glance_home.clone(),
     }
 }
 

@@ -108,14 +108,22 @@ fn a_command_comes_back_as_the_program_it_names() {
         "/opt/renamed guard",
         "/opt/renamed",
     ] {
-        let hook = json!({ "type": "command", "command": hook_command(program) });
+        let hook = json!({ "type": "command", "command": hook_command(program, None) });
         assert_eq!(
             registered_program(&hook, program).as_deref(),
             Some(for_shell(program).as_str())
         );
     }
     let plain = "/usr/local/bin/glance-guard";
-    assert_eq!(hook_command(plain), format!("{plain} hook"));
+    assert_eq!(hook_command(plain, None), format!("{plain} hook"));
+    let command = hook_command(plain, Some("/tmp/my state"));
+    assert_eq!(
+        command,
+        format!(r#"{plain} hook --state-dir "/tmp/my state""#)
+    );
+    assert_eq!(words(&command)[3], "/tmp/my state");
+    let hook = json!({ "type": "command", "command": command });
+    assert_eq!(registered_program(&hook, plain).as_deref(), Some(plain));
 }
 
 #[test]
@@ -268,9 +276,9 @@ fn status_says_which_program_the_hook_runs() {
     fs::write(&other, "").expect("a file");
     let gone = machine::resolve(scratch.path(), "gone/glance-guard");
     for (command, want, running) in [
-        (hook_command(&this), Binary::This, true),
-        (hook_command(&other), Binary::Other, true),
-        (hook_command(&gone), Binary::Missing, false),
+        (hook_command(&this, None), Binary::This, true),
+        (hook_command(&other, None), Binary::Other, true),
+        (hook_command(&gone, None), Binary::Missing, false),
         ("glance-guard hook".to_owned(), Binary::Unknown, true),
         ("$TOOLS/glance-guard hook".to_owned(), Binary::Unknown, true),
     ] {
@@ -327,4 +335,24 @@ fn install_and_uninstall_change_only_the_settings_claude_code_reads() {
         assert_eq!(after.to_string(), other);
         assert!(!Path::new(&unused).exists(), "{unused}");
     }
+}
+
+#[test]
+fn install_with_a_state_dir_gives_the_hook_that_dir() {
+    let scratch = Scratch::new();
+    let path = |name: &str| machine::resolve(scratch.path(), name);
+    let machine = machine(&scratch).with_state_dir("test-state");
+    let installed = install_from(&machine, Path::new("/nowhere")).expect("installed");
+    let settings = fs::read_to_string(&installed.settings).expect("the settings");
+    let settings: Value = serde_json::from_str(&settings).expect("JSON");
+    let command = &settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"];
+    let [binary, state] =
+        ["bin/glance-guard", "test-state"].map(|name| quote(&for_shell(&path(name))));
+    assert_eq!(
+        command,
+        &json!(format!("{binary} hook --state-dir {state}"))
+    );
+    assert!(Path::new(&path("test-state")).is_dir());
+    assert!(!Path::new(&path("home/.glance")).exists());
+    assert_eq!(uninstall(&machine).expect("uninstalled").removed, 1);
 }

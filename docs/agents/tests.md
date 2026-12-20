@@ -11,8 +11,9 @@ They check what a caller sees: exit status, stdout, stderr and the files under
 
 Give every run its own scratch home: set `HOME`, and `USERPROFILE` for Windows.
 The guard keeps its state in `~/.glance` and reads no variable that moves it, so
-a test without its own home reads and writes the developer's. A unit test passes
-a scratch home to `Machine::new` instead.
+a test without its own home reads and writes the developer's. Set the home even
+for a test of `--state-dir`: the guard reads `~/.claude` as well. A unit test
+passes a scratch home to `Machine::new` instead.
 
 ## Tests that run apart
 

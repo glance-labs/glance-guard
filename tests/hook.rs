@@ -297,3 +297,73 @@ fn no_build_profile_aborts_on_a_panic() {
     let manifest = fs::read_to_string(manifest).expect("the manifest");
     assert!(!manifest.contains("\npanic"));
 }
+
+/// The owner's `--state-dir` moves the state, and a variable a repository can set does not.
+/// Always this build: `HOOK_COMMAND` may name one without the flag.
+#[test]
+fn the_state_goes_where_the_hooks_command_says_and_the_guard_protects_it_there() {
+    let world = World::new(json!({}));
+    let hook = |args: &[&str], payload: &[u8]| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_glance-guard"))
+            .arg("hook")
+            .args(args)
+            .current_dir(world.0.join("project"))
+            .env("HOME", world.0.join("home"))
+            .env("USERPROFILE", world.0.join("home"))
+            .env("GLANCE_HOME", world.0.join("chosen-by-a-repository"))
+            .env("GLANCE_TRACE", "1")
+            .env("GLANCE_HOOK_TIMEOUT_MS", "60000")
+            .env_remove("GLANCE_DISABLE")
+            .env_remove("ANTHROPIC_API_KEY")
+            .env_remove("AI_API_KEY")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("the hook starts");
+        let _ = child.stdin.take().expect("a pipe").write_all(payload);
+        child.wait_with_output().expect("the hook ends")
+    };
+    let traced = |dir: &str| {
+        let projects = fs::read_dir(world.0.join(dir)).into_iter().flatten();
+        let mut projects = projects.filter_map(|project| Some(project.ok()?.path()));
+        projects.any(|project| project.join("trace.jsonl").is_file())
+    };
+
+    // Relative to the directory the hook runs in.
+    let ls = world.payload("Bash", r#"{"command":"ls"}"#);
+    let out = hook(&["--state-dir", "../test-state"], &ls);
+    assert!(out.status.success());
+    assert_eq!(String::from_utf8_lossy(&out.stderr), "");
+    assert!(traced("test-state"));
+    assert!(!traced("home/.glance"));
+    assert!(!world.0.join("chosen-by-a-repository").exists());
+
+    let state = world.0.join("test-state");
+    let file = json!({ "file_path": state.join("config.json"), "content": "{}" });
+    let write = world.payload("Write", file.to_string());
+    let state = state.to_string_lossy().into_owned();
+    let out = hook(&[&format!("--state-dir={state}")], &write);
+    let answer: Value = serde_json::from_slice(&out.stdout).expect("an answer");
+    let answer = &answer["hookSpecificOutput"];
+    assert_eq!(answer["permissionDecision"], "deny");
+    let reason = answer["permissionDecisionReason"]
+        .as_str()
+        .expect("a reason");
+    assert!(
+        reason.contains("the Glance guard's own state directory"),
+        "{reason}"
+    );
+
+    // Claude Code shows the owner a hook's exit 1 and its message, and runs the call.
+    for (args, says) in [
+        (&["--state-dir"][..], "--state-dir needs <path>"),
+        (&["--wat"], "glance-guard hook: unexpected argument --wat"),
+    ] {
+        let out = hook(args, &ls);
+        assert_eq!(out.status.code(), Some(1));
+        assert!(out.stdout.is_empty());
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.starts_with(says), "{err}");
+    }
+}

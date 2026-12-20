@@ -402,6 +402,41 @@ mod owner {
         }
     }
 
+    /// A test setup keeps its state apart, and every command finds it with the same flag.
+    #[test]
+    fn a_state_dir_is_used_by_the_hook_and_every_command_given_it() {
+        let scratch = Scratch::new("state-dir");
+        let binary = installed_at(&scratch, "bin");
+        let run = |args: &[&str]| {
+            let out = scratch.command(&binary).args(args).output();
+            let out = out.expect("the binary runs");
+            (out.status.code(), stdout(&out), stderr(&out))
+        };
+        let state = scratch.path("test-state");
+        let (status, out, err) = run(&["guard", "install", "--state-dir", "../test-state"]);
+        assert_eq!(status, Some(0), "{err}");
+        assert!(out.contains(&format!("\nState dir: {state}\n")), "{out}");
+        assert_eq!(
+            hook_commands(&scratch),
+            [format!("{binary} hook --state-dir {state}")]
+        );
+
+        let (_, out, _) = run(&["guard", "status", "--state-dir", &state]);
+        let line = format!("\nstate dir      : {state} (from --state-dir)\n");
+        assert!(out.contains(&line), "{out}");
+        let (status, _, _) = run(&["allow-host", "a.example", "--state-dir", &state]);
+        assert_eq!(status, Some(0));
+        let (_, out, _) = run(&["guard", "show", &format!("--state-dir={state}")]);
+        assert!(out.contains("\n  a.example\n"), "{out}");
+        let (_, out, _) = run(&["guard", "show"]);
+        assert!(!out.contains("a.example"), "{out}");
+        assert!(!Path::new(&scratch.path("home/.glance")).exists());
+
+        let (status, out, err) = run(&["log", "--state-dir"]);
+        assert_eq!((status, out.as_str()), (Some(1), ""));
+        assert!(err.starts_with("--state-dir needs <path>\n"), "{err}");
+    }
+
     #[test]
     fn install_backs_the_settings_up_and_changes_only_its_own_entry() {
         let scratch = Scratch::new("backup");

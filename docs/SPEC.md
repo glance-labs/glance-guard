@@ -122,7 +122,9 @@ Claude Code ◄── deny or ask ─── adapter ◄─ Verdict ──┘
 
 ### State
 
-What the guard keeps between calls is in `~/.glance/`, which D2 protects:
+What the guard keeps between calls is in its state directory, which D2 protects.
+That is `~/.glance/`, or the folder the owner gives the hook and the commands
+with `--state-dir <path>`:
 
 | File | Holds |
 |---|---|

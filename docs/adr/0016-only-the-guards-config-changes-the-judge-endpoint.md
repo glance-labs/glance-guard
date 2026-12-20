@@ -19,8 +19,9 @@ environment, the repository or the agent's settings.
 - `judge.proxy` follows the same rule, because a proxy also decides where the
   request goes.
 - The config is only as safe as the folder it is read from, so that folder is
-  always `~/.glance`. No variable moves it: a repository's settings can set
-  variables, but not `HOME`.
+  `~/.glance`, unless the owner moves it with `--state-dir` on the hook's
+  command. No variable moves it: a repository's settings can set variables,
+  but not `HOME`, and not the hook's command in the owner's settings.
 
 ## Evidence
 
