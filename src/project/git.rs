@@ -3,29 +3,27 @@
 //! Two fixed command lines, and neither reaches the network. Nothing from a
 //! tool call becomes an argument. Every failure is `None`.
 
-use crate::machine::Machine;
+use crate::config::GIT_REMOTES_MS;
+use crate::machine::{self, Machine};
 use std::io::Read;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// Past either limit, the output is not used.
-const TIME_LIMIT: Duration = Duration::from_secs(2);
+/// Past this size, or the caller's time limit, the output is not used.
 const MAX_OUTPUT: u64 = 1024 * 1024;
 
 /// The remotes of the repository around `dir`, with their addresses.
 pub(super) fn remotes(machine: &Machine, dir: &str) -> Option<String> {
-    output(machine, dir, &["remote", "-v"])
+    let limit = machine::left(machine.until(Duration::from_millis(GIT_REMOTES_MS)));
+    run(&mut git(machine, dir, &["remote", "-v"]), limit)
 }
 
 /// When each commit with no parent was written, in seconds since 1970, one per line.
-pub(super) fn first_commits(machine: &Machine, dir: &str) -> Option<String> {
-    output(machine, dir, &["log", "--max-parents=0", "--format=%at"])
-}
-
-fn output(machine: &Machine, dir: &str, args: &[&str]) -> Option<String> {
-    run(&mut git(machine, dir, args), TIME_LIMIT)
+pub(super) fn first_commits(machine: &Machine, dir: &str, limit: Duration) -> Option<String> {
+    let args = ["log", "--max-parents=0", "--format=%at"];
+    run(&mut git(machine, dir, &args), limit)
 }
 
 fn git(machine: &Machine, dir: &str, args: &[&str]) -> Command {
@@ -39,6 +37,9 @@ fn git(machine: &Machine, dir: &str, args: &[&str]) -> Command {
 }
 
 fn run(command: &mut Command, limit: Duration) -> Option<String> {
+    if limit.is_zero() {
+        return None;
+    }
     let deadline = Instant::now() + limit;
     let mut child = command
         .stdin(Stdio::null())

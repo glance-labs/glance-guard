@@ -8,10 +8,10 @@ mod model;
 mod registry;
 
 use crate::config::Config;
-use crate::machine::Machine;
+use crate::machine::{self, Machine};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Registry {
@@ -54,8 +54,8 @@ pub(crate) struct Prompt<'a> {
 }
 
 pub(crate) trait Network {
-    /// One answer per package, in the same order.
-    fn registry(&self, packages: &[Package]) -> Vec<Lookup>;
+    /// One answer per package, in the same order. A lookup still waiting at `until` is late.
+    fn registry(&self, packages: &[Package], until: Instant) -> Vec<Lookup>;
 
     /// The model's reply, or why there is none.
     fn model(&self, prompt: &Prompt) -> Result<String, String>;
@@ -88,20 +88,22 @@ impl<'a> Online<'a> {
 }
 
 impl Network for Online<'_> {
-    fn registry(&self, packages: &[Package]) -> Vec<Lookup> {
-        registry::look_up(packages, self)
+    fn registry(&self, packages: &[Package], until: Instant) -> Vec<Lookup> {
+        registry::look_up(packages, until, self)
     }
 
     fn model(&self, prompt: &Prompt) -> Result<String, String> {
         let key = model_key(self.machine).ok_or("no model key configured")?;
         let request = model::Request::new(&self.config.judge, key, prompt)?;
         let trust = self.trust.clone();
-        let limit = Duration::from_millis(self.config.judge.timeout_ms);
+        let budget = Duration::from_millis(self.config.judge.timeout_ms);
+        let limit = machine::left(self.machine.until(budget));
         within(limit, move || request.send(trust))?
     }
 }
 
-/// What `work` returns, if it is done within `limit`.
+/// What `work` returns, if it is done within `limit`. With no time at all it does
+/// not start.
 ///
 /// It runs on a thread that is left behind when time runs out, because nothing
 /// can interrupt a name lookup. The process ends soon after.
@@ -109,13 +111,17 @@ fn within<T: Send + 'static>(
     limit: Duration,
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, String> {
+    const TIMEOUT: &str = "The operation was aborted due to timeout";
+    if limit.is_zero() {
+        return Err(TIMEOUT.to_owned());
+    }
     let (done, answer) = mpsc::channel();
     thread::Builder::new()
         .spawn(move || done.send(work()))
         .map_err(|error| error.to_string())?;
     answer.recv_timeout(limit).map_err(|error| {
         let why = match error {
-            RecvTimeoutError::Timeout => "The operation was aborted due to timeout",
+            RecvTimeoutError::Timeout => TIMEOUT,
             RecvTimeoutError::Disconnected => "the request stopped unexpectedly",
         };
         why.to_owned()

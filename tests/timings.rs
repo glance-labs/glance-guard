@@ -37,14 +37,7 @@ fn time_process<'a>(
     payload: String,
 ) -> Option<Duration> {
     let started = Instant::now();
-    let mut child = Command::new(program)
-        .args(args)
-        .env("GLANCE_HOME", dir.join("glance"))
-        .env("GLANCE_TRACE", "1")
-        .env_remove("GLANCE_DISABLE")
-        .env_remove("ANTHROPIC_API_KEY")
-        .env_remove("AI_API_KEY")
-        .stdin(Stdio::piped())
+    let mut child = command(dir, program, args)
         .stdout(Stdio::null())
         .spawn()
         .expect("the hook starts");
@@ -64,6 +57,20 @@ fn time_process<'a>(
     // A hook that ended early closed the pipe, which is not what this test is about.
     let _ = writer.join().expect("the writer ends");
     took
+}
+
+/// `program` with `dir` as its state, and none of the owner's switches or keys.
+fn command<'a>(dir: &Path, program: &str, args: impl IntoIterator<Item = &'a str>) -> Command {
+    let mut command = Command::new(program);
+    command
+        .args(args)
+        .env("GLANCE_HOME", dir.join("glance"))
+        .env("GLANCE_TRACE", "1")
+        .env_remove("GLANCE_DISABLE")
+        .env_remove("ANTHROPIC_API_KEY")
+        .env_remove("AI_API_KEY")
+        .stdin(Stdio::piped());
+    command
 }
 
 /// The decisions the hook traced. A hook that gives up is as quiet as one that allows.
@@ -173,4 +180,58 @@ fn an_allowed_call_is_quick() {
         assert!(median <= HOOK_LIMIT, "{id}: median {median:?}");
         let _ = fs::remove_dir_all(dir);
     }
+}
+
+/// C1 from the recorded crashers, which `tests/decisions.rs` leaves to this file:
+/// a hook too slow for 500 MB says nothing, and the host then lets the call run.
+#[test]
+#[ignore = "needs a release build; set HOOK_COMMAND to time another build"]
+fn a_500mb_argument_gets_its_recorded_verdict_in_time() {
+    let fixture =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/decisions/crashers.json");
+    let fixture: Value =
+        serde_json::from_str(&fs::read_to_string(fixture).expect("the fixture")).expect("JSON");
+    let cases = fixture["cases"].as_array().expect("cases");
+    assert_eq!(cases.len(), 22, "a lost case is lost coverage");
+    let is_c1 = |case: &&Value| case["id"].as_str().is_some_and(|id| id.starts_with("C1 "));
+    let case = cases.iter().find(is_c1).expect("C1");
+    // Plain parts and `[text, times]` repeats, as `tests/fixtures/README.md` says.
+    // `tests/decisions.rs` reads them too, but each file in `tests/` builds as a crate
+    // of its own, and a module both could share would be a test crate as well.
+    let parts = case["call"]["tool_input"]["command"]["$text"].as_array();
+    let part = |part: &Value| match part.as_str() {
+        Some(text) => text.to_owned(),
+        None => part[0]
+            .as_str()
+            .expect("a text")
+            .repeat(part[1].as_u64().expect("a count") as usize),
+    };
+    let command_text: String = parts.expect("a long text").iter().map(part).collect();
+
+    let dir = scratch("C1");
+    fs::create_dir(dir.join("glance")).expect("a directory");
+    let offline = r#"{"d5_registry_check": false, "judge": {"enabled": false}}"#;
+    fs::write(dir.join("glance/config.json"), offline).expect("a file");
+    let payload = json!({
+        "session_id": "s", "cwd": dir, "hook_event_name": "PreToolUse", "tool_name": "Bash",
+        "tool_input": { "command": command_text }, "tool_use_id": "t",
+    });
+    let hook = std::env::var("HOOK_COMMAND")
+        .unwrap_or_else(|_| format!("{} hook", env!("CARGO_BIN_EXE_glance-guard")));
+    let mut words = hook.split_whitespace();
+    let mut child = command(&dir, words.next().expect("a command"), words)
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("the hook starts");
+    let mut stdin = child.stdin.take().expect("a pipe");
+    let _ = stdin.write_all(payload.to_string().as_bytes());
+    drop(stdin);
+    let out = child.wait_with_output().expect("the hook ends");
+    let answer: Value = serde_json::from_slice(&out.stdout).expect("an answer, not silence");
+    let answer = &answer["hookSpecificOutput"];
+    let expect = &case["expect"];
+    assert_eq!(answer["permissionDecision"], expect["decision"]);
+    assert_eq!(answer["permissionDecisionReason"], expect["reason"]);
+    assert_eq!(traced(&dir), ["ask"]);
+    let _ = fs::remove_dir_all(dir);
 }
