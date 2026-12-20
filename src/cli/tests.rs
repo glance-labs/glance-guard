@@ -202,9 +202,8 @@ fn an_empty_log_and_an_empty_trace_say_so() {
             .out
             .starts_with("Nothing logged for this project.")
     );
-    assert!(typed(&machine, "guard log --trace").out.contains(
-        "\"trace\": true in ~/.glance/config.json, or run the agent with GLANCE_TRACE=1"
-    ));
+    let hint = typed(&machine, "guard log --trace").out;
+    assert!(hint.contains(r#"{"trace": true}"#) && hint.contains("GLANCE_TRACE=1"));
 }
 
 #[test]

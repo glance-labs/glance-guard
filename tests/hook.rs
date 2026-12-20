@@ -226,7 +226,6 @@ fn the_owners_own_switches_come_before_every_check() {
     assert_eq!(world.sources(), ["bypass", "arg_bound", "allowlist"]);
 }
 
-/// A payload the guard cannot read is a call nobody checks.
 #[test]
 fn the_config_turns_the_trace_on_without_the_variable() {
     let world = World::new(json!({ "trace": true }));
@@ -235,6 +234,7 @@ fn the_config_turns_the_trace_on_without_the_variable() {
     assert_eq!(world.sources(), ["prefilter"]);
 }
 
+/// A payload the guard cannot read is a call nobody checks.
 #[test]
 fn json_that_only_javascript_reads_is_still_checked() {
     for (what, member) in unusual_members() {
