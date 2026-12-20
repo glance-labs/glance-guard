@@ -48,15 +48,17 @@ One list names the owner-only commands, and both checks read it.
   `glance-scanner`. It does not look for the older bare name `glance`, which
   is in the organization's name and in the guard's home folder. The
   shape-by-shape reading still knows it.
-- A command that names the guard by another spelling, such as a name built in
-  interpreter code from two halves, passes the text check. The terminal check
-  stops it, unless the same command also opens a pseudo-terminal for the guard,
-  as `script`, `expect` or Python's `pty` module can. Such a command passes both
-  checks, and is a known gap in the spec.
+- A command that names the guard by a name the text check does not look for
+  passes the text check. Such a name is one built at run time, as in interpreter
+  code that joins two halves, or an older or renamed copy of the binary on the
+  path. The terminal check stops it, unless the same command also opens a
+  pseudo-terminal for the guard, as `script`, `expect` or a pseudo-terminal
+  library can. Such a command passes both checks, and is a known gap in the spec.
 - On Windows, the system counts more kinds of input as a terminal: a console,
-  and a named pipe of the kind the MSYS2 and Git Bash terminals use. Either one
-  passes the terminal check, as a pseudo-terminal does, and a command that also
-  builds the guard's name at run time passes both checks. We keep the wider
+  and a named pipe of the kind the MSYS2, Git Bash or Cygwin terminals use.
+  Either one passes the terminal check, as a pseudo-terminal does, and a command
+  that also names the guard by a name the text check does not look for passes
+  both checks. We keep the wider
   check because owners in Git Bash and mintty must still be able to type a
   grant, and the text check is the main barrier. The spec lists this gap too.
 

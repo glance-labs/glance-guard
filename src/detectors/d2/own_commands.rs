@@ -12,8 +12,9 @@ const GUARD: &str = "glance-guard";
 /// older name that can still be on a `PATH`.
 const NAMES: [&str; 2] = [GUARD, "glance-scanner"];
 
-/// `glance` is an older name too, but as text it is in `glance-labs` and `~/.glance`.
-const PROGRAMS: [&str; 3] = [NAMES[0], NAMES[1], "glance"];
+/// An older name of the guard that `NAMES` leaves out: as text it is in `glance-labs`
+/// and `~/.glance`.
+const BARE_NAME: &str = "glance";
 
 /// The grant commands. The CLI runs them only from a terminal, and D2 denies any call
 /// whose text names one beside the guard.
@@ -89,7 +90,7 @@ fn guard_run(judge: &Judge, command: &Invocation) -> Option<Run> {
     let name = name(command);
     let args = &command.args;
     let mut is_guess = false;
-    let after = if PROGRAMS.contains(&&*name) {
+    let after = if NAMES.contains(&&*name) || name == BARE_NAME {
         0
     } else if runs_packages(&name, args) {
         let names_guard = |word: &String| {

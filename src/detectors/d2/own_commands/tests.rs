@@ -437,7 +437,7 @@ fn a_command_that_names_the_guard_and_a_grant_command_is_denied() {
     ] {
         assert_eq!(shown(place.run(command)), verdict, "{command}");
     }
-    // Self-security cases that passed before.
+    // Self-security cases that only mention a grant, which D2 denies as a mention.
     for (id, command) in [
         (
             "M1",
