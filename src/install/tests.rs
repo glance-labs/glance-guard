@@ -1,4 +1,5 @@
 use super::*;
+use crate::machine::StateDirFrom;
 use crate::tests::Scratch;
 
 /// A machine whose home, settings and binary are in `scratch`.
@@ -68,6 +69,17 @@ fn a_build_folder_is_known_by_the_mark_cargo_leaves_in_it() {
     assert_eq!(place(), Some("a build or cache folder"));
 }
 
+/// The command to run once the binary is somewhere durable is the one the owner typed.
+#[test]
+fn a_refusal_gives_back_the_owners_state_dir() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch).with_state_dir("my state", StateDirFrom::Flag);
+    let refused = durable_program(&machine, Path::new(scratch.path())).expect_err("refused");
+    let dir = quote(&machine::resolve(scratch.path(), "my state"));
+    let again = format!("\n  glance-guard guard install --state-dir {dir}\n");
+    assert!(refused.contains(&again), "{refused}");
+}
+
 #[cfg(unix)]
 #[test]
 fn a_temporary_directory_is_known_by_either_spelling() {
@@ -110,8 +122,8 @@ fn a_command_comes_back_as_the_program_it_names() {
     ] {
         let hook = json!({ "type": "command", "command": hook_command(program, None) });
         assert_eq!(
-            registered_program(&hook, program).as_deref(),
-            Some(for_shell(program).as_str())
+            registered_program(&hook, program),
+            Some((for_shell(program), Vec::new()))
         );
     }
     let plain = "/usr/local/bin/glance-guard";
@@ -123,7 +135,15 @@ fn a_command_comes_back_as_the_program_it_names() {
     );
     assert_eq!(words(&command)[3], "/tmp/my state");
     let hook = json!({ "type": "command", "command": command });
-    assert_eq!(registered_program(&hook, plain).as_deref(), Some(plain));
+    let arguments = vec!["--state-dir".to_owned(), "/tmp/my state".to_owned()];
+    assert_eq!(
+        registered_program(&hook, plain),
+        Some((plain.to_owned(), arguments))
+    );
+    // A redirect is the shell's, and the hook never sees it.
+    let hook = json!({ "command": format!("{plain} hook --wat 2>/dev/null | cat") });
+    let found = registered_program(&hook, plain).map(|(_, arguments)| arguments);
+    assert_eq!(found, Some(vec!["--wat".to_owned()]));
 }
 
 #[test]
@@ -341,7 +361,7 @@ fn install_and_uninstall_change_only_the_settings_claude_code_reads() {
 fn install_with_a_state_dir_gives_the_hook_that_dir() {
     let scratch = Scratch::new();
     let path = |name: &str| machine::resolve(scratch.path(), name);
-    let machine = machine(&scratch).with_state_dir("test-state");
+    let machine = machine(&scratch).with_state_dir("test-state", StateDirFrom::Flag);
     let installed = install_from(&machine, Path::new("/nowhere")).expect("installed");
     let settings = fs::read_to_string(&installed.settings).expect("the settings");
     let settings: Value = serde_json::from_str(&settings).expect("JSON");

@@ -136,12 +136,90 @@ fn status_says_where_the_state_is_and_why() {
     let machine = machine(&scratch, &[]);
     let home = machine::resolve(scratch.path(), "home/.glance");
     assert_eq!(state_dir(&machine), format!("state dir      : {home}"));
-    let moved = machine.with_state_dir("test-state");
+    let moved = machine.with_state_dir("test-state", StateDirFrom::Flag);
     let dir = machine::resolve(scratch.path(), "test-state");
     assert_eq!(
         state_dir(&moved),
         format!("state dir      : {dir} (from --state-dir)")
     );
+}
+
+/// Writes a guard hook with `arguments` into the settings file `name` under `dir`.
+fn hook_in(dir: &str, name: &str, arguments: &str) {
+    let command = format!("glance-guard hook {arguments}");
+    let hook = json!({ "type": "command", "command": command });
+    let settings = json!({ "hooks": { "PreToolUse": [{ "matcher": "*", "hooks": [hook] }] } });
+    std::fs::create_dir_all(dir).expect("a directory");
+    let file = machine::resolve(dir, name);
+    std::fs::write(file, settings.to_string()).expect("the settings");
+}
+
+/// After `guard install --state-dir`, a command without the flag still finds the
+/// owner's grants. Only the user settings that install writes can say where.
+#[test]
+fn a_command_uses_the_installed_hooks_state_dir_unless_the_owner_gives_one() {
+    let scratch = Scratch::new();
+    let path = |name: &str| machine::resolve(scratch.path(), name);
+    let project = path(".claude");
+    hook_in(&project, "settings.json", "--state-dir /from-the-project");
+    hook_in(
+        &project,
+        "settings.local.json",
+        "--state-dir /from-the-project",
+    );
+    let plain = installed_state_dir(machine(&scratch, &[]));
+    assert_eq!(plain.glance_home, path("home/.glance"));
+    assert_eq!(plain.state_dir_from, None);
+
+    hook_in(
+        &path("claude"),
+        "settings.json",
+        &format!("--state-dir {}", path("hook-state")),
+    );
+    let from_hook = installed_state_dir(machine(&scratch, &[]));
+    assert_eq!(
+        from_hook.given_state_dir(),
+        Some(path("hook-state").as_str())
+    );
+    let out = typed(&from_hook, "guard status").out;
+    let says = format!(
+        "state dir      : {} (from the installed hook)",
+        path("hook-state")
+    );
+    assert!(out.contains(&says), "{out}");
+
+    let flag = machine(&scratch, &[]).with_state_dir("typed", StateDirFrom::Flag);
+    let flag = installed_state_dir(flag);
+    assert_eq!(flag.given_state_dir(), Some(path("typed").as_str()));
+    assert_eq!(flag.state_dir_from, Some(StateDirFrom::Flag));
+}
+
+/// Such a hook blocks every call, so status says so and how to fix it.
+#[test]
+fn status_names_a_hook_argument_the_hook_does_not_take() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch, &[]);
+    let settings = machine::resolve(scratch.path(), "claude");
+    hook_in(&settings, "settings.json", "--stat-dir /x");
+    let status = typed(&machine, "guard status");
+    let line = |label: &str| {
+        let found = status.out.lines().find(|line| line.starts_with(label));
+        found.expect("the line").to_owned()
+    };
+    assert_eq!(
+        line("hook command"),
+        "hook command   : has --stat-dir, which the hook does not take; every call will be \
+         blocked. Run glance-guard guard install."
+    );
+    assert_eq!(
+        line("guard running"),
+        "guard running  : NO. Claude Code blocks every tool call: see hook command."
+    );
+    assert_eq!(status.status, NOT_RUNNING);
+    // Without the problem, there is no such line.
+    hook_in(&settings, "settings.json", "--state-dir /x");
+    let status = typed(&machine, "guard status");
+    assert!(!status.out.contains("hook command"), "{}", status.out);
 }
 
 #[test]

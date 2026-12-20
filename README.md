@@ -165,6 +165,13 @@ command for you. It changes your real `~/.claude/settings.json`, and replaces th
 hook you have there. For a test setup, point it at a separate Claude Code with
 `CLAUDE_CONFIG_DIR`, as the [demo's script](assets/readme-demo.tape) does.
 
+Once the hook has `--state-dir`, every command without the flag uses that folder
+too, so `allow-write` grants what the hook reads, and `guard status` says
+`(from the installed hook)`. The folder comes only from the hook in your user
+settings, the file `guard install` writes, never from a project's settings. A
+`--state-dir` you type still wins. A plain `guard install` keeps the folder; to
+go back to `~/.glance`, run `guard uninstall` and then `guard install`.
+
 ### Projects that turn hooks off
 
 A project can commit `{"disableAllHooks": true}` in `.claude/settings.json`.

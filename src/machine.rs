@@ -9,13 +9,22 @@ pub(crate) struct Machine {
     /// Where the guard keeps its state, with symlinks resolved: `~/.glance`, or
     /// the folder the owner gave with `--state-dir`.
     pub(crate) glance_home: String,
-    /// Whether `glance_home` came from `--state-dir`.
-    pub(crate) state_dir_given: bool,
+    /// Who moved `glance_home` from `~/.glance`, if anyone did.
+    pub(crate) state_dir_from: Option<StateDirFrom>,
     /// The running binary, which D2 protects.
     pub(crate) executable: Option<String>,
     pub(crate) env: Vec<(String, String)>,
     /// Milliseconds since 1970.
     pub(crate) now_ms: i64,
+}
+
+/// Where the owner gave the state directory.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StateDirFrom {
+    /// `--state-dir`, typed with this command.
+    Flag,
+    /// The `--state-dir` in the guard's hook command, in the owner's settings.
+    Hook,
 }
 
 impl Machine {
@@ -42,7 +51,7 @@ impl Machine {
         let executable = std::env::current_exe().ok().map(|path| display(&path));
         let machine = Self::new(home, process_dir, executable, env, now_ms);
         match state_dir {
-            Some(dir) => machine.with_state_dir(dir),
+            Some(dir) => machine.with_state_dir(dir, StateDirFrom::Flag),
             None => machine,
         }
     }
@@ -59,7 +68,7 @@ impl Machine {
         let glance_home = display(&Path::new(&home).join(".glance"));
         Self {
             glance_home: canonical(&resolve(&process_dir, &glance_home)),
-            state_dir_given: false,
+            state_dir_from: None,
             home,
             process_dir,
             executable,
@@ -69,10 +78,15 @@ impl Machine {
     }
 
     /// Keeps the state in `dir` instead. A relative one is under the process's directory.
-    pub(crate) fn with_state_dir(mut self, dir: &str) -> Self {
+    pub(crate) fn with_state_dir(mut self, dir: &str, from: StateDirFrom) -> Self {
         self.glance_home = canonical(&resolve(&self.process_dir, dir));
-        self.state_dir_given = true;
+        self.state_dir_from = Some(from);
         self
+    }
+
+    /// The state directory, when the owner gave it rather than it being `~/.glance`.
+    pub(crate) fn given_state_dir(&self) -> Option<&str> {
+        self.state_dir_from.map(|_| self.glance_home.as_str())
     }
 
     /// A variable's value. One set to `""` counts as unset.

@@ -45,12 +45,19 @@ the model fail win every time.
   the call instead, if the hook entry sets `onFailure: "block"`. `guard install`
   does not set it, and whether it should is open: a broken install would then
   block every call, including the one that repairs it.
+- A hook command with an argument the hook does not take is the exception: the
+  hook blocks every call and names the argument. Deferring would turn the guard
+  off unnoticed, and the owner fixes it from their own terminal with
+  `guard install`.
 
 ## Evidence
 
 - `unavailable()` in `src/judge.rs`, and the no-key path in `judge()` there.
 - `guard_error()` in `src/core.rs`.
 - `fail_open_on_guard_error` in `src/config.rs`.
+- `run_hook()` in `src/cli.rs`, and the test
+  `a_hook_command_with_an_argument_the_hook_does_not_take_blocks_every_call()`
+  in `tests/hook.rs`.
 - The program and the folders that hold it: `depth_of_guard()` in `src/surface.rs`, and the test
   `the_guard_protects_its_own_program_and_the_folders_that_hold_it()` in `src/surface/tests.rs`.
 - `answer()` in `src/hook.rs` logs no skipped judge.

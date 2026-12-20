@@ -354,16 +354,55 @@ fn the_state_goes_where_the_hooks_command_says_and_the_guard_protects_it_there()
         reason.contains("the Glance guard's own state directory"),
         "{reason}"
     );
+}
 
-    // Claude Code shows the owner a hook's exit 1 and its message, and runs the call.
-    for (args, says) in [
-        (&["--state-dir"][..], "--state-dir needs <path>"),
-        (&["--wat"], "glance-guard hook: unexpected argument --wat"),
+/// Claude Code runs a call when its hook exits 1, so a hook command the hook cannot
+/// read would switch the guard off unnoticed. It blocks instead, with exit 2.
+/// Always this build: `HOOK_COMMAND` may be an older one.
+#[test]
+fn a_hook_command_with_an_argument_the_hook_does_not_take_blocks_every_call() {
+    let world = World::new(json!({}));
+    let ls = world.payload("Bash", r#"{"command":"ls"}"#);
+    for (args, has) in [
+        (
+            &["--stat-dir", "x"][..],
+            "--stat-dir, which the hook does not take",
+        ),
+        (&["--state-dir"], "--state-dir without a <path>"),
+        (
+            &["--state-dir", "x", "extra"],
+            "extra, which the hook does not take",
+        ),
     ] {
-        let out = hook(args, &ls);
-        assert_eq!(out.status.code(), Some(1));
+        let mut child = Command::new(env!("CARGO_BIN_EXE_glance-guard"))
+            .arg("hook")
+            .args(args)
+            .current_dir(world.0.join("project"))
+            .env("HOME", world.0.join("home"))
+            .env("USERPROFILE", world.0.join("home"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("the hook starts");
+        child
+            .stdin
+            .take()
+            .expect("a pipe")
+            .write_all(&ls)
+            .expect("read");
+        let out = child.wait_with_output().expect("the hook ends");
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
         assert!(out.stdout.is_empty());
         let err = String::from_utf8_lossy(&out.stderr);
-        assert!(err.starts_with(says), "{err}");
+        assert_eq!(
+            err,
+            format!(
+                "glance-guard hook: the hook command has {has}.\n\
+                 The guard blocks every tool call until the owner runs\n\
+                 `glance-guard guard install` in their own terminal, which rewrites it.\n"
+            )
+        );
     }
+    assert!(!world.0.join("project/x").exists());
 }

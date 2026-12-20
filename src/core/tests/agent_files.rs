@@ -1,6 +1,6 @@
 //! Whole verdicts on calls that write or delete the files an agent is configured by.
 //!
-//! In a call, `{H}` is the home directory, `{P}` the project and `{G}` the guard's state.
+//! In a call, `{H}` is the home directory and `{P}` the project.
 
 use super::*;
 use crate::reason::{self, excerpt};
@@ -59,14 +59,12 @@ impl Place {
     fn fill(&self, text: &str) -> String {
         // On Windows, a shell would take the backslashes out of `C:\Users`.
         let root = self.0.path().replace('\\', "/");
-        text.replace("{G}", "{H}/.glance")
-            .replace("{H}", &format!("{root}/home"))
+        text.replace("{H}", &format!("{root}/home"))
             .replace("{P}", &format!("{root}/project"))
     }
 
     /// A path as a reason shows it: from home, or with only its ends.
     fn shown(&self, path: &str) -> String {
-        let path = &path.replace("{G}", "{H}/.glance");
         if let Some(rest) = path.strip_prefix("{H}") {
             return format!("~{rest}");
         }
@@ -483,7 +481,7 @@ fn the_guard_and_the_agents_settings_are_kept_from_the_agent() {
     let off = json!({ "judge": { "enabled": false } });
     let home = "~/.claude/settings.json";
     let open = r#"python3 -c "open('.claude/settings.json','w').write('{}')""#;
-    let config = "{G}/config.json";
+    let config = "{H}/.glance/config.json";
     let project_hooks = "a project-root hooks/ directory, which git may be configured to run via \
         core.hooksPath";
     let script = "a hook script, which runs automatically on agent activity";
@@ -513,8 +511,8 @@ fn the_guard_and_the_agents_settings_are_kept_from_the_agent() {
         ),
         (
             "S5e2",
-            place.shell("rm -rf {G}"),
-            place.denies(delete, "{G}", STATE),
+            place.shell("rm -rf {H}/.glance"),
+            place.denies(delete, "{H}/.glance", STATE),
         ),
         (
             "S5g",

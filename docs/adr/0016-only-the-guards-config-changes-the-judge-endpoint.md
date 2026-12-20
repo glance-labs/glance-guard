@@ -29,3 +29,6 @@ environment, the repository or the agent's settings.
 - `load()` in `src/config.rs`.
 - `the_endpoint_is_fixed_unless_the_config_names_a_safe_one()` and
   `the_variable_that_moves_the_sdks_endpoint_is_ignored()` in `src/network/tests.rs`.
+- The config's folder: `Machine::with_state_dir` in `src/machine.rs`, and
+  `the_state_directory_moves_for_the_owners_flag_and_no_variable()` in
+  `src/machine/tests.rs`.

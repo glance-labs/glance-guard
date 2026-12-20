@@ -59,14 +59,16 @@ fn the_state_directory_moves_for_the_owners_flag_and_no_variable() {
     let env = vec![("GLANCE_HOME".to_owned(), "state".to_owned())];
     let machine = Machine::new(home.clone(), scratch.path().into(), None, env, 0);
     assert_eq!(machine.glance_home, resolve(&home, ".glance"));
-    assert!(!machine.state_dir_given);
+    assert_eq!(machine.given_state_dir(), None);
 
-    let moved = machine.with_state_dir("a/../test-state");
-    assert_eq!(moved.glance_home, resolve(scratch.path(), "test-state"));
-    assert!(moved.state_dir_given);
+    let moved = machine.with_state_dir("a/../test-state", StateDirFrom::Flag);
+    let dir = resolve(scratch.path(), "test-state");
+    assert_eq!(moved.glance_home, dir);
+    assert_eq!(moved.given_state_dir(), Some(dir.as_str()));
     let absolute = resolve(scratch.path(), "elsewhere");
-    let moved = moved.with_state_dir(&absolute);
+    let moved = moved.with_state_dir(&absolute, StateDirFrom::Hook);
     assert_eq!(moved.glance_home, absolute);
+    assert_eq!(moved.state_dir_from, Some(StateDirFrom::Hook));
 }
 
 #[test]
