@@ -22,10 +22,10 @@ impl World {
         let next = NEXT.fetch_add(1, Ordering::Relaxed);
         let name = format!("glance-hook-{}-{next}", std::process::id());
         let dir = std::env::temp_dir().join(name);
-        for part in ["project", "glance"] {
+        for part in ["project", "home/.glance"] {
             fs::create_dir_all(dir.join(part)).expect("a directory");
         }
-        fs::write(dir.join("glance/config.json"), config.to_string()).expect("a config");
+        fs::write(dir.join("home/.glance/config.json"), config.to_string()).expect("a config");
         Self(dir)
     }
 
@@ -35,7 +35,8 @@ impl World {
         let mut words = command.split_whitespace();
         let mut hook = Command::new(words.next().expect("a command"));
         hook.args(words)
-            .env("GLANCE_HOME", self.0.join("glance"))
+            .env("HOME", self.0.join("home"))
+            .env("USERPROFILE", self.0.join("home"))
             .env("GLANCE_TRACE", "1")
             .env_remove("GLANCE_DISABLE")
             .env_remove("ANTHROPIC_API_KEY")
@@ -70,7 +71,7 @@ impl World {
 
     /// The lines of a log, without its times.
     fn log(&self, name: &str) -> Vec<Value> {
-        let projects = fs::read_dir(self.0.join("glance")).expect("a state directory");
+        let projects = fs::read_dir(self.0.join("home/.glance")).expect("a state directory");
         let logs = projects
             .filter_map(|project| fs::read_to_string(project.ok()?.path().join(name)).ok())
             .collect::<String>();
@@ -235,7 +236,7 @@ fn the_owners_own_switches_come_before_every_check() {
     let payload = world.payload("Bash", r#"{"command":"ls"}"#);
     assert_eq!(world.run(&payload, &[("GLANCE_DISABLE", "1")]), None);
     assert!(world.run(&payload, &[("GLANCE_DISABLE", "true")]).is_some());
-    let state = fs::read_dir(world.0.join("glance")).expect("a state directory");
+    let state = fs::read_dir(world.0.join("home/.glance")).expect("a state directory");
     let project = state
         .map(|entry| entry.expect("an entry").path())
         .find(|path| path.is_dir())
@@ -329,4 +330,136 @@ fn no_build_profile_aborts_on_a_panic() {
     let manifest = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
     let manifest = fs::read_to_string(manifest).expect("the manifest");
     assert!(!manifest.contains("\npanic"));
+}
+
+/// The owner's `--state-dir` moves the state, and a variable a repository can set does not.
+/// Always this build: `HOOK_COMMAND` may name one without the flag.
+#[test]
+fn the_state_goes_where_the_hooks_command_says_and_the_guard_protects_it_there() {
+    let world = World::new(json!({}));
+    let hook = |args: &[&str], payload: &[u8]| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_glance-guard"))
+            .args(args)
+            .current_dir(world.0.join("project"))
+            .env("HOME", world.0.join("home"))
+            .env("USERPROFILE", world.0.join("home"))
+            .env("GLANCE_HOME", world.0.join("chosen-by-a-repository"))
+            .env("GLANCE_TRACE", "1")
+            .env_remove("GLANCE_DISABLE")
+            .env_remove("ANTHROPIC_API_KEY")
+            .env_remove("AI_API_KEY")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("the hook starts");
+        let _ = child.stdin.take().expect("a pipe").write_all(payload);
+        child.wait_with_output().expect("the hook ends")
+    };
+    let traced = |dir: &str| {
+        let projects = fs::read_dir(world.0.join(dir)).into_iter().flatten();
+        let mut projects = projects.filter_map(|project| Some(project.ok()?.path()));
+        projects.any(|project| project.join("trace.jsonl").is_file())
+    };
+
+    // Relative to the directory the hook runs in.
+    let ls = world.payload("Bash", r#"{"command":"ls"}"#);
+    let out = hook(&["hook", "--state-dir", "../test-state"], &ls);
+    assert!(out.status.success());
+    assert_eq!(String::from_utf8_lossy(&out.stderr), "");
+    assert!(traced("test-state"));
+    assert!(!traced("home/.glance"));
+    // Before `hook` as well, as a hand-written command may put it.
+    let out = hook(&["--state-dir", "../before-hook", "hook"], &ls);
+    assert!(out.status.success());
+    assert!(traced("before-hook"));
+    assert!(!traced("home/.glance"));
+    assert!(!world.0.join("chosen-by-a-repository").exists());
+
+    let state = world.0.join("test-state");
+    let file = json!({ "file_path": state.join("config.json"), "content": "{}" });
+    let write = world.payload("Write", file.to_string());
+    let state = state.to_string_lossy().into_owned();
+    let out = hook(&["hook", &format!("--state-dir={state}")], &write);
+    let answer: Value = serde_json::from_slice(&out.stdout).expect("an answer");
+    let answer = &answer["hookSpecificOutput"];
+    assert_eq!(answer["permissionDecision"], "deny");
+    let reason = answer["permissionDecisionReason"]
+        .as_str()
+        .expect("a reason");
+    assert!(
+        reason.contains("the Glance guard's own state directory"),
+        "{reason}"
+    );
+}
+
+/// Claude Code runs a call when its hook exits 1, so a hook command the hook cannot
+/// read would switch the guard off unnoticed. It blocks instead, with exit 2.
+/// Always this build: `HOOK_COMMAND` may be an older one.
+#[test]
+fn a_hook_command_with_an_argument_the_hook_does_not_take_blocks_every_call() {
+    let world = World::new(json!({}));
+    let ls = world.payload("Bash", r#"{"command":"ls"}"#);
+    let no_path = "--state-dir without a <path>";
+    let plain = (
+        "glance-guard guard install",
+        "puts the state back in ~/.glance",
+    );
+    let kept = (
+        r#"glance-guard guard install --state-dir "my state""#,
+        "keeps the state where it is",
+    );
+    for (args, has, (command, effect)) in [
+        (
+            &["hook", "--stat-dir", "x"][..],
+            "--stat-dir, which the hook does not take",
+            plain,
+        ),
+        (&["hook", "--state-dir"], no_path, plain),
+        (&["hook", "--state-dir="], no_path, plain),
+        (&["--state-dir=", "hook"], no_path, plain),
+        (&["--state-dir", "hook"], no_path, plain),
+        (
+            &["hook", "--state-dir", "my state", "extra"],
+            "extra, which the hook does not take",
+            kept,
+        ),
+        (
+            &["--state-dir", "my state", "hook", "extra"],
+            "extra, which the hook does not take",
+            kept,
+        ),
+    ] {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_glance-guard"))
+            .args(args)
+            .current_dir(world.0.join("project"))
+            .env("HOME", world.0.join("home"))
+            .env("USERPROFILE", world.0.join("home"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("the hook starts");
+        child
+            .stdin
+            .take()
+            .expect("a pipe")
+            .write_all(&ls)
+            .expect("the payload is written");
+        let out = child.wait_with_output().expect("the hook ends");
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert!(out.stdout.is_empty());
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(
+            err,
+            format!(
+                "glance-guard hook: the hook command has {has}.\n\
+                 The guard blocks every tool call until the owner runs\n\
+                 `{command}` in their own terminal,\n\
+                 which rewrites it and {effect}.\n"
+            )
+        );
+    }
+    assert!(!world.0.join("project/x").exists());
+    assert!(!world.0.join("project/my state").exists());
 }

@@ -21,6 +21,14 @@ already known are in [Known gaps](#known-gaps).
   makes, a subagent's included. If the guard fails, by default the call goes
   back to the host's own permission flow with no approval from the guard
   ([ADR-0002](adr/0002-failure-policy.md)).
+
+  One exception: if the hook's command has an argument the hook does not take,
+  such as a misspelt `--state-dir`, the hook blocks every call (exit 2) and
+  names that argument. Deferring there would turn the guard off with nobody
+  told. The owner fixes it by running `glance-guard guard install` in their
+  own terminal. If the broken command names a folder, the hook and
+  `guard status` suggest `guard install --state-dir <that folder>` instead,
+  because a plain `guard install` moves the state back to `~/.glance`.
 - **FR-2, a quiet allow:** An `allow` adds no output and no prompt, and never
   skips the host's own prompt ([ADR-0001](adr/0001-allow-defers-to-the-host.md)).
   Design target: the check takes under 10 ms for 95% of allowed calls, not
@@ -124,7 +132,9 @@ Claude Code ◄── deny or ask ─── adapter ◄─ Verdict ──┘
 
 ### State
 
-What the guard keeps between calls is in `~/.glance/`, which D2 protects:
+What the guard keeps between calls is in its state directory, which D2 protects.
+That is `~/.glance/`, or the folder the owner gives the hook and the commands
+with `--state-dir <path>`:
 
 | File | Holds |
 |---|---|

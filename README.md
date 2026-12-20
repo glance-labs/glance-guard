@@ -102,6 +102,9 @@ to run them through a shell. An exemption only counts if a person granted it.
 trace is on. It is off by default. Turn it on with `{"trace": true}` in
 `~/.glance/config.json`, or run the agent with `GLANCE_TRACE=1`.
 
+Every command takes `--state-dir <path>`, to use state kept somewhere other than
+`~/.glance`. See [Trying a build apart from your own setup](#trying-a-build-apart-from-your-own-setup).
+
 ## Turning it off
 
 ```bash
@@ -131,6 +134,43 @@ it does not ask you to.
 2. Put it at a path that will not move, such as `~/.local/bin/glance-guard`,
    because the hook calls it there. On macOS and Linux, run `chmod +x` on it.
 3. Run `glance-guard guard install`.
+
+### Trying a build apart from your own setup
+
+The hook and every command take `--state-dir <path>`. The guard then keeps its
+config, grants and logs in that folder, not in `~/.glance`. A relative path is
+from the directory the command runs in, so give the hook an absolute one. Only
+you can set it: it is in the hook's command in your own settings, or in what you
+type. A repository can set environment variables, but not that command.
+
+To try a build in Claude Code for one session, without changing your settings
+or `~/.glance`, give that session its own hook:
+
+```bash
+mkdir -p /tmp/glance-try
+cat > /tmp/glance-try/hook.json <<'EOF'
+{"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command",
+  "command": "/path/to/glance-guard hook --state-dir /tmp/glance-try/state",
+  "timeout": 15}]}]}}
+EOF
+claude --settings /tmp/glance-try/hook.json --setting-sources project,local
+glance-guard log --state-dir /tmp/glance-try/state
+```
+
+`--setting-sources project,local` leaves your user settings out, so the guard
+you installed does not run as well and write to `~/.glance`.
+
+`glance-guard guard install --state-dir <path>` writes the flag into the hook's
+command for you. It changes your real `~/.claude/settings.json`, and replaces the
+hook you have there. For a test setup, point it at a separate Claude Code with
+`CLAUDE_CONFIG_DIR`, as the [demo's script](assets/readme-demo.tape) does.
+
+Once the hook has `--state-dir`, every command without the flag uses that folder
+too, so `allow-write` grants what the hook reads, and `guard status` says
+`(from the installed hook)`. The folder comes only from the hook in your user
+settings, the file `guard install` writes, never from a project's settings. A
+`--state-dir` you type still wins. A plain `guard install` keeps the folder; to
+go back to `~/.glance`, run `guard uninstall` and then `guard install`.
 
 ### Projects that turn hooks off
 

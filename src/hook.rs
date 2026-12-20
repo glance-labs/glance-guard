@@ -21,13 +21,14 @@ use std::time::{Duration, Instant};
 /// The shell reader needs this much (ADR-0026). A stack overflow cannot be caught.
 const STACK: usize = 16 << 20;
 
-pub(crate) fn run() -> ExitCode {
+/// `state_dir` is the owner's `--state-dir`, from the hook's command.
+pub(crate) fn run(state_dir: Option<String>) -> ExitCode {
     core::silence_panics();
     let started = Instant::now();
     // The limit is in the config, so the clock starts before reading it. Both read
     // only local files. The host's own timeout still holds if one hangs.
     let read = || {
-        let mut machine = Machine::read();
+        let mut machine = Machine::read(state_dir.as_deref());
         let config = Config::load(&machine);
         let wait_ms = config.hook_timeout_ms.saturating_sub(ANSWER_RESERVE_MS);
         machine.answer_by = Some(started + Duration::from_millis(wait_ms));
