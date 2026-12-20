@@ -402,7 +402,8 @@ mod owner {
         }
     }
 
-    /// A test setup keeps its state apart, and every command finds it with the same flag.
+    /// A test setup keeps its state apart. Every command finds it with the same flag,
+    /// or without one from the installed hook.
     #[test]
     fn a_state_dir_is_used_by_the_hook_and_every_command_given_it() {
         let scratch = Scratch::new("state-dir");
@@ -415,7 +416,8 @@ mod owner {
         let state = scratch.path("test-state");
         let (status, out, err) = run(&["guard", "install", "--state-dir", "../test-state"]);
         assert_eq!(status, Some(0), "{err}");
-        assert!(out.contains(&format!("\nState dir: {state}\n")), "{out}");
+        let line = format!("\nState dir: {state} (from --state-dir)\n");
+        assert!(out.contains(&line), "{out}");
         assert_eq!(
             hook_commands(&scratch),
             [format!("{binary} hook --state-dir {state}")]
@@ -429,7 +431,18 @@ mod owner {
         let (_, out, _) = run(&["guard", "show", &format!("--state-dir={state}")]);
         assert!(out.contains("\n  a.example\n"), "{out}");
         let (_, out, _) = run(&["guard", "show"]);
-        assert!(!out.contains("a.example"), "{out}");
+        assert!(out.contains("\n  a.example\n"), "{out}");
+        let (_, out, _) = run(&["guard", "status"]);
+        let line = format!("\nstate dir      : {state} (from the installed hook)\n");
+        assert!(out.contains(&line), "{out}");
+        let (status, out, err) = run(&["guard", "install"]);
+        assert_eq!(status, Some(0), "{err}");
+        let line = format!("\nState dir: {state} (from the installed hook)\n");
+        assert!(out.contains(&line), "{out}");
+        assert_eq!(
+            hook_commands(&scratch),
+            [format!("{binary} hook --state-dir {state}")]
+        );
         assert!(!Path::new(&scratch.path("home/.glance")).exists());
 
         let (status, out, err) = run(&["log", "--state-dir"]);
