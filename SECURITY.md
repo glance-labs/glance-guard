@@ -99,7 +99,7 @@ a project sets:
   `DYLD_INSERT_LIBRARIES` and the like load code into the hook before any of the
   guard's code runs, so the guard cannot strip or refuse them.
 - **A project can set its own judge key:** with `AI_API_KEY` or
-  `ANTHROPIC_API_KEY`, the judge sends its requests under the project's account.
+  `ANTHROPIC_API_KEY`, the judge may send its requests under the project's account.
   The endpoint stays the one in your config.
 
 ## Safe harbor

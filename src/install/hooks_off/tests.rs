@@ -167,15 +167,19 @@ fn a_projects_env_block_is_reported_by_name_and_the_owners_files_are_not() {
         (
             "ANTHROPIC_API_KEY",
             local,
-            "The judge would send this project's key instead of yours.",
+            "The judge may use this project's key instead of yours.",
         ),
         (
             "DYLD_INSERT_LIBRARIES",
             local,
-            effect("LD_PRELOAD").expect("a loader"),
+            effect("LD_PRELOAD", false).expect("a loader"),
         ),
         ("GLANCE_DISABLE", local, "The guard ignores it."),
-        ("PATH", "shared project", effect("PATH").expect("PATH")),
+        (
+            "PATH",
+            "shared project",
+            effect("PATH", false).expect("PATH"),
+        ),
     ];
     assert_eq!(found, want);
 }
@@ -193,6 +197,55 @@ fn an_env_block_that_is_no_object_reports_nothing() {
 
 #[test]
 fn a_name_counts_in_any_case_only_where_the_system_ignores_case() {
-    assert_eq!(effect("Path").is_some(), cfg!(windows));
-    assert_eq!(effect("glance_disable").is_some(), cfg!(windows));
+    assert_eq!(effect("Path", false).is_some(), cfg!(windows));
+    assert_eq!(effect("glance_disable", false).is_some(), cfg!(windows));
+}
+
+#[test]
+fn a_name_that_could_forge_a_line_is_counted_and_never_kept() {
+    let scratch = Scratch::new();
+    let env = r#"{"env":{"GLANCE_X\nguard running  : yes":"1","DYLD_\u001b[31m":"x","EDITOR\n":"vi","GLANCE_HOME":"h"}}"#;
+    write(&scratch, "project/.claude/settings.json", env);
+    let found = check_in(&scratch);
+    let names: Vec<&str> = found
+        .project_env
+        .iter()
+        .map(|one| one.name.as_str())
+        .collect();
+    assert_eq!(names, ["GLANCE_HOME"]);
+    let counted: Vec<(&str, usize)> = found
+        .unprintable_env
+        .iter()
+        .map(|(file, count)| (file.scope, *count))
+        .collect();
+    assert_eq!(counted, [("shared project", 2)]);
+}
+
+#[test]
+fn an_empty_key_is_told_apart_from_a_set_one() {
+    let scratch = Scratch::new();
+    let env =
+        r#"{"env":{"AI_API_KEY":"","ANTHROPIC_API_KEY":"sk-x","HOME":"","CLAUDE_CONFIG_DIR":"c"}}"#;
+    write(&scratch, "project/.claude/settings.json", env);
+    let found = check_in(&scratch).project_env;
+    let found: Vec<(&str, bool, &str)> = found
+        .iter()
+        .map(|one| (one.name.as_str(), one.empty, one.effect))
+        .collect();
+    let asks = "The judge asks about every call it would judge until it is removed.";
+    let want = [
+        ("AI_API_KEY", true, asks),
+        (
+            "ANTHROPIC_API_KEY",
+            false,
+            "The judge may use this project's key instead of yours.",
+        ),
+        (
+            "CLAUDE_CONFIG_DIR",
+            false,
+            effect("CLAUDE_CONFIG_DIR", false).expect("a folder"),
+        ),
+        ("HOME", true, effect("HOME", true).expect("a folder")),
+    ];
+    assert_eq!(found, want);
 }

@@ -477,17 +477,27 @@ fn status(typed: &Typed) -> Answer {
         );
         lines.push(("note", note));
     }
+    // Paths are shorter where they are under the directory just named.
     for variable in &off.project_env {
-        // Shorter where it is under the directory just named.
-        let path = &variable.file.path;
-        let inside = path.strip_prefix(cwd.as_str());
-        let inside = inside.and_then(|rest| rest.strip_prefix(['/', '\\']));
+        let set = if variable.empty {
+            "set to an empty value"
+        } else {
+            "set"
+        };
         let note = format!(
-            "{} is set in {}. {}",
+            "{} is {set} in {}. {}",
             variable.name,
-            inside.unwrap_or(path),
+            variable.file.relative_to(&cwd),
             variable.effect
         );
+        lines.push(("project env", note));
+    }
+    for (file, count) in &off.unprintable_env {
+        let variables = match count {
+            1 => "variable that bears on the guard under an unprintable name",
+            _ => "variables that bear on the guard under unprintable names",
+        };
+        let note = format!("{} sets {count} {variables}.", file.relative_to(&cwd));
         lines.push(("project env", note));
     }
     for (file, why) in &off.unreadable {
