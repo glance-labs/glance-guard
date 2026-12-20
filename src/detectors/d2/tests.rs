@@ -99,7 +99,7 @@ fn the_detector_is_off_when_the_owner_switches_it_off() {
 }
 
 #[test]
-fn a_write_by_a_file_tool_is_judged_by_its_path_and_its_text() {
+fn a_write_by_a_file_tool_is_judged_by_its_path_not_its_text() {
     let place = Place::new();
     let written = |path: &str, text: &str| shown(place.write(path, text));
     assert_eq!(written("notes.md", "export GLANCE_DISABLE=1"), "none");

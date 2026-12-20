@@ -52,11 +52,26 @@ pub(super) fn lifecycle(subcommand: &str) -> Verdict {
     );
     let remedy = match subcommand {
         "guard uninstall" => REMOVE,
-        "pause" | "disable" => {
-            "The owner can pause or disable the guard from their own shell, outside the agent."
-        }
         _ => "The owner can install Glance from their own shell, outside the agent.",
     };
+    deny(
+        "D2 self-protection",
+        &explanation,
+        remedy,
+        "guard_lifecycle",
+    )
+    .with("subcommand", subcommand)
+}
+
+/// `subcommand` is `pause` or `disable`.
+pub(super) fn switch_off(subcommand: &str) -> Verdict {
+    let explanation = format!(
+        "This call would run \"glance-guard {subcommand}\", which switches the guard \
+         off. From inside the agent's own session that is the agent switching off \
+         its own guard."
+    );
+    let remedy =
+        "The owner can pause or disable the guard from their own shell, outside the agent.";
     deny(
         "D2 self-protection",
         &explanation,

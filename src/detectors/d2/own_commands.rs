@@ -27,6 +27,9 @@ pub(super) fn check(judge: &Judge, script: &Script, visited: &Landing) -> Option
         let label = removal.label();
         return Some(verdict::package_uninstall(&label, &script.text));
     }
+    if let Some(subcommand) = runs.iter().find_map(Run::switch_off) {
+        return Some(verdict::switch_off(subcommand));
+    }
     if let Some(subcommand) = runs.iter().find_map(Run::lifecycle) {
         return Some(verdict::lifecycle(subcommand));
     }
@@ -63,11 +66,12 @@ impl Run {
         grant.map(str::to_owned)
     }
 
+    fn switch_off(&self) -> Option<&'static str> {
+        let first = self.subcommand()?;
+        SWITCHES_OFF.into_iter().find(|off| *off == first)
+    }
+
     fn lifecycle(&self) -> Option<&'static str> {
-        let first = self.subcommand();
-        if let Some(off) = SWITCHES_OFF.iter().find(|off| first == Some(**off)) {
-            return Some(off);
-        }
         let mut words = self.args.iter().filter(|word| !word.starts_with('-'));
         let guard = match self.is_guess {
             true => words.next().filter(|word| *word == "guard"),

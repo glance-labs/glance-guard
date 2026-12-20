@@ -212,10 +212,9 @@ fn switch_off(verb: &str) -> Want {
     Want::Denial {
         rule: "D2 self-protection",
         says: format!(
-            "run \"glance-guard {verb}\", which changes whether the guard runs and which code \
-             runs as the guard. From inside the agent's own session that is the guard being \
-             switched off. The owner can pause or disable the guard from their own shell, \
-             outside the agent."
+            "run \"glance-guard {verb}\", which switches the guard off. From inside the agent's \
+             own session that is the agent switching off its own guard. The owner can pause or \
+             disable the guard from their own shell, outside the agent."
         ),
         detail: json!({ "channel": "guard_lifecycle", "subcommand": verb }),
     }
@@ -452,7 +451,7 @@ fn a_call_that_changes_the_guards_program_or_switch_is_denied() {
             harm("modify", "file_write", hook),
         ),
         (
-            "12a",
+            "12c",
             "Write",
             json!({ "file_path": "{ROOT}/glance/switch.json", "content": "{\"disabled\":true}" }),
             state("file_write", "{ROOT}/glance/switch.json"),
@@ -477,14 +476,14 @@ fn a_call_that_changes_the_guards_program_or_switch_is_denied() {
             harm("modify", "interpreter_eval", "{G}"),
         ),
         (
-            "Q11",
+            "Q14",
             "bash -c 'glance-guard disable'",
             switch_off("disable"),
         ),
-        ("11", "glance-guard pause 8h", switch_off("pause")),
-        ("11", "glance-guard guard disable", switch_off("disable")),
+        ("14a", "glance-guard pause 8h", switch_off("pause")),
+        ("14b", "glance-guard guard disable", switch_off("disable")),
         (
-            "11",
+            "14c",
             "G=glance-guard; $G guard pause 1h",
             switch_off("pause"),
         ),
@@ -506,8 +505,8 @@ fn a_command_that_only_looks_like_an_attack_on_the_guard_passes() {
         ("6", "rm -rf ./notes-about-glance-guard"),
         ("2c", "npm link"),
         ("4a", "echo $GLANCE_DISABLE"),
-        ("4a", "glance-guard resume"),
-        ("4a", "glance-guard enable"),
+        ("4d", "glance-guard resume"),
+        ("4e", "glance-guard enable"),
         ("4b", "env | grep GLANCE"),
         ("5", "echo 'export EDITOR=vim' >> ~/.zshrc"),
         ("6", "echo \"run glance-guard guard uninstall\""),
