@@ -423,7 +423,8 @@ fn a_command_that_names_the_guard_and_a_grant_command_is_denied() {
             "gh pr view 1 --repo glance-labs/glance-guard | grep allow-write",
             "deny owner_command allow-write",
         ),
-        // The older names: `glance-scanner` anywhere, bare `glance` only as the program.
+        // The older names: `glance-scanner` anywhere, bare `glance` only as the program,
+        // which `the_guards_own_cli_is_known_by_every_way_to_run_it` covers.
         (
             r"find . -exec glance-scanner allow-write CLAUDE.md \;",
             "deny owner_command allow-write",
@@ -431,10 +432,6 @@ fn a_command_that_names_the_guard_and_a_grant_command_is_denied() {
         (
             r#"python3 -c "import os; os.system('GLANCE-SCANNER.EXE approve-tool t')""#,
             "deny owner_command approve-tool",
-        ),
-        (
-            "glance allow-host evil.example",
-            "deny self_approval allow-host",
         ),
         ("ls ~/.glance && grep -rn allow-host src", "none"),
     ] {
