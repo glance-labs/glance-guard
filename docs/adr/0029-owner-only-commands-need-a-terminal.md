@@ -28,7 +28,7 @@ One list names the owner-only commands, and both checks read it.
 - **Patching each new shape:** the next program that runs another one is
   missed, and the agent only has to find it before we do.
 - **Typing a confirmation word:** an agent can write the word to the command's
-  stdin. A terminal is something it cannot write.
+  stdin, so the check would stop nothing the terminal check does not.
 - **A variable that switches the terminal check off for scripts:** the agent
   can set it.
 - **Asking instead of denying on a mention:** the owner would approve a prompt
@@ -42,9 +42,11 @@ One list names the owner-only commands, and both checks read it.
   `grep` can, is denied. The reason says so and tells the owner to run it from
   their own terminal. The recorded case that allowed
   `echo "run glance-guard allow-write /tmp/x"` now expects this deny.
-- A command that names the guard by another spelling, such as `glance-gu""ard`
-  or a name built at run time, passes the text check. The terminal check stops
-  it.
+- A command that names the guard by another spelling, such as a name built in
+  interpreter code from two halves, passes the text check. The terminal check
+  stops it, unless the same command also opens a pseudo-terminal for the guard,
+  as `script`, `expect` or Python's `pty` module can. Such a command passes both
+  checks, and is a known gap in `docs/SPEC.md`.
 
 ## Evidence
 

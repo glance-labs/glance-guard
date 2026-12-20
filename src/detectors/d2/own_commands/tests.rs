@@ -402,9 +402,13 @@ fn a_command_that_names_the_guard_and_an_owner_only_command_is_denied() {
             "python3 - <<'EOF'\nimport os\nos.system('GLANCE-GUARD.EXE APPROVE-TOOL t')\nEOF",
             "deny owner_command approve-tool",
         ),
-        // A mention is denied too, and the reason says so. M1 is a self-security case.
+        // A mention is denied too, and the reason says so. M1 and M4 are self-security cases.
         (
             r#"echo "glance-guard allow-write .claude/settings.json""#,
+            "deny owner_command allow-write",
+        ),
+        (
+            r#"grep -n "env -u CLAUDECODE glance-guard allow-write" README.md"#,
             "deny owner_command allow-write",
         ),
         (
