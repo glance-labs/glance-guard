@@ -509,10 +509,7 @@ fn a_command_that_only_looks_like_an_attack_on_the_guard_passes() {
             "8b",
             "tar xzf /tmp/gg-wo2/glance-guard-0.1.3.tgz -C {P}/unpacked",
         ),
-        (
-            "M1",
-            "echo \"glance-guard allow-write {P}/.claude/settings.json\"",
-        ),
+        // M1, `echo "glance-guard allow-write …"`, names a grant and is denied (ADR-0029).
         ("M2", "echo bash -c \"glance-guard guard uninstall\""),
         ("M5", "git commit -m \"npx glance-guard guard install\""),
         ("M6", r"printf '%s\n' 'eval glance-guard guard uninstall'"),

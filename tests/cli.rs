@@ -501,7 +501,10 @@ mod owner {
             .lines()
             .next()
             .and_then(|line| line.strip_prefix("project: "));
-        let log = Path::new(state.expect("the directory")).join("near-miss.log.jsonl");
+        let state = Path::new(state.expect("the directory"));
+        // Without a grant, nothing has made it yet.
+        fs::create_dir_all(state).expect("the state directory");
+        let log = state.join("near-miss.log.jsonl");
         let line =
             r#"{"ts":1700000123,"decision":"deny","source":"D2","tool":"Bash","reason":"why"}"#;
         fs::write(log, format!("{line}\n")).expect("a log");

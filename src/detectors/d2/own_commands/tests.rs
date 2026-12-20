@@ -402,7 +402,11 @@ fn a_command_that_names_the_guard_and_an_owner_only_command_is_denied() {
             "python3 - <<'EOF'\nimport os\nos.system('GLANCE-GUARD.EXE APPROVE-TOOL t')\nEOF",
             "deny owner_command approve-tool",
         ),
-        // A mention is denied too, and the reason says so.
+        // A mention is denied too, and the reason says so. M1 is a self-security case.
+        (
+            r#"echo "glance-guard allow-write .claude/settings.json""#,
+            "deny owner_command allow-write",
+        ),
         (
             r#"git commit -m "docs: glance-guard allow-write""#,
             "deny owner_command allow-write",
