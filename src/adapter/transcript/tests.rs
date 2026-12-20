@@ -275,12 +275,14 @@ fn a_notebook_edit_in_the_history_names_its_notebook() {
 fn a_transcript_past_the_size_read_counts_as_text_from_outside() {
     let dir = Scratch::new();
     let path = format!("{}/t.jsonl", dir.path());
-    let lines = [owner("go")].into_iter().chain(vec![agent(&[]); 100]);
+    let lines = [owner_says(ANY_OWNER_TEXT)]
+        .into_iter()
+        .chain(vec![agent_turn(&[]); 100]);
     let lines: Vec<String> = lines.map(|line| line.to_string()).collect();
     std::fs::write(&path, lines.join("\n")).expect("a transcript");
     let config = Config::from_owner(&Value::Null);
     let whole = read_tail(&path, &config, u64::MAX);
-    assert_eq!(whole.intent.user_turns, ["go"]);
+    assert_eq!(whole.intent.user_turns, [ANY_OWNER_TEXT]);
     assert_eq!(whole.intent.turns_since_last_user, 100);
     assert!(!whole.fetched);
     // Ten lines and part of an eleventh, which is left out.
