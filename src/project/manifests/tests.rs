@@ -268,9 +268,13 @@ fn a_file_over_the_limit_is_not_read() {
 
 #[test]
 fn a_project_without_commits_starts_with_its_oldest_manifest() {
+    const LIMIT: Duration = Duration::from_secs(60);
     let scratch = Scratch::new();
     let machine = machine(&scratch);
-    assert_eq!(Project::new(&machine, scratch.path()).started_at(), None);
+    assert_eq!(
+        Project::new(&machine, scratch.path()).started_at(LIMIT),
+        None
+    );
     for (file, seconds) in [
         ("package.json", 1_600_000_000.9),
         ("go.mod", 1_500_000_000.9),
@@ -283,7 +287,7 @@ fn a_project_without_commits_starts_with_its_oldest_manifest() {
         file.expect("a file").set_modified(time).expect("a time");
     }
     let project = Project::new(&machine, scratch.path());
-    assert_eq!(project.started_at(), Some(1_500_000_000_000));
+    assert_eq!(project.started_at(LIMIT), Some(1_500_000_000_000));
 }
 
 #[test]

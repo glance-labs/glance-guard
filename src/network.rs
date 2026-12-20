@@ -7,8 +7,6 @@ mod http;
 mod model;
 mod registry;
 
-pub(crate) use registry::LIMIT as REGISTRY_LIMIT;
-
 use crate::config::Config;
 use crate::machine::Machine;
 use std::sync::mpsc::{self, RecvTimeoutError};

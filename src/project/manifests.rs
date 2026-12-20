@@ -14,7 +14,7 @@ use std::fs;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::LazyLock;
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, UNIX_EPOCH};
 
 const MANIFESTS: [&str; 15] = [
     "package.json",
@@ -85,11 +85,12 @@ impl Project<'_> {
 
     /// When the project started, in milliseconds since 1970 and cut to a whole second.
     ///
-    /// The first commit, or the oldest manifest when git has none. This runs
-    /// `git`, so ask only when a registry gave a date to compare it with.
-    pub(crate) fn started_at(&self) -> Option<i64> {
+    /// The first commit, or the oldest manifest when git has none or takes longer than
+    /// `limit`. This runs `git`, so ask only when a registry gave a date to compare it with.
+    pub(crate) fn started_at(&self, limit: Duration) -> Option<i64> {
         *self.started_at.get_or_init(|| {
-            let commits = git::first_commits(self.machine, &self.dir()).unwrap_or_default();
+            let commits = git::first_commits(self.machine, &self.dir(), limit);
+            let commits = commits.unwrap_or_default();
             // A merged history has several first commits, in no useful order.
             let times = commits.lines().filter_map(|line| line.trim().parse().ok());
             let first = times.filter(|&seconds: &i64| seconds > 0).min();

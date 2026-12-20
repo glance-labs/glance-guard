@@ -74,44 +74,47 @@ fn a_byte_that_is_not_text_keeps_the_other_settings() {
 }
 
 #[test]
-fn the_hook_time_limit_covers_the_online_steps_that_are_on() {
+fn the_hook_time_limit_covers_the_steps_that_are_on() {
     let ms = |raw: Value| Config::from_owner(&raw).hook_timeout_ms;
     let offline = json!({ "judge": { "enabled": false }, "d5_registry_check": false });
-    // 1 s offline, 2 s for D5's lookups and 5 s for the judge.
-    assert_eq!(ms(json!({ "hook_timeout_ms": 1 })), 8000);
+    // 1 s offline, 1 s for `git remote -v`, 2 s for D5's lookups and `git log`, and 5 s
+    // for the judge.
+    assert_eq!(ms(json!({})), 9000);
+    assert_eq!(ms(json!({ "hook_timeout_ms": 1 })), 9000);
     assert_eq!(ms(json!({ "hook_timeout_ms": 10_000 })), 10_000);
     assert_eq!(
         ms(json!({ "hook_timeout_ms": 1, "judge": { "timeout_ms": 9000 } })),
-        12_000
+        13_000
     );
     assert_eq!(
         ms(json!({ "hook_timeout_ms": 1, "judge": { "enabled": false } })),
-        3000
+        4000
     );
     assert_eq!(
         ms(json!({ "hook_timeout_ms": 1, "detectors": { "d5_unowned_install": false } })),
-        6000
+        7000
     );
-    for short in [json!(1), json!(0), json!(-1), json!(999)] {
+    for short in [json!(1), json!(0), json!(-1), json!(1999)] {
         let mut config = offline.clone();
         config["hook_timeout_ms"] = short.clone();
-        assert_eq!(ms(config), 1000, "{short}");
+        assert_eq!(ms(config), 2000, "{short}");
     }
     let mut typo = offline;
     typo["hook_timeout_ms"] = json!("1");
-    assert_eq!(ms(typo), 8000);
+    assert_eq!(ms(typo), 9000);
 }
 
 #[test]
 fn the_hook_time_limit_ends_before_the_host_stops_the_hook() {
     let config = |raw: Value| Config::from_owner(&raw);
     assert_eq!(HOOK_TIMEOUT_MAX_MS, 14_000);
-    assert_eq!(
-        config(json!({ "hook_timeout_ms": 60_000 })).hook_timeout_ms,
-        14_000
-    );
+    for long in [json!(60_000), json!(u64::MAX)] {
+        let config = config(json!({ "hook_timeout_ms": long }));
+        assert_eq!(config.hook_timeout_ms, 14_000);
+    }
+    // 14 s, less 1 s offline, 1 s for `git remote -v` and 2 s for D5.
     let slow_judge = config(json!({ "judge": { "timeout_ms": 60_000 } }));
     assert_eq!(slow_judge.judge.timeout_ms, JUDGE_TIMEOUT_MAX_MS);
-    assert_eq!(JUDGE_TIMEOUT_MAX_MS, 11_000);
+    assert_eq!(JUDGE_TIMEOUT_MAX_MS, 10_000);
     assert_eq!(slow_judge.hook_timeout_ms, 14_000);
 }

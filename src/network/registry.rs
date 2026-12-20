@@ -4,6 +4,7 @@
 //! host, a query string, or a header that says anything about this machine.
 
 use super::{Lookup, Online, Package, Registry, http};
+use crate::config::D5_ONLINE_MS;
 use crate::machine;
 use serde_json::value::RawValue;
 use serde_json::{Map, Value, json};
@@ -22,7 +23,7 @@ pub(super) const PYPI: &str = "pypi.org";
 
 /// For all of a call's lookups together. The configured timeout starts over whenever
 /// data arrives, so a slow answer could outlast the hook and lose every verdict.
-pub(crate) const LIMIT: Duration = Duration::from_secs(2);
+const LIMIT: Duration = Duration::from_millis(D5_ONLINE_MS);
 
 /// A command can name thousands of packages.
 const THREADS: usize = 32;

@@ -3,9 +3,7 @@
 //! A key that is missing, or holds a value of the wrong type, keeps its default,
 //! so a typo can never switch a check off.
 
-use crate::install::TIMEOUT_S;
 use crate::machine::{self, Machine};
-use crate::network::REGISTRY_LIMIT;
 use serde_json::{Map, Value};
 
 /// What D2 does with a write to one class of file in an agent's directory.
@@ -158,22 +156,35 @@ pub(crate) struct Config {
     pub(crate) d5_registry_cache_ttl_days: f64,
     pub(crate) d5_negative_cache_ttl_days: f64,
     pub(crate) fail_open_on_guard_error: bool,
-    /// How long the whole hook may take: never under what its online steps need,
-    /// and never over [`HOOK_TIMEOUT_MAX_MS`].
+    /// How long the whole hook may take: never under what its steps need, and never
+    /// over [`HOOK_TIMEOUT_MAX_MS`].
     pub(crate) hook_timeout_ms: u64,
+    /// What `config.json` asked for, before the limits above. `guard status` shows both.
+    pub(crate) hook_timeout_set_ms: u64,
 }
 
-/// Under the host's limit, which the installer writes. The host stops a hook that
-/// is still running then, with no verdict either, so the hook must stop first.
-pub(crate) const HOOK_TIMEOUT_MAX_MS: u64 = TIMEOUT_S as u64 * 1000 - 1000;
+/// How long Claude Code waits for the hook, in seconds. The installer writes it, and
+/// the hook gives up before that.
+pub(crate) const HOST_HOOK_TIMEOUT_S: u32 = 15;
 
-/// For all but the network: reading the call, the offline checks and the logs.
-/// They take milliseconds, and a cold start on a slow disk well under this.
+/// The host stops a hook that is still running then, with no verdict either, so the
+/// hook must stop first.
+pub(crate) const HOOK_TIMEOUT_MAX_MS: u64 = HOST_HOOK_TIMEOUT_S as u64 * 1000 - 1000;
+
+/// For all but the network and `git`: reading the call, the offline checks and the
+/// logs. They take milliseconds, and a cold start on a slow disk well under this.
 const HOOK_OFFLINE_MS: u64 = 1000;
 
-/// So that the judge's own "ask" fits in the hook with D5's lookups before it.
+/// For `git remote -v`, which names the project's own hosts for D3 and D4.
+pub(crate) const GIT_REMOTES_MS: u64 = 1000;
+
+/// For all of D5's online steps in a call: the registry lookups, then `git log` for
+/// when the project started, which shares their deadline.
+pub(crate) const D5_ONLINE_MS: u64 = 2000;
+
+/// So that the judge's own "ask" fits in the hook after every step before it.
 pub(crate) const JUDGE_TIMEOUT_MAX_MS: u64 =
-    HOOK_TIMEOUT_MAX_MS - HOOK_OFFLINE_MS - REGISTRY_LIMIT.as_millis() as u64;
+    HOOK_TIMEOUT_MAX_MS - HOOK_OFFLINE_MS - GIT_REMOTES_MS - D5_ONLINE_MS;
 
 impl Config {
     /// The settings in `config.json`, or the defaults when it is missing or is not JSON.
@@ -238,30 +249,27 @@ impl Config {
             d5_registry_cache_ttl_days: top.number("d5_registry_cache_ttl_days", 7.0),
             d5_negative_cache_ttl_days: top.number("d5_negative_cache_ttl_days", 1.0),
             fail_open_on_guard_error: top.flag("fail_open_on_guard_error", true),
-            hook_timeout_ms: top.count("hook_timeout_ms", 8000) as u64,
+            hook_timeout_ms: 0,
+            hook_timeout_set_ms: top.count("hook_timeout_ms", 9000) as u64,
         };
         config.hook_timeout_ms = config
-            .hook_timeout_ms
+            .hook_timeout_set_ms
             .clamp(config.hook_floor_ms(), HOOK_TIMEOUT_MAX_MS);
         config
     }
 
-    /// The shortest time the hook may take: enough for the online steps that are on,
-    /// which run one after the other. A hook that runs out of time gives no verdict,
-    /// so a shorter limit would switch the guard off.
+    /// The shortest time the hook may take: enough for every step that is on, as they
+    /// run one after the other. A hook that runs out of time gives no verdict, so a
+    /// shorter limit would switch the guard off.
     fn hook_floor_ms(&self) -> u64 {
         let d5 = self.detectors.d5_unowned_install && self.d5_registry_check;
-        let d5_ms = if d5 {
-            REGISTRY_LIMIT.as_millis() as u64
-        } else {
-            0
-        };
+        let d5_ms = if d5 { D5_ONLINE_MS } else { 0 };
         let judge_ms = if self.judge.enabled {
             self.judge.timeout_ms
         } else {
             0
         };
-        HOOK_OFFLINE_MS + d5_ms + judge_ms
+        HOOK_OFFLINE_MS + GIT_REMOTES_MS + d5_ms + judge_ms
     }
 }
 

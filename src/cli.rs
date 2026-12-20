@@ -14,6 +14,7 @@ use crate::machine::{self, Machine};
 use crate::project::Project;
 use crate::{surface, text};
 use serde_json::{Value, json};
+use std::cmp::Ordering;
 use std::fmt::Write as _;
 use std::io::{IsTerminal, Write as _};
 use std::process::ExitCode;
@@ -466,6 +467,7 @@ fn status(typed: &Typed) -> Answer {
         ("state dir", machine.glance_home.clone()),
         ("this project", typed.project().state_dir().to_owned()),
         ("bypass", "GLANCE_DISABLE=1".to_owned()),
+        ("hook time limit", time_limit(&Config::load(machine))),
         ("hook runs", runs),
         ("checked for", cwd),
         ("guard running", running),
@@ -495,6 +497,18 @@ fn status(typed: &Typed) -> Answer {
         status: if status.is_running() { 0 } else { NOT_RUNNING },
         ..Answer::done(lines.join("\n"))
     }
+}
+
+/// The hook's time limit in force, and why it differs from `hook_timeout_ms` if it does.
+fn time_limit(config: &Config) -> String {
+    let s = |ms: u64| format!("{} s", ms as f64 / 1000.0);
+    let (set, limit) = (config.hook_timeout_set_ms, config.hook_timeout_ms);
+    let why = match set.cmp(&limit) {
+        Ordering::Equal => return s(limit),
+        Ordering::Less => "raised to what the checks that are on need",
+        Ordering::Greater => "lowered to end before Claude Code stops the hook",
+    };
+    format!("{} (hook_timeout_ms {}, {why})", s(limit), s(set))
 }
 
 fn show(typed: &Typed) -> Answer {

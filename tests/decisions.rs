@@ -142,9 +142,10 @@ fn replay(root: &Path, world: &Value, case: &Value) -> Value {
     fs::create_dir_all(&state).expect("a state directory");
 
     // No model and no registry: a replay must not depend on the network. The time
-    // limit is the longest the guard allows, for the timing tests: one case is 500 MB, and the files replay at once.
+    // limit is the longest the guard allows, which it lowers any longer one to, as
+    // the files replay at once.
     let mut config = json!({
-        "d5_registry_check": false, "judge": {"enabled": false}, "hook_timeout_ms": 14_000,
+        "d5_registry_check": false, "judge": {"enabled": false}, "hook_timeout_ms": u64::MAX,
     });
     if let Some(changes) = case["config"].as_object() {
         for (key, value) in changes {
@@ -198,6 +199,12 @@ fn replay(root: &Path, world: &Value, case: &Value) -> Value {
     verdict
 }
 
+/// C1, whose 500 MB only a fast enough hook answers in time. `tests/timings.rs`
+/// replays it with the other inputs where being slow is the bug.
+fn is_timed(case: &Value) -> bool {
+    text(&case["id"]).starts_with("C1 ")
+}
+
 #[test]
 fn the_hook_gives_every_recorded_verdict() {
     let temp = std::env::temp_dir().canonicalize().expect("a temp dir");
@@ -213,7 +220,7 @@ fn the_hook_gives_every_recorded_verdict() {
                 let (root, start) = (run.join(file), start.clone());
                 scope.spawn(move || {
                     let mut wrong = Vec::new();
-                    for case in cases(data) {
+                    for case in cases(data).iter().filter(|case| !is_timed(case)) {
                         let got = replay(&root, &data["worlds"][text(&case["world"])], case);
                         let mut want = case["expect"].clone();
                         if let Some(reason) = want["reason"].as_str() {
