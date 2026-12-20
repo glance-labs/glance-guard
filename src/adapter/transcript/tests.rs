@@ -18,11 +18,15 @@ fn scan_text(text: &str) -> Transcript {
 /// What the owner typed, for a test that only cares where the owner's turn falls.
 const ANY_OWNER_TEXT: &str = "<any text the owner typed>";
 
-fn owner_says(text: &str) -> Value {
+/// A line with the user role. It is the owner's unless the host marks or wraps it.
+fn user_message(text: &str) -> Value {
     json!({ "message": { "role": "user", "content": text } })
 }
 
-/// One agent turn that makes these tool calls.
+fn owner_says(text: &str) -> Value {
+    user_message(text)
+}
+
 fn agent_turn(tools: &[(&str, Value)]) -> Value {
     let block =
         |(name, input): &(&str, Value)| json!({ "type": "tool_use", "name": name, "input": input });
@@ -60,7 +64,7 @@ fn the_intent_window_holds_the_owners_last_messages_and_not_tool_results() {
 #[test]
 fn text_that_the_host_wrote_is_not_the_owners() {
     let user_line = |text: &str, marks: Value| {
-        let mut line = owner_says(text);
+        let mut line = user_message(text);
         let marks = marks.as_object().expect("an object").clone();
         line.as_object_mut().expect("an object").extend(marks);
         line
@@ -79,9 +83,9 @@ fn text_that_the_host_wrote_is_not_the_owners() {
             "another agent's message",
             json!({ "isMeta": true, "origin": { "kind": "peer" } }),
         ),
-        owner_says("\n<local-command-stdout>out</local-command-stdout>"),
-        owner_says("<bash-stderr>out</bash-stderr>"),
-        owner_says("<bash-input>cat a</bash-input><bash-stdout>out</bash-stdout>"),
+        user_message("\n<local-command-stdout>out</local-command-stdout>"),
+        user_message("<bash-stderr>out</bash-stderr>"),
+        user_message("<bash-input>cat a</bash-input><bash-stdout>out</bash-stdout>"),
     ] {
         let fetch = agent_turn(&[("WebFetch", json!({ "url": "https://x.invalid" }))]);
         let found = scan(&[owner_says(ANY_OWNER_TEXT), fetch, line.clone()]);
