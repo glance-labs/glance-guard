@@ -24,6 +24,17 @@ pub(crate) enum Switch {
     Disabled,
 }
 
+impl Switch {
+    /// The word `guard status` and the hook's trace use for it.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::On => "active",
+            Self::Paused { .. } => "paused",
+            Self::Disabled => "disabled",
+        }
+    }
+}
+
 impl Project<'_> {
     /// The switch now. A pause that has run out reads as on.
     pub(crate) fn switch(&self) -> Switch {

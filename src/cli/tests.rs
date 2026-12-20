@@ -157,7 +157,12 @@ fn the_owner_pauses_disables_and_switches_the_guard_back_on() {
     let state = |machine: &Machine| {
         let status = typed(machine, "guard status").out;
         let line = status.lines().find(|line| line.starts_with("guard state"));
-        line.expect("a state line")[17..].to_owned()
+        let line = line.expect("a state line");
+        line.split_once(": ").expect("a label").1.to_owned()
+    };
+    let at = |ms: i64| {
+        let (home, dir) = (machine.home.clone(), machine.process_dir.clone());
+        Machine::new(home, dir, None, machine.env.clone(), machine.now_ms + ms)
     };
     let out = |line: &str| {
         let answer = typed(&machine, line);
@@ -172,22 +177,11 @@ fn the_owner_pauses_disables_and_switches_the_guard_back_on() {
          To switch it on sooner: glance-guard resume"
     );
     assert_eq!(state(&machine), "paused, 4h left. Run: glance-guard resume");
-    let later = Machine::new(
-        machine.home.clone(),
-        machine.process_dir.clone(),
-        None,
-        machine.env.clone(),
-        machine.now_ms + 3 * 3_600_000 + 1,
+    assert_eq!(
+        state(&at(3 * 3_600_000 + 1)),
+        "paused, 1h left. Run: glance-guard resume"
     );
-    assert_eq!(state(&later), "paused, 1h left. Run: glance-guard resume");
-    let over = Machine::new(
-        machine.home.clone(),
-        machine.process_dir.clone(),
-        None,
-        machine.env.clone(),
-        machine.now_ms + 4 * 3_600_000,
-    );
-    assert_eq!(state(&over), "active");
+    assert_eq!(state(&at(4 * 3_600_000)), "active");
     assert_eq!(out("resume"), "The guard is on again.");
     assert_eq!(
         out("disable"),
@@ -199,7 +193,16 @@ fn the_owner_pauses_disables_and_switches_the_guard_back_on() {
     );
     assert_eq!(state(&machine), "disabled. Run: glance-guard enable");
     assert_eq!(out("resume"), "The guard is on again.");
-    out("pause 20m");
+    out("disable");
+    assert_eq!(
+        out("pause 20m"),
+        "The guard was disabled. It is now paused for 20m, and switches itself back on after \
+         that.\nTo switch it on sooner: glance-guard resume"
+    );
+    assert_eq!(
+        state(&machine),
+        "paused, 20m left. Run: glance-guard resume"
+    );
     assert_eq!(out("enable"), "The guard is on again.");
     assert_eq!(out("enable"), "The guard is already on.");
 }

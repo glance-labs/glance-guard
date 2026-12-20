@@ -495,18 +495,18 @@ fn status(typed: &Typed) -> Answer {
             }
             why
         }
-        _ if switch == Switch::Disabled => "NO. The guard is disabled.".to_owned(),
-        _ if switch != Switch::On => "NO. The guard is paused.".to_owned(),
+        _ if switch != Switch::On => format!("NO. The guard is {}.", switch.name()),
         _ => "yes".to_owned(),
     };
     let state = match switch {
-        Switch::On => "active".to_owned(),
+        Switch::On => String::new(),
         Switch::Paused { until_ms } => format!(
-            "paused, {} left. Run: glance-guard resume",
+            ", {} left. Run: glance-guard resume",
             time_left(until_ms - machine.now_ms)
         ),
-        Switch::Disabled => "disabled. Run: glance-guard enable".to_owned(),
+        Switch::Disabled => ". Run: glance-guard enable".to_owned(),
     };
+    let state = format!("{}{state}", switch.name());
     let mut lines = vec![
         (
             "version",
@@ -576,12 +576,17 @@ fn pause(typed: &Typed) -> Answer {
         ));
     };
     let until_ms = typed.machine.now_ms + minutes * 60_000;
+    // A pause ends a disable too, so say so rather than drop the disable quietly.
+    let opening = match typed.project().switch() {
+        Switch::Disabled => "The guard was disabled. It is now",
+        _ => "The guard is",
+    };
     switch(
         typed,
         Switch::Paused { until_ms },
         &format!(
-            "The guard is paused for {length}, and switches itself back on after that.\n\
-         To switch it on sooner: glance-guard resume"
+            "{opening} paused for {length}, and switches itself back on after that.\n\
+             To switch it on sooner: glance-guard resume"
         ),
     )
 }

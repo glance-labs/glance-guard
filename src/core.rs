@@ -118,13 +118,9 @@ fn offline(stages: &[Stage], case: &Case) -> Offline {
 
 /// The owner paused or disabled the guard, or put the tool on the tool allowlist.
 fn waved_through(case: &Case) -> Option<Verdict> {
-    let off = match case.project.switch() {
-        Switch::On => None,
-        Switch::Paused { .. } => Some("paused"),
-        Switch::Disabled => Some("disabled"),
-    };
-    if let Some(off) = off {
-        return Some(Verdict::allow(Source::Bypass).with("reason", off));
+    let switch = case.project.switch();
+    if switch != Switch::On {
+        return Some(Verdict::allow(Source::Bypass).with("reason", switch.name()));
     }
     let tool = &case.call.tool_name;
     let allowed = case.project.allowed_tools().contains(tool);
