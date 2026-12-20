@@ -61,12 +61,9 @@ pub(crate) trait Network {
     fn model(&self, prompt: &Prompt) -> Result<String, String>;
 }
 
-/// The owner's model key. `AI_API_KEY` is for any provider.
+/// The owner's Anthropic key, from `AI_API_KEY` or else `ANTHROPIC_API_KEY`.
 pub(crate) fn model_key(machine: &Machine) -> Option<&str> {
-    let anthropic = machine
-        .var("AI_PROVIDER")
-        .is_none_or(|name| name.to_lowercase() == "anthropic");
-    let fallback = || machine.var("ANTHROPIC_API_KEY").filter(|_| anthropic);
+    let fallback = || machine.var("ANTHROPIC_API_KEY");
     machine.var("AI_API_KEY").or_else(fallback)
 }
 

@@ -191,6 +191,17 @@ fn a_judge_that_is_off_or_has_no_key_says_it_was_skipped() {
     }
 }
 
+/// A repository's settings can set `AI_PROVIDER` too, so it must not turn the judge off.
+#[test]
+fn naming_another_provider_does_not_skip_the_judge() {
+    let deny = Ok(r#"{"decision":"deny","reason":"the owner never asked"}"#);
+    let key = ("ANTHROPIC_API_KEY", "k");
+    let judged = verdict_on(deny, json!({}), &[key]);
+    assert_eq!(judged.decision, Decision::Deny);
+    let other = verdict_on(deny, json!({}), &[("AI_PROVIDER", "openai"), key]);
+    assert_eq!(other, judged);
+}
+
 #[test]
 fn the_models_answer_is_the_verdict_and_anything_else_asks() {
     let rule = "intent alignment (judge, best-effort)";
