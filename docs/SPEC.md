@@ -20,7 +20,12 @@ already known are in [Known gaps](#known-gaps).
 - **FR-1, interception:** The guard is registered for every tool call the host
   makes, a subagent's included. If the guard fails, by default the call goes
   back to the host's own permission flow with no approval from the guard
-  ([ADR-0002](adr/0002-failure-policy.md)).
+  ([ADR-0002](adr/0002-failure-policy.md)). A hook command with an argument the
+  hook does not take is the exception: the hook blocks every call with exit 2
+  and names the argument, as deferring would switch the guard off unnoticed.
+  The owner rewrites it from their own terminal with `guard install`. The hook
+  and `guard status` suggest it with the `--state-dir` the broken command
+  names, as a plain `guard install` puts the state back in `~/.glance`.
 - **FR-2, a quiet allow:** An `allow` adds no output and no prompt, and never
   skips the host's own prompt ([ADR-0001](adr/0001-allow-defers-to-the-host.md)).
   Design target: the check takes under 10 ms for 95% of allowed calls, not
