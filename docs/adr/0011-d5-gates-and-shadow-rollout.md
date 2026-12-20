@@ -104,8 +104,8 @@ The move changes `d5_mode` and no code.
 - All of a call's lookups share one time limit, and a package still waiting at
   the end of it asks. Without the limit, a slow registry could outlast the
   hook's timeout, and the call would lose every detector's verdict.
-- D5 writes every decision to `trace.jsonl`, in every mode and without
-  `GLANCE_TRACE=1`. The rollout has no other evidence to go on.
+- D5 writes every decision to `trace.jsonl`, in every mode and whether
+  or not trace is on. The rollout has no other evidence to go on.
 - D5 can wait on the network, so it runs after the other detectors but acts as if it sat between D2 and D3. It never overrides the bypass, the
   tool allowlist, a D2 deny or a stage that failed. Only a D5 deny overrides a
   D2 ask or another detector's deny.

@@ -106,14 +106,15 @@ A call the guard denied or asked about, or one the judge ruled on. Each is a
 line in the project's near-miss log, which `glance-guard log` shows.
 
 **Trace**:
-The project's `trace.jsonl`. It holds two kinds of line:
-- **One per call, only with `GLANCE_TRACE=1`:** the verdict. For an allowed
+The project's `trace.jsonl`. Trace is on when `~/.glance/config.json` sets
+`"trace": true` or the hook runs with `GLANCE_TRACE=1`. It holds two kinds of line:
+- **One per call, only while trace is on:** the verdict. For an allowed
   call, also each send of a secret or a credentials file to a host on the
   egress allowlist. It gives the secret's name, not its value, or the file's
   path, for the first one found in that send.
 - **One per D5 decision, always:** what D5 decided about an install or a
-  download that is run, such as `curl | sh`, whatever `GLANCE_TRACE` and
-  `d5_mode` say.
+  download that is run, such as `curl | sh`, whether trace is on and
+  whatever `d5_mode` says.
 
 ### Detectors
 

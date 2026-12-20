@@ -111,7 +111,7 @@ const COMMANDS: [Command; 9] = [
             Opt::flag("--compact", "Print each as one line of text"),
             Opt::flag(
                 "--trace",
-                "Read the trace, which has every call made with GLANCE_TRACE=1",
+                "Read the trace, which has every call made while trace was on",
             ),
         ],
         about: "Show recent blocks, asks and judged calls for this project",
@@ -535,7 +535,7 @@ fn log(typed: &Typed) -> Answer {
     };
     if rows.is_empty() {
         return Answer::done(match trace {
-            true => "No trace for this project. Trace is off by default. Run the agent with GLANCE_TRACE=1.",
+            true => "No trace for this project. Trace is off by default. Turn it on with {\"trace\": true} in ~/.glance/config.json, or run the agent with GLANCE_TRACE=1.",
             false => "Nothing logged for this project. Nothing has been blocked, asked about, or judged.",
         }.to_owned());
     }
