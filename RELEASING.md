@@ -10,7 +10,9 @@ Releases are the maintainers' decision.
 ## 1. Prepare the release pull request
 
 Every user-visible change should already be under `## Unreleased` in
-`CHANGELOG.md`. Then run **Actions → Prepare Release**, or:
+`CHANGELOG.md`, under a `###` group. An entry is a paragraph that opens with a
+bold headline, one sentence that stands alone, and then gives the detail. The
+release notes show only the headlines. Then run **Actions → Prepare Release**, or:
 
 ```
 gh workflow run prepare-release.yml --repo glance-labs/glance-guard -f bump=minor
@@ -40,10 +42,10 @@ Publishing starts `.github/workflows/release.yml`:
 
 | Job | What it does |
 |---|---|
-| `validate` | The tag is `v` + the `Cargo.toml` version, the changelog has its heading, and the commit is on `main` |
+| `validate` | The tag is `v` + the `Cargo.toml` version, the changelog has its heading, and the commit is on `main`. Summarizes the version's `CHANGELOG.md` section with `scripts/release_prep.py notes` |
 | `ci` | All of `ci.yml`, on the tag |
 | `build` | All of `build.yml`: builds the four binaries, runs each one, adds the two license files, and writes `SHA256SUMS` |
-| `attach` | Uploads the binaries, the license files and `SHA256SUMS` to the release |
+| `attach` | Writes the release notes: GitHub's generated notes, the summary's headlines with a link to the full section at the tag, then the commits link. Then uploads the binaries, the license files and `SHA256SUMS` to the release |
 | `publish` | Publishes the crate to crates.io |
 
 The release has no binaries until `attach` finishes.
