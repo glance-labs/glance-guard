@@ -30,6 +30,7 @@ workflows:
         - 'actions/checkout@v7.0.1'
     '.github/workflows/security.yml':
         - 'actions/checkout@v7.0.1'
+        - 'glance-labs/glance-scanner-action@v1.0.1'
         - 'taiki-e/install-action@v2.90.19'
 dependencies:
     'actions/cache@v6.1.0':
@@ -47,6 +48,11 @@ dependencies:
         commit: 'sha1-9000827ccba6bdab643e8b6fd33ac0654aef8333'
         owner_id: 44036562
         repo_id: 192626254
+    'actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce':
+        ref: 'v7.2.0'
+        commit: 'sha1-8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce'
+        owner_id: 44036562
+        repo_id: 189476904
     'actions/setup-python@v7.1.0':
         ref: 'v7.1.0'
         commit: 'sha1-6d4fd22b20465ccc0f7354476588e8df7c9ca0e0'
@@ -57,11 +63,24 @@ dependencies:
         commit: 'sha1-cf430e030ddbb5b0abf93d22962f4752f3646cd9'
         owner_id: 44036562
         repo_id: 192625955
+    'github/codeql-action@915412ff23e8b7659517e607487dbeae018f2934':
+        ref: 'v4.39.5'
+        commit: 'sha1-915412ff23e8b7659517e607487dbeae018f2934'
+        owner_id: 9919
+        repo_id: 259445878
     'github/codeql-action@v4.39.6':
         ref: 'v4.39.6'
         commit: 'sha1-819595899d1cfe1cc8699600736abce75d59edb3'
         owner_id: 9919
         repo_id: 259445878
+    'glance-labs/glance-scanner-action@v1.0.1':
+        ref: 'v1.0.1'
+        commit: 'sha1-9ca83d5ee38a5c15080963a326fdcdd783c06bb6'
+        owner_id: 351550861
+        repo_id: 1491109069
+        uses:
+            - 'actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce'
+            - 'github/codeql-action@915412ff23e8b7659517e607487dbeae018f2934'
     'rust-lang/crates-io-auth-action@v1.0.6':
         ref: 'v1.0.6'
         commit: 'sha1-3268eb413133e2960fa4ae0e963ca76380c54cd9'
