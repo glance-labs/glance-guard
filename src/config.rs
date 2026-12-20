@@ -155,6 +155,8 @@ pub(crate) struct Config {
     pub(crate) d5_registry_cache_ttl_days: f64,
     pub(crate) d5_negative_cache_ttl_days: f64,
     pub(crate) fail_open_on_guard_error: bool,
+    /// Every call goes in the trace, as `GLANCE_TRACE=1` also does.
+    pub(crate) trace: bool,
 }
 
 impl Config {
@@ -220,6 +222,7 @@ impl Config {
             d5_registry_cache_ttl_days: top.number("d5_registry_cache_ttl_days", 7.0),
             d5_negative_cache_ttl_days: top.number("d5_negative_cache_ttl_days", 1.0),
             fail_open_on_guard_error: top.flag("fail_open_on_guard_error", true),
+            trace: top.flag("trace", false),
         }
     }
 }

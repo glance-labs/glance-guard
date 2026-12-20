@@ -15,7 +15,7 @@ Until both hold, the metadata tier stays an ask.
 
 - The egress allowlist does not exempt a metadata host. D6a asks on every one,
   so the count in the first condition stays observable.
-- `trace.jsonl` records these asks only when `GLANCE_TRACE=1` is set, and no
+- `trace.jsonl` records these asks only while trace is on, and no
   log records the human's answer. Someone has to review the asks by hand.
 - Record the week's count before promoting the tier. Do not promote on zero
   observations.
