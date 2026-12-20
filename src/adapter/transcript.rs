@@ -41,7 +41,7 @@ pub(super) struct Transcript {
 /// How much of a transcript's end is read. The owner's last messages are almost
 /// always far nearer the end, and reading a session of gigabytes could use up the
 /// hook's time before any check ran.
-const TAIL_MAX: u64 = 64 << 20;
+const TAIL_MAX: u64 = 64 << 20; // 64 MiB
 
 /// Reads from the end, and no further back than the intent window or
 /// [`TAIL_MAX`] goes. A file that cannot be read is an empty transcript.
