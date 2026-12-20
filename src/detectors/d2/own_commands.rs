@@ -47,20 +47,28 @@ struct Run {
 }
 
 impl Run {
+    /// The word the CLI reads as the command. `guard` may come first, as the CLI
+    /// takes `guard pause` as well as `pause`, and flags may come before it.
+    fn subcommand(&self) -> Option<&str> {
+        let mut words = self.args.iter().map(String::as_str);
+        words.find(|word| !word.starts_with('-') && *word != "guard")
+    }
+
     fn grant(&self) -> Option<String> {
-        let among = if self.is_guess { 1 } else { self.args.len() };
-        let mut words = self.args.iter().take(among);
-        words.find(|word| GRANTS.contains(&word.as_str())).cloned()
+        let is_grant = |word: &&str| GRANTS.contains(word);
+        let grant = match self.is_guess {
+            true => self.subcommand().filter(is_grant),
+            false => self.args.iter().map(String::as_str).find(is_grant),
+        };
+        grant.map(str::to_owned)
     }
 
     fn lifecycle(&self) -> Option<&'static str> {
-        let mut words = self.args.iter().filter(|word| !word.starts_with('-'));
-        // `guard` may come first: the CLI takes `guard pause` as well as `pause`.
-        let mut leading = words.clone().skip_while(|word| *word == "guard");
-        let first = leading.next().map(String::as_str);
+        let first = self.subcommand();
         if let Some(off) = SWITCHES_OFF.iter().find(|off| first == Some(**off)) {
             return Some(off);
         }
+        let mut words = self.args.iter().filter(|word| !word.starts_with('-'));
         let guard = match self.is_guess {
             true => words.next().filter(|word| *word == "guard"),
             false => words.find(|word| *word == "guard"),

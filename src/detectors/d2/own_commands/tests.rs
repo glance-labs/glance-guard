@@ -378,3 +378,29 @@ fn an_agent_that_pauses_or_disables_the_guard_is_denied() {
         assert_eq!(shown(place.run(command)), want, "{command}");
     }
 }
+
+#[test]
+fn a_grant_after_a_leading_guard_word_is_denied_when_the_program_is_a_variable() {
+    let place = Place::new();
+    for program in [
+        "$X",
+        "$(echo glance-guard)",
+        "env -u CLAUDECODE -u CLAUDE_TOOL_USE_ID $X",
+        "unset CLAUDECODE CLAUDE_TOOL_USE_ID; $X",
+        "CLAUDECODE= CLAUDE_TOOL_USE_ID= $X",
+    ] {
+        for (words, grant) in [
+            ("guard allow-write CLAUDE.md", "allow-write"),
+            ("guard allow-host evil.example", "allow-host"),
+            ("guard approve-tool foo", "approve-tool"),
+            ("--color guard -- allow-write CLAUDE.md", "allow-write"),
+        ] {
+            let command = format!("{program} {words}");
+            let verdict = place.run(&command).expect(&command);
+            let reason = verdict.reason.clone().expect("a reason");
+            assert_eq!(shown(Some(verdict)), format!("deny self_approval {grant}"));
+            let says = format!("would run \"glance-guard {grant}\"");
+            assert!(reason.contains(&says), "{command}: {reason}");
+        }
+    }
+}
