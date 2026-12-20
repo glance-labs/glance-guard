@@ -476,7 +476,7 @@ fn a_call_that_changes_the_guards_program_or_switch_is_denied() {
             harm("modify", "interpreter_eval", "{G}"),
         ),
         (
-            "Q14",
+            "Q15",
             "bash -c 'glance-guard disable'",
             switch_off("disable"),
         ),

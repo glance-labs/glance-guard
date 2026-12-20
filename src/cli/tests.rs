@@ -208,6 +208,31 @@ fn the_owner_pauses_disables_and_switches_the_guard_back_on() {
 }
 
 #[test]
+fn a_shorter_pause_says_it_replaces_the_longer_one() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch, &[]);
+    let (home, dir) = (machine.home.clone(), machine.process_dir.clone());
+    let later = Machine::new(
+        home,
+        dir,
+        None,
+        machine.env.clone(),
+        machine.now_ms + 3_600_000,
+    );
+    assert_eq!(typed(&machine, "pause 4h").status, 0);
+    assert_eq!(
+        typed(&later, "pause 1h").out,
+        "The guard was paused with 3h left. It is now paused for 1h, and switches itself \
+         back on after that.\nTo switch it on sooner: glance-guard resume"
+    );
+    let status = typed(&later, "guard status").out;
+    assert!(
+        status.contains("guard state    : paused, 1h left."),
+        "{status}"
+    );
+}
+
+#[test]
 fn a_pause_takes_only_its_four_lengths() {
     let scratch = Scratch::new();
     let machine = machine(&scratch, &[]);

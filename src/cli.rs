@@ -576,10 +576,14 @@ fn pause(typed: &Typed) -> Answer {
         ));
     };
     let until_ms = typed.machine.now_ms + minutes * 60_000;
-    // A pause ends a disable too, so say so rather than drop the disable quietly.
+    // A pause replaces a disable or another pause, which can be longer, so say so.
     let opening = match typed.project().switch() {
-        Switch::Disabled => "The guard was disabled. It is now",
-        _ => "The guard is",
+        Switch::Disabled => "The guard was disabled. It is now".to_owned(),
+        Switch::Paused { until_ms: was } => {
+            let left = time_left(was - typed.machine.now_ms);
+            format!("The guard was paused with {left} left. It is now")
+        }
+        Switch::On => "The guard is".to_owned(),
     };
     switch(
         typed,
