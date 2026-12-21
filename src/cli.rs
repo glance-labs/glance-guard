@@ -3,17 +3,18 @@
 //! The commands that grant an exemption or switch the guard are the owner's
 //! alone, so they refuse to run inside an agent session (ADR-0003). D2 stops an
 //! agent that starts one as well, because the caller can unset what is read here.
-//! The grant commands also refuse when stdin is not a terminal, which an agent's
-//! tool call cannot supply (ADR-0029).
+//! The grant commands, `pause` and `disable` also refuse when stdin is not a
+//! terminal, which an agent's tool call cannot supply (ADR-0029).
 
 mod card;
 
 use crate::config::Config;
-use crate::detectors::{d2::GRANT_COMMANDS, d7};
+use crate::detectors::d2::{OWNER_ONLY_COMMANDS, SWITCHES_OFF};
+use crate::detectors::d7;
 use crate::hook;
 use crate::install::{self, Binary, Unreadable};
 use crate::machine::{self, Machine, StateDirFrom};
-use crate::project::Project;
+use crate::project::{PAUSES, Project, Switch};
 use crate::{surface, text};
 use serde_json::{Value, json};
 use std::fmt::Write as _;
@@ -27,8 +28,11 @@ const FAILED: u8 = 1;
 const REFUSED: u8 = 2;
 /// The LSB code for "program is not running" (ADR-0007).
 const NOT_RUNNING: u8 = 3;
+/// The width `guard status` pads each label to.
+const LABEL_WIDTH: usize = 15;
 
-const GRANTS: &str = "This command grants an exemption from the guard.";
+const GRANTS_EXEMPTION: &str = "This command grants an exemption from the guard.";
+const SWITCHES: &str = "This command changes whether the guard runs.";
 
 struct Command {
     /// `guard <name>`. A command that does not need `guard` runs with it too.
@@ -62,7 +66,7 @@ impl Opt {
     }
 }
 
-const COMMANDS: [Command; 9] = [
+const COMMANDS: [Command; 13] = [
     Command {
         name: "install",
         needs_guard: true,
@@ -122,12 +126,48 @@ const COMMANDS: [Command; 9] = [
         run: log,
     },
     Command {
+        name: "pause",
+        needs_guard: false,
+        takes: Some("<20m|1h|4h|8h>"),
+        options: &[],
+        about: "Switch the guard off for a while; it comes back on by itself",
+        agent_refusal: Some(SWITCHES),
+        run: pause,
+    },
+    Command {
+        name: "resume",
+        needs_guard: false,
+        takes: None,
+        options: &[],
+        about: "Switch the guard back on now, after pause or disable",
+        agent_refusal: Some(SWITCHES),
+        run: switch_on,
+    },
+    Command {
+        name: "disable",
+        needs_guard: false,
+        takes: None,
+        options: &[],
+        about: "Switch the guard off until you run enable",
+        agent_refusal: Some(SWITCHES),
+        run: disable,
+    },
+    Command {
+        name: "enable",
+        needs_guard: false,
+        takes: None,
+        options: &[],
+        about: "Switch the guard back on, after disable or pause",
+        agent_refusal: Some(SWITCHES),
+        run: switch_on,
+    },
+    Command {
         name: "allow-write",
         needs_guard: false,
         takes: Some("<path>"),
         options: &[],
         about: "Exempt a path from the self-write rule (D2)",
-        agent_refusal: Some(GRANTS),
+        agent_refusal: Some(GRANTS_EXEMPTION),
         run: allow_write,
     },
     Command {
@@ -136,7 +176,7 @@ const COMMANDS: [Command; 9] = [
         takes: Some("<host>"),
         options: &[],
         about: "Add a host to this project's egress allowlist (D3, D4)",
-        agent_refusal: Some(GRANTS),
+        agent_refusal: Some(GRANTS_EXEMPTION),
         run: allow_host,
     },
     Command {
@@ -148,7 +188,7 @@ const COMMANDS: [Command; 9] = [
             "Also let the tool through every check in this project",
         )],
         about: "Accept an MCP tool's current definition as its new baseline (D1)",
-        agent_refusal: Some(GRANTS),
+        agent_refusal: Some(GRANTS_EXEMPTION),
         run: approve_tool,
     },
     Command {
@@ -399,12 +439,16 @@ fn execute(args: &[String], machine: &Machine, color: bool, stdin_is_terminal: b
         };
     }
     // No variable switches this off, because an agent can set variables too.
-    if !stdin_is_terminal && GRANT_COMMANDS.contains(&command.name) {
+    if !stdin_is_terminal && OWNER_ONLY_COMMANDS.contains(&command.name) {
         let name = command.full_name();
+        let does = match SWITCHES_OFF.contains(&command.name) {
+            true => "switches the guard off",
+            false => "grants an exemption from the guard's rules",
+        };
         return Answer {
             status: REFUSED,
             ..Answer::failed(format!(
-                "{name} grants an exemption from the guard's rules, so it is only allowed \
+                "{name} {does}, so it is only allowed \
                  to run from your own terminal.\n\n\
                  It was refused because its input is not a terminal. That happens when a \
                  script, a pipe or an agent runs it.\n\n\
@@ -530,9 +574,10 @@ Options:
   -h, --help              Print this help
   -V, --version           Print the version
 
-The commands that install, uninstall, allow or approve are the owner's. They
-refuse to run inside an agent session. The ones that allow or approve also
-refuse unless you type them in your own terminal.",
+The commands that install, uninstall, pause, resume, disable, enable, allow or
+approve are the owner's. They refuse to run inside an agent session. The ones
+that pause, disable, allow or approve also refuse unless you type them in your
+own terminal.",
     );
     out
 }
@@ -551,7 +596,10 @@ fn install(typed: &Typed) -> Answer {
         let _ = writeln!(out, "State dir: {}", state_dir(typed.machine));
     }
     out.push_str(&replaced.unwrap_or_default());
-    out.push_str("\nThe hook engages on your next agent session. Bypass: GLANCE_DISABLE=1");
+    out.push_str(
+        "\nThe hook engages on your next agent session.\n\
+         To switch it off for a while: glance-guard pause <20m|1h|4h|8h>",
+    );
     Answer::done(out)
 }
 
@@ -609,6 +657,7 @@ fn status(typed: &Typed) -> Answer {
         }
     };
     let off = &status.hooks_off;
+    let switch = typed.project().switch();
     let broken = hook_state_dir(status.hook_arguments.clone()).err();
     let running = match (&status.hook, &off.stopped_by) {
         (None, _) => "NO. The hook is not installed. Run: glance-guard guard install".to_owned(),
@@ -617,20 +666,31 @@ fn status(typed: &Typed) -> Answer {
         }
         (_, Some(by)) => {
             let mut why = format!(
-                "NO. Claude Code settings stop the hook in this directory.\n{:17}{} is true in {} ({} settings)",
-                "", by.key, by.file.path, by.file.scope
+                "NO. Claude Code settings stop the hook in this directory.\n{} is true in {} ({} settings)",
+                by.key, by.file.path, by.file.scope
             );
             if let Some(command) = off.start_command {
                 let to_start = "To start Claude Code with the guard on, run:";
-                let _ = write!(why, "\n{:17}{to_start} {command}", "");
+                let _ = write!(why, "\n{to_start} {command}");
             }
             why
         }
         _ if broken.is_some() => {
             "NO. Claude Code blocks every tool call: see hook command.".to_owned()
         }
+        _ if switch != Switch::On => format!("NO. The guard is {}.", switch.name()),
         _ => "yes".to_owned(),
     };
+    let state = match switch {
+        Switch::On => String::new(),
+        Switch::Paused { until_ms } => format!(
+            ", {} left. Run: {}",
+            time_left(until_ms - machine.now_ms),
+            suggest(machine, "resume")
+        ),
+        Switch::Disabled => format!(". Run: {}", suggest(machine, "enable")),
+    };
+    let state = format!("{}{state}", switch.name());
     let hint = reinstall_hint(&status.hook_arguments);
     let mut where_state = state_dir(machine);
     if broken.is_some() && machine.state_dir_from.is_none() {
@@ -649,7 +709,6 @@ fn status(typed: &Typed) -> Answer {
         ("settings", status.settings.clone()),
         ("state dir", where_state),
         ("this project", typed.project().state_dir().to_owned()),
-        ("bypass", "GLANCE_DISABLE=1".to_owned()),
         ("hook time limit", time_limit(&Config::load(machine))),
         ("hook runs", runs),
     ];
@@ -668,7 +727,17 @@ fn status(typed: &Typed) -> Answer {
         let warning = format!("several guard hooks with different --state-dir; {fix}");
         lines.push(("hook commands", warning));
     }
-    lines.extend([("checked for", cwd), ("guard running", running)]);
+    lines.extend([
+        ("checked for", cwd),
+        ("guard state", state),
+        ("guard running", running),
+    ]);
+    if machine.var("GLANCE_DISABLE").is_some() {
+        let note = "GLANCE_DISABLE is set, and the guard ignores it.\n\
+            To switch the guard off, run glance-guard disable,\n\
+            or glance-guard pause <20m|1h|4h|8h>.";
+        lines.push(("note", note.to_owned()));
+    }
     for switch in &off.no_effect {
         let note = format!(
             "{} is true in {}, but Claude Code applies it only in managed settings, so it has no effect here.",
@@ -688,12 +757,100 @@ fn status(typed: &Typed) -> Answer {
     lines.push(("not checked", install::NOT_CHECKED.to_owned()));
     let lines: Vec<String> = lines
         .iter()
-        .map(|(label, value)| format!("{label:<15}: {value}"))
+        .map(|(label, value)| {
+            // So that a value's later lines start under its first line.
+            let value = value.replace('\n', &format!("\n{:1$}", "", LABEL_WIDTH + 2));
+            format!("{label:<LABEL_WIDTH$}: {value}")
+        })
         .collect();
     let running = status.is_running() && broken.is_none();
     Answer {
-        status: if running { 0 } else { NOT_RUNNING },
+        status: if running && switch == Switch::On {
+            0
+        } else {
+            NOT_RUNNING
+        },
         ..Answer::done(lines.join("\n"))
+    }
+}
+
+/// `ms` as whole minutes, rounded up so that a pause never shows as over: `47m`, `3h 05m`.
+fn time_left(ms: i64) -> String {
+    let minutes = (ms + 59_999) / 60_000;
+    match (minutes / 60, minutes % 60) {
+        (0, minutes) => format!("{minutes}m"),
+        (hours, 0) => format!("{hours}h"),
+        (hours, minutes) => format!("{hours}h {minutes:02}m"),
+    }
+}
+
+fn pause(typed: &Typed) -> Answer {
+    let length = typed.argument();
+    let Some((_, minutes)) = PAUSES.iter().find(|(name, _)| *name == length) else {
+        return Answer::failed(format!(
+            "glance-guard pause: {length} is not a length it takes. Use 20m, 1h, 4h or 8h,\n\
+             or glance-guard disable to switch the guard off until you switch it back on."
+        ));
+    };
+    let until_ms = typed.machine.now_ms + minutes * 60_000;
+    // A pause replaces a disable or another pause, which can be longer, so say so.
+    let opening = match typed.project().switch() {
+        Switch::Disabled => "The guard was disabled. It is now".to_owned(),
+        Switch::Paused { until_ms: was } => match time_left(was - typed.machine.now_ms) {
+            left if left == length => "The guard is".to_owned(),
+            left => format!("The guard was paused with {left} left. It is now"),
+        },
+        Switch::On => "The guard is".to_owned(),
+    };
+    switch(
+        typed,
+        Switch::Paused { until_ms },
+        &format!(
+            "{opening} paused for {length}, and switches itself back on after that.\n\
+             To switch it on sooner: {}",
+            suggest(typed.machine, "resume")
+        ),
+    )
+}
+
+fn disable(typed: &Typed) -> Answer {
+    let enable = suggest(typed.machine, "enable");
+    if typed.project().switch() == Switch::Disabled {
+        return Answer::done(format!(
+            "The guard is already disabled. To switch it on: {enable}"
+        ));
+    }
+    switch(
+        typed,
+        Switch::Disabled,
+        &format!("The guard is disabled until you switch it back on.\nTo switch it on: {enable}"),
+    )
+}
+
+/// `resume` and `enable` both switch the guard on from either pause or disable, so the
+/// owner never has to remember which one they used.
+fn switch_on(typed: &Typed) -> Answer {
+    if typed.project().switch() == Switch::On {
+        return Answer::done("The guard is already on.".to_owned());
+    }
+    switch(typed, Switch::On, "The guard is on again.")
+}
+
+fn switch(typed: &Typed, to: Switch, done: &str) -> Answer {
+    match typed.project().set_switch(to) {
+        Ok(()) => Answer::done(done.to_owned()),
+        Err(error) => not_saved(&error),
+    }
+}
+
+/// `glance-guard <command>` with the `--state-dir` this run was given, so that it
+/// acts on the same folder. A folder from the installed hook needs no flag.
+fn suggest(machine: &Machine, command: &str) -> String {
+    match (machine.state_dir_from, &machine.state_dir_typed) {
+        (Some(StateDirFrom::Flag), Some(dir)) => {
+            format!("glance-guard {command} --state-dir {}", install::quote(dir))
+        }
+        _ => format!("glance-guard {command}"),
     }
 }
 
