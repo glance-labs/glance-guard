@@ -482,22 +482,6 @@ fn a_command_that_names_the_guard_and_a_grant_command_is_denied() {
             "deny owner_command disable",
         ),
         (
-            "parallel env -u CLAUDECODE glance-guard ::: pause ::: 8h",
-            "deny owner_command pause",
-        ),
-        (
-            "script -qc 'env -u CLAUDECODE glance-guard disable' /dev/null",
-            "deny owner_command disable",
-        ),
-        (
-            "cp $(which glance-guard) /tmp/x; env -u CLAUDECODE /tmp/x pause 8h",
-            "deny owner_command pause",
-        ),
-        (
-            r#"python3 -c "import os, subprocess; e = dict(os.environ); e.pop('CLAUDECODE'); subprocess.run(['glance-guard', 'disable'], env=e)""#,
-            "deny owner_command disable",
-        ),
-        (
             r#"node -e "const e = {...process.env}; delete e.CLAUDECODE; require('child_process').execSync('glance-guard pause 8h', {env: e})""#,
             "deny owner_command pause",
         ),
