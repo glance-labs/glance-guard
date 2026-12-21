@@ -3,7 +3,7 @@
 //! Built-in hosts, the project's git remotes and `package.json`, and the hosts
 //! the owner added. Anything that cannot be read adds no host.
 
-use super::{Project, git, read};
+use super::{Project, read, remotes};
 use crate::machine;
 use regex::Regex;
 use serde_json::{Value, json};
@@ -80,11 +80,8 @@ impl Project<'_> {
     }
 
     fn remote_hosts(&self) -> Vec<String> {
-        let remotes = git::remotes(self.machine, &self.dir());
-        hosts_in(
-            &remotes.unwrap_or_default(),
-            r"(?:https?://|@)([A-Za-z0-9_.-]+)[/:]",
-        )
+        let urls = remotes::urls(&self.dir()).join("\n");
+        hosts_in(&urls, r"(?:https?://|@)([A-Za-z0-9_.-]+)[/:]")
     }
 
     fn package_hosts(&self) -> Vec<String> {

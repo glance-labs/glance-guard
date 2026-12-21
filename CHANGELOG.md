@@ -8,6 +8,15 @@ groups. A release's notes list only the headlines and link here for the detail.
 
 ## Unreleased
 
+**The guard reads a project's git remotes from the repository's config file and
+no longer starts `git` for them.** A variable that a project's Claude Code
+settings set for the hook, such as `GIT_CONFIG_COUNT` or `GIT_DIR`, could add a
+host to the egress allowlist, and now cannot. A remote behind an `insteadOf`
+alias, in an included config file or in the user's own git config is no longer
+a known host, so a send to it asks until the owner runs `allow-host`. The
+hook's default time limit, `hook_timeout_ms`, drops from 9 s to 8 s, and
+`judge.timeout_ms` may now be up to 11 s.
+
 ## 0.3.0
 
 The hook, every detector, the judge and the command line work. Each recorded

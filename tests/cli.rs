@@ -303,7 +303,7 @@ mod owner {
         let want = format!(
             "hook installed : {installed}\nsettings       : {settings}\n\
              state dir      : {}\n\
-             hook time limit: 9 s\nhook runs      : {runs}\nchecked for    : {}\n\
+             hook time limit: 8 s\nhook runs      : {runs}\nchecked for    : {}\n\
              guard state    : active\n\
              guard running  : {}\n\
              not checked    : --settings on the claude command line, server-managed settings, an \

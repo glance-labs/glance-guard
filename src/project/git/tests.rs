@@ -16,7 +16,7 @@ fn author(scratch: &Scratch, time: &str) -> Machine {
 }
 
 #[test]
-fn every_first_commit_is_dated_and_every_remote_is_listed() {
+fn every_first_commit_is_dated() {
     let scratch = Scratch::new();
     let dir = scratch.path();
     let early = author(&scratch, "1500000000 +0000");
@@ -47,21 +47,13 @@ fn every_first_commit_is_dated_and_every_remote_is_listed() {
         times.contains("1500000000") && times.contains("1600000000"),
         "{times}"
     );
-
-    git(
-        &late,
-        &["remote", "add", "origin", "https://git.example/a.git"],
-    );
-    assert!(
-        remotes(&late, dir)
-            .expect("a remote")
-            .contains("https://git.example/a.git")
-    );
 }
 
 #[test]
 fn a_directory_that_is_missing_is_no_answer() {
-    assert_eq!(remotes(&machine(&Scratch::new()), "/nowhere/at/all"), None);
+    let machine = machine(&Scratch::new());
+    let limit = Duration::from_secs(60);
+    assert_eq!(first_commits(&machine, "/nowhere/at/all", limit), None);
 }
 
 #[cfg(unix)]

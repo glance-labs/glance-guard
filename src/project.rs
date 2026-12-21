@@ -10,6 +10,7 @@ mod git;
 mod grants;
 mod log;
 mod manifests;
+mod remotes;
 mod secrets;
 mod switch;
 

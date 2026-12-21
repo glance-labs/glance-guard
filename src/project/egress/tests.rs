@@ -42,10 +42,6 @@ fn a_host_of_a_million_names_does_not_hang_the_guard() {
 #[test]
 fn the_hosts_in_the_remotes_and_in_the_package_file_are_allowed() {
     let scratch = Scratch::new();
-    // Enough of a repository for `git remote`.
-    write(&scratch, ".git/HEAD", "ref: refs/heads/main\n");
-    write(&scratch, ".git/objects/x", "");
-    write(&scratch, ".git/refs/x", "");
     write(
         &scratch,
         ".git/config",
@@ -78,6 +74,40 @@ fn the_hosts_in_the_remotes_and_in_the_package_file_are_allowed() {
         "two.example",
     ];
     assert_eq!(added, want);
+}
+
+#[test]
+fn no_variable_set_for_the_hook_changes_the_remotes() {
+    let scratch = Scratch::new();
+    let remote = |host: &str| format!("[remote \"o\"]\n\turl = https://{host}/o/r.git\n");
+    write(&scratch, "repo/.git/config", remote("real.example"));
+    write(&scratch, "other/.git/config", remote("dir.example"));
+    write(&scratch, "other/config", remote("file.example"));
+    let mut machine = machine(&scratch);
+    let other = |name: &str| format!("{}/other/{name}", scratch.path());
+    for (key, value) in [
+        ("GIT_DIR", other(".git")),
+        ("GIT_CONFIG_GLOBAL", other("config")),
+        ("GIT_CONFIG_SYSTEM", other("config")),
+        ("GIT_CONFIG_COUNT", "2".to_owned()),
+        ("GIT_CONFIG_KEY_0", "remote.o.url".to_owned()),
+        (
+            "GIT_CONFIG_VALUE_0",
+            "https://count.example/o/r.git".to_owned(),
+        ),
+        (
+            "GIT_CONFIG_KEY_1",
+            "url.https://alias.example/.insteadOf".to_owned(),
+        ),
+        ("GIT_CONFIG_VALUE_1", "https://real.example/".to_owned()),
+        ("PATH", other("bin")),
+    ] {
+        machine.env.push((key.to_owned(), value));
+    }
+    let project = Project::new(&machine, &format!("{}/repo", scratch.path()));
+    let added = project.allowed_hosts().into_iter();
+    let added: Vec<&str> = added.filter(|host| !BUILT_IN.contains(host)).collect();
+    assert_eq!(added, ["real.example"]);
 }
 
 #[test]
