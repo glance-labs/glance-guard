@@ -92,9 +92,9 @@ pub(super) fn switch_off(subcommand: &str) -> Verdict {
     .with("subcommand", subcommand)
 }
 
-/// `what` is the part of the guard's arguments the shell settles only when it runs,
+/// `what` is the part of the guard's arguments it cannot see through,
 /// worded to follow "run glance-guard".
-pub(super) fn unresolved_arguments(what: &str) -> Verdict {
+pub(super) fn opaque_arguments(what: &str) -> Verdict {
     let explanation = format!(
         "This call would run glance-guard {what}, so the guard cannot tell what the call does."
     );
@@ -102,7 +102,7 @@ pub(super) fn unresolved_arguments(what: &str) -> Verdict {
         "D2 self-protection",
         &explanation,
         "The owner can run the glance-guard command from their own shell, outside the agent.",
-        "unresolved_arguments",
+        "opaque_arguments",
     )
 }
 

@@ -55,7 +55,7 @@ variable, and `guard status` warns when it is set.
 - `SWITCHES_OFF` and `OWNER_ONLY_COMMANDS` in `src/detectors/d2/own_commands.rs`,
   and `a_call_that_changes_the_guards_program_or_switch_is_denied()` in
   `src/hook/tests/self_protection.rs`.
-- `Run::unresolved()` in `src/detectors/d2/own_commands.rs`, and
+- `Run::opaque()` in `src/detectors/d2/own_commands.rs`, and
   `a_guard_run_with_an_argument_that_is_not_a_plain_word_is_denied()` in
   `src/detectors/d2/own_commands/tests.rs`.
 - `the_owners_own_switches_come_before_every_check()` in `tests/hook.rs`.
