@@ -274,24 +274,13 @@ fn local_root<'a>(places: &Places<'a>) -> Option<&'a str> {
     // ponytail: "my user" is who owns the home directory, because the standard
     // library has no `getuid`. Under another user's `HOME` the root's file is
     // missed. `rustix` would fix that if this ever matters.
-    let me = owner(Path::new(places.home)).or_else(|| owner(root))?;
-    let mine = |path: &Path| owner(path) == Some(me);
+    // On Windows no owner is known, and Claude Code never reads the root's file there.
+    let me = machine::owner(Path::new(places.home)).or_else(|| machine::owner(root))?;
+    let mine = |path: &Path| machine::owner(path) == Some(me);
     let claude_dir = root.join(".claude");
     let owned =
         mine(root) && mine(&root.join(".git")) && (!claude_dir.exists() || mine(&claude_dir));
     root.to_str().filter(|_| owned)
-}
-
-#[cfg(unix)]
-fn owner(path: &Path) -> Option<u32> {
-    use std::os::unix::fs::MetadataExt;
-    fs::metadata(path).ok().map(|found| found.uid())
-}
-
-/// On Windows Claude Code never reads the root's local file.
-#[cfg(windows)]
-fn owner(_path: &Path) -> Option<u32> {
-    None
 }
 
 /// What one settings file sets.
