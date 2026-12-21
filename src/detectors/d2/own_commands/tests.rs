@@ -345,7 +345,7 @@ fn an_assignment_a_subshell_runs_grants_nothing_in_the_parent() {
     let place = Place::new();
     let command = "x=allow-host | cat; glance-guard $x h.example";
     let verdict = shown(place.run(command));
-    assert_eq!(verdict, "deny unread_command", "{command}");
+    assert_eq!(verdict, "deny unresolved_arguments", "{command}");
 }
 
 /// The walk does not run a body at the call, so `$x` keeps two values and is
@@ -355,7 +355,7 @@ fn a_grant_a_function_body_assigns_is_denied() {
     let place = Place::new();
     let command = "g() { x=allow-host; }; x=status; g; glance-guard $x h.example";
     let verdict = shown(place.run(command));
-    assert_eq!(verdict, "deny unread_command", "{command}");
+    assert_eq!(verdict, "deny unresolved_arguments", "{command}");
 }
 
 #[test]
@@ -411,7 +411,7 @@ fn a_guard_run_with_an_argument_that_is_not_a_plain_word_is_denied() {
         "glance-guard status )",
     ] {
         let verdict = shown(place.run(command));
-        assert_eq!(verdict, "deny unread_command", "{command}");
+        assert_eq!(verdict, "deny unresolved_arguments", "{command}");
     }
     let reason = place
         .run("glance-guard $x")

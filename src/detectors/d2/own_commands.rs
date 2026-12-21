@@ -40,8 +40,8 @@ pub(super) fn check(judge: &Judge, script: &Script, visited: &Landing) -> Option
     if let Some(subcommand) = runs.iter().find_map(Run::lifecycle) {
         return Some(verdict::lifecycle(subcommand));
     }
-    if let Some(unread) = runs.iter().find_map(|run| run.unread(script.parsed)) {
-        return Some(verdict::unread_command(&unread));
+    if let Some(what) = runs.iter().find_map(|run| run.unresolved(script.parsed)) {
+        return Some(verdict::unresolved_arguments(&what));
     }
     let mut cargo = cargo.iter();
     let install = cargo.find(|cargo| cargo.installs_guard(judge, visited))?;
@@ -83,7 +83,7 @@ impl Run {
 
     /// What keeps the guard from knowing each argument the shell will pass. Such
     /// an argument can become a grant or a switch-off, so the call is refused.
-    fn unread(&self, parsed: bool) -> Option<String> {
+    fn unresolved(&self, parsed: bool) -> Option<String> {
         // A word of other characters may be one the shell fills in, splits or
         // matches against file names when it runs.
         let is_plain = |arg: &&String| {

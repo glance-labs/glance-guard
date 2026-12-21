@@ -227,7 +227,7 @@ fn from_xargs() -> Want {
                cannot tell what the call does. The owner can run the glance-guard command from \
                their own shell, outside the agent."
             .to_owned(),
-        detail: json!({ "channel": "unread_command" }),
+        detail: json!({ "channel": "unresolved_arguments" }),
     }
 }
 
