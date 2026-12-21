@@ -65,9 +65,9 @@ Read on 23 November 2026.
     its `env` block applies.
   - No command when a managed file stops the hook, because the command line
     cannot override it.
-- The first command works because `guard install` writes the hook to the user
-  file, and status looks only there. Installing the hook anywhere else
-  means changing both the check and the command.
+- The first command works because a plain `guard install` writes the hook to
+  the user file. Installing the hook anywhere else means changing both the check
+  and the command.
 - Neither command stops a project's `env` block from reaching the guard in
   other sessions. The first avoids it for the session it starts.
 - We decided against a `glance-guard` command that starts Claude Code with
@@ -75,8 +75,10 @@ Read on 23 November 2026.
   the command would work for one host only.
 - When both keys stop the hook, status names `allowManagedHooksOnly`, because
   the command line cannot override it.
-- Installing the guard as a managed hook would keep `disableAllHooks` from
-  stopping it in any session. The guard does not do this today.
+- Installing the guard as a managed hook keeps `disableAllHooks` from stopping
+  it in any session. `guard install --managed` does this
+  ([ADR-0030](0030-a-managed-install-keeps-a-project-from-stopping-the-hook.md)),
+  and status then lets only a managed file stop the hook.
 - When Claude Code changes these rules, the module and this ADR both need
   updating. Re-read the pages above first.
 

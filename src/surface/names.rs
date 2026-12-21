@@ -4,6 +4,15 @@
 //! an unresolved one could be, and what a glob can match.
 
 pub(super) const CURSOR_DIR: &str = ".cursor";
+/// Where the settings an organization deploys are on this system. Claude Code
+/// reads them in every session, so they are a surface like the user's own.
+pub(crate) const MANAGED_DIR: &str = if cfg!(target_os = "macos") {
+    "/Library/Application Support/ClaudeCode"
+} else if cfg!(windows) {
+    r"C:\Program Files\ClaudeCode"
+} else {
+    "/etc/claude-code"
+};
 pub(super) const CLAUDE_DIR: &str = ".claude";
 pub(super) const HUSKY_DIR: &str = ".husky";
 /// Windsurf loads its rules and workflows from here.

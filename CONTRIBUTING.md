@@ -122,8 +122,10 @@ docs: Call pause and disable the owner's off switches
 The full table is in [docs/agents/git.md](docs/agents/git.md). Fill in the pull
 request template: why, what changed, and how to verify it.
 
-Leave the `version` in `Cargo.toml` and `CHANGELOG.md` alone. Releases are the
-maintainers' decision.
+If a user of the guard would notice your change, add an entry under
+`## Unreleased` in `CHANGELOG.md`: a paragraph that opens with a bold one-sentence
+headline. Leave the `version` in `Cargo.toml` and the released sections alone.
+Releases are the maintainers' decision.
 
 ## D5 is in shadow mode
 

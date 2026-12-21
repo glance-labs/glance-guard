@@ -3,13 +3,17 @@
 //! The settings file is the owner's. Every key and hook the guard did not write
 //! stays, a file it cannot read is never written, and a write is whole or does
 //! not happen. An `Err` is a message for the owner.
+//!
+//! A managed install writes a file of the guard's own among the managed settings,
+//! where no project's `disableAllHooks` reaches the hook (ADR-0030).
 
 mod hooks_off;
 
 pub(crate) use hooks_off::{EnvValue, HooksOff, MOST_NAMES, NOT_CHECKED, Unreadable};
 
 use crate::config::HOST_HOOK_TIMEOUT_S;
-use crate::machine::{self, Machine};
+use crate::machine::{self, Machine, StateDirFrom};
+use crate::surface::MANAGED_DIR;
 use crate::{surface, text};
 use serde_json::{Map, Value, json};
 use std::fs::{self, DirBuilder, OpenOptions};
@@ -28,7 +32,10 @@ pub(crate) struct Uninstalled {
 
 /// Whether Claude Code will call the guard from one directory.
 pub(crate) struct Status {
+    /// The file the hook is in, or the one a plain `install` would write.
     pub(crate) settings: String,
+    /// Whether the hook is in the managed settings.
+    pub(crate) managed: bool,
     /// The program the hook names, or `None` when there is no hook.
     pub(crate) hook: Option<(String, Binary)>,
     /// What the hook's command passes besides `hook`.
@@ -54,23 +61,45 @@ impl Status {
 }
 
 /// Registers this binary as the hook, in place of any earlier registration. A
-/// state directory the owner gave goes in the hook's command.
-pub(crate) fn install(machine: &Machine) -> Result<Installed, String> {
-    install_from(machine, &std::env::temp_dir())
+/// state directory the owner gave goes in the hook's command. With `managed`, the
+/// hook goes in the managed settings and the user's file is left alone.
+pub(crate) fn install(machine: &Machine, managed: bool) -> Result<Installed, String> {
+    install_from(
+        machine,
+        &std::env::temp_dir(),
+        managed.then_some(MANAGED_DIR),
+    )
 }
 
 /// [`install`], refusing a binary under `temp`. A test passes another folder, as its
-/// scratch folders are under the real temporary directory.
-fn install_from(machine: &Machine, temp: &Path) -> Result<Installed, String> {
+/// scratch folders are under the real temporary directory, and its own managed folder.
+fn install_from(
+    machine: &Machine,
+    temp: &Path,
+    managed_dir: Option<&str>,
+) -> Result<Installed, String> {
+    if managed_dir.is_some() && machine.state_dir_from == Some(StateDirFrom::Flag) {
+        return Err(
+            "A managed hook runs for every user of this machine, and each keeps their \
+             state in their own ~/.glance, so --managed does not take --state-dir."
+                .to_owned(),
+        );
+    }
     let program = durable_program(machine, temp)?;
+    // A managed hook is every user's, so it names no one's state directory.
+    let state_dir = machine.given_state_dir().filter(|_| managed_dir.is_none());
+    let entry = json!({
+        "matcher": "*",
+        "hooks": [{ "type": "command", "command": hook_command(&program, state_dir), "timeout": HOST_HOOK_TIMEOUT_S }],
+    });
+    if let Some(dir) = managed_dir {
+        return install_managed(&managed_file(dir), &program, entry);
+    }
     let file = settings_file(machine);
     let mut settings = read_settings(&file)?.unwrap_or_default();
     let entries = pre_tool_use(&mut settings, &file)?;
     remove_ours(entries, &program);
-    entries.push(json!({
-        "matcher": "*",
-        "hooks": [{ "type": "command", "command": hook_command(&program, machine.given_state_dir()), "timeout": HOST_HOOK_TIMEOUT_S }],
-    }));
+    entries.push(entry);
 
     let failed = |error| format!("Could not write {file}: {error}. It was not changed.");
     if let Some(dir) = Path::new(&file).parent() {
@@ -90,8 +119,93 @@ fn install_from(machine: &Machine, temp: &Path) -> Result<Installed, String> {
     })
 }
 
-/// Removes the guard's own hook and nothing else.
-pub(crate) fn uninstall(machine: &Machine) -> Result<Uninstalled, String> {
+/// Writes the guard's own managed file whole. Nothing else is in it, so there is
+/// nothing to keep, and the state directory is left to the hook: under `sudo` it
+/// would be made as root's.
+fn install_managed(file: &str, program: &str, entry: Value) -> Result<Installed, String> {
+    let failed = |error: io::Error| {
+        let hint = needs_admin(&error, program, "install");
+        format!("Could not write {file}: {error}. It was not changed.{hint}")
+    };
+    // Made one by one, so that each new folder can be opened to its readers.
+    let dirs: Vec<&Path> = Path::new(file).ancestors().skip(1).collect();
+    for dir in dirs.into_iter().rev().filter(|dir| !dir.exists()) {
+        fs::create_dir(dir).map_err(failed)?;
+        readable_by_all(dir, 0o755).map_err(failed)?;
+    }
+    let mut settings = Map::new();
+    settings.insert("hooks".to_owned(), json!({ "PreToolUse": [entry] }));
+    write_whole(file, settings).map_err(failed)?;
+    readable_by_all(Path::new(file), 0o644).map_err(failed)?;
+    Ok(Installed {
+        settings: file.to_owned(),
+        backup: None,
+    })
+}
+
+/// Root writes the managed settings, under any umask, and Claude Code reads them
+/// as the owner.
+#[cfg_attr(not(unix), expect(unused_variables, clippy::unnecessary_wraps))]
+fn readable_by_all(path: &Path, mode: u32) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(mode))?;
+    }
+    Ok(())
+}
+
+/// How to run a managed `command` again with the rights the managed folder needs,
+/// when `error` is the lack of them.
+fn needs_admin(error: &io::Error, program: &str, command: &str) -> String {
+    if error.kind() != ErrorKind::PermissionDenied {
+        return String::new();
+    }
+    match cfg!(windows) {
+        true => "\nManaged settings need administrator rights. Run this again from a \
+                 terminal you started as administrator."
+            .to_owned(),
+        false => format!(
+            "\nManaged settings need administrator rights. Run:\n\n\
+             \x20 sudo {} guard {command} --managed",
+            quote(program)
+        ),
+    }
+}
+
+/// The guard's own file among the managed settings. Claude Code merges every
+/// file in this folder, so `install` and `uninstall` touch nothing an
+/// administrator wrote.
+fn managed_file(managed_dir: &str) -> String {
+    let drop_ins = machine::resolve(managed_dir, "managed-settings.d");
+    machine::resolve(&drop_ins, "glance-guard.json")
+}
+
+/// Removes the guard's own hook and nothing else. With `managed`, the one in the
+/// managed settings.
+pub(crate) fn uninstall(machine: &Machine, managed: bool) -> Result<Uninstalled, String> {
+    match managed {
+        true => uninstall_managed(machine, &managed_file(MANAGED_DIR)),
+        false => uninstall_user(machine),
+    }
+}
+
+fn uninstall_managed(machine: &Machine, file: &str) -> Result<Uninstalled, String> {
+    let removed = match fs::remove_file(file) {
+        Ok(()) => 1,
+        Err(error) if error.kind() == ErrorKind::NotFound => 0,
+        Err(error) => {
+            let hint = needs_admin(&error, &this_program(machine), "uninstall");
+            return Err(format!("Could not remove {file}: {error}.{hint}"));
+        }
+    };
+    Ok(Uninstalled {
+        settings: file.to_owned(),
+        removed,
+    })
+}
+
+fn uninstall_user(machine: &Machine) -> Result<Uninstalled, String> {
     let file = settings_file(machine);
     let mut removed = 0;
     if let Some(mut settings) = read_settings(&file)? {
@@ -114,15 +228,26 @@ pub(crate) fn uninstall(machine: &Machine) -> Result<Uninstalled, String> {
 
 /// `cwd` is the directory Claude Code would start in, with its symlinks resolved.
 pub(crate) fn status(machine: &Machine, cwd: &str) -> Status {
-    let settings = settings_file(machine);
+    status_in(machine, cwd, MANAGED_DIR)
+}
+
+fn status_in(machine: &Machine, cwd: &str, managed_dir: &str) -> Status {
+    let managed_file = managed_file(managed_dir);
+    let managed = !hooks_in(machine, &managed_file).is_empty();
+    let settings = match managed {
+        true => managed_file,
+        false => settings_file(machine),
+    };
     let home = machine::canonical(&machine.home);
     let hooks_off = hooks_off::check(&hooks_off::Places {
         cwd,
         home: &home,
-        managed: hooks_off::MANAGED_DIR,
+        managed: managed_dir,
         user: &surface::claude_config_dir(machine),
+        managed_hook: managed,
     });
-    let (hook, hook_arguments) = match installed_hook(machine) {
+    let installed = installed_hooks_in(machine, managed_dir).into_iter().next();
+    let (hook, hook_arguments) = match installed {
         Some((program, arguments)) => {
             let binary = identify(machine, &program, &this_program(machine));
             (Some((program, binary)), arguments)
@@ -131,22 +256,34 @@ pub(crate) fn status(machine: &Machine, cwd: &str) -> Status {
     };
     Status {
         settings,
+        managed,
         hook,
         hook_arguments,
         hooks_off,
     }
 }
 
-/// The guard hook that counts: the first in the user's settings.
+/// The guard hook that counts: the managed one, or else the first in the user's settings.
 pub(crate) fn installed_hook(machine: &Machine) -> Option<(String, Vec<String>)> {
     installed_hooks(machine).into_iter().next()
 }
 
-/// The guard's hooks in the user's settings, the one file `install` writes: each
-/// one's program, and what its command passes besides `hook`. Project settings
-/// are never read, so a repository cannot change the answer.
+/// The guard's hooks in the two files `install` writes, the managed one first:
+/// each one's program, and what its command passes besides `hook`. Project
+/// settings are never read, so a repository cannot change the answer.
 pub(crate) fn installed_hooks(machine: &Machine) -> Vec<(String, Vec<String>)> {
-    let settings = read_settings(&settings_file(machine)).ok().flatten();
+    installed_hooks_in(machine, MANAGED_DIR)
+}
+
+fn installed_hooks_in(machine: &Machine, managed_dir: &str) -> Vec<(String, Vec<String>)> {
+    let mut hooks = hooks_in(machine, &managed_file(managed_dir));
+    hooks.extend(hooks_in(machine, &settings_file(machine)));
+    hooks
+}
+
+/// The guard's hooks in one settings file.
+fn hooks_in(machine: &Machine, file: &str) -> Vec<(String, Vec<String>)> {
+    let settings = read_settings(file).ok().flatten();
     let entries = settings
         .as_ref()
         .and_then(|settings| settings.get("hooks")?.get("PreToolUse")?.as_array());

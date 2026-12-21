@@ -20,16 +20,10 @@ pub(super) struct Places<'a> {
     pub(super) managed: &'a str,
     /// The folder of the user's own settings.
     pub(super) user: &'a str,
+    /// Whether the guard's hook is in the managed settings. Only a managed file
+    /// can stop that one.
+    pub(super) managed_hook: bool,
 }
-
-/// Where managed settings are on this system.
-pub(super) const MANAGED_DIR: &str = if cfg!(target_os = "macos") {
-    "/Library/Application Support/ClaudeCode"
-} else if cfg!(windows) {
-    r"C:\Program Files\ClaudeCode"
-} else {
-    "/etc/claude-code"
-};
 
 /// Where Claude Code also takes settings from, which this check cannot read.
 pub(crate) const NOT_CHECKED: &str = "--settings on the claude command line, server-managed settings, an MDM profile or registry policy";
@@ -181,11 +175,12 @@ pub(super) fn check(places: &Places) -> HooksOff {
                 file: file.clone(),
             };
             user_stops_hooks |= on && key == ALL_HOOKS && file.scope == "user";
+            let spares_the_hook = places.managed_hook && (key == MANAGED_ONLY || !file.managed);
             if key == MANAGED_ONLY && !file.managed {
                 if on {
                     out.no_effect.push(switch());
                 }
-            } else if !decided {
+            } else if !decided && !spares_the_hook {
                 decided = true;
                 if on && out.stopped_by.is_none() {
                     out.stopped_by = Some(switch());

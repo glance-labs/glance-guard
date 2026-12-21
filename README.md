@@ -141,7 +141,9 @@ environment.
 
 `guard install` adds one entry to `~/.claude/settings.json`. It backs the file up
 first, and leaves any hook it did not write alone. To remove that entry, run
-`glance-guard guard uninstall`.
+`glance-guard guard uninstall`. A project can turn a hook in that file off;
+[`guard install --managed`](#projects-that-turn-hooks-off) installs one it
+cannot.
 
 There is no `curl | sh` installer. The guard stops an agent from running one, so
 it does not ask you to.
@@ -208,6 +210,28 @@ that starts Claude Code with the guard on:
 
 Neither command overrides managed settings, and neither makes an untrusted
 project safe to open.
+
+To keep any project from turning the guard off, install the hook in Claude
+Code's managed settings instead:
+
+```bash
+sudo "$(command -v glance-guard)" guard install --managed
+```
+
+On Windows, run `glance-guard guard install --managed` from a terminal you
+started as administrator. Claude Code does not let a user or project setting
+switch a managed hook off. The hook goes in a file of its own,
+`managed-settings.d/glance-guard.json`, in `/etc/claude-code/` on Linux,
+`/Library/Application Support/ClaudeCode/` on macOS and
+`C:\Program Files\ClaudeCode\` on Windows.
+`guard uninstall --managed` removes it.
+
+A managed hook runs for every user of the machine. Each keeps their state in
+their own `~/.glance`, so `--managed` does not take `--state-dir`. Keep the
+`glance-guard` file where every user can run it and only an administrator can
+change it. If the same hook command is also in your user settings, Claude Code
+runs it once. A user hook with `--state-dir` is a different command, so both
+run: remove it with `glance-guard guard uninstall`.
 
 ## The optional judge
 

@@ -97,6 +97,12 @@ protects by full path. `/proc/self/cwd/…` is read as the working directory, an
 working directory when that is on drive `E:`, and under the drive's root
 otherwise.
 
+### Installing
+
+**`guard install --managed` registers the hook in Claude Code's managed
+settings, where no project can switch it off.** It needs `sudo`, or an
+administrator's terminal on Windows. `guard uninstall --managed` removes it.
+
 ## 0.3.0
 
 The hook, every detector, the judge and the command line work. Each recorded
