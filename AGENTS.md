@@ -40,7 +40,8 @@ Comments say why, not what, and earn their length. See
 
 ## Where writing belongs
 
-Check before you write an ADR, a spec change or a new document. See
+Check before you write an ADR, a spec change or a new document. A change a user
+would notice gets a `CHANGELOG.md` entry in the same pull request. See
 [docs/agents/docs.md](docs/agents/docs.md).
 
 ## Lessons already paid for
