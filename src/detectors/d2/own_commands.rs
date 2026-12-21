@@ -37,11 +37,11 @@ pub(super) fn check(judge: &Judge, script: &Script, visited: &Landing) -> Option
     if let Some(off) = runs.iter().find_map(|run| run.owner_only(&SWITCHES_OFF)) {
         return Some(verdict::switch_off(off));
     }
-    if let Some(unread) = runs.iter().find_map(|run| run.unread(script.parsed)) {
-        return Some(verdict::unread_command(&unread));
-    }
     if let Some(subcommand) = runs.iter().find_map(Run::lifecycle) {
         return Some(verdict::lifecycle(subcommand));
+    }
+    if let Some(unread) = runs.iter().find_map(|run| run.unread(script.parsed)) {
+        return Some(verdict::unread_command(&unread));
     }
     let mut cargo = cargo.iter();
     let install = cargo.find(|cargo| cargo.installs_guard(judge, visited))?;
