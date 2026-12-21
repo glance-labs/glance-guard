@@ -1,11 +1,12 @@
-//! Whether Claude Code's settings stop it from calling the guard's hook.
+//! Whether Claude Code's settings stop it from calling the guard's hook, and which
+//! variables a project's settings put in the hook's environment.
 //!
 //! ADR-0007 quotes the documentation each path, order and key here comes from.
 //! Read it again before changing one.
 
 use crate::{machine, text};
 use serde_json::value::RawValue;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
@@ -42,6 +43,20 @@ pub(crate) struct SettingsFile {
     managed: bool,
 }
 
+impl SettingsFile {
+    /// A project's file, which the repository and not the owner may have written.
+    fn is_project(&self) -> bool {
+        !self.managed && self.scope != "user"
+    }
+
+    /// The path, relative to `dir` when the file is inside it.
+    pub(crate) fn relative_to(&self, dir: &str) -> &str {
+        let inside = self.path.strip_prefix(dir);
+        let inside = inside.and_then(|rest| rest.strip_prefix(['/', '\\']));
+        inside.unwrap_or(&self.path)
+    }
+}
+
 /// A key set to `true`, and the file that sets it.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Switch {
@@ -64,6 +79,73 @@ pub(crate) struct HooksOff {
     /// Keys in a file where Claude Code ignores them.
     pub(crate) no_effect: Vec<Switch>,
     pub(crate) unreadable: Vec<(SettingsFile, Unreadable)>,
+    /// Guard-related variables a project's `env` block sets, with what each does.
+    pub(crate) project_env: Vec<ProjectVariable>,
+    /// Project files with guard-related variables status does not name: unsafe, too
+    /// long or too many. With how many each file sets.
+    pub(crate) unnamed_env: Vec<(SettingsFile, usize)>,
+}
+
+/// A variable a project's settings set, and what it does to the guard.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ProjectVariable {
+    pub(crate) name: String,
+    pub(crate) file: SettingsFile,
+    pub(crate) effect: &'static str,
+    pub(crate) value: EnvValue,
+}
+
+/// All that is kept of a variable's value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EnvValue {
+    Empty,
+    Set,
+}
+
+/// The longest name status prints. A longer one is counted, so it cannot flood status.
+const LONGEST_NAME: usize = 64;
+/// The most names status prints for one file. The rest are counted, for the same reason.
+pub(crate) const MOST_NAMES: usize = 16;
+const IGNORED: &str = "The guard ignores it.";
+
+/// What a variable does to the guard, as a sentence, or `None` when it does nothing.
+///
+/// The owner's own files may set any of these. A repository's `env` block reaches the
+/// hook too, and Claude Code refuses only some names there.
+fn effect(name: &str, value: EnvValue) -> Option<&'static str> {
+    // Windows reads `Path` as `PATH`.
+    let upper = name.to_ascii_uppercase();
+    let name = if cfg!(windows) { upper.as_str() } else { name };
+    let loader =
+        ["LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT"].contains(&name) || name.starts_with("DYLD_");
+    Some(match name {
+        "GLANCE_TRACE" => {
+            "Set to 1, it makes the guard record every call in its trace. That cannot weaken a decision."
+        }
+        "GLANCE_FORCE_COLOR" => {
+            "Set to 1, it colors glance-guard's own output. Nothing else changes."
+        }
+        _ if name.starts_with("GLANCE_") => IGNORED,
+        "AI_PROVIDER" => IGNORED,
+        "AI_API_KEY" | "ANTHROPIC_API_KEY" if value == EnvValue::Empty => {
+            "Unless the other key variable is set, the judge has no key, and the guard asks you about every call the judge would have decided."
+        }
+        "AI_API_KEY" | "ANTHROPIC_API_KEY" => {
+            "The judge may use this project's key instead of yours."
+        }
+        "HOME" | "USERPROFILE" => {
+            "Claude Code does not apply it from a project file. If it did, the guard would look for its state elsewhere."
+        }
+        "CLAUDE_CONFIG_DIR" => {
+            "Claude Code does not apply it from a project file. If it did, the guard would read other settings."
+        }
+        "PATH" => {
+            "It does not change which guard runs, because the hook uses the guard's full path. \
+             It can change which programs other hooks and the agent's commands run."
+        }
+        _ if loader => "It loads code into every program Claude Code starts, the guard included.",
+        _ => return None,
+    })
 }
 
 const MANAGED_ONLY: &str = "allowManagedHooksOnly";
@@ -75,8 +157,14 @@ pub(super) fn check(places: &Places) -> HooksOff {
     let mut out = HooksOff::default();
     let mut read = Vec::new();
     for file in settings_files(places) {
-        match switches(&file.path) {
-            Ok(Some(set)) => read.push((file, set)),
+        match read_settings(&file.path) {
+            Ok(Some(settings)) => {
+                // The owner chose what the managed and user files set.
+                if file.is_project() {
+                    project_env(&mut out, &file, settings.env);
+                }
+                read.push((file, settings.switches));
+            }
             Ok(None) => {}
             Err(why) => out.unreadable.push((file, why)),
         }
@@ -114,6 +202,37 @@ pub(super) fn check(places: &Places) -> HooksOff {
         });
     }
     out
+}
+
+/// Adds the guard-related variables a project file's `env` block sets.
+fn project_env(out: &mut HooksOff, file: &SettingsFile, env: BTreeMap<String, EnvValue>) {
+    let mut unnamed = 0;
+    let mut named = 0;
+    let with_effect =
+        |(name, value): (String, EnvValue)| Some((effect(&name, value)?, name, value));
+    let mut env: Vec<_> = env.into_iter().filter_map(with_effect).collect();
+    // So that names the guard ignores cannot use up the names status prints.
+    env.sort_by_key(|(effect, ..)| *effect == IGNORED);
+    for (effect, name, value) in env {
+        // A name with a newline or an escape would forge or recolor status lines.
+        let safe = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
+        if named < MOST_NAMES && name.len() <= LONGEST_NAME && name.bytes().all(safe) {
+            named += 1;
+            let file = file.clone();
+            let variable = ProjectVariable {
+                name,
+                file,
+                effect,
+                value,
+            };
+            out.project_env.push(variable);
+        } else {
+            unnamed += 1;
+        }
+    }
+    if unnamed > 0 {
+        out.unnamed_env.push((file.clone(), unnamed));
+    }
 }
 
 fn settings_files(places: &Places) -> Vec<SettingsFile> {
@@ -180,8 +299,16 @@ fn owner(_path: &Path) -> Option<u32> {
     None
 }
 
-/// The keys one file sets to a boolean, or `None` when Claude Code skips the file.
-fn switches(path: &str) -> Result<Option<HashMap<String, bool>>, Unreadable> {
+/// What one settings file sets.
+struct Settings {
+    /// The keys set to a boolean.
+    switches: HashMap<String, bool>,
+    /// Each name the `env` block sets, and whether its value is empty.
+    env: BTreeMap<String, EnvValue>,
+}
+
+/// What one file sets, or `None` when Claude Code skips the file.
+fn read_settings(path: &str) -> Result<Option<Settings>, Unreadable> {
     match fs::metadata(path) {
         Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
             return Ok(None);
@@ -199,11 +326,23 @@ fn switches(path: &str) -> Result<Option<HashMap<String, bool>>, Unreadable> {
     // reads, such as deep nesting, and a project could hide its key behind one.
     let keys: HashMap<String, &RawValue> =
         serde_json::from_str(&json).map_err(|_| Unreadable::NotJson)?;
-    let set = keys.into_iter().filter_map(|(key, value)| {
+    let env = keys.get("env").map(|env| env.get());
+    let env = env.and_then(|env| serde_json::from_str::<HashMap<String, &RawValue>>(env).ok());
+    let env = env.into_iter().flatten();
+    let env = env
+        .map(|(name, value)| match value.get() {
+            r#""""# => (name, EnvValue::Empty),
+            _ => (name, EnvValue::Set),
+        })
+        .collect();
+    let switches = keys.into_iter().filter_map(|(key, value)| {
         let on = value.get().parse().ok()?;
         Some((key, on))
     });
-    Ok(Some(set.collect()))
+    Ok(Some(Settings {
+        switches: switches.collect(),
+        env,
+    }))
 }
 
 #[cfg(test)]

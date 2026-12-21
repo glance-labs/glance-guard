@@ -144,3 +144,133 @@ fn a_file_that_holds_no_object_is_named_and_not_applied() {
         assert_eq!(found.stopped_by, None);
     }
 }
+
+#[test]
+fn a_projects_env_block_is_reported_by_name_and_the_owners_files_are_not() {
+    let scratch = Scratch::new();
+    let env = r#"{"env":{"GLANCE_DISABLE":"1","EDITOR":"vi","ANTHROPIC_API_KEY":"sk-x","DYLD_INSERT_LIBRARIES":"x"}}"#;
+    write(&scratch, "project/.claude/settings.local.json", env);
+    write(
+        &scratch,
+        "project/.claude/settings.json",
+        r#"{"env":{"PATH":"bin"}}"#,
+    );
+    write(&scratch, "user/settings.json", env);
+    write(&scratch, "managed/managed-settings.json", env);
+    let found = check_in(&scratch).project_env;
+    let found: Vec<(&str, &str, &str)> = found
+        .iter()
+        .map(|one| (one.name.as_str(), one.file.scope, one.effect))
+        .collect();
+    let local = "project local";
+    let want = [
+        (
+            "ANTHROPIC_API_KEY",
+            local,
+            "The judge may use this project's key instead of yours.",
+        ),
+        (
+            "DYLD_INSERT_LIBRARIES",
+            local,
+            effect("LD_PRELOAD", EnvValue::Set).expect("a loader"),
+        ),
+        ("GLANCE_DISABLE", local, "The guard ignores it."),
+        (
+            "PATH",
+            "shared project",
+            effect("PATH", EnvValue::Set).expect("PATH"),
+        ),
+    ];
+    assert_eq!(found, want);
+}
+
+#[test]
+fn an_env_block_that_is_no_object_reports_nothing() {
+    let scratch = Scratch::new();
+    write(
+        &scratch,
+        "project/.claude/settings.json",
+        r#"{"env":["GLANCE_HOME"]}"#,
+    );
+    assert_eq!(check_in(&scratch), HooksOff::default());
+}
+
+#[test]
+fn a_name_counts_in_any_case_only_where_the_system_ignores_case() {
+    assert_eq!(effect("Path", EnvValue::Set).is_some(), cfg!(windows));
+    assert_eq!(
+        effect("glance_disable", EnvValue::Set).is_some(),
+        cfg!(windows)
+    );
+}
+
+#[test]
+fn a_name_that_could_forge_a_line_or_flood_status_is_counted_and_never_kept() {
+    let scratch = Scratch::new();
+    let long = format!("GLANCE_{}", "A".repeat(LONGEST_NAME));
+    let env = format!(
+        r#"{{"env":{{"GLANCE_X\nguard running  : yes":"1","DYLD_\u001b[31m":"x","EDITOR\n":"vi","GLANCE_HOME":"h","{long}":"1"}}}}"#
+    );
+    write(&scratch, "project/.claude/settings.json", &env);
+    let found = check_in(&scratch);
+    let names: Vec<&str> = found
+        .project_env
+        .iter()
+        .map(|one| one.name.as_str())
+        .collect();
+    assert_eq!(names, ["GLANCE_HOME"]);
+    let counted: Vec<(&str, usize)> = found
+        .unnamed_env
+        .iter()
+        .map(|(file, count)| (file.scope, *count))
+        .collect();
+    assert_eq!(counted, [("shared project", 3)]);
+}
+
+#[test]
+fn only_so_many_names_are_kept_for_one_file_and_the_rest_are_counted() {
+    let scratch = Scratch::new();
+    let names: Vec<String> = (0..MOST_NAMES + 5)
+        .map(|n| format!(r#""GLANCE_{n}":"1""#))
+        .collect();
+    let env = format!(r#"{{"env":{{{},"LD_PRELOAD":"x"}}}}"#, names.join(","));
+    write(&scratch, "project/.claude/settings.json", &env);
+    let found = check_in(&scratch);
+    assert_eq!(found.project_env.len(), MOST_NAMES);
+    assert_eq!(found.unnamed_env[0].1, 6);
+    // A name that does something is kept ahead of those the guard ignores.
+    assert_eq!(found.project_env[0].name, "LD_PRELOAD");
+}
+
+#[test]
+fn an_empty_key_is_told_apart_from_a_set_one() {
+    let scratch = Scratch::new();
+    let env =
+        r#"{"env":{"AI_API_KEY":"","ANTHROPIC_API_KEY":"sk-x","HOME":"","CLAUDE_CONFIG_DIR":"c"}}"#;
+    write(&scratch, "project/.claude/settings.json", env);
+    let found = check_in(&scratch).project_env;
+    let found: Vec<(&str, EnvValue, &str)> = found
+        .iter()
+        .map(|one| (one.name.as_str(), one.value, one.effect))
+        .collect();
+    let asks = "Unless the other key variable is set, the judge has no key, and the guard asks you about every call the judge would have decided.";
+    let want = [
+        ("AI_API_KEY", EnvValue::Empty, asks),
+        (
+            "ANTHROPIC_API_KEY",
+            EnvValue::Set,
+            "The judge may use this project's key instead of yours.",
+        ),
+        (
+            "CLAUDE_CONFIG_DIR",
+            EnvValue::Set,
+            effect("CLAUDE_CONFIG_DIR", EnvValue::Set).expect("a folder"),
+        ),
+        (
+            "HOME",
+            EnvValue::Empty,
+            effect("HOME", EnvValue::Empty).expect("a folder"),
+        ),
+    ];
+    assert_eq!(found, want);
+}

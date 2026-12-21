@@ -138,7 +138,9 @@ mod owner {
         let sub = stopped(sub_shared, "shared project");
         let root = stopped(root_local, "project local");
         let config = stopped("config/settings.json", "user");
-        let cases: [Started; 26] = [
+        let env_set = "yes\nproject env    : GLANCE_DISABLE is set in \
+            .claude/settings.json. The guard ignores it.";
+        let cases: [Started; 27] = [
             (&[(USER, HOOKED), (SHARED, OFF)], "project", "", &shared),
             (&[(USER, HOOKED), (LOCAL, OFF)], "project", "", &local),
             (&[(USER, HOOKED_OFF)], "project", "", &user),
@@ -236,6 +238,19 @@ mod owner {
                 "yes",
             ),
             (&[(USER, HOOKED)], "project", "config", not_installed),
+            // Only a guard-related variable is named, and never its value.
+            (
+                &[
+                    (USER, HOOKED),
+                    (
+                        SHARED,
+                        r#"{"env": {"GLANCE_DISABLE": "1", "EDITOR": "vi"}}"#,
+                    ),
+                ],
+                "project",
+                "",
+                env_set,
+            ),
         ];
         for (at, case) in cases.into_iter().enumerate() {
             status(at, case);

@@ -85,6 +85,29 @@ Out of scope, but please open a normal issue:
 - the documented off switches used by the person who owns the machine:
   `pause`, `disable`, `guard uninstall`, and editing `~/.glance/config.json`
 
+### A project's own settings
+
+Claude Code applies a project's `.claude/settings.json` and
+`.claude/settings.local.json`. Those files can add hooks, and their `env` block
+sets environment variables for every hook, the guard's included.
+
+In scope: a project variable that switches the guard off, weakens a decision or
+moves the guard's state. No `GLANCE_*` variable does any of these.
+
+Out of scope, because the guard cannot stop them:
+
+- **The project's own hooks.** They run with your permissions and can stop the
+  guard.
+- **Loader variables**, such as `LD_PRELOAD` and `DYLD_INSERT_LIBRARIES`. They
+  load code into the hook before the guard starts.
+- **A project's judge key.** If a project sets `AI_API_KEY` or
+  `ANTHROPIC_API_KEY`, the judge may send its requests under the project's
+  account. The endpoint stays the one in your config.
+
+`glance-guard guard status` lists the guard-related variables a project sets and
+says what each one does. It lists up to 16 per file, those with an effect first,
+and counts the rest.
+
 ## Safe harbor
 
 If you act in good faith, test only against your own setup and data, and

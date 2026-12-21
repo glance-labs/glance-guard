@@ -12,7 +12,7 @@ use crate::config::Config;
 use crate::detectors::d2::{OWNER_ONLY_COMMANDS, SWITCHES_OFF};
 use crate::detectors::d7;
 use crate::hook;
-use crate::install::{self, Binary, Unreadable};
+use crate::install::{self, Binary, EnvValue, Unreadable};
 use crate::machine::{self, Machine, StateDirFrom};
 use crate::project::{PAUSES, Project, Switch};
 use crate::{surface, text};
@@ -728,7 +728,7 @@ fn status(typed: &Typed) -> Answer {
         lines.push(("hook commands", warning));
     }
     lines.extend([
-        ("checked for", cwd),
+        ("checked for", cwd.clone()),
         ("guard state", state),
         ("guard running", running),
     ]);
@@ -744,6 +744,32 @@ fn status(typed: &Typed) -> Answer {
             switch.key, switch.file.path
         );
         lines.push(("note", note));
+    }
+    // Paths are shorter where they are under the directory just named.
+    for variable in &off.project_env {
+        let set = match variable.value {
+            EnvValue::Empty => "set to an empty value",
+            EnvValue::Set => "set",
+        };
+        let note = format!(
+            "{} is {set} in {}. {}",
+            variable.name,
+            variable.file.relative_to(&cwd),
+            variable.effect
+        );
+        lines.push(("project env", note));
+    }
+    for (file, count) in &off.unnamed_env {
+        let variables = match count {
+            1 => "variable",
+            _ => "variables",
+        };
+        let note = format!(
+            "{} sets {count} more guard-related {variables}. Status lists up to {} per file, and skips names it cannot print safely.",
+            file.relative_to(&cwd),
+            install::MOST_NAMES
+        );
+        lines.push(("project env", note));
     }
     for (file, why) in &off.unreadable {
         let why = match why {
