@@ -146,7 +146,7 @@ first, and leaves any hook it did not write alone. To remove that entry, run
 cannot.
 
 The guard needs Claude Code 2.1.139 or later. An earlier version does not read
-the hook's `args`, so the guard would not check any call.
+the hook's `args`, so the guard blocks every call until you update Claude Code.
 
 There is no `curl | sh` installer. The guard stops an agent from running one, so
 it does not ask you to.
