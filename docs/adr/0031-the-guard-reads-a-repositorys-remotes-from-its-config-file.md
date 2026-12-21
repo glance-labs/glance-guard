@@ -16,7 +16,8 @@ and reads every `url` and `pushurl` of a remote as the file spells it.
 In doubt the guard reads no remote at all. A host that `git` would not report
 is one the owner never chose, and a host left out costs one ask. So the guard
 refuses a `.git` that is not a repository, a repository another user owns, a
-pointer to another machine, and a config file it does not fully understand.
+link in place of any directory or file it relies on, a pointer to another
+machine, and a config file it does not fully understand.
 
 The guard deliberately leaves out what `git` would add from elsewhere:
 
@@ -46,11 +47,20 @@ Each of these can only add a host.
   defines. A send to such a host asks until the owner runs `allow-host`.
 - No variable changes the remotes, and the guard waits for no process to learn
   them. The hook's shortest time limit drops by the second that wait had.
-- A config file that `git` would refuse, or one over 1 MB, adds no host. The
+- A config file that `git`'s config parser would refuse, or one over 1 MB, adds
+  no host. A file that parses still gives its addresses where `git` would stop
+  for another reason, such as a bad refspec. Whoever wrote that file could
+  have named the host anyway. The
   guard is stricter than `git` in places: a NUL byte, a carriage return that
   does not end a line, or a backslash that ends the file refuses the file.
 - Like `git`, the guard refuses a repository that another user owns. "The
   user" is whoever owns the home directory.
+- A `.git`, a git directory, a `HEAD` or a config that is a symbolic link, or a
+  `HEAD` or config with a second hard link, adds no host. A link can lend the
+  user's own files to a folder someone else made.
+- A repository whose files `root` owns, as after `sudo git`, adds no host.
+- A `.git` that is not a repository, even an empty folder, ends the search. A
+  repository above it is not read.
 - On Windows the guard does not check the owner, because the standard library
   cannot name one. On a machine several people use, another user can put a
   `.git` folder above a project that has none, and its remotes become known

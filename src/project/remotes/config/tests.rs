@@ -91,7 +91,7 @@ fn text_that_git_reads_is_refused_where_the_guard_is_stricter() {
 /// Each answer is what `git remote -v` 2.53 lists for the same file.
 #[test]
 fn the_addresses_are_the_ones_git_lists() {
-    let cases: [(&str, &[&str]); 12] = [
+    let cases: [(&str, &[&str]); 13] = [
         ("\tprune\n\t\n", &["https://a.example/r"]),
         (
             "[.]\n\turl = https://b.example/r\n",
@@ -132,6 +132,10 @@ fn the_addresses_are_the_ones_git_lists() {
             &["https://a.example/r"],
         ),
         ("[core]\n\turl\n\tpushurl = \n", &["https://a.example/r"]),
+        (
+            "\turl = b \\\n  c  \n\turl = d \\\n  \n\turl = e\\\n  \n",
+            &["https://a.example/r", "b   c", "d ", "e"],
+        ),
     ];
     for (more, want) in cases {
         assert_eq!(urls(&format!("{REMOTE}{more}")), want, "{more:?}");

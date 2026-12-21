@@ -127,7 +127,7 @@ fn value(rest: &mut Rest) -> Option<String> {
             }
             Some('"') => quoted = !quoted,
             Some('\\') => match rest.next()? {
-                '\n' => continue,
+                '\n' => {}
                 'n' => out.push('\n'),
                 't' => out.push('\t'),
                 'b' => out.push('\u{8}'),

@@ -219,7 +219,8 @@ Where the guard falls short of a requirement.
   managers provide, so it does not know the secrets in it.
 - **FR-7, FR-13, FR-16:** a remote that git reaches through an `insteadOf` alias,
   an included config file or the user's own config is not a known host, so a
-  send to it asks
+  send to it asks. Neither is a remote of a repository whose `.git`, `HEAD` or
+  config is a link
   ([ADR-0031](adr/0031-the-guard-reads-a-repositorys-remotes-from-its-config-file.md)).
 - **FR-7, FR-13, FR-16:** on Windows the guard does not check who owns a
   repository. On a machine that several people use, another user can put a
