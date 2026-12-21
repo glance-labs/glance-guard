@@ -42,7 +42,7 @@ pub(super) struct Walker<'a> {
     /// them can change any name.
     changed_by_calls: Option<Vec<String>>,
     /// The words each word with a variable expands to, by its place. Some only in
-    /// the walk [`line`] asks for, and None inside a function body, whose words
+    /// the walk [`line`](super::line) asks for, and None inside a function body, whose words
     /// expand at the call with values this walk does not have.
     pub(super) expansions: Option<HashMap<Range<usize>, Vec<String>>>,
     cwd: &'a str,
