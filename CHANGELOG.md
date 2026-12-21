@@ -79,6 +79,13 @@ another user such as root.
 
 ### Status and the hook
 
+**Breaking: `guard install` writes a hook that Claude Code starts without a
+shell. Run `glance-guard guard install` again.** With the old hook, a project's
+settings could set a variable that ends the shell before the guard runs, and
+every call then went unchecked: `BASH_ENV` with Git Bash on Windows, and
+`SHELLOPTS` where `sh` is bash. `guard status` warns about an old hook. The new
+one needs Claude Code 2.1.139 or later.
+
 **`guard status` shows the guard's state, its state folder, its time limit and
 the variables a project sets for it.** It names up to 16 guard-related variables
 for each project settings file, says what each does, and counts the rest. It

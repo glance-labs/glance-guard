@@ -40,6 +40,8 @@ pub(crate) struct Status {
     pub(crate) hook: Option<(String, Binary)>,
     /// What the hook's command passes besides `hook`.
     pub(crate) hook_arguments: Vec<String>,
+    /// Whether a shell starts one of the guard's hooks, as an older install wrote it.
+    pub(crate) hook_in_shell: bool,
     pub(crate) hooks_off: HooksOff,
 }
 
@@ -90,7 +92,7 @@ fn install_from(
     let state_dir = machine.given_state_dir().filter(|_| managed_dir.is_none());
     let entry = json!({
         "matcher": "*",
-        "hooks": [{ "type": "command", "command": hook_command(&program, state_dir), "timeout": HOST_HOOK_TIMEOUT_S }],
+        "hooks": [hook_entry(&program, state_dir)],
     });
     if let Some(dir) = managed_dir {
         return install_managed(&managed_file(dir), &program, entry);
@@ -235,7 +237,7 @@ fn status_in(machine: &Machine, cwd: &str, managed_dir: &str) -> Status {
     let managed_file = managed_file(managed_dir);
     let managed = !hooks_in(machine, &managed_file).is_empty();
     let settings = match managed {
-        true => managed_file,
+        true => managed_file.clone(),
         false => settings_file(machine),
     };
     let home = machine::canonical(&machine.home);
@@ -259,6 +261,10 @@ fn status_in(machine: &Machine, cwd: &str, managed_dir: &str) -> Status {
         managed,
         hook,
         hook_arguments,
+        hook_in_shell: [managed_file, settings_file(machine)].iter().any(|file| {
+            let hooks = guard_hooks(machine, file);
+            hooks.iter().any(|(hook, _)| hook.get("args").is_none())
+        }),
         hooks_off,
     }
 }
@@ -283,6 +289,12 @@ fn installed_hooks_in(machine: &Machine, managed_dir: &str) -> Vec<(String, Vec<
 
 /// The guard's hooks in one settings file.
 fn hooks_in(machine: &Machine, file: &str) -> Vec<(String, Vec<String>)> {
+    let hooks = guard_hooks(machine, file).into_iter();
+    hooks.map(|(_, found)| found).collect()
+}
+
+/// The same, each with its entry in the file.
+fn guard_hooks(machine: &Machine, file: &str) -> Vec<(Value, (String, Vec<String>))> {
     let settings = read_settings(file).ok().flatten();
     let entries = settings
         .as_ref()
@@ -294,7 +306,7 @@ fn hooks_in(machine: &Machine, file: &str) -> Vec<(String, Vec<String>)> {
         .flatten();
     let this = this_program(machine);
     hooks
-        .filter_map(|hook| registered_program(hook, &this))
+        .filter_map(|hook| Some((hook.clone(), registered_program(hook, &this)?)))
         .collect()
 }
 
@@ -362,7 +374,8 @@ fn short_lived_place(program: &str, temp: &Path) -> Option<&'static str> {
         .then_some("a build or cache folder")
 }
 
-/// A program's path as a shell reads it. Windows takes `/` too, and a shell drops `\`.
+/// A program's path as an older install wrote it for a shell, which drops `\`.
+/// Windows takes `/` too, so two paths are the same when these are.
 fn for_shell(program: &str) -> String {
     match cfg!(windows) {
         true => program.replace('\\', "/"),
@@ -370,13 +383,12 @@ fn for_shell(program: &str) -> String {
     }
 }
 
-/// The hook's command. Claude Code gives it to a shell, which is Git Bash on Windows.
-fn hook_command(program: &str, state_dir: Option<&str>) -> String {
-    let mut command = format!("{} hook", quote(&for_shell(program)));
-    if let Some(dir) = state_dir {
-        command = format!("{command} --state-dir {}", quote(&for_shell(dir)));
-    }
-    command
+/// The hook's entry. With `args` Claude Code starts the program itself. Without it
+/// a shell does, and a variable a project sets can stop that shell first.
+fn hook_entry(program: &str, state_dir: Option<&str>) -> Value {
+    let mut args = vec!["hook"];
+    args.extend(state_dir.iter().flat_map(|dir| ["--state-dir", dir]));
+    json!({ "type": "command", "command": program, "args": args, "timeout": HOST_HOOK_TIMEOUT_S })
 }
 
 /// `word` as one word for a shell.
@@ -398,17 +410,28 @@ pub(crate) fn quote(word: &str) -> String {
 /// What a backslash makes literal between double quotes.
 const ESCAPED: [char; 4] = ['"', '\\', '$', '`'];
 
-/// The guard's program in a hook's command, and its other words up to a redirect
-/// or the next command. `None` when it is another tool's hook.
+/// The guard's program in a hook's entry, and its other arguments. In a shell's
+/// command they end at a redirect or the next command. `None` when it is another tool's hook.
 ///
 /// `this` is the running binary, which the owner may have given another name.
 fn registered_program(hook: &Value, this: &str) -> Option<(String, Vec<String>)> {
-    let words = words(hook.get("command")?.as_str()?);
+    let command = hook.get("command")?.as_str()?;
     let is_guard = |program: &str| {
         let name = program.rsplit(['/', '\\']).next().unwrap_or_default();
         let name = name.to_ascii_lowercase();
-        ["glance-guard", "glance-guard.exe"].contains(&name.as_str()) || program == for_shell(this)
+        ["glance-guard", "glance-guard.exe"].contains(&name.as_str())
+            || for_shell(program) == for_shell(this)
     };
+    let found = |program: &str, mut arguments: Vec<String>| {
+        arguments.remove(hook_position(&arguments)?);
+        Some((program.to_owned(), arguments))
+    };
+    // No shell reads these, so no word of them is an operator or another command.
+    if let Some(args) = hook.get("args").and_then(Value::as_array) {
+        let args = args.iter().map(|arg| arg.as_str().map(str::to_owned));
+        return found(command, args.collect::<Option<_>>()?).filter(|_| is_guard(command));
+    }
+    let words = words(command);
     let operator = |word: &&String| {
         let word = word.trim_start_matches(|c: char| c.is_ascii_digit());
         word.starts_with(['<', '>', '|', ';', '&'])
@@ -418,9 +441,7 @@ fn registered_program(hook: &Value, this: &str) -> Option<(String, Vec<String>)>
             return None;
         }
         let after = words[at + 1..].iter().take_while(|word| !operator(word));
-        let mut arguments: Vec<String> = after.cloned().collect();
-        arguments.remove(hook_position(&arguments)?);
-        Some((program.clone(), arguments))
+        found(program, after.cloned().collect())
     })
 }
 
@@ -452,8 +473,8 @@ pub(crate) fn state_dir_flag(words: &[String]) -> Option<(Option<&str>, usize)> 
     Some((Some(joined), 1))
 }
 
-/// A command's words with their quotes taken off, as far as [`hook_command`]
-/// needs: the owner may have put a variable in front of it or a redirect behind.
+/// A shell command's words with their quotes taken off. The owner may have put a
+/// variable in front of the guard's program or a redirect behind it.
 fn words(command: &str) -> Vec<String> {
     let mut words = Vec::new();
     let mut word: Option<String> = None;
@@ -480,7 +501,7 @@ fn words(command: &str) -> Vec<String> {
 }
 
 fn identify(machine: &Machine, program: &str, this: &str) -> Binary {
-    if program == for_shell(this) {
+    if for_shell(program) == for_shell(this) {
         return Binary::This;
     }
     if surface::is_cwd_relative(machine, program) {

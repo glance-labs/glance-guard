@@ -112,7 +112,10 @@ fn a_binary_that_cannot_be_found_is_not_registered() {
 }
 
 #[test]
-fn a_command_comes_back_as_the_program_it_names() {
+fn a_hook_comes_back_as_the_program_and_the_arguments_it_names() {
+    let state = ["--state-dir", "/tmp/my $state"]
+        .map(str::to_owned)
+        .to_vec();
     for program in [
         "/usr/local/bin/glance-guard",
         "/Users/jane doe/bin/glance-guard",
@@ -120,26 +123,31 @@ fn a_command_comes_back_as_the_program_it_names() {
         "/opt/renamed guard",
         "/opt/renamed",
     ] {
-        let hook = json!({ "type": "command", "command": hook_command(program, None) });
-        assert_eq!(
-            registered_program(&hook, program),
-            Some((for_shell(program), Vec::new()))
-        );
+        let found = |hook: Value| registered_program(&hook, program);
+        let plain = (program.to_owned(), Vec::new());
+        assert_eq!(found(hook_entry(program, None)), Some(plain));
+        let with_state = (program.to_owned(), state.clone());
+        let entry = hook_entry(program, Some("/tmp/my $state"));
+        assert_eq!(found(entry), Some(with_state));
+        // As an older install wrote it.
+        let older = json!({ "command": format!("{} hook", quote(&for_shell(program))) });
+        assert_eq!(found(older), Some((for_shell(program), Vec::new())));
     }
     let plain = "/usr/local/bin/glance-guard";
-    assert_eq!(hook_command(plain, None), format!("{plain} hook"));
-    let command = hook_command(plain, Some("/tmp/my state"));
-    assert_eq!(
-        command,
-        format!("{plain} hook --state-dir \"/tmp/my state\"")
-    );
-    assert_eq!(words(&command)[3], "/tmp/my state");
-    let hook = json!({ "type": "command", "command": command });
-    let arguments = vec!["--state-dir".to_owned(), "/tmp/my state".to_owned()];
-    assert_eq!(
-        registered_program(&hook, plain),
-        Some((plain.to_owned(), arguments))
-    );
+    // No shell starts it, so an operator is an argument like any other.
+    let hook = json!({ "command": plain, "args": ["hook", ">", "x"] });
+    let found = registered_program(&hook, plain).map(|(_, arguments)| arguments);
+    assert_eq!(found, Some(vec![">".to_owned(), "x".to_owned()]));
+    for hook in [
+        json!({ "command": plain, "args": [] }),
+        json!({ "command": plain, "args": ["status"] }),
+        json!({ "command": plain, "args": ["hook", 1] }),
+        json!({ "command": "echo", "args": [plain, "hook"] }),
+        // Claude Code looks for a program of this whole name.
+        json!({ "command": format!("{plain} hook"), "args": [] }),
+    ] {
+        assert_eq!(registered_program(&hook, plain), None, "{hook}");
+    }
     // A redirect is the shell's, and the hook never sees it.
     let hook = json!({ "command": format!("{plain} hook --wat 2>/dev/null | cat") });
     let found = registered_program(&hook, plain).map(|(_, arguments)| arguments);
@@ -192,9 +200,10 @@ fn only_the_guards_own_hook_is_taken_for_it() {
 
 #[test]
 fn every_key_and_hook_the_guard_did_not_write_stays_in_its_order() {
-    let ours = r#"{"type":"command","command":"/old/glance-guard hook","timeout":3}"#;
+    let older = r#"{"type":"command","command":"/old/glance-guard hook","timeout":3}"#;
+    let ours = r#"{"type":"command","command":"/old/glance-guard","args":["hook"]}"#;
     let before = format!(
-        r#"{{"z":1,"hooks":{{"Stop":[],"PreToolUse":[{{"matcher":"Bash","hooks":[{{"command":"a"}},{ours}]}},{{"hooks":[{ours}]}},7,{{"hooks":{{}}}},{{"hooks":[]}}],"A":null}},"a":{{"b":2.50}}}}"#
+        r#"{{"z":1,"hooks":{{"Stop":[],"PreToolUse":[{{"matcher":"Bash","hooks":[{{"command":"a"}},{older}]}},{{"hooks":[{ours}]}},7,{{"hooks":{{}}}},{{"hooks":[]}}],"A":null}},"a":{{"b":2.50}}}}"#
     );
     let after = r#"{"z":1,"hooks":{"Stop":[],"PreToolUse":[{"matcher":"Bash","hooks":[{"command":"a"}]},7,{"hooks":{}},{"hooks":[]}],"A":null},"a":{"b":2.5}}"#;
     assert_eq!(
@@ -302,22 +311,35 @@ fn status_says_which_program_the_hook_runs() {
     let scratch = Scratch::new();
     let machine = machine(&scratch);
     let this = this_program(&machine);
+    let shell = |program: &str| format!("{} hook", quote(&for_shell(program)));
     let other = machine::resolve(scratch.path(), "bin/old/glance-guard");
     fs::create_dir_all(Path::new(&other).parent().expect("a folder")).expect("a directory");
     fs::write(&other, "").expect("a file");
     let gone = machine::resolve(scratch.path(), "gone/glance-guard");
-    for (command, want, running) in [
-        (hook_command(&this, None), Binary::This, true),
-        (hook_command(&other, None), Binary::Other, true),
-        (hook_command(&gone, None), Binary::Missing, false),
-        ("glance-guard hook".to_owned(), Binary::Unknown, true),
-        ("$TOOLS/glance-guard hook".to_owned(), Binary::Unknown, true),
+    let entry = |program: &str| hook_entry(program, None);
+    let command = |command: &str| json!({ "command": command });
+    for (hook, want, running, in_shell) in [
+        (entry(&this), Binary::This, true, false),
+        (entry(&other), Binary::Other, true, false),
+        (entry(&gone), Binary::Missing, false, false),
+        (command(&shell(&this)), Binary::This, true, true),
+        (command("glance-guard hook"), Binary::Unknown, true, true),
+        (
+            command("$TOOLS/glance-guard hook"),
+            Binary::Unknown,
+            true,
+            true,
+        ),
     ] {
-        let hook = json!({ "hooks": { "PreToolUse": [{ "hooks": [{ "command": command }] }] } });
-        settings(&machine, hook.to_string());
+        let written = json!({ "hooks": { "PreToolUse": [{ "hooks": [hook] }] } });
+        settings(&machine, written.to_string());
         let status = status(&machine, scratch.path());
         let found = status.hook.as_ref().map(|(_, binary)| *binary);
-        assert_eq!(found, Some(want), "{command}");
+        assert_eq!(
+            (found, status.hook_in_shell),
+            (Some(want), in_shell),
+            "{hook}"
+        );
         assert_eq!(
             status.is_running(),
             running || status.hooks_off.stopped_by.is_some()
@@ -376,12 +398,11 @@ fn install_with_a_state_dir_gives_the_hook_that_dir() {
     let installed = install_from(&machine, Path::new("/nowhere"), None).expect("installed");
     let settings = fs::read_to_string(&installed.settings).expect("the settings");
     let settings: Value = serde_json::from_str(&settings).expect("JSON");
-    let command = &settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"];
-    let [binary, state] =
-        ["bin/glance-guard", "test-state"].map(|name| quote(&for_shell(&path(name))));
+    let hook = &settings["hooks"]["PreToolUse"][0]["hooks"][0];
+    let [binary, state] = ["bin/glance-guard", "test-state"].map(path);
     assert_eq!(
-        command,
-        &json!(format!("{binary} hook --state-dir {state}"))
+        (&hook["command"], &hook["args"]),
+        (&json!(binary), &json!(["hook", "--state-dir", state]))
     );
     assert!(Path::new(&path("test-state")).is_dir());
     assert!(!Path::new(&path("home/.glance")).exists());
@@ -405,10 +426,12 @@ fn a_managed_install_writes_only_the_guards_own_file_and_uninstall_removes_it() 
     );
     let written: Value =
         serde_json::from_str(&fs::read_to_string(&file).expect("the file")).expect("JSON");
-    let command = hook_command(&this_program(&machine), None);
     let want = json!({ "hooks": { "PreToolUse": [{
         "matcher": "*",
-        "hooks": [{ "type": "command", "command": command, "timeout": HOST_HOOK_TIMEOUT_S }],
+        "hooks": [{
+            "type": "command", "command": this_program(&machine), "args": ["hook"],
+            "timeout": HOST_HOOK_TIMEOUT_S,
+        }],
     }] } });
     assert_eq!(written, want);
     // Claude Code runs as the owner, who must be able to read what root wrote.

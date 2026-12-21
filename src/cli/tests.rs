@@ -291,10 +291,28 @@ fn status_names_a_hook_argument_the_hook_does_not_take() {
     assert!(status.out.contains(hint), "{}", status.out);
     let label = format!("state dir      : {home} (the hook command is broken; it names /my state)");
     assert!(status.out.contains(&label), "{}", status.out);
-    // Without the problem, there is no such line.
+}
+
+/// An older install wrote such a hook. It still runs, so status only warns.
+#[test]
+fn status_warns_about_a_hook_that_a_shell_starts() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch, &[]);
+    let settings = machine::resolve(scratch.path(), "claude");
     hook_in(&settings, "settings.json", "--state-dir /x");
-    let status = typed(&machine, "guard status");
-    assert!(!status.out.contains("hook command"), "{}", status.out);
+    let out = typed(&machine, "guard status").out;
+    let warning = "hook command   : starts in a shell, which a project's settings can stop \
+                   before the guard runs.\n                 Run glance-guard guard install to \
+                   start it without one.";
+    assert!(out.contains(warning), "{out}");
+
+    let hook = json!({ "command": "glance-guard", "args": ["hook", "--state-dir", "/x"] });
+    let written = json!({ "hooks": { "PreToolUse": [{ "hooks": [hook] }] } });
+    let file = machine::resolve(&settings, "settings.json");
+    std::fs::write(file, written.to_string()).expect("the settings");
+    let out = typed(&machine, "guard status").out;
+    assert!(out.contains("hook installed : true"), "{out}");
+    assert!(!out.contains("hook command"), "{out}");
 }
 
 /// A plain `guard install` over a broken hook command says where the state now is.
