@@ -79,10 +79,10 @@ pub(crate) struct HooksOff {
     /// Keys in a file where Claude Code ignores them.
     pub(crate) no_effect: Vec<Switch>,
     pub(crate) unreadable: Vec<(SettingsFile, Unreadable)>,
-    /// Variables a project's `env` block sets that bear on the guard, with what each does.
+    /// Guard-related variables a project's `env` block sets, with what each does.
     pub(crate) project_env: Vec<ProjectVariable>,
-    /// Project files whose `env` block bears on the guard under names status does
-    /// not print: unsafe, too long or too many. With how many such names each sets.
+    /// Project files with guard-related variables status does not name: unsafe, too
+    /// long or too many. With how many each file sets.
     pub(crate) unnamed_env: Vec<(SettingsFile, usize)>,
 }
 
@@ -128,24 +128,22 @@ fn effect(name: &str, value: EnvValue) -> Option<&'static str> {
         _ if name.starts_with("GLANCE_") => IGNORED,
         "AI_PROVIDER" => IGNORED,
         "AI_API_KEY" | "ANTHROPIC_API_KEY" if value == EnvValue::Empty => {
-            "If the other key variable is not set, the judge asks about every call it would judge."
+            "Unless the other key variable is set, the judge has no key, and the guard asks you about every call the judge would have decided."
         }
         "AI_API_KEY" | "ANTHROPIC_API_KEY" => {
             "The judge may use this project's key instead of yours."
         }
         "HOME" | "USERPROFILE" => {
-            "Claude Code ignores it here. If applied, the guard could look for its state elsewhere."
+            "Claude Code does not apply it from a project file. If it did, the guard would look for its state elsewhere."
         }
         "CLAUDE_CONFIG_DIR" => {
-            "Claude Code ignores it here. If applied, the guard would read other settings."
+            "Claude Code does not apply it from a project file. If it did, the guard would read other settings."
         }
         "PATH" => {
-            "The hook runs the guard by its full path, but other hooks and the commands \
-             the agent runs may not be the programs you expect."
+            "It does not change which guard runs, because the hook uses the guard's full path. \
+             It can change which programs other hooks and the agent's commands run."
         }
-        _ if loader => {
-            "It loads code into every program Claude Code starts, before the guard can check anything."
-        }
+        _ if loader => "It loads code into every program Claude Code starts, the guard included.",
         _ => return None,
     })
 }
@@ -206,7 +204,7 @@ pub(super) fn check(places: &Places) -> HooksOff {
     out
 }
 
-/// Adds what a project file's `env` block sets that bears on the guard.
+/// Adds the guard-related variables a project file's `env` block sets.
 fn project_env(out: &mut HooksOff, file: &SettingsFile, env: BTreeMap<String, EnvValue>) {
     let mut unnamed = 0;
     let mut named = 0;

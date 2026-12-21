@@ -238,7 +238,7 @@ mod owner {
                 "yes",
             ),
             (&[(USER, HOOKED)], "project", "config", not_installed),
-            // Only a variable that bears on the guard is named, and never its value.
+            // Only a guard-related variable is named, and never its value.
             (
                 &[
                     (USER, HOOKED),

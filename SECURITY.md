@@ -88,21 +88,25 @@ Out of scope, but please open a normal issue:
 ### A project's own settings
 
 Claude Code applies a project's `.claude/settings.json` and
-`.claude/settings.local.json`, and their `env` block reaches the guard's hook.
-These are known limits. `glance-guard guard status` names the variables it knows
-bear on the guard, when a project sets them. It names at most 16 for a file,
-those that do something first, and counts the rest:
+`.claude/settings.local.json`. Those files can add hooks, and their `env` block
+sets environment variables for every hook, the guard's included.
 
-- **A project whose settings apply can already run its own hooks:** those run
-  with your permissions and can stop the guard. Its `env` block is in scope only
-  where it does quietly what would otherwise take a visible hook. No `GLANCE_*`
-  variable switches the guard off or moves its state.
-- **Loader variables act before the guard starts:** `LD_PRELOAD`,
-  `DYLD_INSERT_LIBRARIES` and the like load code into the hook before any of the
-  guard's code runs, so the guard cannot strip or refuse them.
-- **A project can set its own judge key:** with `AI_API_KEY` or
-  `ANTHROPIC_API_KEY`, the judge may send its requests under the project's account.
-  The endpoint stays the one in your config.
+In scope: a project variable that switches the guard off, weakens a decision or
+moves the guard's state. No `GLANCE_*` variable does any of these.
+
+Out of scope, because the guard cannot stop them:
+
+- **The project's own hooks.** They run with your permissions and can stop the
+  guard.
+- **Loader variables**, such as `LD_PRELOAD` and `DYLD_INSERT_LIBRARIES`. They
+  load code into the hook before the guard starts.
+- **A project's judge key.** If a project sets `AI_API_KEY` or
+  `ANTHROPIC_API_KEY`, the judge may send its requests under the project's
+  account. The endpoint stays the one in your config.
+
+`glance-guard guard status` lists the guard-related variables a project sets and
+says what each one does. It lists up to 16 per file, those with an effect first,
+and counts the rest.
 
 ## Safe harbor
 

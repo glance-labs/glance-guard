@@ -253,8 +253,7 @@ fn an_empty_key_is_told_apart_from_a_set_one() {
         .iter()
         .map(|one| (one.name.as_str(), one.value, one.effect))
         .collect();
-    let asks =
-        "If the other key variable is not set, the judge asks about every call it would judge.";
+    let asks = "Unless the other key variable is set, the judge has no key, and the guard asks you about every call the judge would have decided.";
     let want = [
         ("AI_API_KEY", EnvValue::Empty, asks),
         (

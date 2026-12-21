@@ -761,11 +761,11 @@ fn status(typed: &Typed) -> Answer {
     }
     for (file, count) in &off.unnamed_env {
         let variables = match count {
-            1 => "variable that bears on the guard and is",
-            _ => "variables that bear on the guard and are",
+            1 => "variable",
+            _ => "variables",
         };
         let note = format!(
-            "{} sets {count} {variables} not named here. Status names at most {} for a file, and no name it cannot print safely.",
+            "{} sets {count} more guard-related {variables}. Status lists up to {} per file, and skips names it cannot print safely.",
             file.relative_to(&cwd),
             install::MOST_NAMES
         );
