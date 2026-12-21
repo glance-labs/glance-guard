@@ -1,79 +1,97 @@
-//! The only process the guard starts: `git`, reading the local repository.
+//! The addresses of the project's git remotes, read from the repository's own files.
 //!
-//! One fixed command line, which does not reach the network. Nothing from a
-//! tool call becomes an argument. Every failure is `None`.
+//! It starts no process and takes nothing from the environment, so no variable
+//! a project sets for the hook can add an address. Every failure is no address.
 
-use crate::config::GIT_REMOTES_MS;
-use crate::machine::{self, Machine};
+mod config;
+
+use crate::machine;
+use std::fs::{self, File, Metadata};
 use std::io::Read;
-use std::process::{Child, Command, Stdio};
-use std::sync::mpsc;
-use std::thread;
-use std::time::{Duration, Instant};
+use std::path::Path;
 
-/// Past this size, or the caller's time limit, the output is not used.
-const MAX_OUTPUT: u64 = 1024 * 1024;
+/// A larger file is not read. A real config is a few kilobytes.
+const MAX_FILE: u64 = 1024 * 1024;
 
-/// The remotes of the repository around `dir`, with their addresses.
-pub(super) fn remotes(machine: &Machine, dir: &str) -> Option<String> {
-    let limit = machine::left(machine.until(Duration::from_millis(GIT_REMOTES_MS)));
-    run(&mut git(machine, dir, &["remote", "-v"]), limit)
+/// Directories looked at for a `.git`, from the project's own upwards.
+const MAX_LEVELS: usize = 64;
+
+/// Every `url` and `pushurl` of the repository around `dir`, as its config spells them.
+///
+/// Only from directories and files that are no links and that the user who
+/// owns `home` owns: `git` refuses another user's repository, and a link can
+/// lend the user's own files to one.
+pub(super) fn remote_urls(dir: &str, home: &str) -> Vec<String> {
+    let me = machine::owner(Path::new(home));
+    config::remote_urls(&config_text(dir, me).unwrap_or_default())
 }
 
-fn git(machine: &Machine, dir: &str, args: &[&str]) -> Command {
-    let mut command = Command::new("git");
-    command
-        .args(args)
-        .current_dir(dir)
-        .env_clear()
-        .envs(machine.env.iter().map(|(key, value)| (key, value)));
-    command
-}
-
-fn run(command: &mut Command, limit: Duration) -> Option<String> {
-    if limit.is_zero() {
-        return None;
-    }
-    let deadline = Instant::now() + limit;
-    let mut child = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        // The host shows a hook's stderr to the user as an error.
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let text = read_output(&mut child, limit);
-    let succeeded = text.is_some() && exits_by(&mut child, deadline);
-    if !succeeded {
-        let _ = child.kill();
-        let _ = child.wait();
-    }
-    text.filter(|_| succeeded)
-}
-
-/// Reads on a thread of its own, because a pipe has no read with a time limit.
-fn read_output(child: &mut Child, limit: Duration) -> Option<String> {
-    let mut pipe = child.stdout.take()?.take(MAX_OUTPUT + 1);
-    let (send, receive) = mpsc::channel();
-    let reader = move || {
-        let mut bytes = Vec::new();
-        if pipe.read_to_end(&mut bytes).is_ok() {
-            let _ = send.send(bytes);
+/// The config of the first `.git` at or above `dir`. One that is refused ends
+/// the search: what is above it is not this project's.
+fn config_text(dir: &str, me: Option<u32>) -> Option<String> {
+    let levels = Path::new(dir).ancestors().take(MAX_LEVELS);
+    let (level, dot_git) = levels
+        .map(|level| (level.to_string_lossy(), level.join(".git")))
+        .find(|(_, dot_git)| dot_git.symlink_metadata().is_ok())?;
+    let dot_git = dot_git.to_string_lossy().into_owned();
+    // A worktree or a submodule has a file that names the directory.
+    let git_dir = match text(&dot_git, me) {
+        Some(pointer) => {
+            let to = pointer.strip_prefix("gitdir: ")?.trim_end_matches('\n');
+            machine::resolve(&level, local(to)?)
         }
+        None => dot_git,
     };
-    thread::Builder::new().spawn(reader).ok()?;
-    let bytes = receive.recv_timeout(limit).ok()?;
-    (bytes.len() as u64 <= MAX_OUTPUT).then(|| String::from_utf8_lossy(&bytes).into_owned())
+    text(&machine::resolve(&git_dir, "HEAD"), me)?;
+    // A linked worktree keeps the config in the repository it was added from.
+    let shared = match text(&machine::resolve(&git_dir, "commondir"), me) {
+        Some(to) => machine::resolve(&git_dir, local(to.trim_end_matches('\n'))?),
+        None => git_dir.clone(),
+    };
+    let dirs = [&*level, &git_dir, &shared];
+    let trusted = dirs
+        .iter()
+        .all(|dir| is_mine(fs::symlink_metadata(dir), me));
+    text(&machine::resolve(&shared, "config"), me).filter(|_| trusted)
 }
 
-fn exits_by(child: &mut Child, deadline: Instant) -> bool {
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return status.success(),
-            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(1)),
-            _ => return false,
-        }
-    }
+/// `path`, unless it is on another machine: opening it could outlast the hook.
+fn local(path: &str) -> Option<&str> {
+    let separators = path.chars().take_while(|&c| c == '/' || c == '\\');
+    (separators.count() < 2).then_some(path)
+}
+
+/// The text of a small regular file that is the user's and has one name.
+fn text(path: &str, me: Option<u32>) -> Option<String> {
+    // First by the path, so that a link or a pipe is never opened. Then by the
+    // open file, which is the one read whatever the path names by then.
+    let named = fs::symlink_metadata(path);
+    let file = is_mine(named, me).then(|| File::open(path).ok())??;
+    let found = file.metadata();
+    let small = found.as_ref().is_ok_and(|found| found.len() <= MAX_FILE);
+    let mut bytes = Vec::new();
+    let read = small && is_mine(found, me) && file.take(MAX_FILE).read_to_end(&mut bytes).is_ok();
+    read.then(|| String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// A directory, or a file with one name, that `me` owns. Never a link.
+fn is_mine(found: std::io::Result<Metadata>, me: Option<u32>) -> bool {
+    found.is_ok_and(|found| {
+        let (owner, names) = owner_and_names(&found);
+        owner == me && (found.is_dir() || found.is_file() && names == 1)
+    })
+}
+
+#[cfg(unix)]
+fn owner_and_names(found: &Metadata) -> (Option<u32>, u64) {
+    use std::os::unix::fs::MetadataExt;
+    (Some(found.uid()), found.nlink())
+}
+
+/// On Windows nothing cheap names a file's owner, so every file passes there.
+#[cfg(not(unix))]
+fn owner_and_names(_found: &Metadata) -> (Option<u32>, u64) {
+    (None, 1)
 }
 
 #[cfg(test)]

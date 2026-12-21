@@ -192,6 +192,20 @@ pub(crate) fn existing(path: &str) -> &Path {
     found.last().copied().unwrap_or(Path::new(""))
 }
 
+/// The user who owns `path`. On Windows nothing cheap tells, so it is `None`.
+pub(crate) fn owner(path: &Path) -> Option<u32> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::metadata(path).ok().map(|found| found.uid())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        None
+    }
+}
+
 /// `path` as absolute text under `base`, with `.` and `..` worked out on the text alone.
 pub(crate) fn resolve(base: &str, path: &str) -> String {
     let mut out = PathBuf::new();

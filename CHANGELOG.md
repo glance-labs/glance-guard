@@ -24,8 +24,7 @@ state.** Every command takes it. Give it to `guard install` and the hook and
 every command use that folder. Without it the state is in `~/.glance`.
 
 **Breaking: `GLANCE_HOOK_TIMEOUT_MS` is gone, and `hook_timeout_ms` in
-`~/.glance/config.json` sets the hook's time limit.** The default is 9 s, up
-from 8 s. The
+`~/.glance/config.json` sets the hook's time limit.** The default is 8 s. The
 guard keeps it between what the checks that are on need and 14 s, and keeps
 `judge.timeout_ms` at 10 s or less.
 
@@ -67,6 +66,17 @@ guard.** Only `glance-guard` is.
 **Breaking: the rule "D2 self-protection" is now "D2 tamper protection".** This
 matters only if you match the rule's name in a denial or in the log.
 
+### Secrets and sends
+
+**The guard reads a project's git remotes from the repository's config file and
+no longer starts `git` for them.** A variable that a project's Claude Code
+settings set for the hook, such as `GIT_CONFIG_COUNT` or `GIT_DIR`, could add a
+host to the egress allowlist, and now cannot. A remote behind an `insteadOf`
+alias, in an included config file or in the user's own git config is no longer
+a known host, so a send to it asks until the owner runs `allow-host`. The same
+goes for a repository whose `.git`, `HEAD` or config is a link, or is owned by
+another user such as root.
+
 ### Status and the hook
 
 **`guard status` shows the guard's state, its state folder, its time limit and
@@ -77,7 +87,7 @@ never prints a value.
 **A hook command with an argument the hook does not take, or `--state-dir`
 without a path, blocks every call.** `guard status` flags it and names the fix.
 
-**Each wait for the network or `git` stops 0.5 s before the hook's time limit
+**Each wait for the network stops 0.5 s before the hook's time limit
 and asks.** Only the last 64 MB of a transcript is read.
 
 ### The guard's own files

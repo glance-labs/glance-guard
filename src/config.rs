@@ -186,15 +186,13 @@ const HOOK_OFFLINE_MS: u64 = 1000;
 /// the answer. A wait that would run into it ends early and asks.
 pub(crate) const ANSWER_RESERVE_MS: u64 = 500;
 
-/// For `git remote -v`, which names the project's own hosts for D3 and D4.
-pub(crate) const GIT_REMOTES_MS: u64 = 1000;
-
 /// For all of D5's registry lookups in a call.
 pub(crate) const D5_ONLINE_MS: u64 = 2000;
 
-/// So that the judge's own "ask" fits in the hook after every step before it.
+/// So that the judge's own "ask" fits in the hook after every step before it, with
+/// a second to spare.
 pub(crate) const JUDGE_TIMEOUT_MAX_MS: u64 =
-    HOOK_TIMEOUT_MAX_MS - HOOK_OFFLINE_MS - GIT_REMOTES_MS - D5_ONLINE_MS;
+    HOOK_TIMEOUT_MAX_MS - HOOK_OFFLINE_MS - D5_ONLINE_MS - 1000;
 
 impl Config {
     /// The settings in `config.json`, or the defaults when it is missing or is not JSON.
@@ -259,7 +257,7 @@ impl Config {
             d5_registry_cache_ttl_days: top.number("d5_registry_cache_ttl_days", 7.0),
             d5_negative_cache_ttl_days: top.number("d5_negative_cache_ttl_days", 1.0),
             fail_open_on_guard_error: top.flag("fail_open_on_guard_error", true),
-            hook_timeout_ms: top.count("hook_timeout_ms", 9000) as u64,
+            hook_timeout_ms: top.count("hook_timeout_ms", 8000) as u64,
             hook_timeout_set: top.0.get("hook_timeout_ms").cloned(),
             trace: top.flag("trace", false),
         };
@@ -280,7 +278,7 @@ impl Config {
         } else {
             0
         };
-        HOOK_OFFLINE_MS + GIT_REMOTES_MS + d5_ms + judge_ms
+        HOOK_OFFLINE_MS + d5_ms + judge_ms
     }
 }
 
