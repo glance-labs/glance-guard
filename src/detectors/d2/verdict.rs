@@ -94,19 +94,22 @@ pub(super) fn switch_off(subcommand: &str) -> Verdict {
 }
 
 pub(super) fn unread_command(unread: &Unread) -> Verdict {
-    let (from, word) = match unread {
-        Unread::Word(word) => (format!("\"{word}\""), word.as_str()),
-        Unread::Xargs => ("the input of xargs".to_owned(), "xargs"),
+    let (command, word) = match unread {
+        Unread::Word(word) => (
+            format!("the command \"{word}\", which the shell works out only when it runs"),
+            word.as_str(),
+        ),
+        Unread::Xargs => (
+            "a command that xargs reads from its input when it runs".to_owned(),
+            "xargs",
+        ),
     };
-    let explanation = format!(
-        "This call runs glance-guard, and which of its commands runs is left to \
-         the shell: it comes from {from}. The guard cannot read it beforehand, and it \
-         could grant the agent an exemption or switch the guard off."
-    );
+    let explanation =
+        format!("This call runs glance-guard with {command}, so the guard cannot check it.");
     deny(
         "D2 self-protection",
         &explanation,
-        "The owner can run it from their own shell, outside the agent.",
+        "The owner can run the glance-guard command from their own shell, outside the agent.",
         "unread_command",
     )
     .with("subcommand", word)

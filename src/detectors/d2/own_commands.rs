@@ -8,21 +8,20 @@ use crate::shell::{Invocation, Script};
 
 const GUARD: &str = "glance-guard";
 
-const GRANTS: [&str; 3] = ["allow-write", "allow-host", "approve-tool"];
+/// The grant commands, as `GLOSSARY.md` defines them.
+const GRANT_COMMANDS: [&str; 3] = ["allow-write", "allow-host", "approve-tool"];
 
 /// The commands that switch the guard off. Those that switch it on are harmless.
-const SWITCHES_OFF: [&str; 2] = ["pause", "disable"];
+pub(crate) const SWITCHES_OFF: [&str; 2] = ["pause", "disable"];
 
-/// The commands that exempt the agent from the guard: the grants, and those that
-/// switch it off. The CLI refuses them without a terminal, and D2 denies a
-/// command whose text names one together with the guard.
-pub(crate) const GRANT_COMMANDS: [&str; 5] = [
-    GRANTS[0],
-    GRANTS[1],
-    GRANTS[2],
-    SWITCHES_OFF[0],
-    SWITCHES_OFF[1],
-];
+/// The grant commands and those that switch the guard off. The CLI refuses them
+/// without a terminal, and D2 denies a command whose text names one together
+/// with the guard.
+pub(crate) const OWNER_ONLY_COMMANDS: [&str; 5] = {
+    let [allow_write, allow_host, approve_tool] = GRANT_COMMANDS;
+    let [pause, disable] = SWITCHES_OFF;
+    [allow_write, allow_host, approve_tool, pause, disable]
+};
 
 /// What the shell expands at run time: substitutions, variables, braces and patterns.
 const EXPANDS: [char; 7] = ['$', '`', '{', '*', '?', '[', '('];
@@ -53,13 +52,15 @@ pub(super) fn check(judge: &Judge, script: &Script, visited: &Landing) -> Option
     Some(verdict::package_install(&install.label()))
 }
 
-/// The grant command that `text` names together with the guard, anywhere: in quotes,
+/// The owner-only command that `text` names together with the guard, anywhere: in quotes,
 /// in interpreter code or in a heredoc. A mention counts, because the guard cannot
 /// tell a mention from a run in code it does not parse.
 pub(super) fn named(text: &str) -> Option<&'static str> {
     let text = text.to_lowercase();
     text.contains(GUARD).then_some(())?;
-    GRANT_COMMANDS.into_iter().find(|word| text.contains(word))
+    OWNER_ONLY_COMMANDS
+        .into_iter()
+        .find(|word| text.contains(word))
 }
 
 fn name(command: &Invocation) -> String {
@@ -92,7 +93,7 @@ impl Run {
     }
 
     fn grant(&self) -> Option<String> {
-        let is_grant = |word: &&str| GRANTS.contains(word);
+        let is_grant = |word: &&str| GRANT_COMMANDS.contains(word);
         let grant = match self.is_guess {
             true => self.subcommand().filter(is_grant),
             false => self.args.iter().map(String::as_str).find(is_grant),

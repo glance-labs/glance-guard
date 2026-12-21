@@ -9,7 +9,8 @@
 mod card;
 
 use crate::config::Config;
-use crate::detectors::{d2::GRANT_COMMANDS, d7};
+use crate::detectors::d2::{OWNER_ONLY_COMMANDS, SWITCHES_OFF};
+use crate::detectors::d7;
 use crate::hook;
 use crate::install::{self, Binary, Unreadable};
 use crate::machine::{self, Machine, StateDirFrom};
@@ -28,7 +29,7 @@ const REFUSED: u8 = 2;
 /// The LSB code for "program is not running" (ADR-0007).
 const NOT_RUNNING: u8 = 3;
 
-const GRANTS: &str = "This command grants an exemption from the guard.";
+const GRANTS_EXEMPTION: &str = "This command grants an exemption from the guard.";
 const SWITCHES: &str = "This command changes whether the guard runs.";
 
 struct Command {
@@ -164,7 +165,7 @@ const COMMANDS: [Command; 13] = [
         takes: Some("<path>"),
         options: &[],
         about: "Exempt a path from the self-write rule (D2)",
-        agent_refusal: Some(GRANTS),
+        agent_refusal: Some(GRANTS_EXEMPTION),
         run: allow_write,
     },
     Command {
@@ -173,7 +174,7 @@ const COMMANDS: [Command; 13] = [
         takes: Some("<host>"),
         options: &[],
         about: "Add a host to this project's egress allowlist (D3, D4)",
-        agent_refusal: Some(GRANTS),
+        agent_refusal: Some(GRANTS_EXEMPTION),
         run: allow_host,
     },
     Command {
@@ -185,7 +186,7 @@ const COMMANDS: [Command; 13] = [
             "Also let the tool through every check in this project",
         )],
         about: "Accept an MCP tool's current definition as its new baseline (D1)",
-        agent_refusal: Some(GRANTS),
+        agent_refusal: Some(GRANTS_EXEMPTION),
         run: approve_tool,
     },
     Command {
@@ -436,11 +437,11 @@ fn execute(args: &[String], machine: &Machine, color: bool, stdin_is_terminal: b
         };
     }
     // No variable switches this off, because an agent can set variables too.
-    if !stdin_is_terminal && GRANT_COMMANDS.contains(&command.name) {
+    if !stdin_is_terminal && OWNER_ONLY_COMMANDS.contains(&command.name) {
         let name = command.full_name();
-        let does = match command.name {
-            "pause" | "disable" => "switches the guard off",
-            _ => "grants an exemption from the guard's rules",
+        let does = match SWITCHES_OFF.contains(&command.name) {
+            true => "switches the guard off",
+            false => "grants an exemption from the guard's rules",
         };
         return Answer {
             status: REFUSED,
@@ -729,8 +730,9 @@ fn status(typed: &Typed) -> Answer {
         ("guard running", running),
     ]);
     if machine.var("GLANCE_DISABLE").is_some() {
-        let note = "GLANCE_DISABLE is set, and the guard ignores it. To switch the guard off, run \
-            glance-guard pause <20m|1h|4h|8h> or glance-guard disable.";
+        let note = "GLANCE_DISABLE is set, and the guard ignores it.\n\
+            \x20                To switch the guard off, run glance-guard disable,\n\
+            \x20                or glance-guard pause <20m|1h|4h|8h>.";
         lines.push(("note", note.to_owned()));
     }
     for switch in &off.no_effect {
@@ -787,10 +789,10 @@ fn pause(typed: &Typed) -> Answer {
     // A pause replaces a disable or another pause, which can be longer, so say so.
     let opening = match typed.project().switch() {
         Switch::Disabled => "The guard was disabled. It is now".to_owned(),
-        Switch::Paused { until_ms: was } => {
-            let left = time_left(was - typed.machine.now_ms);
-            format!("The guard was paused with {left} left. It is now")
-        }
+        Switch::Paused { until_ms: was } => match time_left(was - typed.machine.now_ms) {
+            left if left == length => "The guard is".to_owned(),
+            left => format!("The guard was paused with {left} left. It is now"),
+        },
         Switch::On => "The guard is".to_owned(),
     };
     switch(

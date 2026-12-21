@@ -8,7 +8,7 @@ mod own_commands;
 mod target;
 mod verdict;
 
-pub(crate) use own_commands::GRANT_COMMANDS;
+pub(crate) use own_commands::{OWNER_ONLY_COMMANDS, SWITCHES_OFF};
 
 use crate::call::{CallKind, Verdict};
 use crate::case::Case;

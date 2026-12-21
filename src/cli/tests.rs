@@ -375,7 +375,7 @@ fn every_command_that_changes_something_is_the_owners_alone() {
         let machine = machine(&scratch, &[(key, value)]);
         let answer = typed(&machine, "allow-host a.example");
         assert_eq!(answer.status == REFUSED, refused, "{key}={value}");
-        assert_eq!(answer.err.contains(GRANTS), refused);
+        assert_eq!(answer.err.contains(GRANTS_EXEMPTION), refused);
         for line in switches {
             let answer = typed(&machine, line);
             assert_eq!(answer.status == REFUSED, refused, "{line}, {key}={value}");
@@ -387,7 +387,7 @@ fn every_command_that_changes_something_is_the_owners_alone() {
 #[test]
 fn the_owner_pauses_disables_and_switches_the_guard_back_on() {
     let scratch = Scratch::new();
-    let machine = machine(&scratch, &[]);
+    let now = machine(&scratch, &[]);
     let state = |machine: &Machine| {
         let status = typed(machine, "guard status").out;
         let line = status.lines().find(|line| line.starts_with("guard state"));
@@ -395,23 +395,23 @@ fn the_owner_pauses_disables_and_switches_the_guard_back_on() {
         line.split_once(": ").expect("a label").1.to_owned()
     };
     let at = |ms: i64| {
-        let mut later = self::machine(&scratch, &[]);
+        let mut later = machine(&scratch, &[]);
         later.now_ms += ms;
         later
     };
     let out = |line: &str| {
-        let answer = typed(&machine, line);
+        let answer = typed(&now, line);
         assert_eq!((answer.status, answer.err.as_str()), (0, ""), "{line}");
         answer.out
     };
-    assert_eq!(state(&machine), "active");
+    assert_eq!(state(&now), "active");
     assert_eq!(out("resume"), "The guard is already on.");
     assert_eq!(
         out("pause 4h"),
         "The guard is paused for 4h, and switches itself back on after that.\n\
          To switch it on sooner: glance-guard resume"
     );
-    assert_eq!(state(&machine), "paused, 4h left. Run: glance-guard resume");
+    assert_eq!(state(&now), "paused, 4h left. Run: glance-guard resume");
     assert_eq!(
         state(&at(3 * 3_600_000 + 1)),
         "paused, 1h left. Run: glance-guard resume"
@@ -426,7 +426,7 @@ fn the_owner_pauses_disables_and_switches_the_guard_back_on() {
         out("disable"),
         "The guard is already disabled. To switch it on: glance-guard enable"
     );
-    assert_eq!(state(&machine), "disabled. Run: glance-guard enable");
+    assert_eq!(state(&now), "disabled. Run: glance-guard enable");
     assert_eq!(out("resume"), "The guard is on again.");
     out("disable");
     assert_eq!(
@@ -434,10 +434,7 @@ fn the_owner_pauses_disables_and_switches_the_guard_back_on() {
         "The guard was disabled. It is now paused for 20m, and switches itself back on after \
          that.\nTo switch it on sooner: glance-guard resume"
     );
-    assert_eq!(
-        state(&machine),
-        "paused, 20m left. Run: glance-guard resume"
-    );
+    assert_eq!(state(&now), "paused, 20m left. Run: glance-guard resume");
     assert_eq!(out("enable"), "The guard is on again.");
     assert_eq!(out("enable"), "The guard is already on.");
 }
@@ -445,14 +442,19 @@ fn the_owner_pauses_disables_and_switches_the_guard_back_on() {
 #[test]
 fn a_shorter_pause_says_it_replaces_the_longer_one() {
     let scratch = Scratch::new();
-    let machine = machine(&scratch, &[]);
-    let mut later = self::machine(&scratch, &[]);
+    let now = machine(&scratch, &[]);
+    let mut later = machine(&scratch, &[]);
     later.now_ms += 3_600_000;
-    assert_eq!(typed(&machine, "pause 4h").status, 0);
+    assert_eq!(typed(&now, "pause 4h").status, 0);
     assert_eq!(
         typed(&later, "pause 1h").out,
         "The guard was paused with 3h left. It is now paused for 1h, and switches itself \
          back on after that.\nTo switch it on sooner: glance-guard resume"
+    );
+    assert_eq!(
+        typed(&later, "pause 1h").out,
+        "The guard is paused for 1h, and switches itself back on after that.\n\
+         To switch it on sooner: glance-guard resume"
     );
     let status = typed(&later, "guard status").out;
     assert!(
@@ -509,7 +511,7 @@ fn the_grant_and_switch_off_commands_run_only_from_a_terminal() {
         .iter()
         .filter(|command| command.agent_refusal.is_some());
     let owners: Vec<&str> = owners.map(|command| command.name).collect();
-    assert!(GRANT_COMMANDS.iter().all(|name| owners.contains(name)));
+    assert!(OWNER_ONLY_COMMANDS.iter().all(|name| owners.contains(name)));
     let grants = "grants an exemption from the guard's rules";
     let switches_off = "switches the guard off";
     for (line, does) in [
@@ -558,8 +560,9 @@ fn status_says_a_left_over_glance_disable_is_ignored() {
     let machine = machine(&scratch, &[("GLANCE_DISABLE", "1")]);
     let status = typed(&machine, "guard status").out;
     assert!(status.contains(
-        "note           : GLANCE_DISABLE is set, and the guard ignores it. To switch the guard \
-         off, run glance-guard pause <20m|1h|4h|8h> or glance-guard disable."
+        "note           : GLANCE_DISABLE is set, and the guard ignores it.\n\
+         \x20                To switch the guard off, run glance-guard disable,\n\
+         \x20                or glance-guard pause <20m|1h|4h|8h>."
     ));
     assert!(status.contains("guard state    : active"));
 }
