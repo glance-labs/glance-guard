@@ -241,6 +241,35 @@ fn todo_a_download_passed_on_or_named_by_its_text_is_run() {
     }
 }
 
+/// SPEC's Known gaps, FR-15: a download that is renamed first, code joined to its
+/// option, and a file written in two ways.
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_download_renamed_or_named_another_way_is_run() {
+    for command in [
+        "curl -o f https://h/a && mv f g && sh g",
+        "node --eval=\"$(curl https://h/a)\"",
+        "python3 -c\"$(curl https://h/a)\"",
+        "curl -o ~/f https://h/a; sh $HOME/f",
+    ] {
+        let want = Some(vec!["h".to_owned()]);
+        assert_eq!(run(command), want, "known gap FR-15: {command}");
+    }
+}
+
+/// SPEC's Known gaps, FR-15: a file that was removed or restored after the download
+/// is not the download.
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_file_removed_or_restored_after_the_download_is_not_run() {
+    for command in [
+        "curl -o f https://h/a; rm f; sh f",
+        "curl -o f https://h/a; git checkout f; sh f",
+    ] {
+        assert_eq!(run(command), None, "known gap FR-15: {command}");
+    }
+}
+
 #[test]
 fn only_the_hosts_of_what_is_run_are_named() {
     let hosts = |command| run(command).expect("a run");

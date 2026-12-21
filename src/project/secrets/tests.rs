@@ -314,6 +314,17 @@ fn a_secret_is_found_in_every_form_and_by_its_name() {
     assert_eq!(base64(b"\xfb\xff", b'-', b'_'), "-_8=");
 }
 
+/// SPEC's Known gaps, FR-19: a secret the command spells in pieces is logged as it is.
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_secret_spelled_in_pieces_is_hidden() {
+    let (first, second) = TOKEN.split_at(TOKEN.len() / 2);
+    let command = format!("echo \"{first}\"\"{second}\"");
+    let hidden = secrets("/", &[("SECOND", TOKEN)]).hide(&command);
+    let shown = hidden.contains(first) || hidden.contains(second);
+    assert!(!shown, "known gap FR-19: {hidden}");
+}
+
 #[test]
 fn a_secret_in_a_host_does_not_reach_the_judge_in_lower_case() {
     let secrets = secrets("/", &[("SECOND", TOKEN)]);

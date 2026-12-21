@@ -243,9 +243,10 @@ fn a_variable_is_expanded_only_to_the_one_value_bash_gives_it() {
 /// resolve as written.
 #[test]
 #[should_panic(expected = "known gap")]
-fn todo_a_default_value_expansion_gives_the_value_bash_gives_it() {
-    let command = "x=a; echo ${x:-b}";
-    assert_eq!(echoed(command), ["a"], "known gap FR-6: {command}");
+fn todo_a_variable_is_expanded_only_to_the_one_value_bash_gives_it() {
+    for (command, words) in [("x=a; echo ${x:-b}", ["a"]), ("x=qa; echo ${x#q}", ["a"])] {
+        assert_eq!(echoed(command), words, "known gap FR-6: {command}");
+    }
 }
 
 #[test]
