@@ -35,8 +35,6 @@ The checks from ADR-0003 stay, and run first, because their reasons say more.
 - A command that only mentions the guard and a grant command, such as a commit
   message or a search of the guard's source, is denied. The reason says so and
   tells the owner to run the grant themselves.
-- The text check looks for the guard's full name only. Its older short name is
-  a common word, and denying on it would block too much.
 - The checks are still best effort. A command that names the guard in a way the
   text check misses, and gives it a terminal, passes both. On Windows the
   terminal check also accepts the terminals of Git Bash and similar shells, so

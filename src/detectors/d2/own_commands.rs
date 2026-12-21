@@ -8,10 +8,6 @@ use crate::shell::{Invocation, Script};
 
 const GUARD: &str = "glance-guard";
 
-/// The guard's older name, which may still be on a `PATH`. The text check skips it,
-/// because it also appears in `glance-labs` and `~/.glance`.
-const BARE_NAME: &str = "glance";
-
 /// The grant commands. The CLI refuses them without a terminal, and D2 denies a
 /// command whose text names one together with the guard.
 pub(crate) const GRANT_COMMANDS: [&str; 3] = ["allow-write", "allow-host", "approve-tool"];
@@ -86,7 +82,7 @@ fn guard_run(judge: &Judge, command: &Invocation) -> Option<Run> {
     let name = name(command);
     let args = &command.args;
     let mut is_guess = false;
-    let after = if name == GUARD || name == BARE_NAME {
+    let after = if name == GUARD {
         0
     } else if runs_packages(&name, args) {
         let names_guard = |word: &String| {

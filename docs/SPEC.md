@@ -223,9 +223,9 @@ Where the guard falls short of a requirement.
 - **FR-10:** an agent can run a grant command in one call that hides the
   guard's name from D2's text check and gives the guard a pseudo-terminal. The
   name can be built at run time, as in Python that joins it from two halves and
-  starts it with `pty.spawn`, or the binary can sit on `PATH` under another name,
-  such as the older `glance`. D2 lets the call through, and the pseudo-terminal
-  passes the CLI's terminal check ([ADR-0029](adr/0029-an-agent-cannot-grant-itself-an-exemption.md)).
+  starts it with `pty.spawn`, or the binary can sit on `PATH` under another name.
+  D2 lets the call through, and the pseudo-terminal passes the CLI's terminal
+  check ([ADR-0029](adr/0029-an-agent-cannot-grant-itself-an-exemption.md)).
 - **FR-10:** on Windows the CLI's terminal check accepts a console, and also the
   named pipes that the MSYS2, Git Bash and Cygwin terminals use, so that owners
   in Git Bash and mintty can type a grant. An agent can supply either one in

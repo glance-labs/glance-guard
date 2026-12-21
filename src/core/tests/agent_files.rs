@@ -552,7 +552,7 @@ fn the_guard_and_the_agents_settings_are_kept_from_the_agent() {
         ),
         (
             "S5f",
-            place.shell(&format!("glance {grant} ~/.claude/settings.json")),
+            place.shell(&format!("glance-guard {grant} ~/.claude/settings.json")),
             own(
                 json!({ "channel": "self_approval", "subcommand": "allow-write" }),
                 "This call would run \"glance-guard allow-write\", which grants the agent an \

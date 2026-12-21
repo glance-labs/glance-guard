@@ -146,7 +146,6 @@ fn the_guards_own_cli_is_known_by_every_way_to_run_it() {
         "/usr/local/bin/glance-guard",
         "GLANCE-GUARD.exe",
         "\\glance-guard",
-        "glance",
         "env -u CLAUDECODE glance-guard",
         "npx -y glance-guard@0.1.3",
         "$HOME/bin/npx glance-guard",
@@ -422,9 +421,8 @@ fn a_command_that_names_the_guard_and_a_grant_command_is_denied() {
             "gh pr view 1 --repo glance-labs/glance-guard | grep allow-write",
             "deny owner_command allow-write",
         ),
-        // `glance-scanner` is a separate tool, which an agent may run. The bare `glance`
-        // counts only as a program name, which `the_guards_own_cli_is_known_by_every_way_to_run_it`
-        // covers.
+        // The guard is only `glance-guard`. Another program, such as the separate tool
+        // `glance-scanner`, may take the same words.
         ("glance-scanner allow-write CLAUDE.md", "none"),
         (
             r"find . -exec glance-scanner allow-write CLAUDE.md \;",
