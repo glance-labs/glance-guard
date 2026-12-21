@@ -95,12 +95,12 @@ glance-guard scan <files...>      check prompts or docs for a viral kit installe
 ```
 
 The three grant commands in the middle are **yours, not the agent's**. They are
-allowed to run only from your own terminal: from a script, a pipe or an agent
-session they refuse. The guard also reads the text of every shell command an
-agent runs, and blocks it when `glance-guard` and one of these command names
-both appear anywhere in it. It doesn't work out whether the command would really
-run the grant, so a command that only mentions them, such as a commit message or
-a search, is blocked too. An exemption only counts if a person granted it.
+allowed to run only from your own terminal, and refuse when a script, a pipe or
+an agent session runs them. The guard also blocks any shell command from an
+agent whose text contains both `glance-guard` and one of these command names.
+It does not check whether the command would really run the grant, so a command
+that only mentions them, such as a commit message or a search, is blocked too.
+An exemption only counts if a person granted it.
 
 `glance-guard log --trace` shows every call, allowed ones included, while the
 trace is on. It is off by default. Turn it on with `{"trace": true}` in

@@ -77,7 +77,7 @@ fn command(case: &Case) -> Option<Verdict> {
     if verdict.as_ref().is_some_and(Verdict::is_deny) {
         return verdict;
     }
-    // After `lines`, whose reason names how the command runs the guard.
+    // Runs after `lines`, whose reason is more specific: it names how the guard runs.
     if let Some(word) = own_commands::named(case.call.command()) {
         return Some(verdict::owner_command(word));
     }

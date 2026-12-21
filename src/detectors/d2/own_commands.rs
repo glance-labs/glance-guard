@@ -8,12 +8,12 @@ use crate::shell::{Invocation, Script};
 
 const GUARD: &str = "glance-guard";
 
-/// An older name of the guard, still possible on a `PATH`. The text check leaves it
-/// out: as text it is in `glance-labs` and `~/.glance`.
+/// The guard's older name, which may still be on a `PATH`. The text check skips it,
+/// because it also appears in `glance-labs` and `~/.glance`.
 const BARE_NAME: &str = "glance";
 
-/// The grant commands. The CLI runs them only from a terminal, and D2 denies any call
-/// whose text names one beside the guard.
+/// The grant commands. The CLI refuses them without a terminal, and D2 denies a
+/// command whose text names one together with the guard.
 pub(crate) const GRANT_COMMANDS: [&str; 3] = ["allow-write", "allow-host", "approve-tool"];
 
 pub(super) fn check(judge: &Judge, script: &Script, visited: &Landing) -> Option<Verdict> {
@@ -38,9 +38,9 @@ pub(super) fn check(judge: &Judge, script: &Script, visited: &Landing) -> Option
     Some(verdict::package_install(&install.label()))
 }
 
-/// The grant command that `text` names beside the guard, anywhere: in quotes,
-/// in interpreter code or in a heredoc. A command that only mentions both is denied
-/// too, because the guard cannot tell a mention from a run in code it does not read.
+/// The grant command that `text` names together with the guard, anywhere: in quotes,
+/// in interpreter code or in a heredoc. A mention counts, because the guard cannot
+/// tell a mention from a run in code it does not parse.
 pub(super) fn named(text: &str) -> Option<&'static str> {
     let text = text.to_lowercase();
     text.contains(GUARD).then_some(())?;

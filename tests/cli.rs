@@ -427,7 +427,7 @@ mod owner {
         let (_, out, _) = run(&["guard", "status", "--state-dir", &state]);
         let line = format!("\nstate dir      : {state} (from --state-dir)\n");
         assert!(out.contains(&line), "{out}");
-        // A grant needs a terminal (ADR-0029), so a logged call stands in for the state.
+        // A grant refuses without a terminal, so a logged call creates the state instead.
         let (_, out, _) = run(&["guard", "show", &format!("--state-dir={state}")]);
         let project = out
             .lines()
@@ -532,7 +532,7 @@ mod owner {
         assert_eq!((out.status.code(), stderr(&out).as_str()), (Some(0), ""));
     }
 
-    /// A grant that runs here is in the unit tests: no terminal reaches this binary.
+    /// The binary gets no terminal here, so the unit tests cover a grant that succeeds.
     #[test]
     fn a_grant_refuses_without_a_terminal_and_logged_calls_are_read_back() {
         let scratch = Scratch::new("grant");
@@ -549,7 +549,7 @@ mod owner {
             // The unit tests hold the whole refusal; this checks the binary prints it.
             let (status, out, err) = run(args);
             assert_eq!((status, out.as_str()), (Some(2), ""), "{name}");
-            let says = format!("glance-guard {name} changes what the guard lets through");
+            let says = format!("glance-guard {name} grants an exemption from the guard's rules");
             assert!(err.starts_with(&says), "{name}: {err}");
             assert!(!Path::new(&scratch.path("glance")).exists(), "{name} wrote");
         }
@@ -563,7 +563,7 @@ mod owner {
             .next()
             .and_then(|line| line.strip_prefix("project: "));
         let state = Path::new(state.expect("the directory"));
-        // Without a grant, nothing has made it yet.
+        // No grant has run, so the directory does not exist yet.
         fs::create_dir_all(state).expect("the state directory");
         let log = state.join("near-miss.log.jsonl");
         let line =

@@ -396,10 +396,11 @@ fn the_grant_commands_run_only_from_a_terminal() {
         let name = line.trim_start_matches("guard ").split(' ').next();
         let name = name.expect("a command");
         let says = format!(
-            "glance-guard {name} changes what the guard lets through, so it only runs from \
-             your own terminal.\n\n\
-             Its input here is not a terminal, as when a script, a pipe or an agent runs it.\n\n\
-             Type it in your own terminal."
+            "glance-guard {name} grants an exemption from the guard's rules, so it is only \
+             allowed to run from your own terminal.\n\n\
+             It was refused because its input is not a terminal. That happens when a \
+             script, a pipe or an agent runs it.\n\n\
+             Type the command yourself, in your own terminal."
         );
         assert_eq!(
             answer,

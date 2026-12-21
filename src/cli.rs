@@ -3,7 +3,8 @@
 //! The commands that grant an exemption or switch the guard are the owner's
 //! alone, so they refuse to run inside an agent session (ADR-0003). D2 stops an
 //! agent that starts one as well, because the caller can unset what is read here.
-//! The grant commands also need a terminal, which a caller cannot unset (ADR-0029).
+//! The grant commands also refuse when stdin is not a terminal, which an agent's
+//! tool call cannot supply (ADR-0029).
 
 mod card;
 
@@ -21,9 +22,8 @@ use std::process::ExitCode;
 
 // Not 2: Claude Code reads a hook's exit 2 as a block.
 const FAILED: u8 = 1;
-/// A block, to Claude Code. An agent's call to an owner's command gets it, as
-/// does an owner-only command whose input is not a terminal, or a hook command
-/// the hook cannot run.
+/// A block, to Claude Code. Returned when an owner's command runs in an agent
+/// session or without a terminal, and for a hook command the hook cannot run.
 const REFUSED: u8 = 2;
 /// The LSB code for "program is not running" (ADR-0007).
 const NOT_RUNNING: u8 = 3;
@@ -38,8 +38,8 @@ struct Command {
     takes: Option<&'static str>,
     options: &'static [Opt],
     about: &'static str,
-    /// Why it refuses to run in an agent session: only the owner may run it. Every
-    /// command that grants an exemption, or changes whether the guard runs, says so here.
+    /// Why only the owner may run it, shown when it refuses in an agent session. Every
+    /// command that grants an exemption or changes whether the guard runs sets this.
     agent_refusal: Option<&'static str>,
     run: fn(&Typed) -> Answer,
 }
@@ -398,16 +398,17 @@ fn execute(args: &[String], machine: &Machine, color: bool, stdin_is_terminal: b
             ))
         };
     }
-    // No variable can switch this off: an agent can set any variable it can unset.
+    // No variable switches this off, because an agent can set variables too.
     if !stdin_is_terminal && GRANT_COMMANDS.contains(&command.name) {
         let name = command.full_name();
         return Answer {
             status: REFUSED,
             ..Answer::failed(format!(
-                "{name} changes what the guard lets through, so it only runs from your own \
-                 terminal.\n\n\
-                 Its input here is not a terminal, as when a script, a pipe or an agent runs it.\n\n\
-                 Type it in your own terminal."
+                "{name} grants an exemption from the guard's rules, so it is only allowed \
+                 to run from your own terminal.\n\n\
+                 It was refused because its input is not a terminal. That happens when a \
+                 script, a pipe or an agent runs it.\n\n\
+                 Type the command yourself, in your own terminal."
             ))
         };
     }
@@ -530,8 +531,8 @@ Options:
   -V, --version           Print the version
 
 The commands that install, uninstall, allow or approve are the owner's. They
-refuse to run inside an agent session, and the ones that allow or approve run
-only from your own terminal.",
+refuse to run inside an agent session. The ones that allow or approve also
+refuse unless you type them in your own terminal.",
     );
     out
 }

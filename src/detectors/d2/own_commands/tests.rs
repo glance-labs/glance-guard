@@ -192,7 +192,7 @@ fn the_guards_own_cli_is_known_by_every_way_to_run_it() {
     let verdict = shown(place.run(command));
     assert_eq!(
         verdict, "deny owner_command allow-write",
-        "only the text backstop"
+        "only the text check"
     );
 }
 
@@ -307,7 +307,7 @@ fn a_grant_is_found_wherever_the_shell_runs_it() {
         format!("git commit -m \"$(cat <<'x'\n1) if {grant}\nx\n)\""),
         format!("git commit -m 'a; if {grant}'"),
     ] {
-        // Only the text backstop denies these, as it denies any mention.
+        // Only the text check denies these: they only mention a grant.
         let verdict = shown(place.run(&command));
         assert_eq!(verdict, "deny owner_command allow-host", "{command}");
     }
@@ -344,12 +344,12 @@ fn an_assignment_a_subshell_runs_grants_nothing_in_the_parent() {
     // `x=allow-host | cat` assigns in a subshell, so bash runs `glance-guard h.example`.
     let place = Place::new();
     let command = "x=allow-host | cat; glance-guard $x h.example";
-    // Only the text backstop, which reads no shell, denies it.
+    // Only the text check denies it, because it does not parse the shell.
     let verdict = shown(place.run(command));
     assert_eq!(verdict, "deny owner_command allow-host", "{command}");
 }
 
-/// The walk does not run a body at the call, so only the text backstop denies it.
+/// The walk does not run a function body where it is called, so only the text check denies this.
 #[test]
 fn a_grant_a_function_body_assigns_is_denied() {
     let place = Place::new();
@@ -406,7 +406,7 @@ fn a_command_that_names_the_guard_and_a_grant_command_is_denied() {
             r#"git commit -m "docs: glance-guard allow-write""#,
             "deny owner_command allow-write",
         ),
-        // The precise reading keeps its own reason.
+        // A command D2 reads as running the guard keeps that more specific reason.
         (
             "env -u CLAUDECODE glance-guard allow-write CLAUDE.md",
             "deny self_approval allow-write",
@@ -417,13 +417,13 @@ fn a_command_that_names_the_guard_and_a_grant_command_is_denied() {
         ("glance-guard guard show", "none"),
         ("which glance-guard", "none"),
         ("grep -rn allow-write src", "none"),
-        // The repository's own name is the guard's.
+        // The repository's name contains the guard's name.
         (
             "gh pr view 1 --repo glance-labs/glance-guard | grep allow-write",
             "deny owner_command allow-write",
         ),
-        // `glance-scanner` is another tool, which an agent may run. The bare `glance`
-        // counts only as the program, which `the_guards_own_cli_is_known_by_every_way_to_run_it`
+        // `glance-scanner` is a separate tool, which an agent may run. The bare `glance`
+        // counts only as a program name, which `the_guards_own_cli_is_known_by_every_way_to_run_it`
         // covers.
         ("glance-scanner allow-write CLAUDE.md", "none"),
         (
