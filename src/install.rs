@@ -40,8 +40,8 @@ pub(crate) struct Status {
     pub(crate) hook: Option<(String, Binary)>,
     /// What the hook's command passes besides `hook`.
     pub(crate) hook_arguments: Vec<String>,
-    /// Whether a shell starts one of the guard's hooks, as an older install wrote it.
-    pub(crate) hook_in_shell: bool,
+    /// The command that replaces a hook a shell starts, as an older install wrote it.
+    pub(crate) replace_with: Option<&'static str>,
     pub(crate) hooks_off: HooksOff,
 }
 
@@ -235,9 +235,17 @@ pub(crate) fn status(machine: &Machine, cwd: &str) -> Status {
 
 fn status_in(machine: &Machine, cwd: &str, managed_dir: &str) -> Status {
     let managed_file = managed_file(managed_dir);
-    let managed = !hooks_in(machine, &managed_file).is_empty();
+    let managed_hooks = guard_hooks(machine, &managed_file);
+    let user_hooks = guard_hooks(machine, &settings_file(machine));
+    let managed = !managed_hooks.is_empty();
+    let in_shell = |hooks: &[GuardHook]| hooks.iter().any(|(hook, _)| direct_args(hook).is_none());
+    let replace_with = if in_shell(&managed_hooks) {
+        Some("glance-guard guard install --managed")
+    } else {
+        in_shell(&user_hooks).then_some("glance-guard guard install")
+    };
     let settings = match managed {
-        true => managed_file.clone(),
+        true => managed_file,
         false => settings_file(machine),
     };
     let home = machine::canonical(&machine.home);
@@ -248,10 +256,15 @@ fn status_in(machine: &Machine, cwd: &str, managed_dir: &str) -> Status {
         user: &surface::claude_config_dir(machine),
         managed_hook: managed,
     });
-    let installed = installed_hooks_in(machine, managed_dir).into_iter().next();
+    let installed = managed_hooks.into_iter().chain(user_hooks).next();
     let (hook, hook_arguments) = match installed {
-        Some((program, arguments)) => {
-            let binary = identify(machine, &program, &this_program(machine));
+        Some((hook, (program, arguments))) => {
+            // Without a shell nothing expands `~` or `$HOME`.
+            let literal = direct_args(&hook).is_some() && program.starts_with(['~', '$']);
+            let binary = match literal {
+                true => Binary::Missing,
+                false => identify(machine, &program, &this_program(machine)),
+            };
             (Some((program, binary)), arguments)
         }
         None => (None, Vec::new()),
@@ -261,10 +274,7 @@ fn status_in(machine: &Machine, cwd: &str, managed_dir: &str) -> Status {
         managed,
         hook,
         hook_arguments,
-        hook_in_shell: [managed_file, settings_file(machine)].iter().any(|file| {
-            let hooks = guard_hooks(machine, file);
-            hooks.iter().any(|(hook, _)| hook.get("args").is_none())
-        }),
+        replace_with,
         hooks_off,
     }
 }
@@ -293,8 +303,10 @@ fn hooks_in(machine: &Machine, file: &str) -> Vec<(String, Vec<String>)> {
     hooks.map(|(_, found)| found).collect()
 }
 
-/// The same, each with its entry in the file.
-fn guard_hooks(machine: &Machine, file: &str) -> Vec<(Value, (String, Vec<String>))> {
+/// A hook's entry in a file, with the guard's program and arguments in it.
+type GuardHook = (Value, (String, Vec<String>));
+
+fn guard_hooks(machine: &Machine, file: &str) -> Vec<GuardHook> {
     let settings = read_settings(file).ok().flatten();
     let entries = settings
         .as_ref()
@@ -410,6 +422,11 @@ pub(crate) fn quote(word: &str) -> String {
 /// What a backslash makes literal between double quotes.
 const ESCAPED: [char; 4] = ['"', '\\', '$', '`'];
 
+/// The arguments of a hook that Claude Code starts without a shell.
+fn direct_args(hook: &Value) -> Option<&Vec<Value>> {
+    hook.get("args")?.as_array()
+}
+
 /// The guard's program in a hook's entry, and its other arguments. In a shell's
 /// command they end at a redirect or the next command. `None` when it is another tool's hook.
 ///
@@ -427,7 +444,7 @@ fn registered_program(hook: &Value, this: &str) -> Option<(String, Vec<String>)>
         Some((program.to_owned(), arguments))
     };
     // No shell reads these, so no word of them is an operator or another command.
-    if let Some(args) = hook.get("args").and_then(Value::as_array) {
+    if let Some(args) = direct_args(hook) {
         let args = args.iter().map(|arg| arg.as_str().map(str::to_owned));
         return found(command, args.collect::<Option<_>>()?).filter(|_| is_guard(command));
     }

@@ -761,10 +761,12 @@ fn status(typed: &Typed) -> Answer {
         );
         lines.push(("hook command", format!("has {problem}; {fix}")));
     }
-    if status.hook_in_shell && broken.is_none() {
-        let warning = "starts in a shell, which a project's settings can stop before the guard \
-                       runs.\nRun glance-guard guard install to start it without one.";
-        lines.push(("hook command", warning.to_owned()));
+    if let Some(replace) = status.replace_with.filter(|_| broken.is_none()) {
+        let warning = format!(
+            "starts in a shell, which a project's settings can stop before the guard \
+                       runs.\nRun {replace} to start it without one."
+        );
+        lines.push(("hook command", warning));
     }
     let hooks = install::installed_hooks(machine);
     let dirs: Vec<_> = hooks.iter().map(|(_, a)| named_state_dir(a)).collect();
