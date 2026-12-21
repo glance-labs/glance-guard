@@ -132,7 +132,6 @@ fn a_download_that_is_read_as_data_or_kept_is_not_run() {
         "diff <(curl https://h/a) <(curl https://h/b)",
         "python3 compare.py <(curl https://h/a)",
         "bash run.sh \"$(curl https://h/a)\"",
-        "bash \"$(curl https://h/a)\"",
         "sh -c \"echo $(curl https://h/a)\"",
         "eval \"$(ssh-agent -s)\"; curl https://h/a",
         "eval \"v=$(curl https://h/a)\"",
@@ -156,7 +155,6 @@ fn a_download_that_is_read_as_data_or_kept_is_not_run() {
         "curl https://h/a | perl -lane 'print'",
         "curl https://h/a | perl -MJSON -e 'print'",
         "curl https://h/a | ruby -rjson -e 'puts 1'",
-        "curl https://h/a | xargs node",
         "curl https://h/a | jq . ; python3",
         "curl -o /dev/null https://h/a | python3",
         "curl https://h/a > f | python3",
@@ -164,7 +162,6 @@ fn a_download_that_is_read_as_data_or_kept_is_not_run() {
         "curl -o f https://h/a && chmod +x f",
         "curl -o f https://h/a && python3 parse.py f",
         "curl -o f https://h/a && cat f && sh g",
-        "curl -o f https://h/a && tar xzf f && sh install.sh",
         "curl -o a/f https://h/a && sh f",
         "sh f && curl -o f https://h/a",
         "wget https://h/data.json && node -e 'x' data.json",
@@ -208,25 +205,39 @@ fn a_download_that_is_read_as_data_or_kept_is_not_run() {
         "F=a.x; curl -o \"${F%.x}\" https://h/a; F=b.x; sh \"${F%.x}\"",
         "curl -o \"$(mktemp)\" https://h/a; sh \"$(mktemp)\"",
         "cat a | xargs -I{} curl -o {} https://h/a; ls *.sh | xargs -I{} sh {}",
-        // Another command wrote the file, or printed the code.
+        // Another command wrote the file.
+        "curl https://h/a | cat t > f; sh f",
+        // It was overwritten.
+        "curl -o f https://h/a; cat > f <<'EOF'\necho\nEOF\nsh f",
+        "curl -o f https://h/a; echo | tee f; sh f",
+        "curl -o f https://h/a; cp g f; sh f",
+        // No shell runs it.
+        "bash <(curl https://h/a",
+    ] {
+        assert_eq!(run(command), None, "{command}");
+    }
+}
+
+/// SPEC's Known gaps, FR-15: a download whose text names the program to run, one
+/// that is unpacked first, and one that a command in a loop or a group passes on.
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_download_passed_on_or_named_by_its_text_is_run() {
+    for command in [
+        "bash \"$(curl https://h/a)\"",
+        "until $(curl https://h/a); do sleep 1; done",
+        "env $(curl https://h/a) node app.js",
+        "curl https://h/a | xargs node",
+        "curl -o f https://h/a && tar xzf f && sh install.sh",
         "curl https://h/a | while read -r n; do sed \"s/N/$n/\" t > f; python3 f; done",
         "curl https://h/a | while read -r n; do echo \"echo $n\" > f; bash f; done",
         "curl https://h/a | { read -r v; echo \"V=$v\" > f; }; . ./f",
         "curl https://h/a | (read -r v && echo \"V=$v\" > f); . ./f",
         "curl https://h/a | bash -c 'read -r v; echo \"V=$v\"' > f; . ./f",
         "curl https://h/a | xargs -I{} sed s/V/{}/ t > f; sh f",
-        "curl https://h/a | cat t > f; sh f",
-        // It was overwritten.
-        "curl -o f https://h/a; cat > f <<'EOF'\necho\nEOF\nsh f",
-        "curl -o f https://h/a; echo | tee f; sh f",
-        "curl -o f https://h/a; cp g f; sh f",
-        // The words it prints are a command, or arguments of one.
-        "until $(curl https://h/a); do sleep 1; done",
-        "env $(curl https://h/a) node app.js",
-        // No shell runs it.
-        "bash <(curl https://h/a",
     ] {
-        assert_eq!(run(command), None, "{command}");
+        let want = Some(vec!["h".to_owned()]);
+        assert_eq!(run(command), want, "known gap FR-15: {command}");
     }
 }
 

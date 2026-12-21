@@ -139,14 +139,14 @@ fn a_body_past_the_cap_asks_when_the_host_is_new() {
 
 /// A known false positive, #76. `docs/agents/tests.md` says what to do once it is fixed.
 #[test]
-#[should_panic(expected = "false positive")]
+#[should_panic(expected = "known gap")]
 fn todo_a_long_web_fetch_prompt_is_not_a_body() {
     let args = json!({"url": "https://a.example", "prompt": "x".repeat(1000)});
     let config = json!({"d3_scan_cap_bytes": 100});
     let verdict = world().check((CallKind::NetFetch, "WebFetch"), args, config, check);
     assert_eq!(
         verdict, None,
-        "false positive: the prompt is not sent to the host"
+        "known gap #76: the prompt is not sent to the host"
     );
 }
 

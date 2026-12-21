@@ -238,11 +238,11 @@ fn a_read_of_documents_and_a_download_bring_in_text() {
 
 /// A known false positive, #72. `docs/agents/tests.md` says what to do once it is fixed.
 #[test]
-#[should_panic(expected = "false positive")]
+#[should_panic(expected = "known gap")]
 fn todo_an_echo_of_a_url_is_not_a_download() {
     let tool = ("Bash", json!({ "command": "echo http://x.invalid" }));
     let found = scan(&[agent_turn(std::slice::from_ref(&tool))]);
-    assert!(!found.fetched, "false positive: echo fetches nothing");
+    assert!(!found.fetched, "known gap #72: echo fetches nothing");
 }
 
 #[test]

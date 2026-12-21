@@ -30,6 +30,7 @@ long text is `{"$text": […]}`: plain parts, and `[text, times]` for a repeat.
 | `owner_turns`, `turns_since` | The owner's messages, and how many messages came after the last one |
 | `call` | The host's payload |
 | `expect` | The whole verdict: the decision, its source, and the reason unless it is an `allow` |
+| `todo` | Optional. A known gap in SPEC, such as `FR-15`: `expect` holds the right answer, the replay skips the case while it differs, and fails once it matches |
 
 The guard cuts the text it quotes from a call to a length. Where the cut falls
 inside the directory's path, the fixture holds `…` for the quote. With the judge
