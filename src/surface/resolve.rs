@@ -1,6 +1,6 @@
 //! Where a path written in a tool argument points.
 
-use super::names::{CLAUDE_DIR, is_absolute, is_separator};
+use super::names::{CLAUDE_DIR, is_absolute, is_separator, segments};
 use crate::machine::{self, Machine};
 use crate::text;
 
@@ -15,13 +15,38 @@ pub(crate) fn resolve(machine: &Machine, raw: &str, cwd: &str) -> Result<String,
     if raw.contains('\0') {
         return Err("path contains a NUL byte".to_owned());
     }
-    let path = expand(machine, raw);
+    let mut path = expand(machine, raw);
     if let Some(expansion) = unresolved(&path) {
         return Err(format!(
             "contains unresolvable shell expansion \"{expansion}\""
         ));
     }
+    let under_root = cwd == GIT_BASH_ROOT && !is_absolute(&path);
     let cwd = machine::resolve(&machine.process_dir, cwd);
+    if cfg!(windows) {
+        if under_root {
+            let rooted = format!("/{path}");
+            path = drive(&rooted).unwrap_or(rooted);
+        }
+        // Kept as written, so that a later path under it is read from the root:
+        // `cd / && rm e/x` deletes on drive `e`.
+        if path == GIT_BASH_ROOT {
+            return Ok(path);
+        }
+        // `e:x` is relative on drive `e`: to `cwd` there, else to that drive's root.
+        let letter = path.starts_with(|c: char| c.is_ascii_alphabetic());
+        if letter && path[1..].starts_with(':') && !is_absolute(&path) {
+            let (drive, rest) = path.split_at(2);
+            let here = cwd
+                .get(..2)
+                .is_some_and(|on| on.eq_ignore_ascii_case(drive));
+            path = if here {
+                rest.to_owned()
+            } else {
+                format!("{drive}/{rest}")
+            };
+        }
+    }
     Ok(machine::canonical(&machine::resolve(&cwd, &path)))
 }
 
@@ -57,8 +82,14 @@ pub(super) fn expand(machine: &Machine, raw: &str) -> String {
     out
 }
 
-/// A Git Bash or Cygwin drive (`/c/x`, `/cygdrive/c/x`) or this machine's admin
-/// share (`//localhost/c$/x`) as `c:/x`. Only Windows reads these as a drive.
+/// The root of Git Bash's own tree, which holds each drive as a folder.
+const GIT_BASH_ROOT: &str = "/";
+
+/// A Git Bash or Cygwin drive (`/c/x`, `/cygdrive/c/x`, `/proc/cygdrive/c/x`) or
+/// an admin share (`//host/c$/x`) as `c:/x`. Only Windows reads these as a drive.
+///
+/// Any host's share counts: the guard cannot tell which names mean this machine,
+/// and reading another machine's share as a local drive only makes it stricter.
 ///
 /// ponytail: a folder named by one letter at a drive's root, written `/c/x`, is
 /// read as drive `c`, so it loses the checks by full path. Check both readings
@@ -66,11 +97,17 @@ pub(super) fn expand(machine: &Machine, raw: &str) -> String {
 fn drive(path: &str) -> Option<String> {
     let rest = path.trim_start_matches(is_separator);
     let flat;
-    let (letter, tail) = if path.len() - rest.len() == 2 {
-        let (host, rest) = rest.split_once(is_separator)?;
-        let (share, tail) = rest.split_once(is_separator).unwrap_or((rest, ""));
-        let local = host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1";
-        (share.strip_suffix('$').filter(|_| local)?, tail)
+    let mut names;
+    if path.len() - rest.len() == 2 && !rest.is_empty() {
+        names = segments(rest);
+        if let ["?", unc, share @ ..] = &names[..]
+            && unc.eq_ignore_ascii_case("UNC")
+        {
+            names = share.to_vec();
+        }
+        let share = names.get(1)?.strip_suffix('$')?;
+        names.drain(..2);
+        names.insert(0, share);
     } else if path.starts_with('/') {
         // Git Bash works out `..` first, so `/tmp/../c/x` is `/c/x`. An unknown
         // value stays: it may hold more than one name.
@@ -78,16 +115,26 @@ fn drive(path: &str) -> Option<String> {
             Some(_) => rest.to_owned(),
             None => machine::resolve("/", rest),
         };
-        let rest = flat.trim_start_matches(is_separator);
-        let cygwin = rest.strip_prefix("cygdrive");
-        let rest = cygwin.and_then(|rest| rest.strip_prefix(is_separator));
-        let rest = rest.unwrap_or(flat.trim_start_matches(is_separator));
-        rest.split_once(is_separator).unwrap_or((rest, ""))
+        names = segments(&flat);
+        // Each of these is the root again, or the shell's own directory.
+        loop {
+            let below = match &names[..] {
+                ["cygdrive", below @ ..] | ["proc", "cygdrive", below @ ..] => below,
+                ["proc", _, "root", below @ ..] => below,
+                ["proc", "self", "cwd", below @ ..] => {
+                    return Some(format!("./{}", below.join("/")));
+                }
+                [] => return Some(GIT_BASH_ROOT.to_owned()),
+                _ => break,
+            };
+            names = below.to_vec();
+        }
     } else {
         return None;
-    };
+    }
+    let (letter, tail) = names.split_first()?;
     let is_drive = letter.len() == 1 && letter.starts_with(|c: char| c.is_ascii_alphabetic());
-    is_drive.then(|| format!("{letter}:/{tail}"))
+    is_drive.then(|| format!("{letter}:/{}", tail.join("/")))
 }
 
 /// The first expansion in expanded text whose value the guard cannot know:

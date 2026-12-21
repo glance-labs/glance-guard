@@ -358,8 +358,9 @@ impl<'a> Walker<'a> {
                 continue;
             }
             for base in from.iter() {
-                let slash = Part::Literal("/".to_owned());
-                let parts = base.0.iter().cloned().chain([slash]);
+                // `//e` is a host on Windows, so the root takes no second slash.
+                let slash = (!base.render().ends_with('/')).then(|| Part::Literal("/".to_owned()));
+                let parts = base.0.iter().cloned().chain(slash);
                 to.push(Word(parts.chain(dir.0.iter().cloned()).collect()));
             }
         }

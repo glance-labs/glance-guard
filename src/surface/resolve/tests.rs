@@ -105,6 +105,15 @@ fn a_git_bash_drive_and_a_local_admin_share_resolve_to_the_drive() {
         format!("/cygdrive/{lower}/{tail}"),
         format!("//localhost/{lower}$/{tail}"),
         format!(r"\\127.0.0.1\{drive}$\{tail}"),
+        format!("/proc/cygdrive/{lower}/{tail}"),
+        format!("/proc/self/root/{lower}/{tail}"),
+        format!("/proc/self/root/proc/cygdrive/{lower}/{tail}"),
+        format!("//127.0.0.2/{lower}$/{tail}"),
+        format!("//localhost./{lower}$/{tail}"),
+        format!("//0--1.ipv6-literal.net/{lower}$/{tail}"),
+        format!("//this-machine.local/{lower}$/{tail}"),
+        format!("//?/UNC/localhost/{lower}$/{tail}"),
+        format!(r"\\?\unc\other\{drive}$\{tail}"),
     ] {
         assert_eq!(resolve(&machine, &raw, "/").as_ref(), Ok(&file), "{raw}");
     }
@@ -122,12 +131,73 @@ fn only_a_drive_spelling_becomes_a_drive() {
         ("/cc/x", "/cc/x"),
         ("/cygdrive/x", "x:/"),
         ("/cygdrive/xx", "/cygdrive/xx"),
-        ("//other/c$/x", "//other/c$/x"),
+        ("//other/c$/x", "c:/x"),
+        ("//other/cc$/x", "//other/cc$/x"),
+        ("//?/c:/x", "//?/c:/x"),
+        ("/proc/cygdrive", "/"),
+        ("/proc/cygdrive/xx", "/proc/cygdrive/xx"),
+        ("/proc/self/cwd/x/y", "./x/y"),
+        ("/PROC/cygdrive/c/x", "/PROC/cygdrive/c/x"),
         ("//localhost/c/x", "//localhost/c/x"),
         ("c/x", "c/x"),
     ] {
         assert_eq!(expand(&machine, raw), path, "{raw}");
     }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_path_under_the_git_bash_root_starts_with_its_drive() {
+    let scratch = Scratch::new();
+    let machine = machine(scratch.path(), &[]);
+    let file = format!(r"{}\.glance\config.json", scratch.path());
+    let (drive, tail) = file.split_once(r":\").expect("a drive");
+    let below = format!("{}/{}", drive.to_lowercase(), tail.replace('\\', "/"));
+    for dir in [
+        "/",
+        "//",
+        "/usr/..",
+        "/c/..",
+        "/proc/cygdrive",
+        "/proc/self/root",
+        "/proc/321/root",
+    ] {
+        let root = resolve(&machine, dir, r"C:\project").expect("a directory");
+        assert_eq!(root, "/", "{dir}");
+        assert_eq!(
+            resolve(&machine, &below, &root).as_ref(),
+            Ok(&file),
+            "{dir}"
+        );
+    }
+    assert_eq!(resolve(&machine, ".", "/").as_deref(), Ok("/"));
+    let (folder, rest) = below.split_once('/').expect("a drive");
+    let on_drive = resolve(&machine, folder, "/").expect("a directory");
+    assert_eq!(resolve(&machine, rest, &on_drive), Ok(file));
+}
+
+#[cfg(windows)]
+#[test]
+fn a_drive_relative_path_is_under_the_working_directory_only_on_its_drive() {
+    let machine = machine(r"C:\h", &[]);
+    // A drive that exists comes back in the case the file system gives it.
+    let resolve = |raw, cwd| resolve(&machine, raw, cwd).map(|path| path.to_lowercase());
+    let path = |path: &str| Ok(path.to_owned());
+    assert_eq!(resolve("e:a/b", r"E:\project"), path(r"e:\project\a\b"));
+    assert_eq!(resolve(r"E:..\a", r"e:\project"), path(r"e:\a"));
+    assert_eq!(resolve("e:a/b", r"C:\project"), path(r"e:\a\b"));
+    assert_eq!(resolve("e:", r"C:\project"), path("e:\\"));
+}
+
+#[cfg(windows)]
+#[test]
+fn the_shells_own_directory_under_proc_is_the_working_directory() {
+    let machine = machine(r"C:\h", &[]);
+    assert!(is_cwd_relative(&machine, "/proc/self/cwd/a"));
+    assert_eq!(
+        resolve(&machine, "/proc/self/cwd/a/b", r"E:\project").as_deref(),
+        Ok(r"E:\project\a\b")
+    );
 }
 
 #[cfg(unix)]

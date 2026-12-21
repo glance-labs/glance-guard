@@ -88,6 +88,15 @@ it names.** So are `/cygdrive/c/…` and this machine's admin share,
 against a folder it protects by full path: the guard's state, its program and
 Claude Code's folder.
 
+**On Windows, more spellings of a drive are read as the drive.** Git Bash also
+reaches drive `C:` as `/proc/cygdrive/c/…` and `/proc/self/root/c/…`, as `c/…`
+after `cd /`, and as the admin share `c$` of any host name, with or without
+`//?/UNC/` before it. D2 now matches each of these against the folders it
+protects by full path. `/proc/self/cwd/…` is read as the working directory, and
+`E:name`, a path without a slash after the drive, as Windows reads it: under the
+working directory when that is on drive `E:`, and under the drive's root
+otherwise.
+
 ## 0.3.0
 
 The hook, every detector, the judge and the command line work. Each recorded

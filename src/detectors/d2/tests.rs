@@ -226,6 +226,20 @@ fn todo_a_process_named_like_the_guard_is_not_the_guard() {
     );
 }
 
+/// SPEC's Known gaps, FR-12: a path that another shell on Windows reads by its
+/// own rules.
+#[cfg(windows)]
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_delete_that_another_windows_shell_makes_is_matched() {
+    let place = Place::new();
+    let state = place.path("home/.glance");
+    let want = place.run(&format!("rm -rf '{state}'"));
+    assert!(want.as_ref().is_some_and(Verdict::is_deny), "{want:?}");
+    let command = format!("cmd /c 'rmdir /s /q {state}'");
+    assert_eq!(place.run(&command), want, "known gap (FR-12): {command}");
+}
+
 #[test]
 fn a_relative_name_after_an_unknown_cd_asks_when_the_name_is_a_surface() {
     let place = Place::new();
