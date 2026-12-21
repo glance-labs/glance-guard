@@ -509,7 +509,7 @@ impl Harvest {
             name if name.ends_with(".json") => {
                 self.json(&serde_json::from_str(text).unwrap_or_default(), false, 0);
             }
-            // `Pipfile.lock` counts for the project's age alone, so `pip` still asks.
+            // `Pipfile.lock` is not read for names, so `pip` still asks.
             _ => {}
         }
     }
