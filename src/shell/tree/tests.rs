@@ -452,6 +452,19 @@ fn a_target_comes_with_the_directories_it_can_be_in() {
     // The `cd` is not the command before the `&&`.
     assert_eq!(dirs("eval 'x; cd b' && tee a"), ["/repo", "/repo/b"]);
     assert_eq!(dirs("cd b && bash -c 'tee a'"), ["/repo/b"]);
+    // `//e` is a host on Windows.
+    assert_eq!(dirs("cd / && cd e && tee a"), ["/e"]);
+    let drive = if cfg!(windows) { "E:/c" } else { "/repo/E:/c" };
+    assert_eq!(dirs("cd E:/c && tee a"), [drive]);
+    let drive = if cfg!(windows) {
+        r"E:\c"
+    } else {
+        r"/repo/E:\c"
+    };
+    assert_eq!(dirs(r"pushd 'E:\c' && tee a"), [drive]);
+    // Bash goes to `c` under the root of `E:`.
+    let drive = if cfg!(windows) { "E:/c" } else { "/repo/E:c" };
+    assert_eq!(dirs("cd E:c && tee a"), [drive]);
 }
 
 #[test]

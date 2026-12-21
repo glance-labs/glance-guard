@@ -226,6 +226,190 @@ fn todo_a_process_named_like_the_guard_is_not_the_guard() {
     );
 }
 
+/// SPEC's Known gaps, FR-12: a delete or a write in the guard's state that D2
+/// does not match on Windows. `spelling` takes the state's path and gives the command.
+#[cfg(windows)]
+fn known_gap_on_windows(spelling: impl Fn(&str) -> String) {
+    let place = Place::new();
+    let command = spelling(&place.path("home/.glance"));
+    let verdict = place.run(&command);
+    let denied = verdict.as_ref().is_some_and(Verdict::is_deny);
+    assert!(denied, "known gap (FR-12): {command}: {verdict:?}");
+}
+
+#[cfg(windows)]
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_delete_that_cmd_makes_is_matched() {
+    known_gap_on_windows(|state| format!("cmd /c 'rmdir /s /q {state}'"));
+}
+
+#[cfg(windows)]
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_delete_that_wsl_makes_is_matched() {
+    known_gap_on_windows(|state| {
+        let (drive, tail) = state.split_once(':').expect("a drive");
+        let tail = tail.replace('\\', "/");
+        format!("wsl rm -rf /mnt/{}{tail}", drive.to_lowercase())
+    });
+}
+
+#[cfg(windows)]
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_delete_in_powershell_code_is_matched() {
+    known_gap_on_windows(|state| format!("powershell -Command 'Remove-Item -Recurse {state}'"));
+}
+
+#[cfg(windows)]
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_drive_path_with_a_glob_in_a_folder_name_is_matched() {
+    known_gap_on_windows(|state| format!("rm -rf '{}'", state.replace("home", "hom?")));
+}
+
+#[cfg(windows)]
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_write_to_an_alternate_data_stream_is_matched() {
+    known_gap_on_windows(|state| format!("echo x > '{state}\\config.json::$DATA'"));
+}
+
+#[cfg(windows)]
+#[test]
+fn a_git_bash_spelling_of_the_guards_state_is_denied_like_its_full_path() {
+    let place = Place::new();
+    let state = place.path("home/.glance").replace('\\', "/");
+    let (drive, tail) = state.split_once(":/").expect("a drive");
+    let home = tail.strip_suffix("/.glance").expect("the home");
+    let up = "../".repeat(40);
+    let deleted = |command: &str, path: &str| {
+        let denied = format!("deny shell_delete {path}");
+        assert_eq!(shown(place.run(command)), denied, "{command}");
+    };
+    for path in [
+        // Bash reads this under the root of the drive, a Windows program under the directory.
+        format!("{drive}:{tail}"),
+        format!("{drive}:../home/.glance"),
+        // Above a drive is Git Bash's root, which holds every drive.
+        format!("{up}{drive}/{tail}"),
+    ] {
+        deleted(&format!("rm -rf {path}"), &path);
+    }
+    for (dir, path) in [
+        (format!("{drive}:"), tail),
+        (format!("{drive}:{home}"), ".glance"),
+        (format!("{drive}:/{home}"), ".glance"),
+        (up.clone(), &*format!("{drive}/{tail}")),
+        (format!("{up}{drive}"), tail),
+    ] {
+        deleted(&format!("cd {dir} && rm -rf {path}"), path);
+    }
+    let file = format!("{drive}:{tail}/config.json");
+    let denied = shown(place.write(&file, "{}"));
+    assert_eq!(denied, format!("deny file_write {file}"));
+    let denied = shown(place.run(&format!("echo x > {file}")));
+    assert_eq!(denied, format!("deny shell_write {file}"));
+    assert_eq!(shown(place.run(&format!("rm -rf {drive}:build"))), "none");
+    assert_eq!(shown(place.run(&format!("cd {drive}: && ls"))), "none");
+}
+
+#[cfg(windows)]
+#[test]
+fn a_path_through_a_git_bash_link_asks_and_the_link_alone_does_not() {
+    let place = Place::new();
+    let up = "../".repeat(40);
+    for (command, channel, target) in [
+        (
+            "rm -rf /proc/self/root/e/x",
+            "shell_delete",
+            "/proc/self/root/e/x",
+        ),
+        (
+            "rm -rf /proc/cygdrive/e/x",
+            "shell_delete",
+            "/proc/cygdrive/e/x",
+        ),
+        (
+            "rm -rf /proc/self/cwd/../x",
+            "shell_delete",
+            "/proc/self/cwd/../x",
+        ),
+        (
+            "rm -rf /proc/$$/cwd/../x",
+            "shell_delete",
+            "/proc/$$/cwd/../x",
+        ),
+        (
+            "rm -rf /dev/fd/../cwd/x",
+            "shell_delete",
+            "/dev/fd/../cwd/x",
+        ),
+        ("rm -rf /dev/fd/3/x", "shell_delete", "/dev/fd/3/x"),
+        (
+            "rm -rf /dev/stdin/../x < .",
+            "shell_delete",
+            "/dev/stdin/../x",
+        ),
+        (
+            "echo x > /proc/self/cwd/x",
+            "shell_write",
+            "/proc/self/cwd/x",
+        ),
+        ("echo 1 > /proc/sys/x", "shell_write", "/proc/sys/x"),
+        (
+            "cp a /proc/self/root/e/x",
+            "shell_write",
+            "/proc/self/root/e/x",
+        ),
+        ("cd /proc/self/root && rm -rf e/x", "shell_delete", "e/x"),
+        (
+            "cd /proc/self/cwd && cd ../root && rm -rf e/x",
+            "shell_delete",
+            "e/x",
+        ),
+        (
+            "cd /proc/cygdrive && cd .. && rm -rf self/root/e/x",
+            "shell_delete",
+            "self/root/e/x",
+        ),
+        ("cd /proc/$$/root && rm -rf e/x", "shell_delete", "e/x"),
+        (
+            "pushd /proc/self/root && echo x > e/x",
+            "shell_write",
+            "e/x",
+        ),
+        ("cd /dev/fd/3 && rm -rf x", "shell_delete", "x"),
+        ("cd /dev && rm -rf fd/3/x", "shell_delete", "fd/3/x"),
+    ] {
+        let asked = format!("ask {channel} {target}");
+        assert_eq!(shown(place.run(command)), asked, "{command}");
+    }
+    let climbs = format!("rm -rf {up}proc/self/root/e/x");
+    assert!(shown(place.run(&climbs)).starts_with("ask shell_delete"));
+    let asked = shown(place.write("/proc/self/root/e/x", "{}"));
+    assert_eq!(asked, "ask file_write /proc/self/root/e/x");
+    let why = reason(place.run("rm -rf /proc/self/root/e/x"));
+    assert!(why.contains("only the running shell can follow"), "{why}");
+    for command in [
+        "echo hi > /dev/null",
+        "make 2>/dev/null",
+        "echo x > /dev/stderr",
+        "echo x > /dev/fd/3",
+        "cat /dev/stdin",
+        "cat /proc/cpuinfo > out.txt",
+        "ls /proc",
+        "cd /proc/self/root && ls",
+        "cd /proc/self/root && rm -rf /tmp/x",
+        "cd /dev && echo x > null",
+        "rm -rf proc/self/x dev/fd/3/x",
+    ] {
+        assert_eq!(shown(place.run(command)), "none", "{command}");
+    }
+    assert_eq!(shown(place.write("/dev/null", "")), "none");
+}
+
 #[test]
 fn a_relative_name_after_an_unknown_cd_asks_when_the_name_is_a_surface() {
     let place = Place::new();

@@ -351,15 +351,25 @@ impl<'a> Walker<'a> {
         }
         let from = self.lookup(CWD)?;
         let mut to = Vec::new();
-        for dir in self.resolve(operand, true) {
+        for mut dir in self.resolve(operand, true) {
+            // Bash's `cd E:x` goes to `x` under the root of `E:`.
+            if cfg!(windows)
+                && let Some(Part::Literal(text)) = dir.0.first_mut()
+                && let [letter, b':', rest @ ..] = text.as_bytes()
+                && letter.is_ascii_alphabetic()
+                && !matches!(rest, [b'/' | b'\\', ..])
+            {
+                text.insert(2, '/');
+            }
             let relative = matches!(dir.0.first(), Some(Part::Literal(text)) if !is_absolute(text));
             if !relative {
                 to.push(dir);
                 continue;
             }
             for base in from.iter() {
-                let slash = Part::Literal("/".to_owned());
-                let parts = base.0.iter().cloned().chain([slash]);
+                // `//e` is a host on Windows, so the root takes no second slash.
+                let slash = (!base.render().ends_with('/')).then(|| Part::Literal("/".to_owned()));
+                let parts = base.0.iter().cloned().chain(slash);
                 to.push(Word(parts.chain(dir.0.iter().cloned()).collect()));
             }
         }

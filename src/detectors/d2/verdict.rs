@@ -280,6 +280,9 @@ fn shorten(target: &str, home: &str) -> String {
 /// Asks where a block would land on real work (ADR-0013, ADR-0014).
 pub(super) fn surface_ask(surface: Surface, target: &str, channel: &str, verb: &str) -> Verdict {
     let what = surface.describe();
+    if surface == Surface::Link {
+        return unresolvable(target, what, channel, verb);
+    }
     if surface != Surface::OutsideCwd {
         return hook_ask(what, target, channel, verb);
     }

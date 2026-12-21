@@ -142,10 +142,16 @@ impl<'a> Judge<'a> {
         }
     }
 
+    /// `dirs`, and the directory bash's `cd` reads `E:x` from: both readings count.
+    fn readings<'t>(&self, raw: &str, dirs: &'t [Rc<str>]) -> impl Iterator<Item = Rc<str>> + 't {
+        let root = surface::cd_reading(self.machine(), raw).map(Rc::from);
+        dirs.iter().cloned().chain(root)
+    }
+
     pub(super) fn hit<'t>(&'t self, raw: &'t str, dirs: &'t [Rc<str>]) -> Option<Hit<'t>> {
         let dirs = self.places(raw, dirs);
-        dirs.iter().find_map(|dir| {
-            let path = self.resolve(raw, dir)?;
+        self.readings(raw, dirs).find_map(|dir| {
+            let path = self.resolve(raw, &dir)?;
             Some(Hit {
                 surface: self.surface_at(&path)?,
                 path,
@@ -157,11 +163,12 @@ impl<'a> Judge<'a> {
 
     pub(super) fn depth_of_guard(&self, raw: &str, dirs: &[Rc<str>]) -> Option<usize> {
         let depth = |dir| {
-            let path = self.resolve(raw, dir)?;
+            let path = self.resolve(raw, &dir)?;
             let depth = self.surfaces.depth_of_guard(&path)?;
             (!self.is_excused(&path)).then_some(depth)
         };
-        self.places(raw, dirs).iter().filter_map(depth).min()
+        let dirs = self.places(raw, dirs);
+        self.readings(raw, dirs).filter_map(depth).min()
     }
 
     pub(super) fn names_guard(&self, raw: &str) -> bool {
@@ -200,8 +207,10 @@ impl<'a> Judge<'a> {
         let mut landing = Landing::default();
         let mut seen = HashSet::new();
         for word in &dirs.known {
-            let known = word.is_known().then(|| self.resolve(&word.render(), cwd));
-            let dir = known.flatten();
+            let known = word.is_known();
+            // Past a link a directory is unreadable, whatever its unknown part holds.
+            let read = (known || cfg!(windows)).then(|| self.resolve(&word.render(), cwd));
+            let dir = read.flatten().filter(|dir| known || surface::is_link(dir));
             landing.unknown |= dir.is_none() && !self.is_spent();
             let dir = dir.unwrap_or_else(|| cwd.clone());
             if seen.insert(dir.clone()) {
@@ -384,7 +393,7 @@ impl<'a> Judge<'a> {
 fn asks(surface: Surface) -> bool {
     matches!(
         surface,
-        Surface::GitHook | Surface::RootHooks | Surface::OutsideCwd
+        Surface::GitHook | Surface::RootHooks | Surface::OutsideCwd | Surface::Link
     )
 }
 

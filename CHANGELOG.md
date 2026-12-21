@@ -98,6 +98,13 @@ it names.** So are `/cygdrive/c/…` and this machine's admin share,
 against a folder it protects by full path: the guard's state, its program and
 Claude Code's folder.
 
+**On Windows, a write or a delete through a Git Bash link under `/proc` or
+`/dev` asks, and more spellings of a drive are read as the drive.** D2 cannot
+follow such a link, so it asks, also after a `cd` into one. `/dev/null` and a
+read are as before. A drive is also matched as `c/…` after `cd /`, where a
+relative path climbs above its own drive, and as the admin share `c$` of any
+host. `E:name` is read both under the working directory and under `E:`'s root.
+
 ### Installing
 
 **`guard install --managed` registers the hook in Claude Code's managed

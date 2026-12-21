@@ -271,7 +271,9 @@ fn distinct<T: Clone + Eq + std::hash::Hash>(items: Vec<T>) -> Vec<T> {
 
 fn is_absolute(text: &str) -> bool {
     static ABSOLUTE: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(?:/|~|\$\{?HOME\b)"));
-    ABSOLUTE.is_match(text)
+    // Git Bash on Windows takes `E:/x` and `E:\x` as they are, whatever the directory.
+    static DRIVE: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[A-Za-z]:[/\\]"));
+    ABSOLUTE.is_match(text) || (cfg!(windows) && DRIVE.is_match(text))
 }
 
 /// `-c`, alone or among other letters.
