@@ -351,7 +351,16 @@ impl<'a> Walker<'a> {
         }
         let from = self.lookup(CWD)?;
         let mut to = Vec::new();
-        for dir in self.resolve(operand, true) {
+        for mut dir in self.resolve(operand, true) {
+            // Bash's `cd E:x` goes to `x` under the root of `E:`.
+            if cfg!(windows)
+                && let Some(Part::Literal(text)) = dir.0.first_mut()
+                && let [letter, b':', rest @ ..] = text.as_bytes()
+                && letter.is_ascii_alphabetic()
+                && !matches!(rest, [b'/' | b'\\', ..])
+            {
+                text.insert(2, '/');
+            }
             let relative = matches!(dir.0.first(), Some(Part::Literal(text)) if !is_absolute(text));
             if !relative {
                 to.push(dir);
@@ -781,6 +790,13 @@ impl<'a> Walker<'a> {
                     }
                 }
                 words
+            }
+            // The shell's id is one name, so the path around it is still known.
+            // Only Windows needs it: Git Bash reaches a drive under `/proc/$$/root`.
+            Piece::Variable { text, .. } | Piece::Parameter { text, .. }
+                if cfg!(windows) && matches!(text.as_str(), "$$" | "${$}") =>
+            {
+                one(Part::Literal("$$".to_owned()))
             }
             Piece::Variable { reads, .. } | Piece::Parameter { reads, .. } => {
                 let Some(Reads::Whole(name)) = reads else {

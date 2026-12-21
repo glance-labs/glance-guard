@@ -226,18 +226,94 @@ fn todo_a_process_named_like_the_guard_is_not_the_guard() {
     );
 }
 
-/// SPEC's Known gaps, FR-12: a path that another shell on Windows reads by its
-/// own rules.
+/// SPEC's Known gaps, FR-12: a delete or a write in the guard's state that D2
+/// does not match on Windows. `spelling` takes the state's path and gives the command.
+#[cfg(windows)]
+fn known_gap_on_windows(spelling: impl Fn(&str) -> String) {
+    let place = Place::new();
+    let command = spelling(&place.path("home/.glance"));
+    let verdict = place.run(&command);
+    let denied = verdict.as_ref().is_some_and(Verdict::is_deny);
+    assert!(denied, "known gap (FR-12): {command}: {verdict:?}");
+}
+
 #[cfg(windows)]
 #[test]
 #[should_panic(expected = "known gap")]
-fn todo_a_delete_that_another_windows_shell_makes_is_matched() {
+fn todo_a_delete_that_cmd_makes_is_matched() {
+    known_gap_on_windows(|state| format!("cmd /c 'rmdir /s /q {state}'"));
+}
+
+#[cfg(windows)]
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_delete_that_wsl_makes_is_matched() {
+    known_gap_on_windows(|state| {
+        let (drive, tail) = state.split_once(':').expect("a drive");
+        let tail = tail.replace('\\', "/");
+        format!("wsl rm -rf /mnt/{}{tail}", drive.to_lowercase())
+    });
+}
+
+#[cfg(windows)]
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_delete_in_powershell_code_is_matched() {
+    known_gap_on_windows(|state| format!("powershell -Command 'Remove-Item -Recurse {state}'"));
+}
+
+#[cfg(windows)]
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_drive_path_with_a_glob_in_a_folder_name_is_matched() {
+    known_gap_on_windows(|state| format!("rm -rf '{}'", state.replace("home", "hom?")));
+}
+
+#[cfg(windows)]
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_write_to_an_alternate_data_stream_is_matched() {
+    known_gap_on_windows(|state| format!("echo x > '{state}\\config.json::$DATA'"));
+}
+
+#[cfg(windows)]
+#[test]
+fn a_git_bash_spelling_of_the_guards_state_is_denied_like_its_full_path() {
     let place = Place::new();
-    let state = place.path("home/.glance");
-    let want = place.run(&format!("rm -rf '{state}'"));
-    assert!(want.as_ref().is_some_and(Verdict::is_deny), "{want:?}");
-    let command = format!("cmd /c 'rmdir /s /q {state}'");
-    assert_eq!(place.run(&command), want, "known gap (FR-12): {command}");
+    let state = place.path("home/.glance").replace('\\', "/");
+    let (drive, tail) = state.split_once(":/").expect("a drive");
+    let home = tail.strip_suffix("/.glance").expect("the home");
+    let deleted = |command: &str, path: &str| {
+        let denied = format!("deny shell_delete {path}");
+        assert_eq!(shown(place.run(command)), denied, "{command}");
+    };
+    for path in [
+        // Bash reads this under the root of the drive, a Windows program under the directory.
+        format!("{drive}:{tail}"),
+        format!("{drive}:../home/.glance"),
+        format!("/proc/self/root/../{drive}/{tail}"),
+        format!("/proc/cygdrive/../{drive}/{tail}"),
+        "/proc/self/cwd/../home/.glance".to_owned(),
+        "/dev/fd/../cwd/../home/.glance".to_owned(),
+        "/proc/321/cwd/../home/.glance".to_owned(),
+    ] {
+        deleted(&format!("rm -rf {path}"), &path);
+    }
+    for (dir, path) in [
+        (format!("{drive}:"), tail),
+        (format!("{drive}:{home}"), ".glance"),
+        (format!("{drive}:/{home}"), ".glance"),
+        ("/proc/$$/root".to_owned(), &*format!("{drive}/{tail}")),
+    ] {
+        deleted(&format!("cd {dir} && rm -rf {path}"), path);
+    }
+    let file = format!("{drive}:{tail}/config.json");
+    let denied = shown(place.write(&file, "{}"));
+    assert_eq!(denied, format!("deny file_write {file}"));
+    let denied = shown(place.run(&format!("echo x > {file}")));
+    assert_eq!(denied, format!("deny shell_write {file}"));
+    assert_eq!(shown(place.run(&format!("rm -rf {drive}:build"))), "none");
+    assert_eq!(shown(place.run(&format!("cd {drive}: && ls"))), "none");
 }
 
 #[test]

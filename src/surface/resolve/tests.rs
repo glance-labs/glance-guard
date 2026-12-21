@@ -114,6 +114,10 @@ fn a_git_bash_drive_and_a_local_admin_share_resolve_to_the_drive() {
         format!("//this-machine.local/{lower}$/{tail}"),
         format!("//?/UNC/localhost/{lower}$/{tail}"),
         format!(r"\\?\unc\other\{drive}$\{tail}"),
+        format!("/proc/self/root/../{lower}/{tail}"),
+        format!("/proc/cygdrive/../{lower}/{tail}"),
+        format!("/dev/fd/../root/{lower}/{tail}"),
+        format!("/proc/$$/root/{lower}/{tail}"),
     ] {
         assert_eq!(resolve(&machine, &raw, "/").as_ref(), Ok(&file), "{raw}");
     }
@@ -137,6 +141,14 @@ fn only_a_drive_spelling_becomes_a_drive() {
         ("/proc/cygdrive", "/"),
         ("/proc/cygdrive/xx", "/proc/cygdrive/xx"),
         ("/proc/self/cwd/x/y", "./x/y"),
+        ("/proc/321/cwd/../x", "./../x"),
+        ("/dev/fd/../cwd/../x", "./../x"),
+        ("/proc/self/root/proc/self/cwd/x", "./x"),
+        ("/proc/self/root/../c/x", "c:/x"),
+        ("/proc/cygdrive/..", "/"),
+        ("/c/x/y/../..", "c:/"),
+        ("/c/x/../..", "/"),
+        ("/dev/fd/c/x", "/dev/fd/c/x"),
         ("/PROC/cygdrive/c/x", "/PROC/cygdrive/c/x"),
         ("//localhost/c/x", "//localhost/c/x"),
         ("c/x", "c/x"),
@@ -161,6 +173,8 @@ fn a_path_under_the_git_bash_root_starts_with_its_drive() {
         "/proc/cygdrive",
         "/proc/self/root",
         "/proc/321/root",
+        "/proc/self/root/..",
+        "/proc/cygdrive/..",
     ] {
         let root = resolve(&machine, dir, r"C:\project").expect("a directory");
         assert_eq!(root, "/", "{dir}");
@@ -187,6 +201,15 @@ fn a_drive_relative_path_is_under_the_working_directory_only_on_its_drive() {
     assert_eq!(resolve(r"E:..\a", r"e:\project"), path(r"e:\a"));
     assert_eq!(resolve("e:a/b", r"C:\project"), path(r"e:\a\b"));
     assert_eq!(resolve("e:", r"C:\project"), path("e:\\"));
+    assert_eq!(resolve("e:a/b", "/"), path(r"e:\a\b"));
+    for (raw, relative) in [
+        ("e:a", true),
+        (" E:", true),
+        ("e:/a", false),
+        ("ee:a", false),
+    ] {
+        assert_eq!(is_drive_relative(&machine, raw), relative, "{raw}");
+    }
 }
 
 #[cfg(windows)]
@@ -198,6 +221,15 @@ fn the_shells_own_directory_under_proc_is_the_working_directory() {
         resolve(&machine, "/proc/self/cwd/a/b", r"E:\project").as_deref(),
         Ok(r"E:\project\a\b")
     );
+    for raw in [
+        "/proc/self/cwd/../home/a",
+        "/proc/321/cwd/../home/a",
+        "/dev/fd/../cwd/../home/a",
+        "/proc/self/root/proc/self/cwd/../home/a",
+    ] {
+        let path = resolve(&machine, raw, r"E:\project");
+        assert_eq!(path.as_deref(), Ok(r"E:\home\a"), "{raw}");
+    }
 }
 
 #[cfg(unix)]

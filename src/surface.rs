@@ -13,7 +13,7 @@ mod risk;
 
 pub(crate) use names::MANAGED_DIR;
 pub(crate) use pattern::{glob_surface, with_inert_name};
-pub(crate) use resolve::{claude_config_dir, is_cwd_relative, resolve};
+pub(crate) use resolve::{claude_config_dir, is_cwd_relative, is_drive_relative, resolve};
 pub(crate) use risk::{Risk, name_risk};
 
 use crate::config::DirClass;

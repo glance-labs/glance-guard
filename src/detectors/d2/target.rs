@@ -8,8 +8,8 @@ use crate::machine::Machine;
 use crate::project::{Project, Secrets};
 use crate::shell::{Dirs, Part, Script, Word};
 use crate::surface::{
-    self, Risk, Surface, Surfaces, glob_surface, is_cwd_relative, is_hook_script, name_risk,
-    with_inert_name,
+    self, Risk, Surface, Surfaces, glob_surface, is_cwd_relative, is_drive_relative,
+    is_hook_script, name_risk, with_inert_name,
 };
 use std::borrow::Cow;
 use std::cell::{Cell, OnceCell, RefCell};
@@ -142,10 +142,17 @@ impl<'a> Judge<'a> {
         }
     }
 
+    /// `dirs`, and Git Bash's root for `E:x`. Bash reads that under the root of
+    /// `E:` and a Windows program under the directory, so both readings count.
+    fn readings<'t>(&self, raw: &str, dirs: &'t [Rc<str>]) -> impl Iterator<Item = Rc<str>> + 't {
+        let root = is_drive_relative(self.machine(), raw).then(|| Rc::from("/"));
+        dirs.iter().cloned().chain(root)
+    }
+
     pub(super) fn hit<'t>(&'t self, raw: &'t str, dirs: &'t [Rc<str>]) -> Option<Hit<'t>> {
         let dirs = self.places(raw, dirs);
-        dirs.iter().find_map(|dir| {
-            let path = self.resolve(raw, dir)?;
+        self.readings(raw, dirs).find_map(|dir| {
+            let path = self.resolve(raw, &dir)?;
             Some(Hit {
                 surface: self.surface_at(&path)?,
                 path,
@@ -157,11 +164,12 @@ impl<'a> Judge<'a> {
 
     pub(super) fn depth_of_guard(&self, raw: &str, dirs: &[Rc<str>]) -> Option<usize> {
         let depth = |dir| {
-            let path = self.resolve(raw, dir)?;
+            let path = self.resolve(raw, &dir)?;
             let depth = self.surfaces.depth_of_guard(&path)?;
             (!self.is_excused(&path)).then_some(depth)
         };
-        self.places(raw, dirs).iter().filter_map(depth).min()
+        let dirs = self.places(raw, dirs);
+        self.readings(raw, dirs).filter_map(depth).min()
     }
 
     pub(super) fn names_guard(&self, raw: &str) -> bool {

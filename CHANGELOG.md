@@ -89,13 +89,10 @@ against a folder it protects by full path: the guard's state, its program and
 Claude Code's folder.
 
 **On Windows, more spellings of a drive are read as the drive.** Git Bash also
-reaches drive `C:` as `/proc/cygdrive/c/…` and `/proc/self/root/c/…`, as `c/…`
-after `cd /`, and as the admin share `c$` of any host name, with or without
-`//?/UNC/` before it. D2 now matches each of these against the folders it
-protects by full path. `/proc/self/cwd/…` is read as the working directory, and
-`E:name`, a path without a slash after the drive, as Windows reads it: under the
-working directory when that is on drive `E:`, and under the drive's root
-otherwise.
+reaches drive `C:` under `/proc`, as `c/…` after `cd /`, and as the admin share
+`c$` of any host. D2 now matches each against the folders it protects by full
+path, and reads `/proc/self/cwd/…` as the working directory. `E:name`, with no
+slash after the drive, is read both under that directory and under `E:`'s root.
 
 ### Installing
 

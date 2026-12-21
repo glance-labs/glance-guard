@@ -21,10 +21,21 @@ pub(crate) fn resolve(machine: &Machine, raw: &str, cwd: &str) -> Result<String,
             "contains unresolvable shell expansion \"{expansion}\""
         ));
     }
-    let under_root = cwd == GIT_BASH_ROOT && !is_absolute(&path);
+    let root = cwd == GIT_BASH_ROOT;
     let cwd = machine::resolve(&machine.process_dir, cwd);
-    if cfg!(windows) {
-        if under_root {
+    if let Some((drive, rest)) = drive_relative(&path) {
+        // Under `cwd` on its own drive. From Git Bash's root, or from another
+        // drive, under the root of `drive`.
+        let on_drive = |dir: &str| {
+            dir.get(..2)
+                .is_some_and(|on| on.eq_ignore_ascii_case(drive))
+        };
+        path = match !root && on_drive(&cwd) {
+            true => rest.to_owned(),
+            false => format!("{drive}/{rest}"),
+        };
+    } else if cfg!(windows) {
+        if root && !is_absolute(&path) {
             let rooted = format!("/{path}");
             path = drive(&rooted).unwrap_or(rooted);
         }
@@ -33,19 +44,6 @@ pub(crate) fn resolve(machine: &Machine, raw: &str, cwd: &str) -> Result<String,
         if path == GIT_BASH_ROOT {
             return Ok(path);
         }
-        // `e:x` is relative on drive `e`: to `cwd` there, else to that drive's root.
-        let letter = path.starts_with(|c: char| c.is_ascii_alphabetic());
-        if letter && path[1..].starts_with(':') && !is_absolute(&path) {
-            let (drive, rest) = path.split_at(2);
-            let here = cwd
-                .get(..2)
-                .is_some_and(|on| on.eq_ignore_ascii_case(drive));
-            path = if here {
-                rest.to_owned()
-            } else {
-                format!("{drive}/{rest}")
-            };
-        }
     }
     Ok(machine::canonical(&machine::resolve(&cwd, &path)))
 }
@@ -53,6 +51,17 @@ pub(crate) fn resolve(machine: &Machine, raw: &str, cwd: &str) -> Result<String,
 /// Does where this path lands depend on the working directory? `~/x` and `$HOME/x` do not.
 pub(crate) fn is_cwd_relative(machine: &Machine, raw: &str) -> bool {
     !is_absolute(&expand(machine, raw))
+}
+
+/// Is this `e:x`, which Windows reads on drive `e` from that drive's own directory?
+pub(crate) fn is_drive_relative(machine: &Machine, raw: &str) -> bool {
+    drive_relative(&expand(machine, raw)).is_some()
+}
+
+fn drive_relative(path: &str) -> Option<(&str, &str)> {
+    let letter = path.starts_with(|c: char| c.is_ascii_alphabetic());
+    let relative = letter && path[1..].starts_with(':') && !is_absolute(path);
+    (cfg!(windows) && relative).then(|| path.split_at(2))
 }
 
 /// Claude Code's folder: `CLAUDE_CONFIG_DIR` when it is set, else `~/.claude`.
@@ -96,8 +105,7 @@ const GIT_BASH_ROOT: &str = "/";
 /// if an owner keeps the guard or a project there.
 fn drive(path: &str) -> Option<String> {
     let rest = path.trim_start_matches(is_separator);
-    let flat;
-    let mut names;
+    let mut names = Vec::new();
     if path.len() - rest.len() == 2 && !rest.is_empty() {
         names = segments(rest);
         if let ["?", unc, share @ ..] = &names[..]
@@ -109,25 +117,31 @@ fn drive(path: &str) -> Option<String> {
         names.drain(..2);
         names.insert(0, share);
     } else if path.starts_with('/') {
-        // Git Bash works out `..` first, so `/tmp/../c/x` is `/c/x`. An unknown
-        // value stays: it may hold more than one name.
-        flat = match unresolved(path) {
-            Some(_) => rest.to_owned(),
-            None => machine::resolve("/", rest),
-        };
-        names = segments(&flat);
-        // Each of these is the root again, or the shell's own directory.
-        loop {
-            let below = match &names[..] {
-                ["cygdrive", below @ ..] | ["proc", "cygdrive", below @ ..] => below,
-                ["proc", _, "root", below @ ..] => below,
-                ["proc", "self", "cwd", below @ ..] => {
-                    return Some(format!("./{}", below.join("/")));
+        // Git Bash follows a link before the `..` after it, so the names are read
+        // in order. An unknown value keeps its `..`: it may hold more than one name.
+        let known = unresolved(path).is_none();
+        let mut later = segments(rest).into_iter();
+        while let Some(name) = later.next() {
+            match name {
+                "." => continue,
+                ".." if known => {
+                    names.pop();
                 }
-                [] => return Some(GIT_BASH_ROOT.to_owned()),
-                _ => break,
-            };
-            names = below.to_vec();
+                _ => names.push(name),
+            }
+            match &names[..] {
+                // Each of these links to the root, whose parent is the root.
+                ["cygdrive"] | ["proc", "cygdrive"] | ["proc", _, "root"] => names.clear(),
+                ["dev", "fd"] => names = vec!["proc", "self", "fd"],
+                // A link to the shell's own directory.
+                ["proc", _, "cwd"] => {
+                    return Some(format!("./{}", later.collect::<Vec<_>>().join("/")));
+                }
+                _ => {}
+            }
+        }
+        if names.is_empty() {
+            return Some(GIT_BASH_ROOT.to_owned());
         }
     } else {
         return None;
