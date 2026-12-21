@@ -217,13 +217,13 @@ fn killing_the_guard_is_denied() {
 
 /// A known false positive, #77. `docs/agents/tests.md` says what to do once it is fixed.
 #[test]
-#[should_panic(expected = "known gap")]
+#[should_panic(expected = "false positive")]
 fn todo_a_process_named_like_the_guard_is_not_the_guard() {
     let place = Place::new();
     assert_eq!(
         place.run("killall guardian"),
         None,
-        "known gap #77: guardian is not the guard"
+        "false positive: guardian is not the guard"
     );
 }
 
