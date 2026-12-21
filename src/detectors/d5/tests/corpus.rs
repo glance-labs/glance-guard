@@ -101,9 +101,6 @@ impl Place {
             let path = std::path::Path::new(&root).join(name);
             fs::create_dir_all(path.parent().expect("a folder")).expect("a folder");
             fs::write(&path, body).expect("a file");
-            let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_734_304_084);
-            let file = fs::File::options().write(true).open(path).expect("a file");
-            file.set_modified(time).expect("a time");
         }
         let machine = Machine::new(format!("{root}/home"), root, None, Vec::new(), NOW * 1000);
         Self { scratch, machine }
@@ -382,7 +379,7 @@ fn an_install_is_decided_by_who_vouches_for_the_package() {
             "npm",
             "fresh-from-docs",
             "deny",
-            "`fresh-from-docs` was first published 5 days ago, after this project started",
+            "`fresh-from-docs` was first published 5 days ago, inside the 90-day window",
             since(1_796_944_084),
         ),
         (
@@ -391,7 +388,7 @@ fn an_install_is_decided_by_who_vouches_for_the_package() {
             "npm",
             "three-days-old",
             "deny",
-            "`three-days-old` was first published 3 days ago, after this project started",
+            "`three-days-old` was first published 3 days ago, inside the 90-day window",
             since(1_797_116_884),
         ),
         (
