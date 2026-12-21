@@ -8,13 +8,21 @@ use crate::shell::{Invocation, Script};
 
 const GUARD: &str = "glance-guard";
 
-/// `glance` and `glance-scanner` are older names that can still be on a `PATH`.
-const PROGRAMS: [&str; 3] = [GUARD, "glance", "glance-scanner"];
-
 const GRANTS: [&str; 3] = ["allow-write", "allow-host", "approve-tool"];
 
 /// The commands that switch the guard off. Those that switch it on are harmless.
 const SWITCHES_OFF: [&str; 2] = ["pause", "disable"];
+
+/// The commands that exempt the agent from the guard: the grants, and those that
+/// switch it off. The CLI refuses them without a terminal, and D2 denies a
+/// command whose text names one together with the guard.
+pub(crate) const GRANT_COMMANDS: [&str; 5] = [
+    GRANTS[0],
+    GRANTS[1],
+    GRANTS[2],
+    SWITCHES_OFF[0],
+    SWITCHES_OFF[1],
+];
 
 /// What the shell expands at run time: substitutions, variables, braces and patterns.
 const EXPANDS: [char; 7] = ['$', '`', '{', '*', '?', '[', '('];
@@ -33,9 +41,9 @@ pub(super) fn check(judge: &Judge, script: &Script, visited: &Landing) -> Option
     if let Some(subcommand) = runs.iter().find_map(Run::switch_off) {
         return Some(verdict::switch_off(subcommand));
     }
-    // The syntax tree's reading comes last and keeps a `$(…)` whole.
-    if let Some(word) = runs.iter().rev().find_map(Run::unread) {
-        return Some(verdict::unread_command(&word));
+    // The last reading of a command is the syntax tree's, which keeps a `$(…)` whole.
+    if let Some(unread) = runs.iter().rev().find_map(Run::unread) {
+        return Some(verdict::unread_command(&unread));
     }
     if let Some(subcommand) = runs.iter().find_map(Run::lifecycle) {
         return Some(verdict::lifecycle(subcommand));
@@ -45,9 +53,26 @@ pub(super) fn check(judge: &Judge, script: &Script, visited: &Landing) -> Option
     Some(verdict::package_install(&install.label()))
 }
 
+/// The grant command that `text` names together with the guard, anywhere: in quotes,
+/// in interpreter code or in a heredoc. A mention counts, because the guard cannot
+/// tell a mention from a run in code it does not parse.
+pub(super) fn named(text: &str) -> Option<&'static str> {
+    let text = text.to_lowercase();
+    text.contains(GUARD).then_some(())?;
+    GRANT_COMMANDS.into_iter().find(|word| text.contains(word))
+}
+
 fn name(command: &Invocation) -> String {
     let name = command.name().to_lowercase();
     name.strip_suffix(".exe").unwrap_or(&name).to_owned()
+}
+
+/// A guard command word the shell supplies when it runs.
+pub(super) enum Unread {
+    /// The word as written, such as `$(echo disable)`.
+    Word(String),
+    /// The input of `xargs`.
+    Xargs,
 }
 
 struct Run {
@@ -83,16 +108,16 @@ impl Run {
     /// The command word when only the shell knows it, as in `$(echo disable)`, or
     /// when `xargs` supplies it. It can be a grant or a switch-off, so it is
     /// refused. A guessed program has to lead with `guard` to count.
-    fn unread(&self) -> Option<String> {
+    fn unread(&self) -> Option<Unread> {
         let Some(word) = self.subcommand() else {
-            return self.from_xargs.then(|| "xargs".to_owned());
+            return self.from_xargs.then_some(Unread::Xargs);
         };
         if !word.contains(EXPANDS) {
             return None;
         }
         let leads = self.args.iter().find(|word| !word.starts_with('-'));
         let leads_with_guard = leads.is_some_and(|word| word == "guard");
-        (!self.is_guess || leads_with_guard).then(|| word.to_owned())
+        (!self.is_guess || leads_with_guard).then(|| Unread::Word(word.to_owned()))
     }
 
     fn lifecycle(&self) -> Option<&'static str> {
@@ -114,7 +139,7 @@ fn guard_run(judge: &Judge, command: &Invocation) -> Option<Run> {
     let name = name(command);
     let args = &command.args;
     let mut is_guess = false;
-    let after = if PROGRAMS.contains(&&*name) {
+    let after = if name == GUARD {
         0
     } else if runs_packages(&name, args) {
         let names_guard = |word: &String| {

@@ -5,6 +5,7 @@
 //! dependency sections and lockfile entries.
 
 use super::{Project, git};
+use crate::config::D5_ONLINE_MS;
 use crate::machine;
 use crate::text::{self, is_space};
 use regex::Regex;
@@ -14,7 +15,7 @@ use std::fs;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::LazyLock;
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 const MANIFESTS: [&str; 15] = [
     "package.json",
@@ -85,17 +86,29 @@ impl Project<'_> {
 
     /// When the project started, in milliseconds since 1970 and cut to a whole second.
     ///
-    /// The first commit, or the oldest manifest when git has none. This runs
-    /// `git`, so ask only when a registry gave a date to compare it with.
+    /// The first commit, or the oldest manifest when git has none or is still running
+    /// at [`Self::online_until`]. This runs `git`, so ask only when a registry gave a
+    /// date to compare it with.
     pub(crate) fn started_at(&self) -> Option<i64> {
         *self.started_at.get_or_init(|| {
-            let commits = git::first_commits(self.machine, &self.dir()).unwrap_or_default();
+            let limit = machine::left(self.online_until());
+            let commits = git::first_commits(self.machine, &self.dir(), limit);
+            let commits = commits.unwrap_or_default();
             // A merged history has several first commits, in no useful order.
             let times = commits.lines().filter_map(|line| line.trim().parse().ok());
             let first = times.filter(|&seconds: &i64| seconds > 0).min();
             let oldest = || self.manifests().files.iter().filter_map(modified).min();
             Some(first.or_else(oldest)?.saturating_mul(1000))
         })
+    }
+
+    /// When D5's online steps for a call must end: its registry lookups, then `git log`
+    /// in [`Self::started_at`]. Fixed the first time it is asked for, so D5 gets it as
+    /// a value and never reads the clock.
+    pub(crate) fn online_until(&self) -> Instant {
+        *self
+            .online_until
+            .get_or_init(|| self.machine.until(Duration::from_millis(D5_ONLINE_MS)))
     }
 
     fn manifests(&self) -> &Manifests {

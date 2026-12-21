@@ -26,7 +26,7 @@ edits to it are blocked.
 ```
 cargo fmt --all --check
 cargo clippy --all-targets --locked -- -D warnings
-GLANCE_HOME=$(mktemp -d) cargo test --locked
+cargo test --locked
 ```
 
 CI runs the same checks on Linux and Windows. It adds macOS when a maintainer
@@ -45,8 +45,14 @@ where a test goes is in [docs/agents/tests.md](docs/agents/tests.md).
 - **Check that your own guard is on:** with it paused or disabled, the corpus
   still runs, but your agent session is unguarded. `glance-guard guard status`
   says which.
-- **Point `GLANCE_HOME` at a scratch directory:** it defaults to your own
-  `~/.glance`, and a test must not touch that. CI does the same.
+- **Give a test its own home:** the guard keeps its state in `~/.glance`, and a
+  test must not touch yours. A unit test passes a scratch home to
+  `Machine::new`. A test that runs the binary sets `HOME`, and `USERPROFILE`
+  for Windows, to a scratch directory.
+- **Try a build by hand with `--state-dir <path>`:** the hook and every command
+  take it, and your own `~/.glance` stays as it was. The README's
+  [Trying a build apart from your own setup](README.md#trying-a-build-apart-from-your-own-setup)
+  has a hook for one Claude Code session.
 - **Never assert how long something took in an ordinary test:** a busy machine
   would fail it. Timing tests are separate.
 - **An input that crashes or hangs the guard is a vulnerability:** report it as

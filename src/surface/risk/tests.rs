@@ -2,8 +2,7 @@ use super::*;
 use crate::machine::Machine;
 
 fn unresolved(home: &str, raw: &str) -> Option<String> {
-    let env = vec![("GLANCE_HOME".to_owned(), format!("{home}/state"))];
-    let machine = Machine::new(home.into(), home.into(), None, env, 0);
+    let machine = Machine::new(home.into(), home.into(), None, Vec::new(), 0);
     let risk = Surfaces::new(&machine, home).unresolved(raw);
     risk.map(|risk| risk.describe().to_owned())
 }
@@ -38,7 +37,7 @@ fn an_unresolved_path_says_why_it_could_be_a_surface() {
         ("skills//$X/a.md", skills),
         ("skills/$X/a.md", skills),
         ("$X/.agents/skills/a.md", skills),
-        ("~/state/$X/a.md", home),
+        ("~/.glance/$X/a.md", home),
         (
             "~/.cursor/$X/a.md",
             "it is under .cursor/, a control surface",
@@ -68,12 +67,12 @@ fn an_unknown_folder_alone_is_no_risk() {
 fn a_link_neither_hides_nor_leaves_the_guards_folder() {
     let scratch = crate::tests::Scratch::new();
     let root = scratch.path();
-    for dir in ["state/away", "elsewhere"] {
+    for dir in [".glance/away", "elsewhere"] {
         std::fs::create_dir_all(format!("{root}/{dir}")).expect("a directory");
     }
-    std::os::unix::fs::symlink("state", format!("{root}/into")).expect("a link");
-    std::os::unix::fs::symlink("../elsewhere", format!("{root}/state/out")).expect("a link");
-    for raw in ["into/$X/a.md", "state/out/$X/a.md"] {
+    std::os::unix::fs::symlink(".glance", format!("{root}/into")).expect("a link");
+    std::os::unix::fs::symlink("../elsewhere", format!("{root}/.glance/out")).expect("a link");
+    for raw in ["into/$X/a.md", ".glance/out/$X/a.md"] {
         assert!(unresolved(root, raw).is_some(), "{raw}");
     }
     assert_eq!(unresolved(root, "elsewhere/$X/a.md"), None);

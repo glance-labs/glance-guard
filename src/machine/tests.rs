@@ -23,10 +23,9 @@ fn a_missing_path_still_follows_a_linked_parent() {
 
 #[test]
 fn an_empty_variable_counts_as_unset() {
-    let env = vec![("GLANCE_HOME".to_owned(), String::new())];
+    let env = vec![("AI_API_KEY".to_owned(), String::new())];
     let machine = Machine::new("/nowhere/home".into(), "/".into(), None, env, 0);
-    assert_eq!(machine.var("GLANCE_HOME"), None);
-    assert!(machine.glance_home.ends_with(".glance"));
+    assert_eq!(machine.var("AI_API_KEY"), None);
 }
 
 #[cfg(unix)]
@@ -51,12 +50,25 @@ fn a_real_path_keeps_the_names_that_are_not_links_as_written() {
     }
 }
 
+/// A repository's settings can set any variable but `HOME`, so none moves the state.
+/// Only the owner's `--state-dir` does.
 #[test]
-fn a_relative_state_directory_counts_from_the_process_directory() {
+fn the_state_directory_moves_for_the_owners_flag_and_no_variable() {
     let scratch = crate::tests::Scratch::new();
+    let home = resolve(scratch.path(), "home");
     let env = vec![("GLANCE_HOME".to_owned(), "state".to_owned())];
-    let machine = Machine::new("/".into(), scratch.path().into(), None, env, 0);
-    assert_eq!(machine.glance_home, resolve(scratch.path(), "state"));
+    let machine = Machine::new(home.clone(), scratch.path().into(), None, env, 0);
+    assert_eq!(machine.glance_home, resolve(&home, ".glance"));
+    assert_eq!(machine.given_state_dir(), None);
+
+    let moved = machine.with_state_dir("a/../test-state", StateDirFrom::Flag);
+    let dir = resolve(scratch.path(), "test-state");
+    assert_eq!(moved.glance_home, dir);
+    assert_eq!(moved.given_state_dir(), Some(dir.as_str()));
+    let absolute = resolve(scratch.path(), "elsewhere");
+    let moved = moved.with_state_dir(&absolute, StateDirFrom::Hook);
+    assert_eq!(moved.glance_home, absolute);
+    assert_eq!(moved.state_dir_from, Some(StateDirFrom::Hook));
 }
 
 #[test]
@@ -70,4 +82,17 @@ fn only_the_part_of_a_path_that_exists_is_looked_for() {
         existing(&format!("{root}/{}", "a/".repeat(200_000))),
         Path::new(root)
     );
+}
+
+#[test]
+fn a_step_never_waits_past_the_time_the_hook_keeps_to_answer() {
+    let mut machine = Machine::new("/h".into(), "/".into(), None, Vec::new(), 0);
+    let hour = Duration::from_secs(3600);
+    let before = Instant::now();
+    assert!(machine.until(hour) >= before + hour, "no hook, no deadline");
+    let soon = before + Duration::from_secs(1);
+    machine.answer_by = Some(soon);
+    assert_eq!(machine.until(hour), soon);
+    machine.answer_by = Some(before);
+    assert_eq!(machine.until(hour), before, "already past it");
 }

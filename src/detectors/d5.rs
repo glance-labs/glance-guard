@@ -323,8 +323,10 @@ fn check_registry(case: &Case, network: &dyn Network, fetched: bool, findings: &
     if packages.is_empty() {
         return;
     }
+    // The lookups and the `git` run after them share one budget, which the hook's limit counts.
+    let until = case.project.online_until();
     let answers = if case.config.d5_registry_check {
-        network.registry(&packages)
+        network.registry(&packages, until)
     } else {
         let off = Lookup::Unavailable("registry check disabled".to_owned());
         vec![off; packages.len()]

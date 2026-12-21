@@ -23,9 +23,8 @@ impl Place {
         }
         let program = path("home/bin/glance-guard");
         fs::write(&program, "").expect("a file");
-        let env = vec![("GLANCE_HOME".to_owned(), path("glance"))];
         Self {
-            machine: Machine::new(path("home"), path("repo"), Some(program), env, 0),
+            machine: Machine::new(path("home"), path("repo"), Some(program), Vec::new(), 0),
             config: Config::from_owner(&Value::Null),
             scratch,
         }
@@ -103,7 +102,7 @@ fn a_write_by_a_file_tool_is_judged_by_its_path_not_its_text() {
     let place = Place::new();
     let written = |path: &str, text: &str| shown(place.write(path, text));
     assert_eq!(written("notes.md", "export GLANCE_DISABLE=1"), "none");
-    let switch = place.path("glance/switch.json");
+    let switch = place.path("home/.glance/switch.json");
     let want = format!("deny file_write {switch}");
     assert_eq!(written(&switch, r#"{"disabled": true}"#), want);
     assert_eq!(written(".mcp.json", ""), "deny file_write .mcp.json");

@@ -1,5 +1,6 @@
 //! The wording and the log's facts of each D2 verdict.
 
+use super::own_commands::Unread;
 use crate::call::{Source, Verdict};
 use crate::config::DirClass;
 use crate::reason;
@@ -44,6 +45,17 @@ pub(super) fn self_approval(subcommand: &str) -> Verdict {
     .with("subcommand", subcommand)
 }
 
+pub(super) fn owner_command(subcommand: &str) -> Verdict {
+    let explanation = format!(
+        "This command names the guard together with \"{subcommand}\", a command only the \
+         owner may run, so it is blocked even if it only mentions them."
+    );
+    let remedy =
+        format!("The owner can run \"glance-guard {subcommand}\" from their own terminal.");
+    deny("D2 self-protection", &explanation, &remedy, "owner_command")
+        .with("subcommand", subcommand)
+}
+
 pub(super) fn lifecycle(subcommand: &str) -> Verdict {
     let explanation = format!(
         "This call would run \"glance-guard {subcommand}\", which changes whether \
@@ -81,17 +93,15 @@ pub(super) fn switch_off(subcommand: &str) -> Verdict {
     .with("subcommand", subcommand)
 }
 
-/// `word` is the command word as written, or `xargs` when its input supplies it.
-/// A written word that is unread holds `$` or the like, so it is never `xargs`.
-pub(super) fn unread_command(word: &str) -> Verdict {
+pub(super) fn unread_command(unread: &Unread) -> Verdict {
+    let (from, word) = match unread {
+        Unread::Word(word) => (format!("\"{word}\""), word.as_str()),
+        Unread::Xargs => ("the input of xargs".to_owned(), "xargs"),
+    };
     let explanation = format!(
         "This call runs glance-guard, and which of its commands runs is left to \
-         the shell: it comes from {}. The guard cannot read it beforehand, and it \
-         could grant the agent an exemption or switch the guard off.",
-        match word {
-            "xargs" => "the input of xargs".to_owned(),
-            _ => format!("\"{word}\""),
-        }
+         the shell: it comes from {from}. The guard cannot read it beforehand, and it \
+         could grant the agent an exemption or switch the guard off."
     );
     deny(
         "D2 self-protection",

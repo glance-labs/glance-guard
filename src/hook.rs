@@ -7,9 +7,9 @@
 use crate::adapter;
 use crate::call::{Decision, Source};
 use crate::case::Case;
-use crate::config::Config;
+use crate::config::{ANSWER_RESERVE_MS, Config};
 use crate::core;
-use crate::machine::Machine;
+use crate::machine::{self, Machine};
 use crate::network::{Network, Online};
 use crate::project::Project;
 use std::io::{self, Read, Write};
@@ -21,16 +21,30 @@ use std::time::{Duration, Instant};
 /// The shell reader needs this much (ADR-0026). A stack overflow cannot be caught.
 const STACK: usize = 16 << 20;
 
-pub(crate) fn run() -> ExitCode {
+/// `state_dir` is the owner's `--state-dir`, from the hook's command.
+pub(crate) fn run(state_dir: Option<String>) -> ExitCode {
     core::silence_panics();
-    let limit = time_limit(std::env::var("GLANCE_HOOK_TIMEOUT_MS").ok().as_deref());
+    let started = Instant::now();
+    // The limit is in the config, so the clock starts before reading it. Both read
+    // only local files. The host's own timeout still holds if one hangs.
+    let read = || {
+        let mut machine = Machine::read(state_dir.as_deref());
+        let config = Config::load(&machine);
+        let wait_ms = config.hook_timeout_ms.saturating_sub(ANSWER_RESERVE_MS);
+        machine.answer_by = Some(started + Duration::from_millis(wait_ms));
+        (machine, config)
+    };
+    let Ok((machine, config)) = std::panic::catch_unwind(read) else {
+        return ExitCode::SUCCESS;
+    };
+    let deadline = started + Duration::from_millis(config.hook_timeout_ms);
     let (done, answered) = mpsc::channel();
     // On its own thread, so that the limit also holds while it reads stdin or is busy.
     // Returning from here ends it.
     let guard = thread::Builder::new().stack_size(STACK);
-    let guard = guard.spawn(move || done.send(answer()));
+    let guard = guard.spawn(move || done.send(answer(&machine, &config)));
     if guard.is_ok()
-        && let Ok(Some(answer)) = answered.recv_timeout(limit)
+        && let Ok(Some(answer)) = answered.recv_timeout(machine::left(deadline))
     {
         // `print!` would panic when the host has closed the pipe.
         let mut stdout = io::stdout();
@@ -40,21 +54,11 @@ pub(crate) fn run() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// How long the whole hook may take. Anything that is not a positive number is the
-/// default, so that a typo cannot switch the guard off.
-fn time_limit(setting: Option<&str>) -> Duration {
-    let setting = setting.and_then(|text| text.trim().parse::<f64>().ok());
-    let ms = setting.filter(|ms| ms.is_finite() && *ms >= 1.0);
-    Duration::from_millis(ms.map_or(8000, |ms| ms as u64))
-}
-
 /// What to print for the payload on stdin, after the logs are written.
-fn answer() -> Option<String> {
+fn answer(machine: &Machine, config: &Config) -> Option<String> {
     let mut payload = Vec::new();
     io::stdin().read_to_end(&mut payload).ok()?;
-    let machine = Machine::read();
-    let config = Config::load(&machine);
-    respond(payload, &machine, &config, &Online::new(&machine, &config))
+    respond(payload, machine, config, &Online::new(machine, config))
 }
 
 fn respond(
@@ -72,7 +76,7 @@ fn respond(
     let elapsed_ms = Some(started.elapsed().as_millis() as u64);
 
     // The near-miss log leaves out most allows, so the trace is the only record of those.
-    if machine.var("GLANCE_TRACE") == Some("1") {
+    if config.trace || machine.var("GLANCE_TRACE") == Some("1") {
         let sends = core::sends_to_trace(&case, &verdict);
         project.log_trace(&call, &verdict, elapsed_ms, &sends);
     }

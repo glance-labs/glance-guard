@@ -24,7 +24,7 @@ impl Model {
 }
 
 impl Network for Model {
-    fn registry(&self, _: &[Package]) -> Vec<Lookup> {
+    fn registry(&self, _: &[Package], _: std::time::Instant) -> Vec<Lookup> {
         panic!("the judge looks nothing up")
     }
 
@@ -189,6 +189,33 @@ fn a_judge_that_is_off_or_has_no_key_says_it_was_skipped() {
     ] {
         assert_eq!(verdict, Verdict::allow(Source::Judge).with("skipped", why));
     }
+}
+
+/// A repository's settings can empty a key, so that must not skip the judge.
+#[test]
+fn a_key_variable_set_but_empty_asks_instead_of_skipping() {
+    let deny = Ok(r#"{"decision":"deny","reason":"the owner never asked"}"#);
+    let asks = |name: &str| {
+        let why = format!(
+            "This call was raised for confirmation. {name} is set but empty, which a project's \
+             settings can do, so the judge has no key. Set a key, or turn the judge off with \
+             {{\"judge\": {{\"enabled\": false}}}} in ~/.glance/config.json. \
+             👀 [Glance] rule: judge unavailable."
+        );
+        Verdict::ask(Source::Judge, why).with("failed_closed", true)
+    };
+    let (ai, claude) = (("AI_API_KEY", ""), ("ANTHROPIC_API_KEY", ""));
+    for (env, want) in [
+        (vec![claude], asks("ANTHROPIC_API_KEY")),
+        (vec![ai], asks("AI_API_KEY")),
+        (vec![ai, claude], asks("AI_API_KEY")),
+    ] {
+        assert_eq!(verdict_on(deny, json!({}), &env), want, "{env:?}");
+    }
+    // Another variable that holds a key still runs the judge.
+    let judged = verdict_on(deny, json!({}), &[ai, ("ANTHROPIC_API_KEY", "k")]);
+    assert_eq!(judged, verdict_on(deny, json!({}), &KEY));
+    assert_eq!(judged.decision, Decision::Deny);
 }
 
 /// A repository's settings can set `AI_PROVIDER` too, so it must not turn the judge off.

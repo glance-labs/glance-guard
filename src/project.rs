@@ -20,6 +20,7 @@ use std::cell::{OnceCell, RefCell};
 use std::collections::HashSet;
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, Read, Write};
+use std::time::Instant;
 
 pub(crate) use baseline::Baseline;
 pub(crate) use log::TracedSend;
@@ -40,6 +41,7 @@ pub(crate) struct Project<'a> {
     manifests: OnceCell<manifests::Manifests>,
     secrets: OnceCell<Secrets>,
     started_at: OnceCell<Option<i64>>,
+    online_until: OnceCell<Instant>,
 }
 
 impl<'a> Project<'a> {
@@ -54,6 +56,7 @@ impl<'a> Project<'a> {
             manifests: OnceCell::new(),
             secrets: OnceCell::new(),
             started_at: OnceCell::new(),
+            online_until: OnceCell::new(),
         }
     }
 

@@ -16,7 +16,7 @@ struct Model {
 }
 
 impl Network for Model {
-    fn registry(&self, _: &[Package]) -> Vec<Lookup> {
+    fn registry(&self, _: &[Package], _: std::time::Instant) -> Vec<Lookup> {
         panic!("no test here installs a package")
     }
 
@@ -40,10 +40,9 @@ fn model(decision: &str, reason: &str) -> Model {
 /// Runs `check` on a call in an empty project, for an owner who has a model key.
 fn with_case<T>(call: &Value, config: &Value, check: impl FnOnce(&Case) -> T) -> T {
     let key = ("ANTHROPIC_API_KEY".to_owned(), "key".to_owned());
-    let nowhere = "/nonexistent".to_owned();
     let scratch = crate::tests::Scratch::new();
-    let state = ("GLANCE_HOME".to_owned(), scratch.path().to_owned());
-    let machine = Machine::new(nowhere.clone(), nowhere, None, vec![key, state], 0);
+    let (home, nowhere) = (scratch.path().to_owned(), "/nonexistent".to_owned());
+    let machine = Machine::new(home, nowhere, None, vec![key], 0);
     let mut whole = json!({
         "cwd": "/nonexistent", "kind": "shell", "tool_name": "Bash", "permission_mode": "default",
         "args": { "command": "ls" }, "intent": { "user_turns": [] },
@@ -454,10 +453,7 @@ fn only_a_call_that_matters_reaches_the_judge() {
 fn a_tool_seen_for_the_first_time_is_judged_and_recorded() {
     let scratch = crate::tests::Scratch::new();
     let root = scratch.path().to_owned();
-    let env = vec![
-        ("ANTHROPIC_API_KEY".to_owned(), "key".to_owned()),
-        ("GLANCE_HOME".to_owned(), format!("{root}/glance")),
-    ];
+    let env = vec![("ANTHROPIC_API_KEY".to_owned(), "key".to_owned())];
     let machine = Machine::new(root.clone(), root.clone(), None, env, 0);
     for (tool, args, source, hash) in [
         (
