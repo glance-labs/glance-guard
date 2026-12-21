@@ -77,6 +77,11 @@ a known host, so a send to it asks until the owner runs `allow-host`. The same
 goes for a repository whose `.git`, `HEAD` or config is a link, or is owned by
 another user such as root.
 
+**Breaking: the hosts in `package.json` are no longer known hosts.** An agent
+could write a `homepage` there and then send a secret to it. A send to your own
+registry or homepage is now checked like any other. To allow such a host again,
+run `glance-guard allow-host <host>`.
+
 ### Status and the hook
 
 **`guard status` shows the guard's state, its state folder, its time limit and
