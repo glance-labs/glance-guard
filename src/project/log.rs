@@ -57,7 +57,7 @@ impl Project<'_> {
         let _ = self.append_state(NEAR_MISSES, &without_nulls(line));
     }
 
-    /// Records any call, allows included. The caller checks `GLANCE_TRACE`.
+    /// Records any call, allows included. The caller checks that trace is on.
     pub(crate) fn log_trace(
         &self,
         call: &Call,
@@ -91,7 +91,7 @@ impl Project<'_> {
         let _ = self.append_state(TRACE, &without_nulls(line));
     }
 
-    /// Records what D5 decided, whatever `GLANCE_TRACE` says (ADR-0011).
+    /// Records what D5 decided, whether or not trace is on (ADR-0011).
     ///
     /// The keys of `entry` follow the call's.
     pub(crate) fn log_d5(&self, call: &Call, entry: Map<String, Value>, secrets: &Secrets) {

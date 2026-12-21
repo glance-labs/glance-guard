@@ -15,8 +15,8 @@ would have to wait for it to finish starting before it could judge a call.
 - Ending the running hook process does not switch the guard off, because the
   next call starts a new one. This stops being true if the guard ever becomes
   long-lived.
-- Whatever the guard remembers between calls lives in files under
-  `GLANCE_HOME`, which is why D2 protects that directory as a control surface.
+- Whatever the guard remembers between calls lives in files under the state
+  directory, which is why D2 protects that directory as a control surface.
 - Anything that needs memory across calls, such as D1 schema hashing over an
   MCP tool listing, has to bring its own setup phase. That reopens the startup
   window, and needs a test that the first call waits for it.
@@ -24,5 +24,5 @@ would have to wait for it to finish starting before it could judge a call.
 ## Evidence
 
 - `secrets()` in `src/project/secrets.rs` gathers them once per process.
-- `run()` and `time_limit()` in `src/hook.rs`.
+- `run()` in `src/hook.rs`, and `hook_timeout_ms` in `src/config.rs`.
 - `hooks_that_run_at_once_each_deny_and_each_log_one_whole_line()` in `src/hook/tests/answers.rs`.

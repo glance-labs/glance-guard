@@ -106,14 +106,15 @@ A call the guard denied or asked about, or one the judge ruled on. Each is a
 line in the project's near-miss log, which `glance-guard log` shows.
 
 **Trace**:
-The project's `trace.jsonl`. It holds two kinds of line:
-- **One per call, only with `GLANCE_TRACE=1`:** the verdict. For an allowed
+The project's `trace.jsonl`. Trace is on when `~/.glance/config.json` sets
+`"trace": true` or the hook runs with `GLANCE_TRACE=1`. It holds two kinds of line:
+- **One per call, only while trace is on:** the verdict. For an allowed
   call, also each send of a secret or a credentials file to a host on the
   egress allowlist. It gives the secret's name, not its value, or the file's
   path, for the first one found in that send.
 - **One per D5 decision, always:** what D5 decided about an install or a
-  download that is run, such as `curl | sh`, whatever `GLANCE_TRACE` and
-  `d5_mode` say.
+  download that is run, such as `curl | sh`, whether trace is on and
+  whatever `d5_mode` says.
 
 ### Detectors
 
@@ -145,7 +146,7 @@ unregistering its hook (4).
 The D2 channel for an agent running a grant command through a shell. Its
 lettered siblings, 0b to 0e, cover the agent removing, re-registering,
 reinstalling or bypassing the guard by running the guard's own CLI, a package
-manager or `GLANCE_DISABLE`.
+manager or the `pause` and `disable` commands.
 
 **D3, secret egress**:
 The detector that stops a known secret value leaving for a host that is not on
@@ -191,6 +192,13 @@ agent surface in `glance-scanner`, which doesn't include git hooks or the
 guard's own install.
 _Avoid_: agent harness, D7's name for an overlapping set of directories
 
+**State directory**:
+The folder where the guard keeps its config, grants, baselines and logs:
+`~/.glance`, or the one the owner names with `--state-dir` on the hook's command
+and the CLI. No variable moves it, so a repository cannot. D2 protects the one
+the hook was given.
+_Avoid_: glance home, and `GLANCE_HOME`, which no longer exists
+
 **Skill directory**:
 A `skills/` directory that an agent reads skills from, such as a project-root
 `skills/` or `.agents/skills`. Every file under it is part of the **Control
@@ -210,8 +218,9 @@ the owner can grant one, from their own terminal. Also called a grant.
 
 **Grant command**:
 One of the owner's three CLI commands that grant an exemption: `allow-write`,
-`allow-host` and `approve-tool`. Each refuses to run inside an agent session,
-and D2 blocks an agent that invokes one.
+`allow-host` and `approve-tool`. Each refuses to run inside an agent session or
+without a terminal. D2 denies any shell command that names the guard and a grant
+command together. `pause` and `disable` get the same checks.
 _Avoid_: remedy command, grant verb
 
 **Egress allowlist**:
@@ -240,10 +249,10 @@ owner sets by hand in the guard's config. Today the classes are `.claude/` files
 _Avoid_: Claude directory actions; allow-write, which exempts one path
 
 **Bypass**:
-Any way a call runs without the guard's checks applying to it. Setting
-`GLANCE_DISABLE=1` is the one the owner is meant to have, for one session,
-and is also called the global bypass or the global disable flag. Every other
-bypass is a bug.
+Any way a call runs without the guard's checks applying to it. The owner's
+`pause` and `disable` commands are the ones the owner is meant to have
+([ADR-0028](docs/adr/0028-only-the-owner-can-switch-the-guard-off.md)).
+Every other bypass is a bug.
 _Avoid_: kill switch, which suggests stopping the agent when this stops the guard
 
 ### Testing

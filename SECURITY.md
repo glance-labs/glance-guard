@@ -59,6 +59,7 @@ turns the guard itself into a risk. For example:
   install and `~/.glance`
 - an agent runs a grant command (`allow-write`, `allow-host`, `approve-tool`),
   or switches the guard off, without a person doing it
+- a grant command, `pause` or `disable` runs when its input is not a terminal
 - a call the guard should `ask` about runs without asking
 - the guard makes a network call other than the two the README lists (the
   judge on your own key, and D5's registry lookup), or sends more than it says
@@ -82,7 +83,7 @@ Out of scope, but please open a normal issue:
 - findings that need an attacker who can already change your machine, your
   `PATH`, or the guard's own install from outside the agent
 - the documented off switches used by the person who owns the machine:
-  `GLANCE_DISABLE=1`, `guard uninstall`, and editing `~/.glance/config.json`
+  `pause`, `disable`, `guard uninstall`, and editing `~/.glance/config.json`
 
 ### A project's own settings
 

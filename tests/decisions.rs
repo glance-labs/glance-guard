@@ -140,9 +140,15 @@ fn replay(root: &Path, world: &Value, case: &Value) -> Value {
     let (home, state) = (dir("home", "home"), dir("glance_home", "glance"));
     fs::create_dir_all(&home).expect("a home");
     fs::create_dir_all(&state).expect("a state directory");
+    // The guard keeps its state in `~/.glance`. A link lets a case put it elsewhere.
+    std::os::unix::fs::symlink(&state, home.join(".glance")).expect("a link to the state");
 
-    // No model and no registry: a replay must not depend on the network.
-    let mut config = json!({"d5_registry_check": false, "judge": {"enabled": false}});
+    // No model and no registry: a replay must not depend on the network. The time
+    // limit is the longest the guard allows, which it lowers any longer one to, as
+    // the files replay at once.
+    let mut config = json!({
+        "d5_registry_check": false, "judge": {"enabled": false}, "hook_timeout_ms": u64::MAX,
+    });
     if let Some(changes) = case["config"].as_object() {
         for (key, value) in changes {
             config[key] = value.clone();
@@ -167,10 +173,7 @@ fn replay(root: &Path, world: &Value, case: &Value) -> Value {
         .env_clear()
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("HOME", &home)
-        .env("GLANCE_HOME", &state)
         .env("GLANCE_TRACE", "1")
-        // Speed is for the timing tests: one case is 500 MB, and the files replay at once.
-        .env("GLANCE_HOOK_TIMEOUT_MS", "60000")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped());
     for (key, value) in case["env"].as_object().into_iter().flatten() {
@@ -197,6 +200,12 @@ fn replay(root: &Path, world: &Value, case: &Value) -> Value {
     verdict
 }
 
+/// C1, whose 500 MB only a fast enough hook answers in time. `tests/timings.rs`
+/// replays it with the other inputs where being slow is the bug.
+fn is_timed(case: &Value) -> bool {
+    text(&case["id"]).starts_with("C1 ")
+}
+
 #[test]
 fn the_hook_gives_every_recorded_verdict() {
     let temp = std::env::temp_dir().canonicalize().expect("a temp dir");
@@ -212,7 +221,7 @@ fn the_hook_gives_every_recorded_verdict() {
                 let (root, start) = (run.join(file), start.clone());
                 scope.spawn(move || {
                     let mut wrong = Vec::new();
-                    for case in cases(data) {
+                    for case in cases(data).iter().filter(|case| !is_timed(case)) {
                         let got = replay(&root, &data["worlds"][text(&case["world"])], case);
                         let mut want = case["expect"].clone();
                         if let Some(reason) = want["reason"].as_str() {
@@ -245,7 +254,13 @@ fn the_hook_gives_every_recorded_verdict() {
 fn every_case_has_a_unique_id_a_world_and_a_whole_verdict() {
     let files = fixtures();
     let count: usize = files.iter().map(|(_, data)| cases(data).len()).sum();
-    assert_eq!(count, 917, "a lost case is lost coverage");
+    assert_eq!(count, 914, "a lost case is lost coverage");
+    let timed = files.iter().flat_map(|(_, data)| cases(data));
+    assert_eq!(
+        timed.filter(|case| is_timed(case)).count(),
+        1,
+        "only C1 is replayed elsewhere"
+    );
     for (file, data) in files {
         let mut ids = HashSet::new();
         for case in cases(&data) {

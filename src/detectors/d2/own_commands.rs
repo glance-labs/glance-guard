@@ -1,38 +1,62 @@
 //! Commands that switch the guard off or excuse the agent from it (ADR-0003).
 
 use super::target::{Judge, Landing};
-use super::{bypass, verdict};
+use super::verdict;
 use crate::call::Verdict;
 use crate::machine;
 use crate::shell::{Invocation, Script};
 
 const GUARD: &str = "glance-guard";
 
-/// `glance` and `glance-scanner` are older names that can still be on a `PATH`.
-const PROGRAMS: [&str; 3] = [GUARD, "glance", "glance-scanner"];
+/// The grant commands, as `GLOSSARY.md` defines them.
+const GRANT_COMMANDS: [&str; 3] = ["allow-write", "allow-host", "approve-tool"];
 
-const GRANTS: [&str; 3] = ["allow-write", "allow-host", "approve-tool"];
+/// The commands that switch the guard off. Those that switch it on are harmless.
+pub(crate) const SWITCHES_OFF: [&str; 2] = ["pause", "disable"];
+
+/// The grant commands and those that switch the guard off. The CLI refuses them
+/// without a terminal, and D2 denies a command whose text names one together
+/// with the guard.
+pub(crate) const OWNER_ONLY_COMMANDS: [&str; 5] = {
+    let [allow_write, allow_host, approve_tool] = GRANT_COMMANDS;
+    let [pause, disable] = SWITCHES_OFF;
+    [allow_write, allow_host, approve_tool, pause, disable]
+};
 
 pub(super) fn check(judge: &Judge, script: &Script, visited: &Landing) -> Option<Verdict> {
     let commands = || script.commands.iter();
     let runs: Vec<Run> = commands().filter_map(|c| guard_run(judge, c)).collect();
-    if let Some(grant) = runs.iter().find_map(Run::grant) {
-        return Some(verdict::self_approval(&grant));
+    if let Some(grant) = runs.iter().find_map(|run| run.owner_only(&GRANT_COMMANDS)) {
+        return Some(verdict::self_approval(grant));
     }
     let cargo: Vec<Cargo> = commands().filter_map(Cargo::read).collect();
     if let Some(removal) = cargo.iter().find(|cargo| cargo.removes_guard()) {
         let label = removal.label();
         return Some(verdict::package_uninstall(&label, &script.text));
     }
+    if let Some(off) = runs.iter().find_map(|run| run.owner_only(&SWITCHES_OFF)) {
+        return Some(verdict::switch_off(off));
+    }
     if let Some(subcommand) = runs.iter().find_map(Run::lifecycle) {
         return Some(verdict::lifecycle(subcommand));
     }
-    if bypass::set_by(script) {
-        return Some(verdict::bypass("bypass", &script.text));
+    if let Some(what) = runs.iter().find_map(|run| run.opaque(script.parsed)) {
+        return Some(verdict::opaque_arguments(&what));
     }
     let mut cargo = cargo.iter();
     let install = cargo.find(|cargo| cargo.installs_guard(judge, visited))?;
     Some(verdict::package_install(&install.label()))
+}
+
+/// The owner-only command that `text` names together with the guard, anywhere: in quotes,
+/// in interpreter code or in a heredoc. A mention counts, because the guard cannot
+/// tell a mention from a run in code it does not parse.
+pub(super) fn named(text: &str) -> Option<&'static str> {
+    let text = text.to_lowercase();
+    text.contains(GUARD).then_some(())?;
+    OWNER_ONLY_COMMANDS
+        .into_iter()
+        .find(|word| text.contains(word))
 }
 
 fn name(command: &Invocation) -> String {
@@ -42,27 +66,45 @@ fn name(command: &Invocation) -> String {
 
 struct Run {
     args: Vec<String>,
-    /// The program is a variable, so only the words after it say it is the guard.
-    is_guess: bool,
+    /// `xargs` adds its input to the words.
+    from_xargs: bool,
 }
 
 impl Run {
-    fn grant(&self) -> Option<String> {
-        let among = if self.is_guess { 1 } else { self.args.len() };
-        let mut words = self.args.iter().take(among);
-        words.find(|word| GRANTS.contains(&word.as_str())).cloned()
+    fn has(&self, word: &str) -> bool {
+        self.args.iter().any(|arg| arg == word)
+    }
+
+    /// Any argument counts, not only the one the CLI reads as its command, so
+    /// that nothing here has to read the arguments as the CLI does.
+    fn owner_only(&self, among: &[&'static str]) -> Option<&'static str> {
+        among.iter().copied().find(|word| self.has(word))
+    }
+
+    /// What keeps the guard from knowing each argument the shell will pass. Such
+    /// an argument can become a grant or a switch-off, so the call is refused.
+    fn opaque(&self, parsed: bool) -> Option<String> {
+        // A word of other characters may be one the shell fills in, splits or
+        // matches against file names when it runs.
+        let is_plain = |arg: &&String| {
+            let plain = |c: char| c.is_ascii_alphanumeric() || "-_./=:@,+%".contains(c);
+            arg.chars().all(plain)
+        };
+        if !parsed {
+            Some("on a line that does not parse as bash".to_owned())
+        } else if self.from_xargs {
+            Some("with arguments that xargs reads from its input".to_owned())
+        } else {
+            let odd = self.args.iter().find(|arg| !is_plain(arg))?;
+            Some(format!("with \"{odd}\", which is not a plain word"))
+        }
     }
 
     fn lifecycle(&self) -> Option<&'static str> {
-        let mut words = self.args.iter().filter(|word| !word.starts_with('-'));
-        let guard = match self.is_guess {
-            true => words.next().filter(|word| *word == "guard"),
-            false => words.find(|word| *word == "guard"),
-        };
-        guard?;
-        match words.next()?.as_str() {
-            "install" => Some("guard install"),
-            "uninstall" => Some("guard uninstall"),
+        self.has("guard").then_some(())?;
+        match (self.has("install"), self.has("uninstall")) {
+            (_, true) => Some("guard uninstall"),
+            (true, _) => Some("guard install"),
             _ => None,
         }
     }
@@ -71,8 +113,7 @@ impl Run {
 fn guard_run(judge: &Judge, command: &Invocation) -> Option<Run> {
     let name = name(command);
     let args = &command.args;
-    let mut is_guess = false;
-    let after = if PROGRAMS.contains(&&*name) {
+    let after = if name == GUARD {
         0
     } else if runs_packages(&name, args) {
         let names_guard = |word: &String| {
@@ -84,15 +125,16 @@ fn guard_run(judge: &Judge, command: &Invocation) -> Option<Run> {
         let at = node_script(args)?;
         is_guard_script(judge, &args[at]).then_some(at + 1)?
     } else if command.program.starts_with(['$', '`']) {
-        is_guess = true;
-        0
+        // Only its first word can say that a program held in a variable is the guard.
+        let leads = |word: &str| word == "guard" || OWNER_ONLY_COMMANDS.contains(&word);
+        leads(&args.first()?.to_lowercase()).then_some(0)?
     } else {
         return None;
     };
     let args = args[after..].iter().map(|word| word.to_lowercase());
     Some(Run {
         args: args.collect(),
-        is_guess,
+        from_xargs: command.from_xargs,
     })
 }
 

@@ -47,8 +47,7 @@ impl Place {
     }
 
     fn ask<T>(&self, cwd: &str, path: &str, question: fn(&Surfaces, &str) -> T) -> T {
-        let mut env = self.env.clone();
-        env.push(("GLANCE_HOME".to_owned(), self.path("glance")));
+        let env = self.env.clone();
         let executable = self.executable.clone();
         let machine = Machine::new(self.path("home"), self.path(""), executable, env, 0);
         let cwd = self.path(cwd);
@@ -322,7 +321,7 @@ fn agent_config_in_home_is_a_surface_from_anywhere() {
         ("home/.codex/skills/a/b.md", config),
         ("home/settings.json", None),
         ("home/code/a/AGENTS.md", Some(Surface::OutsideCwd)),
-        ("glance/config.json", Some(Surface::GuardState)),
+        ("home/.glance/config.json", Some(Surface::GuardState)),
         ("cfg/claude/hooks/a.sh", None),
     ] {
         assert_eq!(place.at("repo", path), surface, "{path}");

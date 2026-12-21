@@ -105,8 +105,7 @@ impl Place {
             let file = fs::File::options().write(true).open(path).expect("a file");
             file.set_modified(time).expect("a time");
         }
-        let env = vec![("GLANCE_HOME".to_owned(), format!("{root}/glance"))];
-        let machine = Machine::new(format!("{root}/home"), root, None, env, NOW * 1000);
+        let machine = Machine::new(format!("{root}/home"), root, None, Vec::new(), NOW * 1000);
         Self { scratch, machine }
     }
 

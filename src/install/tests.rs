@@ -1,4 +1,5 @@
 use super::*;
+use crate::machine::StateDirFrom;
 use crate::tests::Scratch;
 
 /// A machine whose home, settings and binary are in `scratch`.
@@ -7,10 +8,7 @@ fn machine(scratch: &Scratch) -> Machine {
     let binary = path("bin/glance-guard");
     fs::create_dir_all(path("bin")).expect("a directory");
     fs::write(&binary, "").expect("a file");
-    let env = vec![
-        ("GLANCE_HOME".to_owned(), path("glance")),
-        ("CLAUDE_CONFIG_DIR".to_owned(), path("claude")),
-    ];
+    let env = vec![("CLAUDE_CONFIG_DIR".to_owned(), path("claude"))];
     Machine::new(path("home"), path(""), Some(binary), env, 1_700_000_123_456)
 }
 
@@ -71,6 +69,17 @@ fn a_build_folder_is_known_by_the_mark_cargo_leaves_in_it() {
     assert_eq!(place(), Some("a build or cache folder"));
 }
 
+/// The command to run once the binary is somewhere durable is the one the owner typed.
+#[test]
+fn a_refusal_gives_back_the_owners_state_dir() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch).with_state_dir("my state", StateDirFrom::Flag);
+    let refused = durable_program(&machine, Path::new(scratch.path())).expect_err("refused");
+    let dir = quote(&machine::resolve(scratch.path(), "my state"));
+    let again = format!("\n  glance-guard guard install --state-dir {dir}\n");
+    assert!(refused.contains(&again), "{refused}");
+}
+
 #[cfg(unix)]
 #[test]
 fn a_temporary_directory_is_known_by_either_spelling() {
@@ -107,18 +116,39 @@ fn a_command_comes_back_as_the_program_it_names() {
     for program in [
         "/usr/local/bin/glance-guard",
         "/Users/jane doe/bin/glance-guard",
-        r#"/a "b" $HOME `c` it's \ é/glance-guard"#,
+        "/a \"b\" $HOME `c` it's \\ é/glance-guard",
         "/opt/renamed guard",
         "/opt/renamed",
     ] {
-        let hook = json!({ "type": "command", "command": hook_command(program) });
+        let hook = json!({ "type": "command", "command": hook_command(program, None) });
         assert_eq!(
-            registered_program(&hook, program).as_deref(),
-            Some(for_shell(program).as_str())
+            registered_program(&hook, program),
+            Some((for_shell(program), Vec::new()))
         );
     }
     let plain = "/usr/local/bin/glance-guard";
-    assert_eq!(hook_command(plain), format!("{plain} hook"));
+    assert_eq!(hook_command(plain, None), format!("{plain} hook"));
+    let command = hook_command(plain, Some("/tmp/my state"));
+    assert_eq!(
+        command,
+        format!("{plain} hook --state-dir \"/tmp/my state\"")
+    );
+    assert_eq!(words(&command)[3], "/tmp/my state");
+    let hook = json!({ "type": "command", "command": command });
+    let arguments = vec!["--state-dir".to_owned(), "/tmp/my state".to_owned()];
+    assert_eq!(
+        registered_program(&hook, plain),
+        Some((plain.to_owned(), arguments))
+    );
+    // A redirect is the shell's, and the hook never sees it.
+    let hook = json!({ "command": format!("{plain} hook --wat 2>/dev/null | cat") });
+    let found = registered_program(&hook, plain).map(|(_, arguments)| arguments);
+    assert_eq!(found, Some(vec!["--wat".to_owned()]));
+    // The binary takes `--state-dir` before `hook` as well.
+    let hook = json!({ "command": format!("{plain} --state-dir /s hook --wat") });
+    let found = registered_program(&hook, plain).map(|(_, arguments)| arguments);
+    let arguments = ["--state-dir", "/s", "--wat"].map(str::to_owned);
+    assert_eq!(found, Some(arguments.to_vec()));
 }
 
 #[test]
@@ -130,9 +160,15 @@ fn only_the_guards_own_hook_is_taken_for_it() {
             "GLANCE_TRACE=1 '/my apps/glance-guard' hook 2>/dev/null",
             true,
         ),
-        (r"/my\ apps/glance-guard hook", true),
-        (r#""C:/Program Files/glance-guard.exe" hook"#, true),
-        (r"C:\tools\Glance-Guard.exe hook", true),
+        ("/my\\ apps/glance-guard hook", true),
+        ("\"C:/Program Files/glance-guard.exe\" hook", true),
+        ("C:\\tools\\Glance-Guard.exe hook", true),
+        ("/x/glance-guard --state-dir /s hook", true),
+        ("/x/glance-guard --state-dir=/s hook", true),
+        // The hook runs it and refuses the missing path, so it is the guard's.
+        ("/x/glance-guard --state-dir hook", true),
+        ("/x/glance-guard --state-dir hook --wat", false),
+        ("/x/glance-guard --wat hook", false),
         ("/x/glance-guard status", false),
         ("/x/glance-guard", false),
         ("/x/my-glance-guard hook", false),
@@ -271,9 +307,9 @@ fn status_says_which_program_the_hook_runs() {
     fs::write(&other, "").expect("a file");
     let gone = machine::resolve(scratch.path(), "gone/glance-guard");
     for (command, want, running) in [
-        (hook_command(&this), Binary::This, true),
-        (hook_command(&other), Binary::Other, true),
-        (hook_command(&gone), Binary::Missing, false),
+        (hook_command(&this, None), Binary::This, true),
+        (hook_command(&other, None), Binary::Other, true),
+        (hook_command(&gone, None), Binary::Missing, false),
         ("glance-guard hook".to_owned(), Binary::Unknown, true),
         ("$TOOLS/glance-guard hook".to_owned(), Binary::Unknown, true),
     ] {
@@ -330,4 +366,24 @@ fn install_and_uninstall_change_only_the_settings_claude_code_reads() {
         assert_eq!(after.to_string(), other);
         assert!(!Path::new(&unused).exists(), "{unused}");
     }
+}
+
+#[test]
+fn install_with_a_state_dir_gives_the_hook_that_dir() {
+    let scratch = Scratch::new();
+    let path = |name: &str| machine::resolve(scratch.path(), name);
+    let machine = machine(&scratch).with_state_dir("test-state", StateDirFrom::Flag);
+    let installed = install_from(&machine, Path::new("/nowhere")).expect("installed");
+    let settings = fs::read_to_string(&installed.settings).expect("the settings");
+    let settings: Value = serde_json::from_str(&settings).expect("JSON");
+    let command = &settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"];
+    let [binary, state] =
+        ["bin/glance-guard", "test-state"].map(|name| quote(&for_shell(&path(name))));
+    assert_eq!(
+        command,
+        &json!(format!("{binary} hook --state-dir {state}"))
+    );
+    assert!(Path::new(&path("test-state")).is_dir());
+    assert!(!Path::new(&path("home/.glance")).exists());
+    assert_eq!(uninstall(&machine).expect("uninstalled").removed, 1);
 }

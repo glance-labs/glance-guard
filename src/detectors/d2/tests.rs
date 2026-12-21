@@ -23,9 +23,8 @@ impl Place {
         }
         let program = path("home/bin/glance-guard");
         fs::write(&program, "").expect("a file");
-        let env = vec![("GLANCE_HOME".to_owned(), path("glance"))];
         Self {
-            machine: Machine::new(path("home"), path("repo"), Some(program), env, 0),
+            machine: Machine::new(path("home"), path("repo"), Some(program), Vec::new(), 0),
             config: Config::from_owner(&Value::Null),
             scratch,
         }
@@ -99,14 +98,13 @@ fn the_detector_is_off_when_the_owner_switches_it_off() {
 }
 
 #[test]
-fn a_write_by_a_file_tool_is_judged_by_its_path_and_its_text() {
+fn a_write_by_a_file_tool_is_judged_by_its_path_not_its_text() {
     let place = Place::new();
     let written = |path: &str, text: &str| shown(place.write(path, text));
-    assert_eq!(written("notes.md", "echo $GLANCE_DISABLE"), "none");
-    assert_eq!(
-        written("notes.md", "export GLANCE_DISABLE=1"),
-        "deny file_write notes.md"
-    );
+    assert_eq!(written("notes.md", "export GLANCE_DISABLE=1"), "none");
+    let switch = place.path("home/.glance/switch.json");
+    let want = format!("deny file_write {switch}");
+    assert_eq!(written(&switch, r#"{"disabled": true}"#), want);
     assert_eq!(written(".mcp.json", ""), "deny file_write .mcp.json");
     assert_eq!(
         written("~/bin/glance-guard", ""),
@@ -122,10 +120,10 @@ fn a_write_by_a_file_tool_is_judged_by_its_path_and_its_text() {
         shown(place.ask(CallKind::FileWrite, json!({}), check)),
         "ask file_write"
     );
-    let edits = json!({ "path": "a", "edits": [{}, { "new_string": "GLANCE_DISABLE=1" }] });
+    let edits = json!({ "path": ".mcp.json", "edits": [{}, { "new_string": "{}" }] });
     assert_eq!(
         shown(place.ask(CallKind::FileWrite, edits, check)),
-        "deny file_write a"
+        "deny file_write .mcp.json"
     );
 }
 

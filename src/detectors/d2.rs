@@ -3,11 +3,12 @@
 //! `shell` says what a command writes, `surface` says what a path is, and this decides.
 
 mod bulk;
-mod bypass;
 mod interpreter;
 mod own_commands;
 mod target;
 mod verdict;
+
+pub(crate) use own_commands::{OWNER_ONLY_COMMANDS, SWITCHES_OFF};
 
 use crate::call::{CallKind, Verdict};
 use crate::case::Case;
@@ -36,9 +37,6 @@ fn file_write(case: &Case) -> Option<Verdict> {
     let path = ["file_path", "path"].iter().find_map(|key| args.get(*key));
     let path = path.and_then(Value::as_str).unwrap_or_default();
     let content = new_content(case);
-    if bypass::sets(&content) {
-        return Some(verdict::bypass(CHANNEL, path));
-    }
     let judge = Judge::new(case);
     if let Some(hit) = judge.hit(path, &judge.cwd.dirs) {
         if hit.surface == Surface::GuardInstall {
@@ -74,6 +72,10 @@ fn command(case: &Case) -> Option<Verdict> {
     let verdict = lines(&judge, &script);
     if verdict.as_ref().is_some_and(Verdict::is_deny) {
         return verdict;
+    }
+    // Runs after `lines`, whose reason is more specific: it names how the guard runs.
+    if let Some(word) = own_commands::named(case.call.command()) {
+        return Some(verdict::owner_command(word));
     }
     if let Some((target, count)) = repeated(&script, config.max_writes_per_target) {
         return Some(verdict::repeats(

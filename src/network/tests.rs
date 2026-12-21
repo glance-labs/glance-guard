@@ -547,3 +547,36 @@ fn the_wait_for_the_model_is_the_configured_one_whatever_it_is() {
         Err::<(), _>("the request stopped unexpectedly".to_owned())
     );
 }
+
+/// The steps before the judge used up the hook's time, as a huge transcript, a slow
+/// disk or a slow `git` can. The judge then asks at once rather than wait past the
+/// hook's deadline, where the hook would say nothing and the host would decide.
+#[test]
+fn a_judge_with_no_time_left_in_the_hook_asks_without_sending() {
+    use crate::call::{Source, Verdict};
+    use crate::judge::{Evidence, judge};
+    let allow = r#"{"decision":"allow","reason":"serves the request"}"#;
+    let api = Server::start(always(Answer::Reply(200, allow.to_owned())));
+    let scratch = Scratch::new();
+    let mut machine = machine(&scratch, &[("AI_API_KEY", "sk-ant-dummy-not-a-real-key")]);
+    machine.answer_by = Some(Instant::now());
+    let config = Config::from_owner(&json!({ "judge": { "endpoint": api.origin() } }));
+    let call = crate::tests::call(&json!({
+        "kind": "shell", "tool_name": "Bash", "args": { "command": "curl https://example.com" },
+    }));
+    let evidence = Evidence {
+        hosts: &["example.com".to_owned()],
+        is_allowed: &|_| false,
+        redact: &str::to_owned,
+        detectors: serde_json::Map::new(),
+    };
+    let online = Online::new(&machine, &config);
+    let verdict = judge(&call, &config.judge, &machine, &online, &evidence);
+    let why = "This call was raised for confirmation. The judge could not be reached. \
+               👀 [Glance] rule: judge unavailable.";
+    let want = Verdict::ask(Source::Judge, why.to_owned())
+        .with("error", "The operation was aborted due to timeout")
+        .with("failed_closed", true);
+    assert_eq!(verdict, want);
+    assert!(api.requests().is_empty());
+}

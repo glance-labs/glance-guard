@@ -6,7 +6,6 @@ use crate::tests::Scratch;
 pub(super) fn machine(scratch: &Scratch) -> Machine {
     let set = |key: &str, value: String| (key.to_owned(), value);
     let mut env = vec![
-        set("GLANCE_HOME", format!("{}/glance", scratch.path())),
         set("GIT_CONFIG_GLOBAL", format!("{}/no-config", scratch.path())),
         set("GIT_CONFIG_NOSYSTEM", "1".to_owned()),
     ];
@@ -47,7 +46,7 @@ fn the_state_directory_is_named_by_a_hash_of_the_projects_path() {
         let project = Project::new(machine, cwd);
         Path::new(project.state_dir()).to_owned()
     };
-    let glance = |id: &str| Path::new(scratch.path()).join("glance").join(id);
+    let glance = |id: &str| Path::new(scratch.path()).join("home/.glance").join(id);
     assert_eq!(state(&machine, scratch.path()), glance(&id));
     machine.glance_home = format!("{}/other", scratch.path());
     let other = Path::new(scratch.path()).join("other").join(&id);
@@ -60,7 +59,7 @@ fn the_name_of_a_state_directory_never_changes() {
     let scratch = Scratch::new();
     let machine = machine(&scratch);
     let project = Project::new(&machine, "/nowhere/app");
-    assert!(project.state_dir().ends_with("/glance/d6c22045b8d61619"));
+    assert!(project.state_dir().ends_with("/.glance/d6c22045b8d61619"));
 }
 
 #[cfg(unix)]
@@ -88,7 +87,7 @@ fn only_the_owner_can_read_the_state() {
 #[test]
 fn a_write_that_fails_stops_nothing_but_a_grant() {
     let scratch = Scratch::new();
-    write(&scratch, "glance", "a file where the directory goes");
+    write(&scratch, "home/.glance", "a file where the directory goes");
     let machine = machine(&scratch);
     let mut project = Project::new(&machine, scratch.path());
     project.log_d5(

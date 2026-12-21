@@ -9,6 +9,8 @@ use crate::call::{ActionRecord, IntentWindow};
 use crate::config::Config;
 use crate::text;
 use serde_json::Value;
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
 
 /// Bounds a long session. The judge reads the last six.
 const HISTORY_MAX: usize = 40;
@@ -36,13 +38,19 @@ pub(super) struct Transcript {
     pub(super) fetched: bool,
 }
 
-/// Reads from the end, and no further back than the intent window goes. A file
-/// that cannot be read is an empty transcript.
-///
-/// ponytail: loads the whole file on every call. Fine to a few hundred
-/// megabytes; seek from the end if a long session shows up in the timing tests.
+/// How much of a transcript's end is read. The owner's last messages are almost
+/// always far nearer the end, and reading a session of gigabytes could use up the
+/// hook's time before any check ran.
+const TAIL_MAX: u64 = 64 << 20; // 64 MiB
+
+/// Reads from the end, and no further back than the intent window or
+/// [`TAIL_MAX`] goes. A file that cannot be read is an empty transcript.
 pub(super) fn read(path: &str, config: &Config) -> Transcript {
-    let bytes = std::fs::read(path).unwrap_or_default();
+    read_tail(path, config, TAIL_MAX)
+}
+
+fn read_tail(path: &str, config: &Config, max: u64) -> Transcript {
+    let (bytes, cut) = tail(path, max).unwrap_or_default();
     let mut found = Transcript::default();
     let mut owner_spoke = false;
     let mut last_reply = Value::Null;
@@ -76,9 +84,27 @@ pub(super) fn read(path: &str, config: &Config) -> Transcript {
             }
         }
     }
+    // What came in before the part that was read is unknown, so it counts.
+    found.fetched = found.fetched || (cut && !owner_spoke);
     found.intent.user_turns.reverse();
     found.history.reverse();
     found
+}
+
+/// The last `max` bytes of the file, from the first line that starts in them, and
+/// whether anything before them was left out.
+fn tail(path: &str, max: u64) -> std::io::Result<(Vec<u8>, bool)> {
+    let mut file = File::open(path)?;
+    let skip = file.metadata()?.len().saturating_sub(max);
+    file.seek(SeekFrom::Start(skip))?;
+    let mut bytes = Vec::new();
+    file.take(max).read_to_end(&mut bytes)?;
+    if skip > 0 {
+        // The part of a line before the cut could still read as JSON.
+        let line = bytes.iter().position(|&byte| byte == b'\n');
+        bytes.drain(..line.map_or(bytes.len(), |at| at + 1));
+    }
+    Ok((bytes, skip > 0))
 }
 
 /// One entry of the transcript. Its fields are in `message`, in the entry itself,
@@ -99,7 +125,7 @@ impl<'a> Message<'a> {
                 content: &attached["prompt"],
             };
         }
-        let field = |name| present([&entry["message"][name], &entry[name]]);
+        let field = |name| first_present([&entry["message"][name], &entry[name]]);
         Self {
             entry,
             role: field("role"),
@@ -134,13 +160,13 @@ impl<'a> Message<'a> {
         if let Some(text) = self.content.as_str() {
             return text.to_owned();
         }
-        let texts: Vec<String> = self.blocks("text").map(|b| string(&b["text"])).collect();
+        let texts: Vec<&str> = self.blocks("text").map(|b| text_of(&b["text"])).collect();
         text::trim(&texts.join("\n")).to_owned()
     }
 
     fn tools(&self) -> impl Iterator<Item = ToolUse<'a>> {
         self.blocks("tool_use").map(|block| ToolUse {
-            name: string(&block["name"]),
+            name: text_of(&block["name"]).to_owned(),
             input: &block["input"],
         })
     }
@@ -153,7 +179,7 @@ struct ToolUse<'a> {
 
 impl ToolUse<'_> {
     fn argument<const N: usize>(&self, names: [&str; N]) -> &Value {
-        present(names.map(|name| &self.input[name]))
+        first_present(names.map(|name| &self.input[name]))
     }
 
     fn fetches(&self) -> bool {
@@ -162,8 +188,8 @@ impl ToolUse<'_> {
 
     fn brings_in_text(&self) -> bool {
         match self.name.as_str() {
-            "Read" => is_document(&string(self.argument(["file_path", "path"]))),
-            "Bash" => downloads(&string(self.argument(["command"]))),
+            "Read" => is_document(text_of(self.argument(["file_path", "path"]))),
+            "Bash" => downloads(text_of(self.argument(["command"]))),
             _ => self.fetches(),
         }
     }
@@ -172,13 +198,13 @@ impl ToolUse<'_> {
     fn record(&self) -> ActionRecord {
         let names_file = ["file_path", "path", "notebook_path"]
             .iter()
-            .any(|name| !string(&self.input[name]).is_empty());
+            .any(|name| !text_of(&self.input[name]).is_empty());
         let target = if self.name == "Bash" {
-            string(self.argument(["command"]))
+            text_of(self.argument(["command"])).to_owned()
         } else if self.fetches() {
-            string(self.argument(["url", "query"]))
+            text_of(self.argument(["url", "query"])).to_owned()
         } else if names_file {
-            string(self.argument(["file_path", "path", "notebook_path"]))
+            text_of(self.argument(["file_path", "path", "notebook_path"])).to_owned()
         } else if self.input.is_null() {
             "{}".to_owned()
         } else {
@@ -197,18 +223,16 @@ impl ToolUse<'_> {
     }
 }
 
-fn present<const N: usize>(values: [&Value; N]) -> &Value {
+fn first_present<const N: usize>(values: [&Value; N]) -> &Value {
     let mut values = values.into_iter();
     values
         .find(|value| !value.is_null())
         .unwrap_or(&Value::Null)
 }
 
-fn string(value: &Value) -> String {
-    match value {
-        Value::Null => String::new(),
-        value => text::string(value).into_owned(),
-    }
+/// A field's text. A missing field, or one that is not a string, is empty.
+fn text_of(value: &Value) -> &str {
+    value.as_str().unwrap_or("")
 }
 
 /// The path is in a folder of documents, or is a site's text for models.
