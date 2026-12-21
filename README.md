@@ -104,8 +104,8 @@ not the agent's**. They run only from your own terminal, and refuse when a
 script, a pipe or an agent session runs them. The guard also blocks any shell
 command from an agent whose text contains both `glance-guard` and one of these
 command names. It does not check whether the command would really run, so a
-command that only mentions them, such as a commit message or a search, is
-blocked too. An exemption only counts if a person granted it.
+command that only mentions them is blocked too, such as
+`cd glance-guard && git log --grep pause`. An exemption only counts if a person granted it.
 
 `glance-guard log --trace` shows every call, allowed ones included, while the
 trace is on. It is off by default. Turn it on with `{"trace": true}` in

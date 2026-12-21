@@ -44,7 +44,7 @@ The checks from ADR-0003 stay, and run first, because their reasons say more.
 
 ## Evidence
 
-- `GRANT_COMMANDS` and `named()` in `src/detectors/d2/own_commands.rs`,
+- `OWNER_ONLY_COMMANDS` and `named()` in `src/detectors/d2/own_commands.rs`,
   and `owner_command()` in `src/detectors/d2/verdict.rs`.
 - `execute()` and `run()` in `src/cli.rs`, which asks the standard library
   whether stdin is a terminal.
