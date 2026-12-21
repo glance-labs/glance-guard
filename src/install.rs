@@ -31,6 +31,8 @@ pub(crate) struct Status {
     pub(crate) settings: String,
     /// The program the hook names, or `None` when there is no hook.
     pub(crate) hook: Option<(String, Binary)>,
+    /// What the hook's command passes besides `hook`.
+    pub(crate) hook_arguments: Vec<String>,
     pub(crate) hooks_off: HooksOff,
 }
 
@@ -51,7 +53,8 @@ impl Status {
     }
 }
 
-/// Registers this binary as the hook, in place of any earlier registration.
+/// Registers this binary as the hook, in place of any earlier registration. A
+/// state directory the owner gave goes in the hook's command.
 pub(crate) fn install(machine: &Machine) -> Result<Installed, String> {
     install_from(machine, &std::env::temp_dir())
 }
@@ -66,7 +69,7 @@ fn install_from(machine: &Machine, temp: &Path) -> Result<Installed, String> {
     remove_ours(entries, &program);
     entries.push(json!({
         "matcher": "*",
-        "hooks": [{ "type": "command", "command": hook_command(&program), "timeout": HOST_HOOK_TIMEOUT_S }],
+        "hooks": [{ "type": "command", "command": hook_command(&program, machine.given_state_dir()), "timeout": HOST_HOOK_TIMEOUT_S }],
     }));
 
     let failed = |error| format!("Could not write {file}: {error}. It was not changed.");
@@ -119,22 +122,43 @@ pub(crate) fn status(machine: &Machine, cwd: &str) -> Status {
         managed: hooks_off::MANAGED_DIR,
         user: &surface::claude_config_dir(machine),
     });
-    let hook = read_settings(&settings).ok().flatten().and_then(|found| {
-        let this = this_program(machine);
-        let entries = found.get("hooks")?.get("PreToolUse")?.as_array()?;
-        let mut hooks = entries
-            .iter()
-            .filter_map(|entry| entry.get("hooks")?.as_array())
-            .flatten();
-        let program = hooks.find_map(|hook| registered_program(hook, &this))?;
-        let binary = identify(machine, &program, &this);
-        Some((program, binary))
-    });
+    let (hook, hook_arguments) = match installed_hook(machine) {
+        Some((program, arguments)) => {
+            let binary = identify(machine, &program, &this_program(machine));
+            (Some((program, binary)), arguments)
+        }
+        None => (None, Vec::new()),
+    };
     Status {
         settings,
         hook,
+        hook_arguments,
         hooks_off,
     }
+}
+
+/// The guard hook that counts: the first in the user's settings.
+pub(crate) fn installed_hook(machine: &Machine) -> Option<(String, Vec<String>)> {
+    installed_hooks(machine).into_iter().next()
+}
+
+/// The guard's hooks in the user's settings, the one file `install` writes: each
+/// one's program, and what its command passes besides `hook`. Project settings
+/// are never read, so a repository cannot change the answer.
+pub(crate) fn installed_hooks(machine: &Machine) -> Vec<(String, Vec<String>)> {
+    let settings = read_settings(&settings_file(machine)).ok().flatten();
+    let entries = settings
+        .as_ref()
+        .and_then(|settings| settings.get("hooks")?.get("PreToolUse")?.as_array());
+    let hooks = entries
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry.get("hooks")?.as_array())
+        .flatten();
+    let this = this_program(machine);
+    hooks
+        .filter_map(|hook| registered_program(hook, &this))
+        .collect()
 }
 
 /// Claude Code reads the user's settings from here, and `install` writes them here.
@@ -159,6 +183,10 @@ fn durable_program(machine: &Machine, temp: &Path) -> Result<String, String> {
             "Refusing to install: cannot tell where this copy of glance-guard is ({program})."
         ));
     }
+    let state_dir = machine
+        .given_state_dir()
+        .map(|dir| format!(" --state-dir {}", quote(dir)));
+    let state_dir = state_dir.unwrap_or_default();
     match short_lived_place(&program, temp) {
         None => Ok(program),
         Some(place) => Err(format!(
@@ -168,7 +196,7 @@ fn durable_program(machine: &Machine, temp: &Path) -> Result<String, String> {
              stop running without telling you.\n\n\
              Install it durably first, then install the hook:\n\n\
              \x20 cargo install glance-guard --locked\n\
-             \x20 glance-guard guard install\n\n\
+             \x20 glance-guard guard install{state_dir}\n\n\
              Or move the binary to a path that will not change, such as\n\
              ~/.local/bin/glance-guard, and run `guard install` from there."
         )),
@@ -206,38 +234,85 @@ fn for_shell(program: &str) -> String {
 }
 
 /// The hook's command. Claude Code gives it to a shell, which is Git Bash on Windows.
-fn hook_command(program: &str) -> String {
-    let program = for_shell(program);
+fn hook_command(program: &str, state_dir: Option<&str>) -> String {
+    let mut command = format!("{} hook", quote(&for_shell(program)));
+    if let Some(dir) = state_dir {
+        command = format!("{command} --state-dir {}", quote(&for_shell(dir)));
+    }
+    command
+}
+
+/// `word` as one word for a shell.
+pub(crate) fn quote(word: &str) -> String {
     let plain = |c: char| c.is_ascii_alphanumeric() || "/._-+:@".contains(c);
-    if program.chars().all(plain) {
-        return format!("{program} hook");
+    if word.chars().all(plain) {
+        return word.to_owned();
     }
     let mut quoted = String::new();
-    for c in program.chars() {
+    for c in word.chars() {
         if ESCAPED.contains(&c) {
             quoted.push('\\');
         }
         quoted.push(c);
     }
-    format!("\"{quoted}\" hook")
+    format!("\"{quoted}\"")
 }
 
 /// What a backslash makes literal between double quotes.
 const ESCAPED: [char; 4] = ['"', '\\', '$', '`'];
 
-/// The guard's program in a hook's command, or `None` when it is another tool's hook.
+/// The guard's program in a hook's command, and its other words up to a redirect
+/// or the next command. `None` when it is another tool's hook.
 ///
 /// `this` is the running binary, which the owner may have given another name.
-fn registered_program(hook: &Value, this: &str) -> Option<String> {
+fn registered_program(hook: &Value, this: &str) -> Option<(String, Vec<String>)> {
     let words = words(hook.get("command")?.as_str()?);
     let is_guard = |program: &str| {
         let name = program.rsplit(['/', '\\']).next().unwrap_or_default();
         let name = name.to_ascii_lowercase();
         ["glance-guard", "glance-guard.exe"].contains(&name.as_str()) || program == for_shell(this)
     };
-    let mut pairs = words.windows(2);
-    let found = pairs.find(|pair| pair[1] == "hook" && is_guard(&pair[0]))?;
-    found.first().cloned()
+    let operator = |word: &&String| {
+        let word = word.trim_start_matches(|c: char| c.is_ascii_digit());
+        word.starts_with(['<', '>', '|', ';', '&'])
+    };
+    words.iter().enumerate().find_map(|(at, program)| {
+        if !is_guard(program) {
+            return None;
+        }
+        let after = words[at + 1..].iter().take_while(|word| !operator(word));
+        let mut arguments: Vec<String> = after.cloned().collect();
+        arguments.remove(hook_position(&arguments)?);
+        Some((program.clone(), arguments))
+    })
+}
+
+/// Where `hook` is in the words after the guard's program. Only `--state-dir`
+/// may come before it, as the binary reads its arguments. A last `hook` that the
+/// flag would take as its path still counts, so the hook refuses the missing path.
+pub(crate) fn hook_position(words: &[String]) -> Option<usize> {
+    let mut at = 0;
+    loop {
+        if *words.get(at)? == "hook" {
+            return Some(at);
+        }
+        let (path, taken) = state_dir_flag(&words[at..])?;
+        if taken == 2 && path == Some("hook") && at + 2 == words.len() {
+            return Some(at + 1);
+        }
+        at += taken;
+    }
+}
+
+/// The `--state-dir` flag at the start of `words`, in either spelling: its path,
+/// if it has one, and how many words it takes. `None` when it is not the flag.
+pub(crate) fn state_dir_flag(words: &[String]) -> Option<(Option<&str>, usize)> {
+    let first = words.first()?;
+    if first == "--state-dir" {
+        return Some((words.get(1).map(String::as_str), 2));
+    }
+    let joined = first.strip_prefix("--state-dir=")?;
+    Some((Some(joined), 1))
 }
 
 /// A command's words with their quotes taken off, as far as [`hook_command`]

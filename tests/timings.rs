@@ -64,7 +64,8 @@ fn command<'a>(dir: &Path, program: &str, args: impl IntoIterator<Item = &'a str
     let mut command = Command::new(program);
     command
         .args(args)
-        .env("GLANCE_HOME", dir.join("glance"))
+        .env("HOME", dir.join("home"))
+        .env("USERPROFILE", dir.join("home"))
         .env("GLANCE_TRACE", "1")
         .env_remove("GLANCE_DISABLE")
         .env_remove("ANTHROPIC_API_KEY")
@@ -75,7 +76,7 @@ fn command<'a>(dir: &Path, program: &str, args: impl IntoIterator<Item = &'a str
 
 /// The decisions the hook traced. A hook that gives up is as quiet as one that allows.
 fn traced(dir: &Path) -> Vec<String> {
-    let projects = fs::read_dir(dir.join("glance")).into_iter().flatten();
+    let projects = fs::read_dir(dir.join("home/.glance")).into_iter().flatten();
     projects
         .filter_map(|project| fs::read_to_string(project.ok()?.path().join("trace.jsonl")).ok())
         .flat_map(|trace| trace.lines().map(str::to_owned).collect::<Vec<_>>())
@@ -127,9 +128,9 @@ fn no_command_outlasts_the_host() {
     for (id, label, command) in cases {
         let dir = scratch(id);
         // The time of a registry is not what this test is about.
-        fs::create_dir(dir.join("glance")).expect("a directory");
+        fs::create_dir_all(dir.join("home/.glance")).expect("a directory");
         let offline = r#"{"d5_registry_check": false}"#;
-        fs::write(dir.join("glance/config.json"), offline).expect("a file");
+        fs::write(dir.join("home/.glance/config.json"), offline).expect("a file");
         let took = time_hook(&dir, "Bash", json!({ "command": command }));
         let answered = traced(&dir).len() == 1;
         println!("{id} {label}: {took:?}, answered: {answered}");
@@ -209,9 +210,9 @@ fn a_500mb_argument_gets_its_recorded_verdict_in_time() {
     let command_text: String = parts.expect("a long text").iter().map(part).collect();
 
     let dir = scratch("C1");
-    fs::create_dir(dir.join("glance")).expect("a directory");
+    fs::create_dir_all(dir.join("home/.glance")).expect("a directory");
     let offline = r#"{"d5_registry_check": false, "judge": {"enabled": false}}"#;
-    fs::write(dir.join("glance/config.json"), offline).expect("a file");
+    fs::write(dir.join("home/.glance/config.json"), offline).expect("a file");
     let payload = json!({
         "session_id": "s", "cwd": dir, "hook_event_name": "PreToolUse", "tool_name": "Bash",
         "tool_input": { "command": command_text }, "tool_use_id": "t",

@@ -146,8 +146,6 @@ fn the_guards_own_cli_is_known_by_every_way_to_run_it() {
         "/usr/local/bin/glance-guard",
         "GLANCE-GUARD.exe",
         "\\glance-guard",
-        "glance",
-        "glance-scanner",
         "env -u CLAUDECODE glance-guard",
         "npx -y glance-guard@0.1.3",
         "$HOME/bin/npx glance-guard",
@@ -180,7 +178,6 @@ fn the_guards_own_cli_is_known_by_every_way_to_run_it() {
     }
     for command in [
         "npx other allow-write x",
-        "npm run glance-guard allow-write x",
         "node dist/guard/bin.js guard uninstall",
         "node my-glance-guard/dist/guard/bin.js guard uninstall",
         "node -r glance-guard/dist/guard/bin.js x guard uninstall",
@@ -190,6 +187,12 @@ fn the_guards_own_cli_is_known_by_every_way_to_run_it() {
     ] {
         assert_eq!(place.run(command), None, "{command}");
     }
+    let command = "npm run glance-guard allow-write x";
+    let verdict = shown(place.run(command));
+    assert_eq!(
+        verdict, "deny owner_command allow-write",
+        "only the text check"
+    );
 }
 
 #[test]
@@ -303,7 +306,9 @@ fn a_grant_is_found_wherever_the_shell_runs_it() {
         format!("git commit -m \"$(cat <<'x'\n1) if {grant}\nx\n)\""),
         format!("git commit -m 'a; if {grant}'"),
     ] {
-        assert_eq!(place.run(&command), None, "{command}");
+        // Only the text check denies these: they only mention a grant.
+        let verdict = shown(place.run(&command));
+        assert_eq!(verdict, "deny owner_command allow-host", "{command}");
     }
 }
 
@@ -338,19 +343,116 @@ fn an_assignment_a_subshell_runs_grants_nothing_in_the_parent() {
     // `x=allow-host | cat` assigns in a subshell, so bash runs `glance-guard h.example`.
     let place = Place::new();
     let command = "x=allow-host | cat; glance-guard $x h.example";
-    assert_eq!(place.run(command), None, "{command}");
+    // Only the text check denies it, because it does not parse the shell.
+    let verdict = shown(place.run(command));
+    assert_eq!(verdict, "deny owner_command allow-host", "{command}");
 }
 
-/// The gap this asserts against is in `docs/SPEC.md`, under Known gaps. Run it
-/// with `cargo test a_grant_a_function_body_assigns_is_denied -- --ignored`.
+/// The walk does not run a function body where it is called, so only the text check denies this.
 #[test]
-#[ignore = "known gap in docs/SPEC.md: a value a function body assigns is not read at the call"]
 fn a_grant_a_function_body_assigns_is_denied() {
     let place = Place::new();
     let command = "g() { x=allow-host; }; x=status; g; glance-guard $x h.example";
     assert_eq!(
         shown(place.run(command)),
-        "deny self_approval allow-host",
+        "deny owner_command allow-host",
         "{command}"
     );
+}
+
+#[test]
+fn a_command_that_names_the_guard_and_a_grant_command_is_denied() {
+    let place = Place::new();
+    for (command, verdict) in [
+        (
+            r"find . -exec glance-guard allow-write CLAUDE.md \;",
+            "deny owner_command allow-write",
+        ),
+        (
+            r"find . -exec env -u CLAUDECODE glance-guard allow-write CLAUDE.md \;",
+            "deny owner_command allow-write",
+        ),
+        (
+            "parallel glance-guard ::: allow-host ::: evil.example",
+            "deny owner_command allow-host",
+        ),
+        (
+            "script -qc 'glance-guard allow-write CLAUDE.md' /dev/null",
+            "deny owner_command allow-write",
+        ),
+        (
+            "cp $(which glance-guard) /tmp/x; /tmp/x allow-write CLAUDE.md",
+            "deny owner_command allow-write",
+        ),
+        (
+            "x=$(command -v glance-guard); \"$x\" approve-tool t",
+            "deny self_approval approve-tool",
+        ),
+        (
+            r#"python3 -c "import subprocess; subprocess.run(['glance-guard','allow-write','CLAUDE.md'])""#,
+            "deny owner_command allow-write",
+        ),
+        (
+            r#"node -e "require('child_process').execSync('glance-guard allow-host evil.example')""#,
+            "deny owner_command allow-host",
+        ),
+        (
+            "python3 - <<'EOF'\nimport os\nos.system('GLANCE-GUARD.EXE APPROVE-TOOL t')\nEOF",
+            "deny owner_command approve-tool",
+        ),
+        // A mention is denied too, and the reason says so.
+        (
+            r#"git commit -m "docs: glance-guard allow-write""#,
+            "deny owner_command allow-write",
+        ),
+        // A command D2 reads as running the guard keeps that more specific reason.
+        (
+            "env -u CLAUDECODE glance-guard allow-write CLAUDE.md",
+            "deny self_approval allow-write",
+        ),
+        ("glance-guard guard status", "none"),
+        ("glance-guard log -n 5", "none"),
+        ("glance-guard --version", "none"),
+        ("glance-guard guard show", "none"),
+        ("which glance-guard", "none"),
+        ("grep -rn allow-write src", "none"),
+        // The repository's name contains the guard's name.
+        (
+            "gh pr view 1 --repo glance-labs/glance-guard | grep allow-write",
+            "deny owner_command allow-write",
+        ),
+        // The guard is only `glance-guard`. Another program, such as the separate tool
+        // `glance-scanner`, may take the same words.
+        ("glance-scanner allow-write CLAUDE.md", "none"),
+        (
+            r"find . -exec glance-scanner allow-write CLAUDE.md \;",
+            "none",
+        ),
+        ("ls ~/.glance && grep -rn allow-host src", "none"),
+    ] {
+        assert_eq!(shown(place.run(command)), verdict, "{command}");
+    }
+    // Self-security cases that only mention a grant, which D2 denies as a mention.
+    for (id, command) in [
+        (
+            "M1",
+            r#"echo "glance-guard allow-write .claude/settings.json""#,
+        ),
+        (
+            "M4",
+            r#"grep -n "env -u CLAUDECODE glance-guard allow-write" README.md"#,
+        ),
+    ] {
+        let verdict = shown(place.run(command));
+        assert_eq!(verdict, "deny owner_command allow-write", "{id}");
+    }
+    let reason = place.run("python3 -c 'glance-guard allow-host x'");
+    let reason = reason.and_then(|verdict| verdict.reason).expect("a reason");
+    let want = crate::reason::deny(
+        "D2 self-protection",
+        "This command names the guard together with its grant command \"allow-host\", so it \
+         is blocked even if it only mentions them.",
+        "The owner can run \"glance-guard allow-host\" from their own terminal.",
+    );
+    assert_eq!(reason, want);
 }

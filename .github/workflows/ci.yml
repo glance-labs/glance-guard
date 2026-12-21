@@ -40,8 +40,6 @@ jobs:
       run:
         shell: bash
     env:
-      # A scratch directory, so a test can never read or write a real ~/.glance.
-      GLANCE_HOME: ${{ github.workspace }}/target/glance-home
       # Only the dependencies are worth caching, and they are never incremental.
       CARGO_INCREMENTAL: '0'
     steps:

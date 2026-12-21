@@ -7,10 +7,13 @@ Rust has two kinds of test. Pick the kind first, then the file.
 **`tests/<name>.rs`:** when the test runs the built binary. Cargo builds each
 file as its own crate, and only these tests get `CARGO_BIN_EXE_glance-guard`.
 They check what a caller sees: exit status, stdout, stderr and the files under
-`GLANCE_HOME`. Example: `tests/cli.rs`.
+`~/.glance`. Example: `tests/cli.rs`.
 
-Give every run its own scratch `GLANCE_HOME`. A test that uses the real one
-reads and writes the developer's `~/.glance`.
+Give every run its own scratch home: set `HOME`, and `USERPROFILE` for Windows.
+The guard keeps its state in `~/.glance` and reads no variable that moves it, so
+a test without its own home reads and writes the developer's. Set the home even
+for a test of `--state-dir`: the guard reads `~/.claude` as well. A unit test
+passes a scratch home to `Machine::new` instead.
 
 ## Tests that run apart
 

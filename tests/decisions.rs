@@ -140,6 +140,8 @@ fn replay(root: &Path, world: &Value, case: &Value) -> Value {
     let (home, state) = (dir("home", "home"), dir("glance_home", "glance"));
     fs::create_dir_all(&home).expect("a home");
     fs::create_dir_all(&state).expect("a state directory");
+    // The guard keeps its state in `~/.glance`. A link lets a case put it elsewhere.
+    std::os::unix::fs::symlink(&state, home.join(".glance")).expect("a link to the state");
 
     // No model and no registry: a replay must not depend on the network. The time
     // limit is the longest the guard allows, which it lowers any longer one to, as
@@ -171,7 +173,6 @@ fn replay(root: &Path, world: &Value, case: &Value) -> Value {
         .env_clear()
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("HOME", &home)
-        .env("GLANCE_HOME", &state)
         .env("GLANCE_TRACE", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped());
@@ -253,7 +254,7 @@ fn the_hook_gives_every_recorded_verdict() {
 fn every_case_has_a_unique_id_a_world_and_a_whole_verdict() {
     let files = fixtures();
     let count: usize = files.iter().map(|(_, data)| cases(data).len()).sum();
-    assert_eq!(count, 917, "a lost case is lost coverage");
+    assert_eq!(count, 914, "a lost case is lost coverage");
     let timed = files.iter().flat_map(|(_, data)| cases(data));
     assert_eq!(
         timed.filter(|case| is_timed(case)).count(),

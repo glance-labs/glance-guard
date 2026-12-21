@@ -59,6 +59,7 @@ turns the guard itself into a risk. For example:
   install and `~/.glance`
 - an agent runs a grant command (`allow-write`, `allow-host`, `approve-tool`),
   or switches the guard off, without a person doing it
+- a grant command runs when its input is not a terminal
 - a call the guard should `ask` about runs without asking
 - the guard makes a network call other than the two the README lists (the
   judge on your own key, and D5's registry lookup), or sends more than it says
