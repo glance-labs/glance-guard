@@ -116,7 +116,7 @@ fn a_command_comes_back_as_the_program_it_names() {
     for program in [
         "/usr/local/bin/glance-guard",
         "/Users/jane doe/bin/glance-guard",
-        r#"/a "b" $HOME `c` it's \ é/glance-guard"#,
+        "/a \"b\" $HOME `c` it's \\ é/glance-guard",
         "/opt/renamed guard",
         "/opt/renamed",
     ] {
@@ -131,7 +131,7 @@ fn a_command_comes_back_as_the_program_it_names() {
     let command = hook_command(plain, Some("/tmp/my state"));
     assert_eq!(
         command,
-        format!(r#"{plain} hook --state-dir "/tmp/my state""#)
+        format!("{plain} hook --state-dir \"/tmp/my state\"")
     );
     assert_eq!(words(&command)[3], "/tmp/my state");
     let hook = json!({ "type": "command", "command": command });
@@ -160,9 +160,9 @@ fn only_the_guards_own_hook_is_taken_for_it() {
             "GLANCE_TRACE=1 '/my apps/glance-guard' hook 2>/dev/null",
             true,
         ),
-        (r"/my\ apps/glance-guard hook", true),
-        (r#""C:/Program Files/glance-guard.exe" hook"#, true),
-        (r"C:\tools\Glance-Guard.exe hook", true),
+        ("/my\\ apps/glance-guard hook", true),
+        ("\"C:/Program Files/glance-guard.exe\" hook", true),
+        ("C:\\tools\\Glance-Guard.exe hook", true),
         ("/x/glance-guard --state-dir /s hook", true),
         ("/x/glance-guard --state-dir=/s hook", true),
         // The hook runs it and refuses the missing path, so it is the guard's.
