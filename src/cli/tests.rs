@@ -363,6 +363,7 @@ fn every_command_that_changes_something_is_the_owners_alone() {
         .map(|command| command.name)
         .collect();
     assert_eq!(reads, ["status", "show", "log", "scan"]);
+    let switches = ["pause 1h", "resume", "disable", "enable"];
     let scratch = Scratch::new();
     for (key, value, refused) in [
         ("CLAUDECODE", "1", true),
@@ -374,29 +375,178 @@ fn every_command_that_changes_something_is_the_owners_alone() {
         let machine = machine(&scratch, &[(key, value)]);
         let answer = typed(&machine, "allow-host a.example");
         assert_eq!(answer.status == REFUSED, refused, "{key}={value}");
-        assert_eq!(answer.err.contains(GRANTS), refused);
+        assert_eq!(answer.err.contains(GRANTS_EXEMPTION), refused);
+        for line in switches {
+            let answer = typed(&machine, line);
+            assert_eq!(answer.status == REFUSED, refused, "{line}, {key}={value}");
+            assert_eq!(answer.err.contains(SWITCHES), refused, "{line}");
+        }
     }
 }
 
 #[test]
-fn the_grant_commands_run_only_from_a_terminal() {
+fn the_owner_pauses_disables_and_switches_the_guard_back_on() {
+    let scratch = Scratch::new();
+    let now = machine(&scratch, &[]);
+    let state = |machine: &Machine| {
+        let status = typed(machine, "guard status").out;
+        let line = status.lines().find(|line| line.starts_with("guard state"));
+        let line = line.expect("a state line");
+        line.split_once(": ").expect("a label").1.to_owned()
+    };
+    let at = |ms: i64| {
+        let mut later = machine(&scratch, &[]);
+        later.now_ms += ms;
+        later
+    };
+    let out = |line: &str| {
+        let answer = typed(&now, line);
+        assert_eq!((answer.status, answer.err.as_str()), (0, ""), "{line}");
+        answer.out
+    };
+    assert_eq!(state(&now), "active");
+    assert_eq!(out("resume"), "The guard is already on.");
+    assert_eq!(
+        out("pause 4h"),
+        "The guard is paused for 4h, and switches itself back on after that.\n\
+         To switch it on sooner: glance-guard resume"
+    );
+    assert_eq!(state(&now), "paused, 4h left. Run: glance-guard resume");
+    assert_eq!(
+        state(&at(3 * 3_600_000 + 1)),
+        "paused, 1h left. Run: glance-guard resume"
+    );
+    assert_eq!(state(&at(4 * 3_600_000)), "active");
+    assert_eq!(out("resume"), "The guard is on again.");
+    assert_eq!(
+        out("disable"),
+        "The guard is disabled until you switch it back on.\nTo switch it on: glance-guard enable"
+    );
+    assert_eq!(
+        out("disable"),
+        "The guard is already disabled. To switch it on: glance-guard enable"
+    );
+    assert_eq!(state(&now), "disabled. Run: glance-guard enable");
+    assert_eq!(out("resume"), "The guard is on again.");
+    out("disable");
+    assert_eq!(
+        out("pause 20m"),
+        "The guard was disabled. It is now paused for 20m, and switches itself back on after \
+         that.\nTo switch it on sooner: glance-guard resume"
+    );
+    assert_eq!(state(&now), "paused, 20m left. Run: glance-guard resume");
+    assert_eq!(out("enable"), "The guard is on again.");
+    assert_eq!(out("enable"), "The guard is already on.");
+}
+
+#[test]
+fn a_shorter_pause_says_it_replaces_the_longer_one() {
+    let scratch = Scratch::new();
+    let now = machine(&scratch, &[]);
+    let mut later = machine(&scratch, &[]);
+    later.now_ms += 3_600_000;
+    assert_eq!(typed(&now, "pause 4h").status, 0);
+    assert_eq!(
+        typed(&later, "pause 1h").out,
+        "The guard was paused with 3h left. It is now paused for 1h, and switches itself \
+         back on after that.\nTo switch it on sooner: glance-guard resume"
+    );
+    assert_eq!(
+        typed(&later, "pause 1h").out,
+        "The guard is paused for 1h, and switches itself back on after that.\n\
+         To switch it on sooner: glance-guard resume"
+    );
+    let status = typed(&later, "guard status").out;
+    assert!(
+        status.contains("guard state    : paused, 1h left."),
+        "{status}"
+    );
+}
+
+#[test]
+fn the_switch_is_kept_in_the_state_dir_the_owner_gave() {
+    let scratch = Scratch::new();
+    let dir = machine::resolve(scratch.path(), "state");
+    let machine = machine(&scratch, &[]).with_state_dir(&dir, StateDirFrom::Hook);
+    assert_eq!(typed(&machine, "disable").status, 0);
+    assert!(std::path::Path::new(&dir).join("switch.json").exists());
+    assert!(!std::path::Path::new(&machine::resolve(scratch.path(), "home/.glance")).exists());
+}
+
+#[test]
+fn a_suggested_command_repeats_the_state_dir_the_owner_typed() {
+    let scratch = Scratch::new();
+    // As typed, not as resolved.
+    let dir = format!("{}/x/../My State", scratch.path());
+    let machine = machine(&scratch, &[]).with_state_dir(&dir, StateDirFrom::Flag);
+    let flag = format!("--state-dir {}", install::quote(&dir));
+    let status = |machine: &Machine| typed(machine, "guard status").out;
+    let out = |line: &str| typed(&machine, line).out;
+    let resume = format!("To switch it on sooner: glance-guard resume {flag}");
+    assert!(out("pause 1h").ends_with(&resume));
+    let state = format!("guard state    : paused, 1h left. Run: glance-guard resume {flag}");
+    assert!(status(&machine).contains(&state));
+    let enable = format!("To switch it on: glance-guard enable {flag}");
+    assert!(out("disable").ends_with(&enable));
+    let already = format!("The guard is already disabled. {enable}");
+    assert_eq!(out("disable"), already);
+    let state = format!("guard state    : disabled. Run: glance-guard enable {flag}");
+    assert!(status(&machine).contains(&state));
+}
+
+#[test]
+fn a_pause_takes_only_its_four_lengths() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch, &[]);
+    for line in ["pause 2h", "pause 1H", "pause 60m", "pause 0"] {
+        let answer = typed(&machine, line);
+        assert_eq!(answer.status, FAILED, "{line}");
+        assert!(answer.err.contains("Use 20m, 1h, 4h or 8h"), "{line}");
+    }
+    assert_eq!(
+        typed(&machine, "pause").err,
+        "glance-guard pause: missing <20m|1h|4h|8h>\nRun `glance-guard --help` to see the commands."
+    );
+    assert_eq!(Project::new(&machine, scratch.path()).switch(), Switch::On);
+}
+
+#[test]
+fn time_left_is_rounded_up_to_the_minute() {
+    for (ms, shown) in [
+        (1, "1m"),
+        (60_000, "1m"),
+        (60_001, "2m"),
+        (3_600_000, "1h"),
+        (3_600_001, "1h 01m"),
+        (28_800_000, "8h"),
+    ] {
+        assert_eq!(time_left(ms), shown, "{ms}");
+    }
+}
+
+#[test]
+fn the_grant_and_switch_off_commands_run_only_from_a_terminal() {
     let scratch = Scratch::new();
     let machine = machine(&scratch, &[]);
     let owners = COMMANDS
         .iter()
         .filter(|command| command.agent_refusal.is_some());
     let owners: Vec<&str> = owners.map(|command| command.name).collect();
-    assert!(GRANT_COMMANDS.iter().all(|name| owners.contains(name)));
-    for line in [
-        "allow-write a",
-        "guard allow-host a.example",
-        "approve-tool --session t",
+    assert!(OWNER_ONLY_COMMANDS.iter().all(|name| owners.contains(name)));
+    let grants = "grants an exemption from the guard's rules";
+    let switches_off = "switches the guard off";
+    for (line, does) in [
+        ("allow-write a", grants),
+        ("guard allow-host a.example", grants),
+        ("approve-tool --session t", grants),
+        ("pause 8h", switches_off),
+        ("guard disable", switches_off),
     ] {
         let answer = piped(&machine, line);
         let name = line.trim_start_matches("guard ").split(' ').next();
         let name = name.expect("a command");
         let says = format!(
-            "glance-guard {name} grants an exemption from the guard's rules, so it is only \
+            "glance-guard {name} {does}, so it is only \
              allowed to run from your own terminal.\n\n\
              It was refused because its input is not a terminal. That happens when a \
              script, a pipe or an agent runs it.\n\n\
@@ -412,10 +562,30 @@ fn the_grant_commands_run_only_from_a_terminal() {
         );
     }
     assert!(!std::path::Path::new(&machine.glance_home).exists());
-    for line in ["guard status", "guard show", "log", "--version"] {
+    for line in [
+        "guard status",
+        "guard show",
+        "log",
+        "--version",
+        "resume",
+        "enable",
+    ] {
         let answer = piped(&machine, line);
         assert_ne!(answer.status, REFUSED, "{line}: {}", answer.err);
     }
+}
+
+#[test]
+fn status_says_a_left_over_glance_disable_is_ignored() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch, &[("GLANCE_DISABLE", "1")]);
+    let status = typed(&machine, "guard status").out;
+    assert!(status.contains(
+        "note           : GLANCE_DISABLE is set, and the guard ignores it.\n\
+         \x20                To switch the guard off, run glance-guard disable,\n\
+         \x20                or glance-guard pause <20m|1h|4h|8h>."
+    ));
+    assert!(status.contains("guard state    : active"));
 }
 
 #[test]

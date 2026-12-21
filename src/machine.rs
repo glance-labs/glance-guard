@@ -12,6 +12,8 @@ pub(crate) struct Machine {
     pub(crate) glance_home: String,
     /// Who moved `glance_home` from `~/.glance`, if anyone did.
     pub(crate) state_dir_from: Option<StateDirFrom>,
+    /// The state directory as the owner spelled it, for commands the guard suggests.
+    pub(crate) state_dir_typed: Option<String>,
     /// The running binary, which D2 protects.
     pub(crate) executable: Option<String>,
     pub(crate) env: Vec<(String, String)>,
@@ -73,6 +75,7 @@ impl Machine {
         Self {
             glance_home: canonical(&resolve(&process_dir, &glance_home)),
             state_dir_from: None,
+            state_dir_typed: None,
             home,
             process_dir,
             executable,
@@ -86,6 +89,7 @@ impl Machine {
     pub(crate) fn with_state_dir(mut self, dir: &str, from: StateDirFrom) -> Self {
         self.glance_home = canonical(&resolve(&self.process_dir, dir));
         self.state_dir_from = Some(from);
+        self.state_dir_typed = Some(dir.to_owned());
         self
     }
 

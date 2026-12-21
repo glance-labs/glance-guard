@@ -27,8 +27,6 @@ and never skip it with `--no-verify`. `scripts/refuse-no-verify.sh` is an
 optional Claude Code hook that refuses a commit or push that does. Turning it on
 is in [CONTRIBUTING.md](../../CONTRIBUTING.md#optional-keep-claude-code-from-skipping-the-hooks).
 
-- **Leave `GLANCE_DISABLE` unset:** with it set to `1` the guard is off, and a
-  corpus run reports no catches.
 - **Give a test its own home:** the guard keeps its state in `~/.glance`, which a
   test must never read or write. [tests.md](tests.md) says how.
 - **Run a build by hand with `--state-dir <path>`:** on the hook's command and

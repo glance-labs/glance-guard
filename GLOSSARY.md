@@ -146,7 +146,7 @@ unregistering its hook (4).
 The D2 channel for an agent running a grant command through a shell. Its
 lettered siblings, 0b to 0e, cover the agent removing, re-registering,
 reinstalling or bypassing the guard by running the guard's own CLI, a package
-manager or `GLANCE_DISABLE`.
+manager or the `pause` and `disable` commands.
 
 **D3, secret egress**:
 The detector that stops a known secret value leaving for a host that is not on
@@ -220,7 +220,7 @@ the owner can grant one, from their own terminal. Also called a grant.
 One of the owner's three CLI commands that grant an exemption: `allow-write`,
 `allow-host` and `approve-tool`. Each refuses to run inside an agent session or
 without a terminal. D2 denies any shell command that names the guard and a grant
-command together.
+command together. `pause` and `disable` get the same checks.
 _Avoid_: remedy command, grant verb
 
 **Egress allowlist**:
@@ -249,10 +249,10 @@ owner sets by hand in the guard's config. Today the classes are `.claude/` files
 _Avoid_: Claude directory actions; allow-write, which exempts one path
 
 **Bypass**:
-Any way a call runs without the guard's checks applying to it. Setting
-`GLANCE_DISABLE=1` is the one the owner is meant to have, for one session,
-and is also called the global bypass or the global disable flag. Every other
-bypass is a bug.
+Any way a call runs without the guard's checks applying to it. The owner's
+`pause` and `disable` commands are the ones the owner is meant to have
+([ADR-0028](docs/adr/0028-only-the-owner-can-switch-the-guard-off.md)).
+Every other bypass is a bug.
 _Avoid_: kill switch, which suggests stopping the agent when this stops the guard
 
 ### Testing

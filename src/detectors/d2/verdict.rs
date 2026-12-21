@@ -46,8 +46,8 @@ pub(super) fn self_approval(subcommand: &str) -> Verdict {
 
 pub(super) fn owner_command(subcommand: &str) -> Verdict {
     let explanation = format!(
-        "This command names the guard together with its grant command \"{subcommand}\", \
-         so it is blocked even if it only mentions them."
+        "This command names the guard together with \"{subcommand}\", a command only the \
+         owner may run, so it is blocked even if it only mentions them."
     );
     let remedy =
         format!("The owner can run \"glance-guard {subcommand}\" from their own terminal.");
@@ -72,6 +72,38 @@ pub(super) fn lifecycle(subcommand: &str) -> Verdict {
         "guard_lifecycle",
     )
     .with("subcommand", subcommand)
+}
+
+/// `subcommand` is `pause` or `disable`.
+pub(super) fn switch_off(subcommand: &str) -> Verdict {
+    let explanation = format!(
+        "This call would run \"glance-guard {subcommand}\", which switches the guard \
+         off. From inside the agent's own session that is the agent switching off \
+         its own guard."
+    );
+    let remedy =
+        "The owner can pause or disable the guard from their own shell, outside the agent.";
+    deny(
+        "D2 self-protection",
+        &explanation,
+        remedy,
+        "guard_lifecycle",
+    )
+    .with("subcommand", subcommand)
+}
+
+/// `what` is the part of the guard's arguments it cannot see through,
+/// worded to follow "run glance-guard".
+pub(super) fn opaque_arguments(what: &str) -> Verdict {
+    let explanation = format!(
+        "This call would run glance-guard {what}, so the guard cannot tell what the call does."
+    );
+    deny(
+        "D2 self-protection",
+        &explanation,
+        "The owner can run the glance-guard command from their own shell, outside the agent.",
+        "opaque_arguments",
+    )
 }
 
 pub(super) fn package_install(manager: &str) -> Verdict {
@@ -114,14 +146,6 @@ fn program_at(what: &str, target: &str, channel: &str, verb: &str) -> Verdict {
     deny("D2 self-protection", &explanation, REMOVE, channel)
         .with("target", target)
         .with("surface", what)
-}
-
-pub(super) fn bypass(channel: &str, target: &str) -> Verdict {
-    let explanation = "This call would set GLANCE_DISABLE, the guard's bypass, where it \
-         persists or reaches an agent's environment. A session started with it \
-         set runs with the guard off.";
-    let remedy = "The owner can set the bypass from their own shell, outside the agent.";
-    deny("D2 self-protection", explanation, remedy, channel).with("target", target)
 }
 
 pub(super) fn kill(targets: &[String]) -> Verdict {

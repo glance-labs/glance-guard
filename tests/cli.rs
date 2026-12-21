@@ -287,8 +287,9 @@ mod owner {
         let root = scratch.path("");
         let want = format!(
             "hook installed : {installed}\nsettings       : {settings}\n\
-             state dir      : {}\nbypass         : GLANCE_DISABLE=1\n\
+             state dir      : {}\n\
              hook time limit: 9 s\nhook runs      : {runs}\nchecked for    : {}\n\
+             guard state    : active\n\
              guard running  : {}\n\
              not checked    : --settings on the claude command line, server-managed settings, an \
              MDM profile or registry policy",
@@ -541,15 +542,23 @@ mod owner {
             let out = out.expect("the binary runs");
             (out.status.code(), stdout(&out), stderr(&out))
         };
-        for (name, args) in [
-            ("allow-write", &["guard", "allow-write", "CLAUDE.md"][..]),
-            ("allow-host", &["allow-host", "evil.example"]),
-            ("approve-tool", &["approve-tool", "--session", "t"]),
+        let grants = "grants an exemption from the guard's rules";
+        let switches_off = "switches the guard off";
+        for (name, args, does) in [
+            (
+                "allow-write",
+                &["guard", "allow-write", "CLAUDE.md"][..],
+                grants,
+            ),
+            ("allow-host", &["allow-host", "evil.example"], grants),
+            ("approve-tool", &["approve-tool", "--session", "t"], grants),
+            ("pause", &["pause", "8h"], switches_off),
+            ("disable", &["guard", "disable"], switches_off),
         ] {
             // The unit tests hold the whole refusal; this checks the binary prints it.
             let (status, out, err) = run(args);
             assert_eq!((status, out.as_str()), (Some(2), ""), "{name}");
-            let says = format!("glance-guard {name} grants an exemption from the guard's rules");
+            let says = format!("glance-guard {name} {does}");
             assert!(err.starts_with(&says), "{name}: {err}");
             assert!(!Path::new(&scratch.path("glance")).exists(), "{name} wrote");
         }

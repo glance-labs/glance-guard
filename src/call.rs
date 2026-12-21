@@ -72,7 +72,7 @@ impl Decision {
 pub(crate) enum Source {
     Prefilter,
     Allowlist,
-    /// `GLANCE_DISABLE=1`: the guard is off for this session.
+    /// The owner paused or disabled the guard.
     Bypass,
     D1,
     D2,

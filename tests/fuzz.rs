@@ -71,7 +71,6 @@ impl Fuzzer {
             .env("HOME", self.dir.join("home"))
             .env("USERPROFILE", self.dir.join("home"))
             .env("GLANCE_TRACE", "1")
-            .env_remove("GLANCE_DISABLE")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());

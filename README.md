@@ -87,6 +87,11 @@ glance-guard guard status         is the hook installed, will Claude Code run it
 glance-guard guard show           the exemptions currently granted for this project
 glance-guard log                  recent blocks, asks and judged calls for this project
 
+glance-guard pause <20m|1h|4h|8h> switch the guard off for a while
+glance-guard resume               switch it back on
+glance-guard disable              switch it off until you run enable
+glance-guard enable               switch it back on
+
 glance-guard allow-write <path>   exempt a path from the self-write rule (D2)
 glance-guard allow-host <host>    allow an outbound destination (D3, D4, D5, D6a)
 glance-guard approve-tool <name>  accept a tool's changed definition (D1)
@@ -94,13 +99,14 @@ glance-guard approve-tool <name>  accept a tool's changed definition (D1)
 glance-guard scan <files...>      check prompts or docs for a viral kit installer (D7), read-only
 ```
 
-The three grant commands in the middle are **yours, not the agent's**. They are
-allowed to run only from your own terminal, and refuse when a script, a pipe or
-an agent session runs them. The guard also blocks any shell command from an
-agent whose text contains both `glance-guard` and one of these command names.
-It does not check whether the command would really run the grant, so a command
-that only mentions them, such as a commit message or a search, is blocked too.
-An exemption only counts if a person granted it.
+The three grant commands in the middle, and `pause` and `disable`, are **yours,
+not the agent's**. They run only from your own terminal, and refuse when a
+script, a pipe or an agent session runs them. The guard also blocks any shell
+command from an agent whose text contains both `glance-guard` and one of these
+command names. It does not check whether the command would really run, so a
+command that only mentions them is blocked too, such as
+`cd glance-guard && git log --grep pause`. An exemption only counts if a person
+granted it.
 
 `glance-guard log --trace` shows every call, allowed ones included, while the
 trace is on. It is off by default. Turn it on with `{"trace": true}` in
@@ -112,12 +118,24 @@ Every command takes `--state-dir <path>`, to use state kept somewhere other than
 ## Turning it off
 
 ```bash
-GLANCE_DISABLE=1 claude
+glance-guard pause 1h      # off for 20m, 1h, 4h or 8h, then back on by itself
+glance-guard resume        # back on now
+
+glance-guard disable       # off until you switch it back on
+glance-guard enable        # back on
 ```
 
-The guard then does nothing for that session, without uninstalling. A guard that
+While it is off, the guard lets every call through to Claude Code's own
+permission prompts, without uninstalling. `glance-guard guard status` shows
+whether it is active, paused and for how long, or disabled. `resume` and
+`enable` both switch it back on, whichever way you switched it off. A guard that
 sees every tool call and cannot be switched off does not deserve to be installed
 in the first place.
+
+All four refuse to run inside an agent session, and `pause` and `disable` also
+need your own terminal. The guard ignores the `GLANCE_DISABLE` variable, because
+a repository's `.claude/settings.json` can set any variable in the hook's
+environment.
 
 ## More on installing
 

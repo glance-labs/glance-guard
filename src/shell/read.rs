@@ -53,6 +53,7 @@ fn line(command: &str, cwd: &str, budget: &mut Budget, depth: usize) -> Script {
         dynamic: shape.dynamic,
         unread: tree.unread,
         commands,
+        parsed: line.parsed,
         nested: Vec::new(),
     };
     if budget.is_spent() {

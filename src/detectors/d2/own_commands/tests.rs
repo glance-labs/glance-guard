@@ -341,23 +341,99 @@ fn a_grant_split_out_of_one_unquoted_value_is_denied() {
 #[test]
 fn an_assignment_a_subshell_runs_grants_nothing_in_the_parent() {
     // `x=allow-host | cat` assigns in a subshell, so bash runs `glance-guard h.example`.
+    // `$x` is then a command word the walk cannot read, which is denied as that.
     let place = Place::new();
     let command = "x=allow-host | cat; glance-guard $x h.example";
-    // Only the text check denies it, because it does not parse the shell.
     let verdict = shown(place.run(command));
-    assert_eq!(verdict, "deny owner_command allow-host", "{command}");
+    assert_eq!(verdict, "deny opaque_arguments", "{command}");
 }
 
-/// The walk does not run a function body where it is called, so only the text check denies this.
+/// The walk does not run a body at the call, so `$x` keeps two values and is
+/// left as written: a command word it cannot read.
 #[test]
 fn a_grant_a_function_body_assigns_is_denied() {
     let place = Place::new();
     let command = "g() { x=allow-host; }; x=status; g; glance-guard $x h.example";
-    assert_eq!(
-        shown(place.run(command)),
-        "deny owner_command allow-host",
-        "{command}"
-    );
+    let verdict = shown(place.run(command));
+    assert_eq!(verdict, "deny opaque_arguments", "{command}");
+}
+
+#[test]
+fn an_agent_that_pauses_or_disables_the_guard_is_denied() {
+    let place = Place::new();
+    for (command, want) in [
+        ("glance-guard pause 1h", "deny guard_lifecycle pause"),
+        ("glance-guard guard pause 20m", "deny guard_lifecycle pause"),
+        ("glance-guard disable", "deny guard_lifecycle disable"),
+        (
+            "bash -c 'glance-guard disable'",
+            "deny guard_lifecycle disable",
+        ),
+        ("npx glance-guard pause 8h", "deny guard_lifecycle pause"),
+        ("$X disable", "deny guard_lifecycle disable"),
+        (
+            r"glance-guard --state-dir x $'\x64isable'",
+            "deny guard_lifecycle disable",
+        ),
+        // Any argument counts, so the guard need not read them as the CLI does.
+        ("glance-guard scan pause", "deny guard_lifecycle pause"),
+        (
+            "glance-guard --color guard -- allow-write a",
+            "deny self_approval allow-write",
+        ),
+        ("glance-guard resume", "none"),
+        ("glance-guard enable", "none"),
+    ] {
+        assert_eq!(shown(place.run(command)), want, "{command}");
+    }
+}
+
+#[test]
+fn a_guard_run_with_an_argument_that_is_not_a_plain_word_is_denied() {
+    let place = Place::new();
+    for command in [
+        "glance-guard $(echo disable)",
+        "glance-guard \"$(echo pause)\" 8h",
+        "glance-guard guard `echo approve-tool` WebFetch",
+        "glance-guard ${1:-disable}",
+        "glance-guard {disable,}",
+        "glance-guard dis?ble",
+        "glance-guard [d]isable",
+        "glance-guard 'dis?ble'",
+        "glance-guard --state-dir $(echo x disable)",
+        "glance-guard --state-dir=$(echo x disable)",
+        "glance-guard $FLAG status",
+        "glance-guard scan $file",
+        "$X guard $(echo disable)",
+        "xargs -I@ glance-guard @",
+        "echo disable | env -u CLAUDECODE xargs glance-guard",
+        "echo disable | xargs $X guard",
+        "glance-guard status )",
+    ] {
+        let verdict = shown(place.run(command));
+        assert_eq!(verdict, "deny opaque_arguments", "{command}");
+    }
+    let reason = place
+        .run("glance-guard $x")
+        .and_then(|verdict| verdict.reason);
+    let says = "would run glance-guard with \"$x\", which is not a plain word";
+    assert!(reason.expect("a reason").contains(says));
+}
+
+#[test]
+fn a_guard_run_of_plain_words_or_another_programs_variable_is_no_concern() {
+    let place = Place::new();
+    for command in [
+        "glance-guard guard status",
+        "glance-guard --version",
+        "glance-guard --state-dir=C:/x/y status",
+        "G=glance-guard; $G guard status",
+        "$EDITOR $(echo notes.md)",
+        "$X x $(echo disable)",
+        "echo a | xargs $X",
+    ] {
+        assert_eq!(place.run(command), None, "{command}");
+    }
 }
 
 #[test]
@@ -399,6 +475,15 @@ fn a_command_that_names_the_guard_and_a_grant_command_is_denied() {
         (
             "python3 - <<'EOF'\nimport os\nos.system('GLANCE-GUARD.EXE APPROVE-TOOL t')\nEOF",
             "deny owner_command approve-tool",
+        ),
+        // The same shapes switching the guard off, with the session's variable stripped.
+        (
+            r"find . -exec env -u CLAUDECODE glance-guard disable \;",
+            "deny owner_command disable",
+        ),
+        (
+            r#"node -e "const e = {...process.env}; delete e.CLAUDECODE; require('child_process').execSync('glance-guard pause 8h', {env: e})""#,
+            "deny owner_command pause",
         ),
         // A mention is denied too, and the reason says so.
         (
@@ -450,8 +535,8 @@ fn a_command_that_names_the_guard_and_a_grant_command_is_denied() {
     let reason = reason.and_then(|verdict| verdict.reason).expect("a reason");
     let want = crate::reason::deny(
         "D2 self-protection",
-        "This command names the guard together with its grant command \"allow-host\", so it \
-         is blocked even if it only mentions them.",
+        "This command names the guard together with \"allow-host\", a command only the \
+         owner may run, so it is blocked even if it only mentions them.",
         "The owner can run \"glance-guard allow-host\" from their own terminal.",
     );
     assert_eq!(reason, want);
