@@ -72,6 +72,14 @@ without a path, blocks every call.** `guard status` flags it and names the fix.
 **Each wait for the network or `git` stops 0.5 s before the hook's time limit
 and asks.** Only the last 64 MB of a transcript is read.
 
+### The guard's own files
+
+**On Windows, a Git Bash path such as `/c/Users/me/.glance` is read as the drive
+it names.** So are `/cygdrive/c/…` and this machine's admin share,
+`//localhost/c$/…` or `//127.0.0.1/c$/…`. Before, D2 did not match such a path
+against a folder it protects by full path: the guard's state, its program and
+Claude Code's folder.
+
 ## 0.3.0
 
 The hook, every detector, the judge and the command line work. Each recorded
