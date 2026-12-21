@@ -88,6 +88,12 @@ it names.** So are `/cygdrive/c/…` and this machine's admin share,
 against a folder it protects by full path: the guard's state, its program and
 Claude Code's folder.
 
+### Installing
+
+**`guard install --managed` registers the hook in Claude Code's managed
+settings, where no project can switch it off.** It needs `sudo`, or an
+administrator's terminal on Windows. `guard uninstall --managed` removes it.
+
 ## 0.3.0
 
 The hook, every detector, the judge and the command line work. Each recorded
