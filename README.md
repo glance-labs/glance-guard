@@ -147,6 +147,8 @@ cannot.
 
 The guard needs Claude Code 2.1.139 or later. An earlier version does not read
 the hook's `args`, so the guard blocks every call until you update Claude Code.
+If the guard's path has a space, an earlier version cannot start it at all and
+runs every call unchecked.
 
 There is no `curl | sh` installer. The guard stops an agent from running one, so
 it does not ask you to.

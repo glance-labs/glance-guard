@@ -50,7 +50,8 @@ matters only if you match the rule's name in a denial or in the log.
 could set a variable that ends the shell before the guard runs, and every call
 then went unchecked: `BASH_ENV` with Git Bash on Windows, and `SHELLOPTS` where
 `sh` is bash. `guard status` warns about an old hook. The new one needs Claude
-Code 2.1.139 or later, and blocks every call under an older one.
+Code 2.1.139 or later, and blocks every call under an older one, unless the
+guard's path has a space.
 
 ### Added
 

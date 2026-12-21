@@ -124,9 +124,9 @@ fn a_hook_comes_back_as_the_program_and_the_arguments_it_names() {
         "/opt/renamed",
     ] {
         let found = |hook: Value| registered_program(&hook, program);
-        let plain = (program.to_owned(), Vec::new());
+        let plain = (for_shell(program), Vec::new());
         assert_eq!(found(hook_entry(program, None)), Some(plain));
-        let with_state = (program.to_owned(), state.clone());
+        let with_state = (for_shell(program), state.clone());
         let entry = hook_entry(program, Some("/tmp/my $state"));
         assert_eq!(found(entry), Some(with_state));
         // As an older install wrote it.
@@ -417,7 +417,10 @@ fn install_with_a_state_dir_gives_the_hook_that_dir() {
     let [binary, state] = ["bin/glance-guard", "test-state"].map(path);
     assert_eq!(
         (&hook["command"], &hook["args"]),
-        (&json!(binary), &json!(["hook", "--state-dir", state]))
+        (
+            &json!(for_shell(&binary)),
+            &json!(["hook", "--state-dir", state])
+        )
     );
     assert!(Path::new(&path("test-state")).is_dir());
     assert!(!Path::new(&path("home/.glance")).exists());
@@ -444,7 +447,7 @@ fn a_managed_install_writes_only_the_guards_own_file_and_uninstall_removes_it() 
     let want = json!({ "hooks": { "PreToolUse": [{
         "matcher": "*",
         "hooks": [{
-            "type": "command", "command": this_program(&machine), "args": ["hook"],
+            "type": "command", "command": for_shell(&this_program(&machine)), "args": ["hook"],
             "timeout": HOST_HOOK_TIMEOUT_S,
         }],
     }] } });

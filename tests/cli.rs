@@ -30,7 +30,22 @@ fn an_unknown_argument_fails_without_blocking_the_host() {
 /// An older Claude Code drops the hook's arguments: block rather than run calls unchecked.
 #[test]
 fn no_arguments_with_piped_input_blocks_the_call() {
-    let out = run(&[]);
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut child = Command::new(env!("CARGO_BIN_EXE_glance-guard"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the binary runs");
+    let payload = br#"{"tool_name":"Bash","tool_input":{"command":"echo hi"}}"#;
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(payload)
+        .expect("written");
+    let out = child.wait_with_output().expect("the binary ends");
     assert_eq!(out.status.code(), Some(2));
     assert!(out.stdout.is_empty());
     assert!(String::from_utf8_lossy(&out.stderr).contains("2.1.139"));

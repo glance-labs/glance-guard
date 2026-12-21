@@ -397,10 +397,14 @@ fn for_shell(program: &str) -> String {
 
 /// The hook's entry. With `args` Claude Code starts the program itself. Without it
 /// a shell does, and a variable a project sets can stop that shell first.
+///
+/// `/` on Windows: a Claude Code too old for `args` hands `command` to Git Bash,
+/// which must still find the guard so that it blocks the call.
 fn hook_entry(program: &str, state_dir: Option<&str>) -> Value {
     let mut args = vec!["hook"];
     args.extend(state_dir.iter().flat_map(|dir| ["--state-dir", dir]));
-    json!({ "type": "command", "command": program, "args": args, "timeout": HOST_HOOK_TIMEOUT_S })
+    let command = for_shell(program);
+    json!({ "type": "command", "command": command, "args": args, "timeout": HOST_HOOK_TIMEOUT_S })
 }
 
 /// `word` as one word for a shell.
