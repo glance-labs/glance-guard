@@ -243,10 +243,11 @@ fn a_variable_is_expanded_only_to_the_one_value_bash_gives_it() {
 /// resolve as written.
 #[test]
 #[should_panic(expected = "known gap")]
-fn todo_a_variable_is_expanded_only_to_the_one_value_bash_gives_it() {
-    for (command, words) in [("x=a; echo ${x:-b}", ["a"]), ("x=qa; echo ${x#q}", ["a"])] {
-        assert_eq!(echoed(command), words, "known gap (FR-6): {command}");
-    }
+fn todo_a_default_or_a_trimmed_prefix_expands_to_the_value_bash_gives_it() {
+    let commands = ["x=a; echo ${x:-b}", "x=qa; echo ${x#q}"];
+    let right: Vec<_> = commands.iter().filter(|c| echoed(c) == ["a"]).collect();
+    assert!(right.is_empty(), "right now, so not a todo: {right:?}");
+    panic!("known gap (FR-6): {commands:?}");
 }
 
 #[test]

@@ -85,8 +85,9 @@ guard has to give to a fixed set of calls and commands.
   stands. Once it is fixed, the test fails with "did not panic": then remove the
   attribute and the `todo_` prefix.
 - **Any other known gap in SPEC is a todo test too:** a miss or a misreading.
-  Same mechanics, with `expected = "known gap"` and the gap named in the message:
-  `known gap (FR-15): …`. Never assert the wrong answer instead. A recorded case
-  marks a gap with `todo`, as [the README](../../tests/fixtures/README.md) says.
+  It works the same way, with `expected = "known gap"` and the gap named in the
+  message: `known gap (FR-15): …`. Never assert the wrong answer instead. A
+  recorded case marks a gap with `todo`, as
+  [the README](../../tests/fixtures/README.md) says.
 - **Never assert how long something took:** a busy machine fails it. Timing
   tests are separate.

