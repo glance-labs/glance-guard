@@ -16,7 +16,8 @@ the board, not in labels: see [issue-tracker.md](issue-tracker.md).
 2. Copy the issue's type and area labels to the pull request that closes it.
    Add any label the diff matches that the issue lacks.
 3. Put one of `p0`, `p1`, `p2`, `p3` on an issue once it is triaged.
-4. A pull request takes type and area labels, and `ci-macos`, only.
+4. A pull request takes type, area and operating system labels, and `ci-macos`,
+   only.
 5. Use a name from this file. A skill may still use a name it documents, such
    as `wayfinder:map`. Create a label only when the user asks, and add its row
    here.
@@ -51,7 +52,8 @@ Type: one per item.
 | `maintenance` | Dependency or tooling upkeep. Includes a `build` or `ci` change of that kind, and a dependency bump. |
 
 On a pull request, `ci-macos` runs the macOS jobs of `ci.yml` and `build.yml`.
-When to add it is in [build.md](build.md).
+When to add it is in [build.md](build.md). `macos` does not run them: it only
+says what the item is about, so a pull request may need both.
 
 Area: any that match.
 
@@ -63,6 +65,15 @@ Area: any that match.
 | `corpus` | Running or changing a test corpus, and the numbers it gives. |
 | `research` | An investigation whose outcome is a finding, not a change. |
 | `accessibility` | A barrier for people with disabilities. |
+
+Operating system: one, when the item is specific to it. An item that concerns
+every system takes none.
+
+| Label | When |
+|---|---|
+| `windows` | The behavior or the fix is specific to Windows. Includes Git Bash, where Claude Code runs commands there. |
+| `macos` | Specific to macOS. |
+| `linux` | Specific to Linux. Includes WSL. |
 
 Closing:
 
