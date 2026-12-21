@@ -258,8 +258,7 @@ Where the guard falls short of a requirement.
 - **FR-13:** data piped from another command cannot be measured, as in
   `tar czf - . | curl --data-binary @- <url>`, so the guard does not ask.
 - **FR-14:** some slow commands outlast the hook's time limit, and the host then
-  decides without the guard. The guard also reads the whole transcript file,
-  with no size limit.
+  decides without the guard.
 - **FR-15:** the guard notices that a download is run only in the forms
   [ADR-0011](adr/0011-d5-gates-and-shadow-rollout.md) lists. It misses one that is
   renamed, unpacked or kept in a variable first, as in
