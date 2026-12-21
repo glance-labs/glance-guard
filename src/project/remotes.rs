@@ -66,7 +66,7 @@ fn text(path: &str, me: Option<u32>) -> Option<String> {
     // First by the path, so that a link or a pipe is never opened. Then by the
     // open file, which is the one read whatever the path names by then.
     let named = fs::symlink_metadata(path);
-    let file = File::open(path).ok().filter(|_| is_mine(named, me))?;
+    let file = is_mine(named, me).then(|| File::open(path).ok())??;
     let found = file.metadata();
     let small = found.as_ref().is_ok_and(|found| found.len() <= MAX_FILE);
     let mut bytes = Vec::new();
