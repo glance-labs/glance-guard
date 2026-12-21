@@ -3,7 +3,7 @@
 //! Built-in hosts, the project's git remotes and `package.json`, and the hosts
 //! the owner added. Anything that cannot be read adds no host.
 
-use super::{Project, read, remotes};
+use super::{Project, git, read};
 use crate::machine;
 use regex::Regex;
 use serde_json::{Value, json};
