@@ -11,6 +11,7 @@ mod pattern;
 mod resolve;
 mod risk;
 
+pub(crate) use names::MANAGED_DIR;
 pub(crate) use pattern::{glob_surface, with_inert_name};
 pub(crate) use resolve::{claude_config_dir, is_cwd_relative, resolve};
 pub(crate) use risk::{Risk, name_risk};
@@ -153,6 +154,9 @@ impl<'a> Surfaces<'a> {
         }
         if is_under(&names, &self.machine.glance_home) {
             return Some(Surface::GuardState);
+        }
+        if is_under(&names, MANAGED_DIR) {
+            return Some(Surface::AgentDir(DirClass::Settings));
         }
         // A checkout in a home agent folder is a project, so it skips the home rules.
         let checkout = self.below_home_checkout(&names);

@@ -20,7 +20,10 @@ already known are in [Known gaps](#known-gaps).
 - **FR-1, interception:** The guard is registered for every tool call the host
   makes, a subagent's included. If the guard fails, by default the call goes
   back to the host's own permission flow with no approval from the guard
-  ([ADR-0002](adr/0002-failure-policy.md)).
+  ([ADR-0002](adr/0002-failure-policy.md)). A project's settings can turn the
+  owner's hooks off, the guard's included, unless the owner installed it with
+  `guard install --managed`
+  ([ADR-0030](adr/0030-a-managed-install-keeps-a-project-from-stopping-the-hook.md)).
 
   One exception: if the hook's command has an argument the hook does not take,
   such as a misspelt `--state-dir`, the hook blocks every call (exit 2) and

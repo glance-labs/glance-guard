@@ -8,6 +8,12 @@ groups. A release's notes list only the headlines and link here for the detail.
 
 ## Unreleased
 
+### Installing
+
+**`guard install --managed` registers the hook in Claude Code's managed
+settings, where no project can switch it off.** It needs `sudo`, or an
+administrator's terminal on Windows. `guard uninstall --managed` removes it.
+
 ## 0.3.0
 
 The hook, every detector, the judge and the command line work. Each recorded

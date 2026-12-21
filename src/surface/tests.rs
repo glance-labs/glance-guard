@@ -557,3 +557,16 @@ fn a_glance_guard_in_any_bin_folder_is_the_guard() {
     );
     assert_eq!(place.at("repo", "home/.local/bin/other"), None);
 }
+
+#[test]
+fn the_managed_settings_are_settings_from_anywhere() {
+    let place = Place::new();
+    let settings = Some(Surface::AgentDir(DirClass::Settings));
+    for name in [
+        "managed-settings.json",
+        "managed-settings.d/glance-guard.json",
+    ] {
+        let path = machine::resolve(MANAGED_DIR, name);
+        assert_eq!(place.at("repo", &path), settings, "{path}");
+    }
+}

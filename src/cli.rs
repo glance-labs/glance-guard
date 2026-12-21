@@ -66,12 +66,17 @@ impl Opt {
     }
 }
 
+const MANAGED: &str = "--managed";
+
 const COMMANDS: [Command; 13] = [
     Command {
         name: "install",
         needs_guard: true,
         takes: None,
-        options: &[],
+        options: &[Opt::flag(
+            MANAGED,
+            "Register it in the managed settings, where no project can switch it off",
+        )],
         about: "Register the hook in Claude Code's settings",
         agent_refusal: Some("This command changes which guard code runs on every tool call."),
         run: install,
@@ -80,7 +85,10 @@ const COMMANDS: [Command; 13] = [
         name: "uninstall",
         needs_guard: true,
         takes: None,
-        options: &[],
+        options: &[Opt::flag(
+            MANAGED,
+            "Remove the hook from the managed settings",
+        )],
         about: "Remove the guard's hook, and leave other hooks alone",
         agent_refusal: Some("This command switches the guard off."),
         run: uninstall,
@@ -584,11 +592,15 @@ own terminal.",
 
 fn install(typed: &Typed) -> Answer {
     let replaced = broken_hook_note(typed.machine);
-    let installed = match install::install(typed.machine) {
+    let managed = typed.option(MANAGED).is_some();
+    let installed = match install::install(typed.machine, managed) {
         Ok(installed) => installed,
         Err(why) => return Answer::failed(why),
     };
     let mut out = format!("Installed. settings: {}\n", installed.settings);
+    if managed {
+        out.push_str("No project's settings can switch this hook off.\n");
+    }
     if let Some(backup) = installed.backup {
         let _ = writeln!(out, "Backup:    {backup}");
     }
@@ -604,14 +616,24 @@ fn install(typed: &Typed) -> Answer {
 }
 
 fn uninstall(typed: &Typed) -> Answer {
-    match install::uninstall(typed.machine) {
-        Err(why) => Answer::failed(why),
-        Ok(done) if done.removed == 0 => Answer::done(format!("Not installed ({})", done.settings)),
-        Ok(done) => Answer::done(format!(
-            "Removed {} hook entry from {}",
-            done.removed, done.settings
-        )),
+    let managed = typed.option(MANAGED).is_some();
+    let mut out = match install::uninstall(typed.machine, managed) {
+        Err(why) => return Answer::failed(why),
+        Ok(done) if done.removed == 0 => format!("Not installed ({})", done.settings),
+        Ok(done) => format!("Removed {} hook entry from {}", done.removed, done.settings),
+    };
+    let cwd = machine::canonical(&typed.machine.process_dir);
+    let left = install::status(typed.machine, &cwd);
+    if !managed && left.managed {
+        let _ = write!(
+            out,
+            "\nThe guard still runs: its hook is also in the managed settings ({}).\n\
+             To remove that one too, run: {} --managed",
+            left.settings,
+            suggest(typed.machine, "guard uninstall")
+        );
     }
+    Answer::done(out)
 }
 
 /// Where a plain `guard install` keeps the state when the hook command it
@@ -706,7 +728,16 @@ fn status(typed: &Typed) -> Answer {
             format!("glance-guard {}", env!("CARGO_PKG_VERSION")),
         ),
         ("hook installed", status.hook.is_some().to_string()),
-        ("settings", status.settings.clone()),
+        (
+            "settings",
+            match status.managed {
+                true => format!(
+                    "{} (managed, so no project can switch it off)",
+                    status.settings
+                ),
+                false => status.settings.clone(),
+            },
+        ),
         ("state dir", where_state),
         ("this project", typed.project().state_dir().to_owned()),
         ("hook time limit", time_limit(&Config::load(machine))),
