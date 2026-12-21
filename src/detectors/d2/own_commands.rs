@@ -8,12 +8,8 @@ use crate::shell::{Invocation, Script};
 
 const GUARD: &str = "glance-guard";
 
-/// The guard's names that are rare enough to find in any text. `glance-scanner` is an
-/// older name that can still be on a `PATH`.
-const NAMES: [&str; 2] = [GUARD, "glance-scanner"];
-
-/// An older name of the guard that `NAMES` leaves out: as text it is in `glance-labs`
-/// and `~/.glance`.
+/// An older name of the guard, still possible on a `PATH`. The text check leaves it
+/// out: as text it is in `glance-labs` and `~/.glance`.
 const BARE_NAME: &str = "glance";
 
 /// The grant commands. The CLI runs them only from a terminal, and D2 denies any call
@@ -47,7 +43,7 @@ pub(super) fn check(judge: &Judge, script: &Script, visited: &Landing) -> Option
 /// too, because the guard cannot tell a mention from a run in code it does not read.
 pub(super) fn named(text: &str) -> Option<&'static str> {
     let text = text.to_lowercase();
-    NAMES.iter().any(|name| text.contains(name)).then_some(())?;
+    text.contains(GUARD).then_some(())?;
     GRANT_COMMANDS.into_iter().find(|word| text.contains(word))
 }
 
@@ -90,7 +86,7 @@ fn guard_run(judge: &Judge, command: &Invocation) -> Option<Run> {
     let name = name(command);
     let args = &command.args;
     let mut is_guess = false;
-    let after = if NAMES.contains(&&*name) || name == BARE_NAME {
+    let after = if name == GUARD || name == BARE_NAME {
         0
     } else if runs_packages(&name, args) {
         let names_guard = |word: &String| {

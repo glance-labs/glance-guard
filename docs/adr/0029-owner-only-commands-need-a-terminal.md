@@ -35,8 +35,8 @@ of owner-only commands feeds every check.
   message or a search of the guard's own repository, is denied. The reason says
   so, and tells the owner to run it themselves. The recorded answer for
   `echo "run glance-guard allow-write /tmp/x"` changes from allow to deny.
-- The text check looks for the guard's current and older shipped names, but not
-  the bare word `glance`, which is too common to deny on.
+- The text check looks for the guard's name, `glance-guard`, but not the older
+  bare name `glance`, which is too common to deny on.
 - A gap remains: a command that names the guard in a way the text check misses
   and gives it a terminal of its own passes both checks. The terminal check
   accepts whatever the operating system counts as a terminal, which on Windows
@@ -45,7 +45,7 @@ of owner-only commands feeds every check.
 
 ## Evidence
 
-- `GRANT_COMMANDS`, `NAMES` and `named()` in `src/detectors/d2/own_commands.rs`,
+- `GRANT_COMMANDS` and `named()` in `src/detectors/d2/own_commands.rs`,
   and `owner_command()` in `src/detectors/d2/verdict.rs`.
 - `execute()` and `run()` in `src/cli.rs`, which asks the standard library
   whether stdin is a terminal.

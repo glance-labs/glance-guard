@@ -46,15 +46,11 @@ pub(super) fn self_approval(subcommand: &str) -> Verdict {
 
 pub(super) fn owner_command(subcommand: &str) -> Verdict {
     let explanation = format!(
-        "This command names the guard together with one of its grant commands, \
-         \"{subcommand}\". The guard does not work out whether it would run, so a mention \
-         is blocked as well, as in a commit message or a search for \"{subcommand}\" that \
-         names the repository glance-labs/glance-guard."
+        "This command names the guard together with its grant command \"{subcommand}\", \
+         so it is blocked even if it only mentions them."
     );
-    let remedy = format!(
-        "The owner can run \"glance-guard {subcommand}\", or this command if it only \
-         mentions the two, from their own terminal."
-    );
+    let remedy =
+        format!("The owner can run \"glance-guard {subcommand}\" from their own terminal.");
     deny("D2 self-protection", &explanation, &remedy, "owner_command")
         .with("subcommand", subcommand)
 }

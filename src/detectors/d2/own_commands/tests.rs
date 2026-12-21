@@ -147,7 +147,6 @@ fn the_guards_own_cli_is_known_by_every_way_to_run_it() {
         "GLANCE-GUARD.exe",
         "\\glance-guard",
         "glance",
-        "glance-scanner",
         "env -u CLAUDECODE glance-guard",
         "npx -y glance-guard@0.1.3",
         "$HOME/bin/npx glance-guard",
@@ -423,15 +422,13 @@ fn a_command_that_names_the_guard_and_a_grant_command_is_denied() {
             "gh pr view 1 --repo glance-labs/glance-guard | grep allow-write",
             "deny owner_command allow-write",
         ),
-        // The older names: `glance-scanner` anywhere, bare `glance` only as the program,
-        // which `the_guards_own_cli_is_known_by_every_way_to_run_it` covers.
+        // `glance-scanner` is another tool, which an agent may run. The bare `glance`
+        // counts only as the program, which `the_guards_own_cli_is_known_by_every_way_to_run_it`
+        // covers.
+        ("glance-scanner allow-write CLAUDE.md", "none"),
         (
             r"find . -exec glance-scanner allow-write CLAUDE.md \;",
-            "deny owner_command allow-write",
-        ),
-        (
-            r#"python3 -c "import os; os.system('GLANCE-SCANNER.EXE approve-tool t')""#,
-            "deny owner_command approve-tool",
+            "none",
         ),
         ("ls ~/.glance && grep -rn allow-host src", "none"),
     ] {
@@ -455,12 +452,9 @@ fn a_command_that_names_the_guard_and_a_grant_command_is_denied() {
     let reason = reason.and_then(|verdict| verdict.reason).expect("a reason");
     let want = crate::reason::deny(
         "D2 self-protection",
-        "This command names the guard together with one of its grant commands, \
-         \"allow-host\". The guard does not work out whether it would run, so a mention is \
-         blocked as well, as in a commit message or a search for \"allow-host\" that names \
-         the repository glance-labs/glance-guard.",
-        "The owner can run \"glance-guard allow-host\", or this command if it only mentions \
-         the two, from their own terminal.",
+        "This command names the guard together with its grant command \"allow-host\", so it \
+         is blocked even if it only mentions them.",
+        "The owner can run \"glance-guard allow-host\" from their own terminal.",
     );
     assert_eq!(reason, want);
 }
