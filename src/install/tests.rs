@@ -415,8 +415,12 @@ fn a_managed_install_writes_only_the_guards_own_file_and_uninstall_removes_it() 
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let mode = fs::metadata(&file).expect("the file").permissions().mode();
-        assert_eq!(mode & 0o777, 0o644);
+        let mode = |path: &str| fs::metadata(path).expect("it").permissions().mode() & 0o777;
+        let dirs = [&managed, &path("managed/managed-settings.d")];
+        assert_eq!(
+            (mode(&file), dirs.map(|dir| mode(dir))),
+            (0o644, [0o755; 2])
+        );
     }
     // Under `sudo` these would be root's, or in root's home.
     assert_eq!(fs::read_to_string(&user).expect("the file"), "{}");
@@ -437,7 +441,10 @@ fn a_managed_install_writes_only_the_guards_own_file_and_uninstall_removes_it() 
 fn a_managed_hook_counts_before_the_users_and_no_project_can_stop_it() {
     let scratch = Scratch::new();
     let path = |name: &str| machine::resolve(scratch.path(), name);
-    let machine = machine(&scratch).with_state_dir("managed-state", StateDirFrom::Flag);
+    let typed = machine(&scratch).with_state_dir("typed", StateDirFrom::Flag);
+    assert!(install(&typed, true).is_err_and(|why| why.contains("--state-dir")));
+    // The state directory an earlier hook gave is one user's, and stays out of the managed hook.
+    let machine = machine(&scratch).with_state_dir("user-state", StateDirFrom::Hook);
     let managed = path("managed");
     install_from(&machine, Path::new("/nowhere"), Some(&managed)).expect("installed");
     let user =
@@ -449,8 +456,7 @@ fn a_managed_hook_counts_before_the_users_and_no_project_can_stop_it() {
     fs::write(machine::resolve(&project, "settings.json"), off).expect("a file");
 
     let hooks = installed_hooks_in(&machine, &managed);
-    let state = for_shell(&path("managed-state"));
-    assert_eq!(hooks[0].1, ["--state-dir".to_owned(), state]);
+    assert_eq!(hooks[0].1, Vec::<String>::new());
     assert_eq!(hooks[1], ("glance-guard".to_owned(), Vec::new()));
 
     let status = status_in(&machine, &path("project"), &managed);

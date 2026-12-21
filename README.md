@@ -224,8 +224,14 @@ switch a managed hook off. The hook goes in a file of its own,
 `managed-settings.d/glance-guard.json`, in `/etc/claude-code/` on Linux,
 `/Library/Application Support/ClaudeCode/` on macOS and
 `C:\Program Files\ClaudeCode\` on Windows.
-`guard uninstall --managed` removes it. A hook that is also in your user
-settings still runs only once.
+`guard uninstall --managed` removes it.
+
+A managed hook runs for every user of the machine. Each keeps their state in
+their own `~/.glance`, so `--managed` does not take `--state-dir`. Keep the
+`glance-guard` file where every user can run it and only an administrator can
+change it. If the same hook command is also in your user settings, Claude Code
+runs it once. A user hook with `--state-dir` is a different command, so both
+run: remove it with `glance-guard guard uninstall`.
 
 ## The optional judge
 

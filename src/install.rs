@@ -12,7 +12,7 @@ mod hooks_off;
 pub(crate) use hooks_off::{EnvValue, HooksOff, MOST_NAMES, NOT_CHECKED, Unreadable};
 
 use crate::config::HOST_HOOK_TIMEOUT_S;
-use crate::machine::{self, Machine};
+use crate::machine::{self, Machine, StateDirFrom};
 use crate::surface::MANAGED_DIR;
 use crate::{surface, text};
 use serde_json::{Map, Value, json};
@@ -64,6 +64,13 @@ impl Status {
 /// state directory the owner gave goes in the hook's command. With `managed`, the
 /// hook goes in the managed settings and the user's file is left alone.
 pub(crate) fn install(machine: &Machine, managed: bool) -> Result<Installed, String> {
+    if managed && machine.state_dir_from == Some(StateDirFrom::Flag) {
+        return Err(
+            "A managed hook runs for every user of this machine, and each keeps their \
+             state in their own ~/.glance, so --managed does not take --state-dir."
+                .to_owned(),
+        );
+    }
     install_from(
         machine,
         &std::env::temp_dir(),
@@ -79,9 +86,11 @@ fn install_from(
     managed_dir: Option<&str>,
 ) -> Result<Installed, String> {
     let program = durable_program(machine, temp)?;
+    // A managed hook is every user's, so it names no one's state directory.
+    let state_dir = machine.given_state_dir().filter(|_| managed_dir.is_none());
     let entry = json!({
         "matcher": "*",
-        "hooks": [{ "type": "command", "command": hook_command(&program, machine.given_state_dir()), "timeout": HOST_HOOK_TIMEOUT_S }],
+        "hooks": [{ "type": "command", "command": hook_command(&program, state_dir), "timeout": HOST_HOOK_TIMEOUT_S }],
     });
     if let Some(dir) = managed_dir {
         return install_managed(&managed_file(dir), &program, entry);
@@ -118,22 +127,32 @@ fn install_managed(file: &str, program: &str, entry: Value) -> Result<Installed,
         let hint = needs_admin(&error, program, "install");
         format!("Could not write {file}: {error}. It was not changed.{hint}")
     };
-    if let Some(dir) = Path::new(file).parent() {
-        fs::create_dir_all(dir).map_err(failed)?;
+    // Made one by one, so that each new folder can be opened to its readers.
+    let dirs: Vec<&Path> = Path::new(file).ancestors().skip(1).collect();
+    for dir in dirs.into_iter().rev().filter(|dir| !dir.exists()) {
+        fs::create_dir(dir).map_err(failed)?;
+        readable_by_all(dir, 0o755).map_err(failed)?;
     }
     let mut settings = Map::new();
     settings.insert("hooks".to_owned(), json!({ "PreToolUse": [entry] }));
     write_whole(file, settings).map_err(failed)?;
-    // The draft was its writer's only, and Claude Code reads this file as the owner.
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(file, fs::Permissions::from_mode(0o644)).map_err(failed)?;
-    }
+    readable_by_all(Path::new(file), 0o644).map_err(failed)?;
     Ok(Installed {
         settings: file.to_owned(),
         backup: None,
     })
+}
+
+/// Root writes the managed settings, under any umask, and Claude Code reads them
+/// as the owner.
+#[cfg_attr(not(unix), expect(unused_variables, clippy::unnecessary_wraps))]
+fn readable_by_all(path: &Path, mode: u32) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(mode))?;
+    }
+    Ok(())
 }
 
 /// How to run a managed `command` again with the rights the managed folder needs,

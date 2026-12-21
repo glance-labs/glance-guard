@@ -40,9 +40,17 @@ Read on 21 December 2026.
   it prints the command to run.
 - It is opt-in. A plain `guard install` still writes the user's settings and
   needs no rights.
-- The managed install writes nothing but its own file. It does not create the
-  state directory, which under `sudo` would be root's, and it leaves a hook in
-  the user's settings alone. Claude Code runs the same command once.
+- The managed install writes nothing but its own file, and the folders for it
+  when they are missing. It does not create the state directory, which under
+  `sudo` would be root's, and it leaves a hook in the user's settings alone.
+  Claude Code runs the same command once.
+- A managed hook runs for every user of the machine. So its command names no
+  state directory, `--managed` refuses `--state-dir`, and each user's state is
+  in their own `~/.glance`. A user hook with `--state-dir` is another command
+  and runs as well, and status warns about the two.
+- The hook names the copy of the guard that ran the install. On a shared
+  machine that file must be one every user can run and only an administrator
+  can change. The guard says so and does not check it.
 - When both files hold a hook, the managed one counts: status names it, and the
   commands take the state directory from it.
 - With a managed hook, status ignores `disableAllHooks` in the user's and the

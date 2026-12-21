@@ -113,6 +113,7 @@ pub(crate) struct Surfaces<'a> {
     /// Set only with `CLAUDE_CONFIG_DIR`. `~/.claude` stays a surface beside it,
     /// because the next session may not set it.
     config: Option<String>,
+    managed: String,
     /// The running program, as it was started and with every link resolved.
     executable: Vec<String>,
 }
@@ -133,6 +134,7 @@ impl<'a> Surfaces<'a> {
             real_cwd: real(machine::resolve(&machine.process_dir, cwd)),
             cursor: real(machine::resolve(&home, CURSOR_DIR)),
             claude: real(machine::resolve(&home, CLAUDE_DIR)),
+            managed: real(MANAGED_DIR.to_owned()),
             home,
             config,
             executable: (machine.executable.iter())
@@ -155,7 +157,7 @@ impl<'a> Surfaces<'a> {
         if is_under(&names, &self.machine.glance_home) {
             return Some(Surface::GuardState);
         }
-        if is_under(&names, MANAGED_DIR) {
+        if is_under(&names, &self.managed) {
             return Some(Surface::AgentDir(DirClass::Settings));
         }
         // A checkout in a home agent folder is a project, so it skips the home rules.

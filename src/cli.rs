@@ -591,15 +591,20 @@ own terminal.",
 }
 
 fn install(typed: &Typed) -> Answer {
-    let replaced = broken_hook_note(typed.machine);
     let managed = typed.option(MANAGED).is_some();
+    // A managed install leaves the user's hook as it is.
+    let replaced = broken_hook_note(typed.machine).filter(|_| !managed);
     let installed = match install::install(typed.machine, managed) {
         Ok(installed) => installed,
         Err(why) => return Answer::failed(why),
     };
     let mut out = format!("Installed. settings: {}\n", installed.settings);
     if managed {
-        out.push_str("No project's settings can switch this hook off.\n");
+        out.push_str(
+            "No project's settings can switch this hook off.\n\
+             It runs this copy of glance-guard for every user of this machine, so keep\n\
+             the file where they can run it and only an administrator can change it.\n",
+        );
     }
     if let Some(backup) = installed.backup {
         let _ = writeln!(out, "Backup:    {backup}");
@@ -624,11 +629,12 @@ fn uninstall(typed: &Typed) -> Answer {
     };
     let cwd = machine::canonical(&typed.machine.process_dir);
     let left = install::status(typed.machine, &cwd);
-    if !managed && left.managed {
+    if left.hook.is_some() {
+        let flag = if left.managed { " --managed" } else { "" };
         let _ = write!(
             out,
-            "\nThe guard still runs: its hook is also in the managed settings ({}).\n\
-             To remove that one too, run: {} --managed",
+            "\nThe guard still runs: its hook is also in {}.\n\
+             To remove that one too, run: {}{flag}",
             left.settings,
             suggest(typed.machine, "guard uninstall")
         );
