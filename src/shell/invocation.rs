@@ -14,9 +14,6 @@ pub(crate) struct Invocation {
     pub(crate) program: String,
     /// Its arguments, without redirects.
     pub(crate) args: Vec<String>,
-    /// Whether the syntax tree read each argument whole, with nothing the shell
-    /// fills in when it runs. `None` when the reader cannot tell.
-    pub(crate) known: Option<Vec<bool>>,
     /// `xargs` runs it, so its input becomes arguments.
     pub(crate) from_xargs: bool,
     /// A shell reads its input as code: the one `sudo -s` starts, or `sh -c` behind
@@ -28,35 +25,25 @@ impl Invocation {
     /// `words` can hold redirects. The arguments end at the first one.
     pub(super) fn new(words: Vec<String>) -> Self {
         static REDIRECT: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(?:[0-9]*>>?|&>>?|<|\|$)"));
-        let mut invocation = Self::without_redirects(words, None);
+        let mut invocation = Self::without_redirects(words);
         let args = &mut invocation.args;
         let redirect = args.iter().position(|word| REDIRECT.is_match(word));
         args.truncate(redirect.unwrap_or(args.len()));
         invocation
     }
 
-    /// From the words of a command that has no redirects left in it, and whether
-    /// each is known, as [`Invocation::known`] says.
-    pub(super) fn without_redirects(mut words: Vec<String>, known: Option<Vec<bool>>) -> Self {
+    /// From the words of a command that has no redirects left in it.
+    pub(super) fn without_redirects(mut words: Vec<String>) -> Self {
         let unwrapped = unwrap_wrappers(&words);
         let mut args = words.split_off(unwrapped.at);
         let program = match args.is_empty() {
             true => String::new(),
             false => args.remove(0),
         };
-        let known = known.map(|mut known| {
-            let mut known = known.split_off((unwrapped.at + 1).min(known.len()));
-            // `xargs -I{}` puts its input into the words.
-            if unwrapped.replaces {
-                known.fill(false);
-            }
-            known
-        });
         Self {
             before: words,
             program,
             args,
-            known,
             from_xargs: unwrapped.from_xargs,
             starts_a_shell: unwrapped.starts_a_shell,
         }
@@ -204,8 +191,6 @@ pub(super) struct Unwrapped {
     pub(super) at: usize,
     /// `xargs` runs it, which hands its input over as arguments.
     pub(super) from_xargs: bool,
-    /// That `xargs` puts its input in place of a string in the words, as `-I` does.
-    pub(super) replaces: bool,
     /// A shell reads its input as code: the one `sudo -s` starts, or `sh -c` behind
     /// `xargs`, whose code is the input.
     pub(super) starts_a_shell: bool,
@@ -220,7 +205,6 @@ pub(super) fn unwrap_wrappers(words: &[String]) -> Unwrapped {
     let mut starts_a_shell = false;
     let mut at = 0;
     let mut from_xargs = false;
-    let mut replaces = false;
     let mut in_child = false;
     while let Some(word) = words.get(at) {
         if is_assignment(word) {
@@ -247,13 +231,11 @@ pub(super) fn unwrap_wrappers(words: &[String]) -> Unwrapped {
                     return Unwrapped {
                         at,
                         from_xargs,
-                        replaces,
                         starts_a_shell: false,
                         in_child,
                     };
                 }
                 shell |= option_starts_a_shell(argument, &wrapper);
-                replaces |= program == "xargs" && replace_option(argument, &wrapper);
                 next += usize::from(takes_next(argument, &wrapper));
             } else if !is_assignment(argument) {
                 if operands == 0 {
@@ -274,17 +256,9 @@ pub(super) fn unwrap_wrappers(words: &[String]) -> Unwrapped {
     Unwrapped {
         at,
         from_xargs,
-        replaces,
         starts_a_shell,
         in_child,
     }
-}
-
-/// `-I`, `-i` or `-J` of `xargs`, also behind other letters, or `--replace`.
-fn replace_option(option: &str, wrapper: &Wrapper) -> bool {
-    let mut letters = letters(option).unwrap_or_default().chars();
-    let valued = letters.find(|letter| takes_value(*letter, wrapper));
-    option.starts_with("--replace") || valued.is_some_and(|letter| "IiJ".contains(letter))
 }
 
 /// Whether `option` takes the next word as its value.

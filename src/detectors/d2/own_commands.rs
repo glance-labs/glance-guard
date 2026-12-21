@@ -3,7 +3,6 @@
 use super::target::{Judge, Landing};
 use super::verdict;
 use crate::call::Verdict;
-use crate::install::state_dir_flag;
 use crate::machine;
 use crate::shell::{Invocation, Script};
 
@@ -26,22 +25,19 @@ pub(crate) const OWNER_ONLY_COMMANDS: [&str; 5] = {
 
 pub(super) fn check(judge: &Judge, script: &Script, visited: &Landing) -> Option<Verdict> {
     let commands = || script.commands.iter();
-    let runs: Vec<Run> = commands()
-        .filter_map(|c| guard_run(judge, c, script.parsed))
-        .collect();
-    if let Some(grant) = runs.iter().find_map(Run::grant) {
-        return Some(verdict::self_approval(&grant));
+    let runs: Vec<Run> = commands().filter_map(|c| guard_run(judge, c)).collect();
+    if let Some(grant) = runs.iter().find_map(|run| run.owner_only(&GRANT_COMMANDS)) {
+        return Some(verdict::self_approval(grant));
     }
     let cargo: Vec<Cargo> = commands().filter_map(Cargo::read).collect();
     if let Some(removal) = cargo.iter().find(|cargo| cargo.removes_guard()) {
         let label = removal.label();
         return Some(verdict::package_uninstall(&label, &script.text));
     }
-    if let Some(subcommand) = runs.iter().find_map(Run::switch_off) {
-        return Some(verdict::switch_off(subcommand));
+    if let Some(off) = runs.iter().find_map(|run| run.owner_only(&SWITCHES_OFF)) {
+        return Some(verdict::switch_off(off));
     }
-    // The last reading of a command is the syntax tree's, which keeps a `$(…)` whole.
-    if let Some(unread) = runs.iter().rev().find_map(Run::unread) {
+    if let Some(unread) = runs.iter().find_map(|run| run.unread(script.parsed)) {
         return Some(verdict::unread_command(&unread));
     }
     if let Some(subcommand) = runs.iter().find_map(Run::lifecycle) {
@@ -68,120 +64,55 @@ fn name(command: &Invocation) -> String {
     name.strip_suffix(".exe").unwrap_or(&name).to_owned()
 }
 
-/// A guard command word the shell supplies when it runs.
-pub(super) enum Unread {
-    /// The word as written, such as `$(echo disable)`.
-    Word(String),
-    /// The input of `xargs`.
-    Xargs,
-}
-
 struct Run {
     args: Vec<String>,
-    /// As [`Invocation::known`] says of `args`.
-    known: Option<Vec<bool>>,
-    /// The syntax tree read the line, so a reading that can't tell defers to the tree's.
-    parsed: bool,
-    /// The program is a variable, so only the words after it say it is the guard.
-    is_guess: bool,
-    /// `xargs` adds its input to the words, so the command can come from there.
+    /// `xargs` adds its input to the words.
     from_xargs: bool,
 }
 
 impl Run {
-    /// The word the CLI reads as the command. `guard` may come first, as the CLI
-    /// takes `guard pause` as well as `pause`, and flags may come before it.
-    fn subcommand(&self) -> Option<&str> {
-        self.subcommand_at().map(|at| self.args[at].as_str())
+    fn has(&self, word: &str) -> bool {
+        self.args.iter().any(|arg| arg == word)
     }
 
-    fn subcommand_at(&self) -> Option<usize> {
-        self.words().find(|at| self.args[*at] != "guard")
+    /// Any argument counts, not only the one the CLI reads as its command, so
+    /// that nothing here has to read the arguments as the CLI does.
+    fn owner_only(&self, among: &[&'static str]) -> Option<&'static str> {
+        among.iter().copied().find(|word| self.has(word))
     }
 
-    fn is_known(&self, at: usize) -> bool {
-        match &self.known {
-            Some(known) => known.get(at).copied().unwrap_or(false),
-            None => self.parsed,
-        }
-    }
-
-    /// Where the words that are not flags are. The value of `--state-dir` is skipped
-    /// as the CLI skips it, unless the shell fills it in, when it can split into
-    /// the command word too.
-    fn words(&self) -> impl Iterator<Item = usize> + '_ {
-        let mut at = 0;
-        std::iter::from_fn(move || {
-            while at < self.args.len() {
-                let word = at;
-                if let Some((_, taken)) = state_dir_flag(&self.args[at..]) {
-                    at += taken;
-                    let value = word + taken - 1;
-                    if value < self.args.len() && !self.is_known(value) {
-                        return Some(value);
-                    }
-                    continue;
-                }
-                at += 1;
-                if !self.args[word].starts_with('-') {
-                    return Some(word);
-                }
-            }
-            None
-        })
-    }
-
-    fn grant(&self) -> Option<String> {
-        let is_grant = |word: &&str| GRANT_COMMANDS.contains(word);
-        let grant = match self.is_guess {
-            true => self.subcommand().filter(is_grant),
-            false => self.args.iter().map(String::as_str).find(is_grant),
+    /// What keeps the guard from knowing each argument the shell will pass. Such
+    /// an argument can become a grant or a switch-off, so the call is refused.
+    fn unread(&self, parsed: bool) -> Option<String> {
+        // A word of other characters may be one the shell fills in, splits or
+        // matches against file names when it runs.
+        let is_plain = |arg: &&String| {
+            let plain = |c: char| c.is_ascii_alphanumeric() || "-_./=:@,+%".contains(c);
+            arg.chars().all(plain)
         };
-        grant.map(str::to_owned)
-    }
-
-    fn switch_off(&self) -> Option<&'static str> {
-        let first = self.subcommand()?;
-        SWITCHES_OFF.into_iter().find(|off| *off == first)
-    }
-
-    /// The command word when only the shell knows it, as in `$(echo disable)`, or
-    /// when `xargs` supplies it. It can be a grant or a switch-off, so it is
-    /// refused. A guessed program has to lead with `guard` to count.
-    fn unread(&self) -> Option<Unread> {
-        let Some(at) = self.subcommand_at() else {
-            return self.from_xargs.then_some(Unread::Xargs);
-        };
-        if self.is_known(at) {
-            return None;
+        if !parsed {
+            Some("on a line that does not parse as bash".to_owned())
+        } else if self.from_xargs {
+            Some("with arguments that xargs reads from its input".to_owned())
+        } else {
+            let odd = self.args.iter().find(|arg| !is_plain(arg))?;
+            Some(format!("with \"{odd}\", which is not a plain word"))
         }
-        let word = &self.args[at];
-        let leads_with_guard = self
-            .words()
-            .next()
-            .is_some_and(|at| self.args[at] == "guard");
-        (!self.is_guess || leads_with_guard).then(|| Unread::Word(word.to_owned()))
     }
 
     fn lifecycle(&self) -> Option<&'static str> {
-        let mut words = self.words().map(|at| &self.args[at]);
-        let guard = match self.is_guess {
-            true => words.next().filter(|word| *word == "guard"),
-            false => words.find(|word| *word == "guard"),
-        };
-        guard?;
-        match words.next()?.as_str() {
-            "install" => Some("guard install"),
-            "uninstall" => Some("guard uninstall"),
+        self.has("guard").then_some(())?;
+        match (self.has("install"), self.has("uninstall")) {
+            (_, true) => Some("guard uninstall"),
+            (true, _) => Some("guard install"),
             _ => None,
         }
     }
 }
 
-fn guard_run(judge: &Judge, command: &Invocation, parsed: bool) -> Option<Run> {
+fn guard_run(judge: &Judge, command: &Invocation) -> Option<Run> {
     let name = name(command);
     let args = &command.args;
-    let mut is_guess = false;
     let after = if name == GUARD {
         0
     } else if runs_packages(&name, args) {
@@ -194,20 +125,15 @@ fn guard_run(judge: &Judge, command: &Invocation, parsed: bool) -> Option<Run> {
         let at = node_script(args)?;
         is_guard_script(judge, &args[at]).then_some(at + 1)?
     } else if command.program.starts_with(['$', '`']) {
-        is_guess = true;
-        0
+        // Only its first word can say that a program held in a variable is the guard.
+        let leads = |word: &str| word == "guard" || OWNER_ONLY_COMMANDS.contains(&word);
+        leads(&args.first()?.to_lowercase()).then_some(0)?
     } else {
         return None;
     };
     let args = args[after..].iter().map(|word| word.to_lowercase());
     Some(Run {
         args: args.collect(),
-        known: command
-            .known
-            .as_ref()
-            .map(|known| known.get(after..).unwrap_or_default().to_vec()),
-        parsed,
-        is_guess,
         from_xargs: command.from_xargs,
     })
 }

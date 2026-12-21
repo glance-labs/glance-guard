@@ -31,25 +31,12 @@ fn line(command: &str, cwd: &str, budget: &mut Budget, depth: usize) -> Script {
         line::add_reading(&mut line.targets, scanned.cloned().collect());
     }
     let mut commands: Vec<Invocation> = shape.commands.into_iter().map(Invocation::new).collect();
-    let parsed = line.parsed;
     let mut seen: HashSet<Invocation> = commands.iter().cloned().collect();
-    let mut scanned: HashMap<Invocation, Vec<usize>> = HashMap::new();
-    for (at, command) in commands.iter().enumerate().rev() {
-        scanned.entry(command.clone()).or_default().push(at);
-    }
     for command in line.commands {
         let (name, args) = (command.name(), &command.args);
         shape.inline_code.extend(scan::inline_code(name, args));
         shape.kills.extend(scan::kills(name, args));
-        // The scan's reading of the same words takes the tree's word on which are known.
-        let words = Invocation {
-            known: None,
-            ..command.clone()
-        };
-        if let Some(at) = scanned.get_mut(&words).and_then(Vec::pop) {
-            commands[at].known = command.known.clone();
-            seen.insert(command);
-        } else if seen.insert(command.clone()) {
+        if seen.insert(command.clone()) {
             commands.push(command);
         }
     }
@@ -66,7 +53,7 @@ fn line(command: &str, cwd: &str, budget: &mut Budget, depth: usize) -> Script {
         dynamic: shape.dynamic,
         unread: tree.unread,
         commands,
-        parsed,
+        parsed: line.parsed,
         nested: Vec::new(),
     };
     if budget.is_spent() {

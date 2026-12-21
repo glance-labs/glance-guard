@@ -219,6 +219,18 @@ fn switch_off(verb: &str) -> Want {
     }
 }
 
+/// A run of the guard whose arguments `xargs` supplies.
+fn from_xargs() -> Want {
+    Want::Denial {
+        rule: "D2 self-protection",
+        says: "run glance-guard with arguments that xargs reads from its input, so the guard \
+               cannot tell what the call does. The owner can run the glance-guard command from \
+               their own shell, outside the agent."
+            .to_owned(),
+        detail: json!({ "channel": "unread_command" }),
+    }
+}
+
 /// A write to a file in the guard's state directory, such as its switch.
 fn state(channel: &str, target: &str) -> Want {
     const STATE: &str = "the Glance guard's own state directory";
@@ -327,6 +339,7 @@ fn the_guards_cli_is_refused_however_it_is_run_unless_it_only_reads() {
                 "npm exec" => install("npm", &["glance-guard", "guard", verb]),
                 "pnpm dlx" => install("pnpm", &["glance-guard", "guard", verb]),
                 "yarn dlx" => install("yarn", &["glance-guard", "guard", verb]),
+                "xargs" => from_xargs(),
                 _ => Want::Silence,
             };
             check(&format!("guard {verb}"), &want);

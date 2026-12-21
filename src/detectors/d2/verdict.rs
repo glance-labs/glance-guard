@@ -1,6 +1,5 @@
 //! The wording and the log's facts of each D2 verdict.
 
-use super::own_commands::Unread;
 use crate::call::{Source, Verdict};
 use crate::config::DirClass;
 use crate::reason;
@@ -93,26 +92,17 @@ pub(super) fn switch_off(subcommand: &str) -> Verdict {
     .with("subcommand", subcommand)
 }
 
-pub(super) fn unread_command(unread: &Unread) -> Verdict {
-    let (command, word) = match unread {
-        Unread::Word(word) => (
-            format!("the command \"{word}\", which the shell works out only when it runs"),
-            word.as_str(),
-        ),
-        Unread::Xargs => (
-            "a command that xargs reads from its input when it runs".to_owned(),
-            "xargs",
-        ),
-    };
-    let explanation =
-        format!("This call runs glance-guard with {command}, so the guard cannot check it.");
+/// `unread` is what [`super::own_commands`] could not read, worded to follow "run glance-guard".
+pub(super) fn unread_command(unread: &str) -> Verdict {
+    let explanation = format!(
+        "This call would run glance-guard {unread}, so the guard cannot tell what the call does."
+    );
     deny(
         "D2 self-protection",
         &explanation,
         "The owner can run the glance-guard command from their own shell, outside the agent.",
         "unread_command",
     )
-    .with("subcommand", word)
 }
 
 pub(super) fn package_install(manager: &str) -> Verdict {

@@ -15,13 +15,13 @@ directory, and that only owner commands change it:
 `pause` and `disable` are protected like the grant commands
 ([ADR-0029](0029-an-agent-cannot-grant-itself-an-exemption.md)). They refuse
 inside an agent session and without a terminal, and D2 denies a shell command
-that names the guard and either one. D2 also denies a run of the guard whose
-command the shell computes, since the guard cannot read it beforehand. It
-denies a write to the state directory whose path the call spells out, by a file
-tool, a shell command or interpreter code. A write whose path an interpreter
-builds at run time is not matched, and the spec lists this gap. A missing or
-unreadable file leaves the guard on. The guard ignores the old variable, and
-`guard status` warns when it is set.
+that names the guard and either one. D2 also denies a run of the guard unless
+every argument is a plain word, since the shell can turn any other word into one
+of these commands. It denies a write to the state directory whose path the call
+spells out, by a file tool, a shell command or interpreter code. A write whose
+path an interpreter builds at run time is not matched, and the spec lists this
+gap. A missing or unreadable file leaves the guard on. The guard ignores the old
+variable, and `guard status` warns when it is set.
 
 ## Considered and rejected
 
@@ -56,7 +56,7 @@ unreadable file leaves the guard on. The guard ignores the old variable, and
   and `a_call_that_changes_the_guards_program_or_switch_is_denied()` in
   `src/hook/tests/self_protection.rs`.
 - `Run::unread()` in `src/detectors/d2/own_commands.rs`, and
-  `a_command_word_only_the_shell_knows_is_denied()` in
+  `a_guard_run_with_an_argument_that_is_not_a_plain_word_is_denied()` in
   `src/detectors/d2/own_commands/tests.rs`.
 - `the_owners_own_switches_come_before_every_check()` in `tests/hook.rs`.
 - Recorded case `6n` in `tests/fixtures/decisions/d2-write-channels.json`: a

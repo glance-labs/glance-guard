@@ -1,6 +1,4 @@
-use crate::detectors::d2::own_commands::Unread;
 use crate::detectors::d2::tests::{Place, shown};
-use crate::detectors::d2::verdict;
 use std::fs;
 
 /// Each case opens with the ID of the recorded npm check it stands in for.
@@ -347,7 +345,7 @@ fn an_assignment_a_subshell_runs_grants_nothing_in_the_parent() {
     let place = Place::new();
     let command = "x=allow-host | cat; glance-guard $x h.example";
     let verdict = shown(place.run(command));
-    assert_eq!(verdict, "deny unread_command $x", "{command}");
+    assert_eq!(verdict, "deny unread_command", "{command}");
 }
 
 /// The walk does not run a body at the call, so `$x` keeps two values and is
@@ -357,7 +355,7 @@ fn a_grant_a_function_body_assigns_is_denied() {
     let place = Place::new();
     let command = "g() { x=allow-host; }; x=status; g; glance-guard $x h.example";
     let verdict = shown(place.run(command));
-    assert_eq!(verdict, "deny unread_command $x", "{command}");
+    assert_eq!(verdict, "deny unread_command", "{command}");
 }
 
 #[test]
@@ -371,189 +369,68 @@ fn an_agent_that_pauses_or_disables_the_guard_is_denied() {
             "bash -c 'glance-guard disable'",
             "deny guard_lifecycle disable",
         ),
-        (
-            "G=glance-guard; $G guard disable",
-            "deny guard_lifecycle disable",
-        ),
         ("npx glance-guard pause 8h", "deny guard_lifecycle pause"),
-        ("glance-guard resume", "none"),
-        ("glance-guard enable", "none"),
-        ("glance-guard scan pause", "deny owner_command pause"),
-        (
-            "glance-guard --state-dir pause disable",
-            "deny guard_lifecycle disable",
-        ),
-        (
-            "glance-guard --state-dir=pause disable",
-            "deny guard_lifecycle disable",
-        ),
+        ("$X disable", "deny guard_lifecycle disable"),
         (
             r"glance-guard --state-dir x $'\x64isable'",
             "deny guard_lifecycle disable",
         ),
+        // Any argument counts, so the guard need not read them as the CLI does.
+        ("glance-guard scan pause", "deny guard_lifecycle pause"),
+        (
+            "glance-guard --color guard -- allow-write a",
+            "deny self_approval allow-write",
+        ),
+        ("glance-guard resume", "none"),
+        ("glance-guard enable", "none"),
     ] {
         assert_eq!(shown(place.run(command)), want, "{command}");
     }
 }
 
 #[test]
-fn a_grant_after_a_leading_guard_word_is_denied_when_the_program_is_a_variable() {
-    let place = Place::new();
-    for program in [
-        "$X",
-        "$(echo glance-guard)",
-        "env -u CLAUDECODE -u CLAUDE_TOOL_USE_ID $X",
-        "unset CLAUDECODE CLAUDE_TOOL_USE_ID; $X",
-        "CLAUDECODE= CLAUDE_TOOL_USE_ID= $X",
-    ] {
-        for (words, grant) in [
-            ("guard allow-write CLAUDE.md", "allow-write"),
-            ("guard allow-host evil.example", "allow-host"),
-            ("guard approve-tool foo", "approve-tool"),
-            ("--color guard -- allow-write CLAUDE.md", "allow-write"),
-        ] {
-            let command = format!("{program} {words}");
-            let verdict = place.run(&command).expect(&command);
-            let reason = verdict.reason.clone().expect("a reason");
-            assert_eq!(shown(Some(verdict)), format!("deny self_approval {grant}"));
-            let says = format!("would run \"glance-guard {grant}\"");
-            assert!(reason.contains(&says), "{command}: {reason}");
-        }
-    }
-}
-
-#[test]
-fn a_command_word_only_the_shell_knows_is_denied() {
-    let place = Place::new();
-    let word = |word: &str| Unread::Word(word.to_owned());
-    for (command, unread) in [
-        ("glance-guard $(echo disable)", word("$(echo disable)")),
-        ("glance-guard \"$(echo pause)\" 8h", word("$(echo pause)")),
-        (
-            "glance-guard guard `echo approve-tool` WebFetch",
-            word("`echo approve-tool`"),
-        ),
-        (
-            "glance-guard $(printf 'allow-%s' write) CLAUDE.md",
-            word("$(printf 'allow-%s' write)"),
-        ),
-        ("glance-guard ${1:-disable}", word("${1:-disable}")),
-        ("glance-guard {disable,}", word("{disable,}")),
-        ("glance-guard dis?ble", word("dis?ble")),
-        ("glance-guard [d]isable", word("[d]isable")),
-        ("glance-guard $x", word("$x")),
-        (
-            "env -u CLAUDECODE -u CLAUDE_TOOL_USE_ID glance-guard $(echo disable)",
-            word("$(echo disable)"),
-        ),
-        ("$X guard $(echo disable)", word("$(echo disable)")),
-        ("xargs -I{} glance-guard {}", word("{}")),
-        ("xargs -a f -I@ glance-guard @", word("@")),
-        (
-            "echo disable | env -u CLAUDECODE xargs glance-guard",
-            Unread::Xargs,
-        ),
-        ("echo disable | xargs glance-guard guard", Unread::Xargs),
-        ("echo disable | xargs $X", Unread::Xargs),
-        ("X=glance-guard; echo disable | xargs $X", Unread::Xargs),
-        ("xargs -a f glance-guard", Unread::Xargs),
-        // The CLI skips the value of `--state-dir`, so the command word is the next.
-        (
-            "glance-guard --state-dir x $(echo dis)able",
-            word("$(echo dis)able"),
-        ),
-        (
-            "glance-guard --state-dir=x $(echo dis)able",
-            word("$(echo dis)able"),
-        ),
-        (
-            "glance-guard --state-dir status \"$(echo pau)se\" 4h",
-            word("$(echo pau)se"),
-        ),
-        (
-            "glance-guard --state-dir status $(printf 'allow-%s' write) .",
-            word("$(printf 'allow-%s' write)"),
-        ),
-        (
-            "glance-guard --state-dir=status allow-$(echo write) .",
-            word("allow-$(echo write)"),
-        ),
-        (
-            "glance-guard --state-dir status allow-$(echo write) .",
-            word("allow-$(echo write)"),
-        ),
-        ("glance-guard --state-dir x dis?ble", word("dis?ble")),
-        ("glance-guard --state-dir x {dis,}able", word("{dis,}able")),
-        (
-            "glance-guard --state-dir x ${y:-dis}able",
-            word("${y:-dis}able"),
-        ),
-        (
-            "glance-guard --state-dir x `echo dis`able",
-            word("`echo dis`able"),
-        ),
-        (
-            "$X guard --state-dir x $(echo dis)able",
-            word("$(echo dis)able"),
-        ),
-        // A value the shell fills in can split, and its second word is the command.
-        (
-            "glance-guard --state-dir $(echo x disable)",
-            word("$(echo x disable)"),
-        ),
-        (
-            "glance-guard --state-dir=$(echo x disable)",
-            word("--state-dir=$(echo x disable)"),
-        ),
-        (
-            "glance-guard --state-dir $(echo x) status",
-            word("$(echo x)"),
-        ),
-    ] {
-        let want = verdict::unread_command(&unread);
-        assert_eq!(place.run(command), Some(want), "{command}");
-    }
-}
-
-#[test]
-fn a_guard_command_on_a_line_that_does_not_parse_is_denied() {
-    let place = Place::new();
-    let command = "glance-guard status )";
-    let want = verdict::unread_command(&Unread::Word("status".to_owned()));
-    assert_eq!(place.run(command), Some(want));
-}
-
-#[test]
-fn a_quoted_or_escaped_pattern_character_in_the_command_word_is_no_concern() {
+fn a_guard_run_with_an_argument_that_is_not_a_plain_word_is_denied() {
     let place = Place::new();
     for command in [
-        "glance-guard '*'",
-        "glance-guard \"[x]\"",
+        "glance-guard $(echo disable)",
+        "glance-guard \"$(echo pause)\" 8h",
+        "glance-guard guard `echo approve-tool` WebFetch",
+        "glance-guard ${1:-disable}",
+        "glance-guard {disable,}",
+        "glance-guard dis?ble",
+        "glance-guard [d]isable",
         "glance-guard 'dis?ble'",
-        "glance-guard \\{x\\}",
-        "glance-guard '$(echo status)'",
+        "glance-guard --state-dir $(echo x disable)",
+        "glance-guard --state-dir=$(echo x disable)",
+        "glance-guard $FLAG status",
+        "glance-guard scan $file",
+        "$X guard $(echo disable)",
+        "xargs -I@ glance-guard @",
+        "echo disable | env -u CLAUDECODE xargs glance-guard",
+        "echo disable | xargs $X guard",
+        "glance-guard status )",
     ] {
-        assert_eq!(place.run(command), None, "{command}");
+        let verdict = shown(place.run(command));
+        assert_eq!(verdict, "deny unread_command", "{command}");
     }
+    let reason = place
+        .run("glance-guard $x")
+        .and_then(|verdict| verdict.reason);
+    let says = "would run glance-guard with \"$x\", which is not a plain word";
+    assert!(reason.expect("a reason").contains(says));
 }
 
 #[test]
-fn a_spelled_out_command_or_another_programs_variable_is_no_concern() {
+fn a_guard_run_of_plain_words_or_another_programs_variable_is_no_concern() {
     let place = Place::new();
     for command in [
         "glance-guard guard status",
-        "glance-guard log",
         "glance-guard --version",
-        "glance-guard resume",
-        "glance-guard enable",
-        "glance-guard scan $file",
-        "echo x | xargs glance-guard scan",
+        "glance-guard --state-dir=C:/x/y status",
+        "G=glance-guard; $G guard status",
         "$EDITOR $(echo notes.md)",
         "$X x $(echo disable)",
-        "G=glance-guard; $G guard status",
-        "glance-guard scan 'a;b'",
-        "glance-guard --state-dir $HOME/x status",
-        "glance-guard --state-dir=\"$HOME/x\" status",
+        "echo a | xargs $X",
     ] {
         assert_eq!(place.run(command), None, "{command}");
     }

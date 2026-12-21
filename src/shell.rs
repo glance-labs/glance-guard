@@ -160,8 +160,7 @@ pub(crate) struct Script {
     pub(crate) text: String,
     /// Each program it runs.
     pub(crate) commands: Vec<Invocation>,
-    /// The syntax tree read it, so each command it runs has a reading whose
-    /// [`Invocation::known`] is filled in.
+    /// The syntax tree read it. If not, the commands are the scan's best guess.
     pub(crate) parsed: bool,
     /// The scan's targets first, then the tree's. The same file can be in both.
     pub(crate) writes: Vec<Target>,

@@ -133,8 +133,7 @@ fn split(command: &str, chars: usize) -> Line {
             }
         }
         line.strings.extend(in_words(&plain));
-        // Split by its quotes alone, a word does not say what the shell fills in.
-        let command = Invocation::without_redirects(plain, None);
+        let command = Invocation::without_redirects(plain);
         let program = basename(&command.program);
         line.targets.extend(write_targets(program, &command.args));
         line.targets.extend(delete_targets(program, &command.args));
@@ -248,7 +247,6 @@ impl Reader {
 
     fn simple(&mut self, simple: &Simple) {
         let mut words = Vec::new();
-        let mut known = Vec::new();
         let name = simple.name.iter();
         let before = simple.before.iter().map(Item::node);
         let nodes = before.chain(name.map(Node::Token));
@@ -261,23 +259,14 @@ impl Reader {
                 Node::Token(token) => {
                     let expanded = token.at.as_ref().and_then(|at| self.expansions.get(at));
                     match expanded {
-                        Some(expanded) => {
-                            words.extend(expanded.iter().cloned());
-                            known.resize(words.len(), true);
-                        }
-                        None => {
-                            words.push(value(token));
-                            known.push(is_literal(token));
-                        }
+                        Some(expanded) => words.extend(expanded.iter().cloned()),
+                        None => words.push(value(token)),
                     }
                 }
-                Node::Assign(assign) => {
-                    words.push(match &assign.value {
-                        Some(value) => format!("{}={}", assign.name, value.value),
-                        None => assign.text.clone(),
-                    });
-                    known.push(assign.value.as_ref().is_some_and(is_literal));
-                }
+                Node::Assign(assign) => words.push(match &assign.value {
+                    Some(value) => format!("{}={}", assign.name, value.value),
+                    None => assign.text.clone(),
+                }),
                 _ => {}
             }
             self.visit(node);
@@ -286,7 +275,7 @@ impl Reader {
             return;
         }
         let strings = in_words(&words);
-        let command = Invocation::without_redirects(words, Some(known));
+        let command = Invocation::without_redirects(words);
         let args = &command.args;
         if !command.program.is_empty() {
             let program = &command.program;
@@ -382,18 +371,6 @@ pub(super) fn printed_text(script: &Script, chars: usize, copies: &mut usize) ->
         text.append(&mut inside.line.strings);
     }
     text
-}
-
-/// Nothing in `token` is left for the shell to fill in: no variable, substitution,
-/// brace or pattern.
-fn is_literal(token: &Token) -> bool {
-    let fills_in = |piece: &Piece| {
-        !matches!(
-            piece,
-            Piece::Literal { .. } | Piece::Quoted(_) | Piece::Double(_)
-        )
-    };
-    !super::any_piece(&token.pieces, &fills_in)
 }
 
 /// A `$'…'` word is decoded as the scan does it, so that both find the same word.
