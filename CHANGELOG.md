@@ -8,6 +8,66 @@ groups. A release's notes list only the headlines and link here for the detail.
 
 ## Unreleased
 
+A project's settings can set environment variables for the guard's hook, so the
+guard no longer takes its switches from the environment. Entries marked
+**Breaking** need a change on your side.
+
+### Environment variables
+
+**Breaking: `GLANCE_DISABLE` is gone, and `pause`, `resume`, `disable` and
+`enable` switch the guard off and on.** `pause` takes `20m`, `1h`, `4h` or `8h`
+and ends by itself. `disable` lasts until `enable`.
+
+**Breaking: `GLANCE_HOME` is gone, and `--state-dir <path>` moves the guard's
+state.** Give it to `guard install` and the hook and every command use that
+folder. Without it the state is in `~/.glance`.
+
+**Breaking: `GLANCE_HOOK_TIMEOUT_MS` is gone, and `hook_timeout_ms` in
+`~/.glance/config.json` sets the hook's time limit.** The default is 9 s. The
+guard keeps it between what the checks that are on need and 14 s, and keeps
+`judge.timeout_ms` at 10 s or less.
+
+**Breaking: `AI_PROVIDER` is no longer read.** To switch the judge off, set
+`{"judge": {"enabled": false}}` in `~/.glance/config.json`.
+
+**Breaking: a judge key variable that is set but empty makes the judge ask.**
+Before, the judge was skipped. Set a key, or turn the judge off.
+
+**`"trace": true` in `~/.glance/config.json` turns the trace on.**
+`GLANCE_TRACE=1` still turns it on for one run.
+
+### Owner-only commands
+
+**Breaking: `allow-write`, `allow-host`, `approve-tool`, `pause` and `disable`
+run only from your own terminal.** They exit 2 when their input is not a
+terminal, as it is under a script, a pipe or an agent.
+
+**D2 denies a command that names `glance-guard` together with one of those
+commands, even if it only mentions them.** So
+`git commit -m "glance-guard allow-write docs"` is denied.
+
+**D2 denies a run of `glance-guard` unless every argument is a plain word.** An
+argument the shell fills in when it runs, the input of `xargs` and a line that
+does not parse are all denied.
+
+**Breaking: the bare name `glance` is no longer the guard.** Only `glance-guard`
+is.
+
+**Breaking: the rule "D2 self-protection" is now "D2 tamper protection".** This
+matters only if you match the rule's name in a denial or in the log.
+
+### Status and the hook
+
+**`guard status` shows the guard's state, its state folder, its time limit and
+the variables a project sets for it.** It names each guard-related variable in a
+project's `env` block and says what it does, and never prints a value.
+
+**A hook command the hook cannot run blocks every call.** `guard status` flags
+it and names the fix.
+
+**The hook answers before its time limit.** A wait that would pass the limit
+ends in an ask. Only the last 64 MB of a transcript is read.
+
 ## 0.3.0
 
 The hook, every detector, the judge and the command line work. Each recorded
