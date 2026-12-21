@@ -759,12 +759,16 @@ fn status(typed: &Typed) -> Answer {
         );
         lines.push(("project env", note));
     }
-    for (file, count) in &off.unprintable_env {
+    for (file, count) in &off.unnamed_env {
         let variables = match count {
-            1 => "variable that bears on the guard under an unprintable name",
-            _ => "variables that bear on the guard under unprintable names",
+            1 => "variable that bears on the guard and is",
+            _ => "variables that bear on the guard and are",
         };
-        let note = format!("{} sets {count} {variables}.", file.relative_to(&cwd));
+        let note = format!(
+            "{} sets {count} {variables} not named here. Status names at most {} for a file, and no name it cannot print safely.",
+            file.relative_to(&cwd),
+            install::MOST_NAMES
+        );
         lines.push(("project env", note));
     }
     for (file, why) in &off.unreadable {

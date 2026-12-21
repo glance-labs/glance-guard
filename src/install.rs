@@ -6,7 +6,7 @@
 
 mod hooks_off;
 
-pub(crate) use hooks_off::{EnvValue, HooksOff, NOT_CHECKED, Unreadable};
+pub(crate) use hooks_off::{EnvValue, HooksOff, MOST_NAMES, NOT_CHECKED, Unreadable};
 
 use crate::config::HOST_HOOK_TIMEOUT_S;
 use crate::machine::{self, Machine};

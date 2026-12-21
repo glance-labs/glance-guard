@@ -81,9 +81,9 @@ pub(crate) struct HooksOff {
     pub(crate) unreadable: Vec<(SettingsFile, Unreadable)>,
     /// Variables a project's `env` block sets that bear on the guard, with what each does.
     pub(crate) project_env: Vec<ProjectVariable>,
-    /// Project files whose `env` block bears on the guard under names that are not
-    /// safe to print or are too long, and how many such names each sets.
-    pub(crate) unprintable_env: Vec<(SettingsFile, usize)>,
+    /// Project files whose `env` block bears on the guard under names status does
+    /// not print: unsafe, too long or too many. With how many such names each sets.
+    pub(crate) unnamed_env: Vec<(SettingsFile, usize)>,
 }
 
 /// A variable a project's settings set, and what it does to the guard.
@@ -102,8 +102,10 @@ pub(crate) enum EnvValue {
     Set,
 }
 
-/// The longest name status prints. A longer one is counted, so it cannot flood status.
+/// The longest name status prints, and the most names it prints for one file. The
+/// rest are counted, so a file cannot flood status.
 const LONGEST_NAME: usize = 64;
+pub(crate) const MOST_NAMES: usize = 16;
 
 /// What a variable does to the guard, as a sentence, or `None` when it does nothing.
 ///
@@ -117,19 +119,21 @@ fn effect(name: &str, value: EnvValue) -> Option<&'static str> {
         ["LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT"].contains(&name) || name.starts_with("DYLD_");
     Some(match name {
         "GLANCE_TRACE" => {
-            "The guard records every call in its trace. That cannot weaken a decision."
+            "Set to 1, it makes the guard record every call in its trace. That cannot weaken a decision."
         }
-        "GLANCE_FORCE_COLOR" => "Only the colors of glance-guard's own output change.",
+        "GLANCE_FORCE_COLOR" => {
+            "Set to 1, it colors glance-guard's own output. Nothing else changes."
+        }
         _ if name.starts_with("GLANCE_") => "The guard ignores it.",
         "AI_PROVIDER" => "The guard ignores it.",
         "AI_API_KEY" | "ANTHROPIC_API_KEY" if value == EnvValue::Empty => {
-            "If you set no other key, the judge asks about every call it would judge."
+            "If the other key variable is not set, the judge asks about every call it would judge."
         }
         "AI_API_KEY" | "ANTHROPIC_API_KEY" => {
             "The judge may use this project's key instead of yours."
         }
         "HOME" | "USERPROFILE" => {
-            "Claude Code ignores it here. If applied, the guard's state would move."
+            "Claude Code ignores it here. If applied, the guard could look for its state elsewhere."
         }
         "CLAUDE_CONFIG_DIR" => {
             "Claude Code ignores it here. If applied, the guard would read other settings."
@@ -203,14 +207,16 @@ pub(super) fn check(places: &Places) -> HooksOff {
 
 /// Adds what a project file's `env` block sets that bears on the guard.
 fn project_env(out: &mut HooksOff, file: &SettingsFile, env: BTreeMap<String, EnvValue>) {
-    let mut unprintable = 0;
+    let mut unnamed = 0;
+    let mut named = 0;
     for (name, value) in env {
         let Some(effect) = effect(&name, value) else {
             continue;
         };
         // A name with a newline or an escape would forge or recolor status lines.
         let safe = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
-        if name.len() <= LONGEST_NAME && name.bytes().all(safe) {
+        if named < MOST_NAMES && name.len() <= LONGEST_NAME && name.bytes().all(safe) {
+            named += 1;
             let file = file.clone();
             let variable = ProjectVariable {
                 name,
@@ -220,11 +226,11 @@ fn project_env(out: &mut HooksOff, file: &SettingsFile, env: BTreeMap<String, En
             };
             out.project_env.push(variable);
         } else {
-            unprintable += 1;
+            unnamed += 1;
         }
     }
-    if unprintable > 0 {
-        out.unprintable_env.push((file.clone(), unprintable));
+    if unnamed > 0 {
+        out.unnamed_env.push((file.clone(), unnamed));
     }
 }
 

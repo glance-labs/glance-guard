@@ -220,11 +220,24 @@ fn a_name_that_could_forge_a_line_or_flood_status_is_counted_and_never_kept() {
         .collect();
     assert_eq!(names, ["GLANCE_HOME"]);
     let counted: Vec<(&str, usize)> = found
-        .unprintable_env
+        .unnamed_env
         .iter()
         .map(|(file, count)| (file.scope, *count))
         .collect();
     assert_eq!(counted, [("shared project", 3)]);
+}
+
+#[test]
+fn only_so_many_names_are_kept_for_one_file_and_the_rest_are_counted() {
+    let scratch = Scratch::new();
+    let names: Vec<String> = (0..MOST_NAMES + 5)
+        .map(|n| format!(r#""GLANCE_{n}":"1""#))
+        .collect();
+    let env = format!(r#"{{"env":{{{}}}}}"#, names.join(","));
+    write(&scratch, "project/.claude/settings.json", &env);
+    let found = check_in(&scratch);
+    assert_eq!(found.project_env.len(), MOST_NAMES);
+    assert_eq!(found.unnamed_env[0].1, 5);
 }
 
 #[test]
@@ -238,7 +251,8 @@ fn an_empty_key_is_told_apart_from_a_set_one() {
         .iter()
         .map(|one| (one.name.as_str(), one.value, one.effect))
         .collect();
-    let asks = "If you set no other key, the judge asks about every call it would judge.";
+    let asks =
+        "If the other key variable is not set, the judge asks about every call it would judge.";
     let want = [
         ("AI_API_KEY", EnvValue::Empty, asks),
         (
