@@ -442,10 +442,11 @@ fn a_managed_hook_counts_before_the_users_and_no_project_can_stop_it() {
     let scratch = Scratch::new();
     let path = |name: &str| machine::resolve(scratch.path(), name);
     let typed = machine(&scratch).with_state_dir("typed", StateDirFrom::Flag);
-    assert!(install(&typed, true).is_err_and(|why| why.contains("--state-dir")));
     // The state directory an earlier hook gave is one user's, and stays out of the managed hook.
     let machine = machine(&scratch).with_state_dir("user-state", StateDirFrom::Hook);
     let managed = path("managed");
+    let refused = install_from(&typed, Path::new("/nowhere"), Some(&managed));
+    assert!(refused.is_err_and(|why| why.contains("--state-dir")));
     install_from(&machine, Path::new("/nowhere"), Some(&managed)).expect("installed");
     let user =
         json!({ "hooks": { "PreToolUse": [{ "hooks": [{ "command": "glance-guard hook" }] }] } });

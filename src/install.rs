@@ -64,13 +64,6 @@ impl Status {
 /// state directory the owner gave goes in the hook's command. With `managed`, the
 /// hook goes in the managed settings and the user's file is left alone.
 pub(crate) fn install(machine: &Machine, managed: bool) -> Result<Installed, String> {
-    if managed && machine.state_dir_from == Some(StateDirFrom::Flag) {
-        return Err(
-            "A managed hook runs for every user of this machine, and each keeps their \
-             state in their own ~/.glance, so --managed does not take --state-dir."
-                .to_owned(),
-        );
-    }
     install_from(
         machine,
         &std::env::temp_dir(),
@@ -85,6 +78,13 @@ fn install_from(
     temp: &Path,
     managed_dir: Option<&str>,
 ) -> Result<Installed, String> {
+    if managed_dir.is_some() && machine.state_dir_from == Some(StateDirFrom::Flag) {
+        return Err(
+            "A managed hook runs for every user of this machine, and each keeps their \
+             state in their own ~/.glance, so --managed does not take --state-dir."
+                .to_owned(),
+        );
+    }
     let program = durable_program(machine, temp)?;
     // A managed hook is every user's, so it names no one's state directory.
     let state_dir = machine.given_state_dir().filter(|_| managed_dir.is_none());

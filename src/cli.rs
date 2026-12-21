@@ -609,7 +609,7 @@ fn install(typed: &Typed) -> Answer {
     if let Some(backup) = installed.backup {
         let _ = writeln!(out, "Backup:    {backup}");
     }
-    if typed.machine.given_state_dir().is_some() {
+    if !managed && typed.machine.given_state_dir().is_some() {
         let _ = writeln!(out, "State dir: {}", state_dir(typed.machine));
     }
     out.push_str(&replaced.unwrap_or_default());
@@ -629,15 +629,20 @@ fn uninstall(typed: &Typed) -> Answer {
     };
     let cwd = machine::canonical(&typed.machine.process_dir);
     let left = install::status(typed.machine, &cwd);
-    if left.hook.is_some() {
-        let flag = if left.managed { " --managed" } else { "" };
-        let _ = write!(
-            out,
-            "\nThe guard still runs: its hook is also in {}.\n\
-             To remove that one too, run: {}{flag}",
-            left.settings,
-            suggest(typed.machine, "guard uninstall")
-        );
+    // Under `sudo` the user's settings may not be the ones read here, so that hint is not checked.
+    let other = match managed {
+        true => Some("A hook in your user settings stays.".to_owned()),
+        false => left.managed.then(|| {
+            format!(
+                "A hook is still in the managed settings ({}).",
+                left.settings
+            )
+        }),
+    };
+    if let Some(other) = other {
+        let flag = if managed { "" } else { " --managed" };
+        let remove = suggest(typed.machine, "guard uninstall");
+        let _ = write!(out, "\n{other} To remove it, run: {remove}{flag}");
     }
     Answer::done(out)
 }
