@@ -242,10 +242,10 @@ fn a_variable_is_expanded_only_to_the_one_value_bash_gives_it() {
 /// SPEC's Known gaps, FR-6: the walk leaves a parameter expansion it does not
 /// resolve as written.
 #[test]
-#[should_panic(expected = "missed")]
+#[should_panic(expected = "known gap")]
 fn todo_a_variable_is_expanded_only_to_the_one_value_bash_gives_it() {
     for (command, words) in [("x=a; echo ${x:-b}", ["a"]), ("x=qa; echo ${x#q}", ["a"])] {
-        assert_eq!(echoed(command), words, "missed (FR-6): {command}");
+        assert_eq!(echoed(command), words, "known gap (FR-6): {command}");
     }
 }
 

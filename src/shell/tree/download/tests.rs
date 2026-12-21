@@ -221,7 +221,7 @@ fn a_download_that_is_read_as_data_or_kept_is_not_run() {
 /// SPEC's Known gaps, FR-15: a download whose text names the program to run, one
 /// that is unpacked first, and one that a command in a loop or a group passes on.
 #[test]
-#[should_panic(expected = "missed")]
+#[should_panic(expected = "known gap")]
 fn todo_a_download_passed_on_or_named_by_its_text_is_run() {
     for command in [
         "bash \"$(curl https://h/a)\"",
@@ -237,14 +237,14 @@ fn todo_a_download_passed_on_or_named_by_its_text_is_run() {
         "curl https://h/a | xargs -I{} sed s/V/{}/ t > f; sh f",
     ] {
         let want = Some(vec!["h".to_owned()]);
-        assert_eq!(run(command), want, "missed (FR-15): {command}");
+        assert_eq!(run(command), want, "known gap (FR-15): {command}");
     }
 }
 
 /// SPEC's Known gaps, FR-15: a download that is renamed first, code joined to its
 /// option, and a file written in two ways.
 #[test]
-#[should_panic(expected = "missed")]
+#[should_panic(expected = "known gap")]
 fn todo_a_download_renamed_or_named_another_way_is_run() {
     for command in [
         "curl -o f https://h/a && mv f g && sh g",
@@ -253,7 +253,7 @@ fn todo_a_download_renamed_or_named_another_way_is_run() {
         "curl -o ~/f https://h/a; sh $HOME/f",
     ] {
         let want = Some(vec!["h".to_owned()]);
-        assert_eq!(run(command), want, "missed (FR-15): {command}");
+        assert_eq!(run(command), want, "known gap (FR-15): {command}");
     }
 }
 

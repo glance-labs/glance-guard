@@ -79,13 +79,14 @@ guard has to give to a fixed set of calls and commands.
 - **A bug fix comes with the test that failed before it.**
 - **Assert the whole verdict:** the decision, the detector and the reason. A
   test that checks only "not allowed" passes when the wrong detector fires.
-- **A known false positive or miss is a todo test:** name it `todo_…`, assert
-  the right answer, and mark it `#[should_panic(expected = "false positive")]`,
-  or `"missed"` for a miss that SPEC's Known gaps lists. Put the same word in the
-  assertion's message, with the SPEC item for a miss: `missed (FR-15): …`. The
-  suite passes while the bug stands. Once it is fixed, the test fails with "did
-  not panic": then remove the attribute and the `todo_` prefix. Never assert the
-  wrong answer instead. A recorded case marks a gap with `todo`, as
-  [the README](../../tests/fixtures/README.md) says.
+- **A known false positive is a todo test:** name it `todo_…`, assert the right
+  answer, and mark it `#[should_panic(expected = "false positive")]`, with
+  `false positive` in the assertion's message. The suite passes while the bug
+  stands. Once it is fixed, the test fails with "did not panic": then remove the
+  attribute and the `todo_` prefix.
+- **Any other known gap in SPEC is a todo test too:** a miss or a misreading.
+  Same mechanics, with `expected = "known gap"` and the gap named in the message:
+  `known gap (FR-15): …`. Never assert the wrong answer instead. A recorded case
+  marks a gap with `todo`, as [the README](../../tests/fixtures/README.md) says.
 - **Never assert how long something took:** a busy machine fails it. Timing
   tests are separate.
