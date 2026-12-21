@@ -19,9 +19,9 @@ that names the guard and either one. D2 also denies a run of the guard whose
 command the shell computes, since the guard cannot read it beforehand. It
 denies a write to the state directory whose path the call spells out, by a file
 tool, a shell command or interpreter code. A write whose path an interpreter
-builds at run time is not matched, and the spec lists this gap. A missing or unreadable file leaves the guard
-on. The guard ignores the old variable, and `guard status` warns when it is
-set.
+builds at run time is not matched, and the spec lists this gap. A missing or
+unreadable file leaves the guard on. The guard ignores the old variable, and
+`guard status` warns when it is set.
 
 ## Considered and rejected
 

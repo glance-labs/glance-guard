@@ -28,6 +28,8 @@ const FAILED: u8 = 1;
 const REFUSED: u8 = 2;
 /// The LSB code for "program is not running" (ADR-0007).
 const NOT_RUNNING: u8 = 3;
+/// The width `guard status` pads each label to.
+const LABEL_WIDTH: usize = 15;
 
 const GRANTS_EXEMPTION: &str = "This command grants an exemption from the guard.";
 const SWITCHES: &str = "This command changes whether the guard runs.";
@@ -731,8 +733,8 @@ fn status(typed: &Typed) -> Answer {
     ]);
     if machine.var("GLANCE_DISABLE").is_some() {
         let note = "GLANCE_DISABLE is set, and the guard ignores it.\n\
-            \x20                To switch the guard off, run glance-guard disable,\n\
-            \x20                or glance-guard pause <20m|1h|4h|8h>.";
+            To switch the guard off, run glance-guard disable,\n\
+            or glance-guard pause <20m|1h|4h|8h>.";
         lines.push(("note", note.to_owned()));
     }
     for switch in &off.no_effect {
@@ -754,7 +756,11 @@ fn status(typed: &Typed) -> Answer {
     lines.push(("not checked", install::NOT_CHECKED.to_owned()));
     let lines: Vec<String> = lines
         .iter()
-        .map(|(label, value)| format!("{label:<15}: {value}"))
+        .map(|(label, value)| {
+            // A value's later lines start under its first one, past the label and ": ".
+            let value = value.replace('\n', &format!("\n{:1$}", "", LABEL_WIDTH + 2));
+            format!("{label:<LABEL_WIDTH$}: {value}")
+        })
         .collect();
     let running = status.is_running() && broken.is_none();
     Answer {
