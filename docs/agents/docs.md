@@ -20,9 +20,12 @@ not belong in an ADR.
 
 ## The changelog
 
-**Add an entry in the same pull request** when the change is one a user of the
-guard would notice. Put it under `## Unreleased` in `CHANGELOG.md`, in a `###`
-group that fits, or a new one.
+`CHANGELOG.md` tells a user of the guard what a release changes for them. It is
+not a log of the work. Anyone may add to `## Unreleased`, and the maintainers
+review each entry with the pull request.
+
+**Add an entry in the same pull request** when a user of the guard would notice
+the change. When in doubt, leave it out.
 
 | A user would notice | A user would not |
 |---|---|
@@ -31,13 +34,17 @@ group that fits, or a new one.
 | Different output from a command, or a different reason or rule name | A comment, an ADR, agent docs |
 | A fix for a bug they could hit | A dependency bump with no effect on them |
 
+- **Four groups, in this order:** `### Breaking`, `### Added`, `### Changed`,
+  `### Fixed`. Add the heading when it is missing, and add no other group.
+  `Breaking` is for a change that makes the user do something, a removal
+  included.
 - **An entry is a paragraph that opens with a bold headline:** one sentence that
-  stands alone, because the release notes show only the headlines. The detail
-  follows on the next lines.
+  stands alone, because the release notes show only the headlines. Then at most
+  four lines of detail: what the user sees now, and what to do about it.
+- **One entry for one change:** when a later pull request changes something
+  that already has an entry under `## Unreleased`, edit that entry.
 - **Say what changed for the user, not how:** no module names, no issue or pull
   request numbers.
-- **Start the headline with `Breaking:`** when the user must change something on
-  their side, and say what.
 - **Leave the released sections and the version alone.** Releases are the
   maintainers' ([RELEASING.md](../../RELEASING.md)).
 
