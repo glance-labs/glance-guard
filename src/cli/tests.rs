@@ -476,9 +476,10 @@ fn the_switch_is_kept_in_the_state_dir_the_owner_gave() {
 #[test]
 fn a_suggested_command_repeats_the_state_dir_the_owner_typed() {
     let scratch = Scratch::new();
-    let dir = machine::resolve(scratch.path(), "my state");
+    // As typed, not as resolved.
+    let dir = format!("{}/x/../My State", scratch.path());
     let machine = machine(&scratch, &[]).with_state_dir(&dir, StateDirFrom::Flag);
-    let flag = format!("--state-dir {}", install::quote(&machine.glance_home));
+    let flag = format!("--state-dir {}", install::quote(&dir));
     let status = |machine: &Machine| typed(machine, "guard status").out;
     let out = |line: &str| typed(&machine, line).out;
     let resume = format!("To switch it on sooner: glance-guard resume {flag}");
@@ -487,7 +488,8 @@ fn a_suggested_command_repeats_the_state_dir_the_owner_typed() {
     assert!(status(&machine).contains(&state));
     let enable = format!("To switch it on: glance-guard enable {flag}");
     assert!(out("disable").ends_with(&enable));
-    assert!(out("disable").ends_with(&enable));
+    let already = format!("The guard is already disabled. {enable}");
+    assert_eq!(out("disable"), already);
     let state = format!("guard state    : disabled. Run: glance-guard enable {flag}");
     assert!(status(&machine).contains(&state));
 }

@@ -758,7 +758,7 @@ fn status(typed: &Typed) -> Answer {
     let lines: Vec<String> = lines
         .iter()
         .map(|(label, value)| {
-            // The label's width, then its ": ".
+            // So that a value's later lines start under its first line.
             let value = value.replace('\n', &format!("\n{:1$}", "", LABEL_WIDTH + 2));
             format!("{label:<LABEL_WIDTH$}: {value}")
         })
@@ -846,11 +846,10 @@ fn switch(typed: &Typed, to: Switch, done: &str) -> Answer {
 /// `glance-guard <command>` with the `--state-dir` this run was given, so that it
 /// acts on the same folder. A folder from the installed hook needs no flag.
 fn suggest(machine: &Machine, command: &str) -> String {
-    match machine.state_dir_from {
-        Some(StateDirFrom::Flag) => format!(
-            "glance-guard {command} --state-dir {}",
-            install::quote(&machine.glance_home)
-        ),
+    match (machine.state_dir_from, &machine.state_dir_typed) {
+        (Some(StateDirFrom::Flag), Some(dir)) => {
+            format!("glance-guard {command} --state-dir {}", install::quote(dir))
+        }
         _ => format!("glance-guard {command}"),
     }
 }

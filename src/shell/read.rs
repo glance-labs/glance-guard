@@ -43,7 +43,7 @@ fn line(command: &str, cwd: &str, budget: &mut Budget, depth: usize) -> Script {
         shape.kills.extend(scan::kills(name, args));
         // The scan's reading of the same words takes the tree's word on which are known.
         let words = Invocation {
-            known: Vec::new(),
+            known: None,
             ..command.clone()
         };
         if let Some(at) = scanned.get_mut(&words).and_then(Vec::pop) {

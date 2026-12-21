@@ -15,8 +15,8 @@ pub(crate) struct Invocation {
     /// Its arguments, without redirects.
     pub(crate) args: Vec<String>,
     /// Whether the syntax tree read each argument whole, with nothing the shell
-    /// fills in when it runs. Empty when the reader cannot tell.
-    pub(crate) known: Vec<bool>,
+    /// fills in when it runs. `None` when the reader cannot tell.
+    pub(crate) known: Option<Vec<bool>>,
     /// `xargs` runs it, so its input becomes arguments.
     pub(crate) from_xargs: bool,
     /// A shell reads its input as code: the one `sudo -s` starts, or `sh -c` behind
@@ -28,7 +28,7 @@ impl Invocation {
     /// `words` can hold redirects. The arguments end at the first one.
     pub(super) fn new(words: Vec<String>) -> Self {
         static REDIRECT: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(?:[0-9]*>>?|&>>?|<|\|$)"));
-        let mut invocation = Self::without_redirects(words, Vec::new());
+        let mut invocation = Self::without_redirects(words, None);
         let args = &mut invocation.args;
         let redirect = args.iter().position(|word| REDIRECT.is_match(word));
         args.truncate(redirect.unwrap_or(args.len()));
@@ -37,18 +37,21 @@ impl Invocation {
 
     /// From the words of a command that has no redirects left in it, and whether
     /// each is known, as [`Invocation::known`] says.
-    pub(super) fn without_redirects(mut words: Vec<String>, mut known: Vec<bool>) -> Self {
+    pub(super) fn without_redirects(mut words: Vec<String>, known: Option<Vec<bool>>) -> Self {
         let unwrapped = unwrap_wrappers(&words);
         let mut args = words.split_off(unwrapped.at);
         let program = match args.is_empty() {
             true => String::new(),
             false => args.remove(0),
         };
-        let mut known = known.split_off((unwrapped.at + 1).min(known.len()));
-        // `xargs -I{}` puts its input into the words.
-        if unwrapped.replaces {
-            known.fill(false);
-        }
+        let known = known.map(|mut known| {
+            let mut known = known.split_off((unwrapped.at + 1).min(known.len()));
+            // `xargs -I{}` puts its input into the words.
+            if unwrapped.replaces {
+                known.fill(false);
+            }
+            known
+        });
         Self {
             before: words,
             program,

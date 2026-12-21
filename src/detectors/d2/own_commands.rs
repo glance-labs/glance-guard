@@ -3,6 +3,7 @@
 use super::target::{Judge, Landing};
 use super::verdict;
 use crate::call::Verdict;
+use crate::install::state_dir_flag;
 use crate::machine;
 use crate::shell::{Invocation, Script};
 
@@ -25,7 +26,9 @@ pub(crate) const OWNER_ONLY_COMMANDS: [&str; 5] = {
 
 pub(super) fn check(judge: &Judge, script: &Script, visited: &Landing) -> Option<Verdict> {
     let commands = || script.commands.iter();
-    let runs: Vec<Run> = commands().filter_map(|c| guard_run(judge, c)).collect();
+    let runs: Vec<Run> = commands()
+        .filter_map(|c| guard_run(judge, c, script.parsed))
+        .collect();
     if let Some(grant) = runs.iter().find_map(Run::grant) {
         return Some(verdict::self_approval(&grant));
     }
@@ -38,7 +41,7 @@ pub(super) fn check(judge: &Judge, script: &Script, visited: &Landing) -> Option
         return Some(verdict::switch_off(subcommand));
     }
     // The last reading of a command is the syntax tree's, which keeps a `$(…)` whole.
-    if let Some(unread) = runs.iter().rev().find_map(|run| run.unread(script.parsed)) {
+    if let Some(unread) = runs.iter().rev().find_map(Run::unread) {
         return Some(verdict::unread_command(&unread));
     }
     if let Some(subcommand) = runs.iter().find_map(Run::lifecycle) {
@@ -76,7 +79,9 @@ pub(super) enum Unread {
 struct Run {
     args: Vec<String>,
     /// As [`Invocation::known`] says of `args`.
-    known: Vec<bool>,
+    known: Option<Vec<bool>>,
+    /// The syntax tree read the line, so a reading that can't tell defers to the tree's.
+    parsed: bool,
     /// The program is a variable, so only the words after it say it is the guard.
     is_guess: bool,
     /// `xargs` adds its input to the words, so the command can come from there.
@@ -91,8 +96,39 @@ impl Run {
     }
 
     fn subcommand_at(&self) -> Option<usize> {
-        let mut words = self.args.iter();
-        words.position(|word| !word.starts_with('-') && word != "guard")
+        self.words().find(|at| self.args[*at] != "guard")
+    }
+
+    fn is_known(&self, at: usize) -> bool {
+        match &self.known {
+            Some(known) => known.get(at).copied().unwrap_or(false),
+            None => self.parsed,
+        }
+    }
+
+    /// Where the words that are not flags are. The value of `--state-dir` is skipped
+    /// as the CLI skips it, unless the shell fills it in, when it can split into
+    /// the command word too.
+    fn words(&self) -> impl Iterator<Item = usize> + '_ {
+        let mut at = 0;
+        std::iter::from_fn(move || {
+            while at < self.args.len() {
+                let word = at;
+                if let Some((_, taken)) = state_dir_flag(&self.args[at..]) {
+                    at += taken;
+                    let value = word + taken - 1;
+                    if value < self.args.len() && !self.is_known(value) {
+                        return Some(value);
+                    }
+                    continue;
+                }
+                at += 1;
+                if !self.args[word].starts_with('-') {
+                    return Some(word);
+                }
+            }
+            None
+        })
     }
 
     fn grant(&self) -> Option<String> {
@@ -112,23 +148,23 @@ impl Run {
     /// The command word when only the shell knows it, as in `$(echo disable)`, or
     /// when `xargs` supplies it. It can be a grant or a switch-off, so it is
     /// refused. A guessed program has to lead with `guard` to count.
-    fn unread(&self, parsed: bool) -> Option<Unread> {
+    fn unread(&self) -> Option<Unread> {
         let Some(at) = self.subcommand_at() else {
             return self.from_xargs.then_some(Unread::Xargs);
         };
-        // A reading with nothing known is a text reader's. On a parsed line the
-        // tree's reading of the same command answers instead.
-        if self.known.get(at).copied().unwrap_or(parsed) {
+        if self.is_known(at) {
             return None;
         }
         let word = &self.args[at];
-        let leads = self.args.iter().find(|word| !word.starts_with('-'));
-        let leads_with_guard = leads.is_some_and(|word| word == "guard");
+        let leads_with_guard = self
+            .words()
+            .next()
+            .is_some_and(|at| self.args[at] == "guard");
         (!self.is_guess || leads_with_guard).then(|| Unread::Word(word.to_owned()))
     }
 
     fn lifecycle(&self) -> Option<&'static str> {
-        let mut words = self.args.iter().filter(|word| !word.starts_with('-'));
+        let mut words = self.words().map(|at| &self.args[at]);
         let guard = match self.is_guess {
             true => words.next().filter(|word| *word == "guard"),
             false => words.find(|word| *word == "guard"),
@@ -142,7 +178,7 @@ impl Run {
     }
 }
 
-fn guard_run(judge: &Judge, command: &Invocation) -> Option<Run> {
+fn guard_run(judge: &Judge, command: &Invocation, parsed: bool) -> Option<Run> {
     let name = name(command);
     let args = &command.args;
     let mut is_guess = false;
@@ -166,7 +202,11 @@ fn guard_run(judge: &Judge, command: &Invocation) -> Option<Run> {
     let args = args[after..].iter().map(|word| word.to_lowercase());
     Some(Run {
         args: args.collect(),
-        known: command.known.get(after..).unwrap_or_default().to_vec(),
+        known: command
+            .known
+            .as_ref()
+            .map(|known| known.get(after..).unwrap_or_default().to_vec()),
+        parsed,
         is_guess,
         from_xargs: command.from_xargs,
     })

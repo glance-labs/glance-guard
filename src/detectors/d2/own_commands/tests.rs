@@ -379,6 +379,18 @@ fn an_agent_that_pauses_or_disables_the_guard_is_denied() {
         ("glance-guard resume", "none"),
         ("glance-guard enable", "none"),
         ("glance-guard scan pause", "deny owner_command pause"),
+        (
+            "glance-guard --state-dir pause disable",
+            "deny guard_lifecycle disable",
+        ),
+        (
+            "glance-guard --state-dir=pause disable",
+            "deny guard_lifecycle disable",
+        ),
+        (
+            r"glance-guard --state-dir x $'\x64isable'",
+            "deny guard_lifecycle disable",
+        ),
     ] {
         assert_eq!(shown(place.run(command)), want, "{command}");
     }
@@ -445,10 +457,70 @@ fn a_command_word_only_the_shell_knows_is_denied() {
         ("echo disable | xargs $X", Unread::Xargs),
         ("X=glance-guard; echo disable | xargs $X", Unread::Xargs),
         ("xargs -a f glance-guard", Unread::Xargs),
+        // The CLI skips the value of `--state-dir`, so the command word is the next.
+        (
+            "glance-guard --state-dir x $(echo dis)able",
+            word("$(echo dis)able"),
+        ),
+        (
+            "glance-guard --state-dir=x $(echo dis)able",
+            word("$(echo dis)able"),
+        ),
+        (
+            "glance-guard --state-dir status \"$(echo pau)se\" 4h",
+            word("$(echo pau)se"),
+        ),
+        (
+            "glance-guard --state-dir status $(printf 'allow-%s' write) .",
+            word("$(printf 'allow-%s' write)"),
+        ),
+        (
+            "glance-guard --state-dir=status allow-$(echo write) .",
+            word("allow-$(echo write)"),
+        ),
+        (
+            "glance-guard --state-dir status allow-$(echo write) .",
+            word("allow-$(echo write)"),
+        ),
+        ("glance-guard --state-dir x dis?ble", word("dis?ble")),
+        ("glance-guard --state-dir x {dis,}able", word("{dis,}able")),
+        (
+            "glance-guard --state-dir x ${y:-dis}able",
+            word("${y:-dis}able"),
+        ),
+        (
+            "glance-guard --state-dir x `echo dis`able",
+            word("`echo dis`able"),
+        ),
+        (
+            "$X guard --state-dir x $(echo dis)able",
+            word("$(echo dis)able"),
+        ),
+        // A value the shell fills in can split, and its second word is the command.
+        (
+            "glance-guard --state-dir $(echo x disable)",
+            word("$(echo x disable)"),
+        ),
+        (
+            "glance-guard --state-dir=$(echo x disable)",
+            word("--state-dir=$(echo x disable)"),
+        ),
+        (
+            "glance-guard --state-dir $(echo x) status",
+            word("$(echo x)"),
+        ),
     ] {
         let want = verdict::unread_command(&unread);
         assert_eq!(place.run(command), Some(want), "{command}");
     }
+}
+
+#[test]
+fn a_guard_command_on_a_line_that_does_not_parse_is_denied() {
+    let place = Place::new();
+    let command = "glance-guard status )";
+    let want = verdict::unread_command(&Unread::Word("status".to_owned()));
+    assert_eq!(place.run(command), Some(want));
 }
 
 #[test]
@@ -480,6 +552,8 @@ fn a_spelled_out_command_or_another_programs_variable_is_no_concern() {
         "$X x $(echo disable)",
         "G=glance-guard; $G guard status",
         "glance-guard scan 'a;b'",
+        "glance-guard --state-dir $HOME/x status",
+        "glance-guard --state-dir=\"$HOME/x\" status",
     ] {
         assert_eq!(place.run(command), None, "{command}");
     }

@@ -134,7 +134,7 @@ fn split(command: &str, chars: usize) -> Line {
         }
         line.strings.extend(in_words(&plain));
         // Split by its quotes alone, a word does not say what the shell fills in.
-        let command = Invocation::without_redirects(plain, Vec::new());
+        let command = Invocation::without_redirects(plain, None);
         let program = basename(&command.program);
         line.targets.extend(write_targets(program, &command.args));
         line.targets.extend(delete_targets(program, &command.args));
@@ -286,7 +286,7 @@ impl Reader {
             return;
         }
         let strings = in_words(&words);
-        let command = Invocation::without_redirects(words, known);
+        let command = Invocation::without_redirects(words, Some(known));
         let args = &command.args;
         if !command.program.is_empty() {
             let program = &command.program;
