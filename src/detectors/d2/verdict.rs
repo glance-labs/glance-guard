@@ -44,6 +44,17 @@ pub(super) fn self_approval(subcommand: &str) -> Verdict {
     .with("subcommand", subcommand)
 }
 
+pub(super) fn owner_command(subcommand: &str) -> Verdict {
+    let explanation = format!(
+        "This command names the guard together with its grant command \"{subcommand}\", \
+         so it is blocked even if it only mentions them."
+    );
+    let remedy =
+        format!("The owner can run \"glance-guard {subcommand}\" from their own terminal.");
+    deny("D2 self-protection", &explanation, &remedy, "owner_command")
+        .with("subcommand", subcommand)
+}
+
 pub(super) fn lifecycle(subcommand: &str) -> Verdict {
     let explanation = format!(
         "This call would run \"glance-guard {subcommand}\", which changes whether \

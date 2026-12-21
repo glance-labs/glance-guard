@@ -427,12 +427,26 @@ mod owner {
         let (_, out, _) = run(&["guard", "status", "--state-dir", &state]);
         let line = format!("\nstate dir      : {state} (from --state-dir)\n");
         assert!(out.contains(&line), "{out}");
-        let (status, _, _) = run(&["allow-host", "a.example", "--state-dir", &state]);
-        assert_eq!(status, Some(0));
+        // A grant refuses without a terminal, so a logged call creates the state instead.
         let (_, out, _) = run(&["guard", "show", &format!("--state-dir={state}")]);
-        assert!(out.contains("\n  a.example\n"), "{out}");
-        let (_, out, _) = run(&["guard", "show"]);
-        assert!(out.contains("\n  a.example\n"), "{out}");
+        let project = out
+            .lines()
+            .next()
+            .and_then(|line| line.strip_prefix("project: "));
+        let project = project.expect("the project's state directory").to_owned();
+        assert!(project.starts_with(&state), "{project}");
+        fs::create_dir_all(&project).expect("the state directory");
+        let line =
+            r#"{"ts":1700000123,"decision":"deny","source":"D2","tool":"Bash","reason":"why"}"#;
+        fs::write(
+            format!("{project}/near-miss.log.jsonl"),
+            format!("{line}\n"),
+        )
+        .expect("a log");
+        let (_, out, _) = run(&["log", "--json", "--state-dir", &state]);
+        assert_eq!(out, format!("{line}\n"));
+        let (_, out, _) = run(&["log", "--json"]);
+        assert_eq!(out, format!("{line}\n"));
         let (_, out, _) = run(&["guard", "status"]);
         let line = format!("\nstate dir      : {state} (from the installed hook)\n");
         assert!(out.contains(&line), "{out}");
@@ -518,34 +532,40 @@ mod owner {
         assert_eq!((out.status.code(), stderr(&out).as_str()), (Some(0), ""));
     }
 
+    /// The binary gets no terminal here, so the unit tests cover a grant that succeeds.
     #[test]
-    fn a_grant_is_shown_and_logged_calls_are_read_back() {
+    fn a_grant_refuses_without_a_terminal_and_logged_calls_are_read_back() {
         let scratch = Scratch::new("grant");
         let run = |args: &[&str]| {
             let out = scratch.command(BINARY).args(args).output();
             let out = out.expect("the binary runs");
             (out.status.code(), stdout(&out), stderr(&out))
         };
-        let (status, out, _) = run(&["allow-host", "https://Files.Example.com/up?x"]);
-        assert_eq!(
-            (status, out.as_str()),
-            (Some(0), "Allowed files.example.com for project.\n")
-        );
-        let (status, out, _) = run(&["guard", "allow-write", "notes/a.md"]);
-        let file = scratch.path("project/notes/a.md");
-        assert_eq!(status, Some(0));
-        assert!(out.starts_with(&format!("Exempted {file} from D2 for this project.\n")));
+        for (name, args) in [
+            ("allow-write", &["guard", "allow-write", "CLAUDE.md"][..]),
+            ("allow-host", &["allow-host", "evil.example"]),
+            ("approve-tool", &["approve-tool", "--session", "t"]),
+        ] {
+            // The unit tests hold the whole refusal; this checks the binary prints it.
+            let (status, out, err) = run(args);
+            assert_eq!((status, out.as_str()), (Some(2), ""), "{name}");
+            let says = format!("glance-guard {name} grants an exemption from the guard's rules");
+            assert!(err.starts_with(&says), "{name}: {err}");
+            assert!(!Path::new(&scratch.path("glance")).exists(), "{name} wrote");
+        }
         let (status, out, _) = run(&["guard", "show"]);
         assert_eq!(status, Some(0));
-        assert!(out.contains("\n  files.example.com\n"), "{out}");
-        assert!(out.contains(&format!("\nwrite exemptions (1):\n  {file}\n")));
+        assert!(out.contains("\nwrite exemptions (0)"), "{out}");
 
         // `show` prints the state directory, where the log goes.
         let state = out
             .lines()
             .next()
             .and_then(|line| line.strip_prefix("project: "));
-        let log = Path::new(state.expect("the directory")).join("near-miss.log.jsonl");
+        let state = Path::new(state.expect("the directory"));
+        // No grant has run, so the directory does not exist yet.
+        fs::create_dir_all(state).expect("the state directory");
+        let log = state.join("near-miss.log.jsonl");
         let line =
             r#"{"ts":1700000123,"decision":"deny","source":"D2","tool":"Bash","reason":"why"}"#;
         fs::write(log, format!("{line}\n")).expect("a log");

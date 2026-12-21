@@ -8,10 +8,9 @@ use crate::shell::{Invocation, Script};
 
 const GUARD: &str = "glance-guard";
 
-/// `glance` and `glance-scanner` are older names that can still be on a `PATH`.
-const PROGRAMS: [&str; 3] = [GUARD, "glance", "glance-scanner"];
-
-const GRANTS: [&str; 3] = ["allow-write", "allow-host", "approve-tool"];
+/// The grant commands. The CLI refuses them without a terminal, and D2 denies a
+/// command whose text names one together with the guard.
+pub(crate) const GRANT_COMMANDS: [&str; 3] = ["allow-write", "allow-host", "approve-tool"];
 
 pub(super) fn check(judge: &Judge, script: &Script, visited: &Landing) -> Option<Verdict> {
     let commands = || script.commands.iter();
@@ -35,6 +34,15 @@ pub(super) fn check(judge: &Judge, script: &Script, visited: &Landing) -> Option
     Some(verdict::package_install(&install.label()))
 }
 
+/// The grant command that `text` names together with the guard, anywhere: in quotes,
+/// in interpreter code or in a heredoc. A mention counts, because the guard cannot
+/// tell a mention from a run in code it does not parse.
+pub(super) fn named(text: &str) -> Option<&'static str> {
+    let text = text.to_lowercase();
+    text.contains(GUARD).then_some(())?;
+    GRANT_COMMANDS.into_iter().find(|word| text.contains(word))
+}
+
 fn name(command: &Invocation) -> String {
     let name = command.name().to_lowercase();
     name.strip_suffix(".exe").unwrap_or(&name).to_owned()
@@ -50,7 +58,9 @@ impl Run {
     fn grant(&self) -> Option<String> {
         let among = if self.is_guess { 1 } else { self.args.len() };
         let mut words = self.args.iter().take(among);
-        words.find(|word| GRANTS.contains(&word.as_str())).cloned()
+        words
+            .find(|word| GRANT_COMMANDS.contains(&word.as_str()))
+            .cloned()
     }
 
     fn lifecycle(&self) -> Option<&'static str> {
@@ -72,7 +82,7 @@ fn guard_run(judge: &Judge, command: &Invocation) -> Option<Run> {
     let name = name(command);
     let args = &command.args;
     let mut is_guess = false;
-    let after = if PROGRAMS.contains(&&*name) {
+    let after = if name == GUARD {
         0
     } else if runs_packages(&name, args) {
         let names_guard = |word: &String| {

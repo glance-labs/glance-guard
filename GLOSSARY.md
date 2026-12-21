@@ -218,8 +218,9 @@ the owner can grant one, from their own terminal. Also called a grant.
 
 **Grant command**:
 One of the owner's three CLI commands that grant an exemption: `allow-write`,
-`allow-host` and `approve-tool`. Each refuses to run inside an agent session,
-and D2 blocks an agent that invokes one.
+`allow-host` and `approve-tool`. Each refuses to run inside an agent session or
+without a terminal. D2 denies any shell command that names the guard and a grant
+command together.
 _Avoid_: remedy command, grant verb
 
 **Egress allowlist**:
