@@ -12,9 +12,19 @@ fn machine(scratch: &Scratch, env: &[(&str, &str)]) -> Machine {
     Machine::new(path("home"), scratch.path().to_owned(), None, env, 0)
 }
 
+/// Typed at a terminal.
 fn typed(machine: &Machine, line: &str) -> Answer {
+    execute_line(machine, line, true)
+}
+
+/// Run with a stdin that is not a terminal, as a script or an agent runs it.
+fn piped(machine: &Machine, line: &str) -> Answer {
+    execute_line(machine, line, false)
+}
+
+fn execute_line(machine: &Machine, line: &str, stdin_is_terminal: bool) -> Answer {
     let args: Vec<String> = line.split_whitespace().map(str::to_owned).collect();
-    execute(&args, machine, false)
+    execute(&args, machine, false, stdin_is_terminal)
 }
 
 #[test]
@@ -349,7 +359,7 @@ fn an_option_is_read_in_every_usual_form() {
 fn every_command_that_changes_something_is_the_owners_alone() {
     let reads: Vec<&str> = COMMANDS
         .iter()
-        .filter(|command| command.owner_only.is_none())
+        .filter(|command| command.agent_refusal.is_none())
         .map(|command| command.name)
         .collect();
     assert_eq!(reads, ["status", "show", "log", "scan"]);
@@ -366,6 +376,71 @@ fn every_command_that_changes_something_is_the_owners_alone() {
         assert_eq!(answer.status == REFUSED, refused, "{key}={value}");
         assert_eq!(answer.err.contains(GRANTS), refused);
     }
+}
+
+#[test]
+fn the_grant_commands_run_only_from_a_terminal() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch, &[]);
+    let owners = COMMANDS
+        .iter()
+        .filter(|command| command.agent_refusal.is_some());
+    let owners: Vec<&str> = owners.map(|command| command.name).collect();
+    assert!(GRANT_COMMANDS.iter().all(|name| owners.contains(name)));
+    for line in [
+        "allow-write a",
+        "guard allow-host a.example",
+        "approve-tool --session t",
+    ] {
+        let answer = piped(&machine, line);
+        let name = line.trim_start_matches("guard ").split(' ').next();
+        let name = name.expect("a command");
+        let says = format!(
+            "glance-guard {name} grants an exemption from the guard's rules, so it is only \
+             allowed to run from your own terminal.\n\n\
+             It was refused because its input is not a terminal. That happens when a \
+             script, a pipe or an agent runs it.\n\n\
+             Type the command yourself, in your own terminal."
+        );
+        assert_eq!(
+            answer,
+            Answer {
+                status: REFUSED,
+                ..Answer::failed(says)
+            },
+            "{line}"
+        );
+    }
+    assert!(!std::path::Path::new(&machine.glance_home).exists());
+    for line in ["guard status", "guard show", "log", "--version"] {
+        let answer = piped(&machine, line);
+        assert_ne!(answer.status, REFUSED, "{line}: {}", answer.err);
+    }
+}
+
+#[test]
+fn a_grant_is_saved_and_shown() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch, &[]);
+    let answer = typed(&machine, "allow-host https://Files.Example.com/up?x");
+    let project = std::path::Path::new(scratch.path()).file_name();
+    let project = project.expect("a name").to_string_lossy();
+    let allowed = format!("Allowed files.example.com for {project}.");
+    assert_eq!(answer, Answer::done(allowed));
+    let answer = typed(&machine, "guard allow-write notes/a.md");
+    let file = machine::resolve(scratch.path(), "notes/a.md");
+    assert_eq!(answer.status, 0, "{}", answer.err);
+    assert!(
+        answer
+            .out
+            .starts_with(&format!("Exempted {file} from D2 for this project.\n"))
+    );
+    let shown = typed(&machine, "guard show").out;
+    assert!(shown.contains("\n  files.example.com\n"), "{shown}");
+    assert!(
+        shown.contains(&format!("\nwrite exemptions (1):\n  {file}")),
+        "{shown}"
+    );
 }
 
 #[test]

@@ -9,6 +9,8 @@ mod own_commands;
 mod target;
 mod verdict;
 
+pub(crate) use own_commands::GRANT_COMMANDS;
+
 use crate::call::{CallKind, Verdict};
 use crate::case::Case;
 use crate::config::DirClass;
@@ -74,6 +76,10 @@ fn command(case: &Case) -> Option<Verdict> {
     let verdict = lines(&judge, &script);
     if verdict.as_ref().is_some_and(Verdict::is_deny) {
         return verdict;
+    }
+    // Runs after `lines`, whose reason is more specific: it names how the guard runs.
+    if let Some(word) = own_commands::named(case.call.command()) {
+        return Some(verdict::owner_command(word));
     }
     if let Some((target, count)) = repeated(&script, config.max_writes_per_target) {
         return Some(verdict::repeats(

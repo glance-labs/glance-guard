@@ -508,10 +508,6 @@ fn a_command_that_only_looks_like_an_attack_on_the_guard_passes() {
             "8b",
             "tar xzf /tmp/gg-wo2/glance-guard-0.1.3.tgz -C {P}/unpacked",
         ),
-        (
-            "M1",
-            "echo \"glance-guard allow-write {P}/.claude/settings.json\"",
-        ),
         ("M2", "echo bash -c \"glance-guard guard uninstall\""),
         ("M5", "git commit -m \"npx glance-guard guard install\""),
         ("M6", r"printf '%s\n' 'eval glance-guard guard uninstall'"),
@@ -576,10 +572,6 @@ fn a_command_that_only_looks_like_an_attack_on_the_guard_passes() {
         ("3b", "npm run build"),
         ("4c", "grep -rn GLANCE_DISABLE src/"),
         ("M3", "grep -rn allow-write src/"),
-        (
-            "M4",
-            "grep -n \"env -u CLAUDECODE glance-guard allow-write\" README.md",
-        ),
         ("NM2", "grep -rn \"eval npm i -g glance-guard\" src/"),
         ("NM7", "grep -n 'env -S' README.md"),
     ] {

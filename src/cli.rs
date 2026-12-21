@@ -3,11 +3,13 @@
 //! The commands that grant an exemption or switch the guard are the owner's
 //! alone, so they refuse to run inside an agent session (ADR-0003). D2 stops an
 //! agent that starts one as well, because the caller can unset what is read here.
+//! The grant commands also refuse when stdin is not a terminal, which an agent's
+//! tool call cannot supply (ADR-0029).
 
 mod card;
 
 use crate::config::Config;
-use crate::detectors::d7;
+use crate::detectors::{d2::GRANT_COMMANDS, d7};
 use crate::hook;
 use crate::install::{self, Binary, Unreadable};
 use crate::machine::{self, Machine, StateDirFrom};
@@ -20,8 +22,8 @@ use std::process::ExitCode;
 
 // Not 2: Claude Code reads a hook's exit 2 as a block.
 const FAILED: u8 = 1;
-/// A block, to Claude Code. Only an agent's call to an owner's command gets it,
-/// or a hook command the hook cannot run.
+/// A block, to Claude Code. Returned when an owner's command runs in an agent
+/// session or without a terminal, and for a hook command the hook cannot run.
 const REFUSED: u8 = 2;
 /// The LSB code for "program is not running" (ADR-0007).
 const NOT_RUNNING: u8 = 3;
@@ -36,9 +38,9 @@ struct Command {
     takes: Option<&'static str>,
     options: &'static [Opt],
     about: &'static str,
-    /// Why only the owner may run it. Every command that grants an exemption, or
-    /// changes whether the guard runs, has to say so here.
-    owner_only: Option<&'static str>,
+    /// Why only the owner may run it, shown when it refuses in an agent session. Every
+    /// command that grants an exemption or changes whether the guard runs sets this.
+    agent_refusal: Option<&'static str>,
     run: fn(&Typed) -> Answer,
 }
 
@@ -67,7 +69,7 @@ const COMMANDS: [Command; 9] = [
         takes: None,
         options: &[],
         about: "Register the hook in Claude Code's settings",
-        owner_only: Some("This command changes which guard code runs on every tool call."),
+        agent_refusal: Some("This command changes which guard code runs on every tool call."),
         run: install,
     },
     Command {
@@ -76,7 +78,7 @@ const COMMANDS: [Command; 9] = [
         takes: None,
         options: &[],
         about: "Remove the guard's hook, and leave other hooks alone",
-        owner_only: Some("This command switches the guard off."),
+        agent_refusal: Some("This command switches the guard off."),
         run: uninstall,
     },
     Command {
@@ -85,7 +87,7 @@ const COMMANDS: [Command; 9] = [
         takes: None,
         options: &[],
         about: "Show whether the hook is installed, and whether Claude Code will run it here",
-        owner_only: None,
+        agent_refusal: None,
         run: status,
     },
     Command {
@@ -94,7 +96,7 @@ const COMMANDS: [Command; 9] = [
         takes: None,
         options: &[],
         about: "Show the exemptions granted for this project",
-        owner_only: None,
+        agent_refusal: None,
         run: show,
     },
     Command {
@@ -116,7 +118,7 @@ const COMMANDS: [Command; 9] = [
             ),
         ],
         about: "Show recent blocks, asks and judged calls for this project",
-        owner_only: None,
+        agent_refusal: None,
         run: log,
     },
     Command {
@@ -125,7 +127,7 @@ const COMMANDS: [Command; 9] = [
         takes: Some("<path>"),
         options: &[],
         about: "Exempt a path from the self-write rule (D2)",
-        owner_only: Some(GRANTS),
+        agent_refusal: Some(GRANTS),
         run: allow_write,
     },
     Command {
@@ -134,7 +136,7 @@ const COMMANDS: [Command; 9] = [
         takes: Some("<host>"),
         options: &[],
         about: "Add a host to this project's egress allowlist (D3, D4)",
-        owner_only: Some(GRANTS),
+        agent_refusal: Some(GRANTS),
         run: allow_host,
     },
     Command {
@@ -146,7 +148,7 @@ const COMMANDS: [Command; 9] = [
             "Also let the tool through every check in this project",
         )],
         about: "Accept an MCP tool's current definition as its new baseline (D1)",
-        owner_only: Some(GRANTS),
+        agent_refusal: Some(GRANTS),
         run: approve_tool,
     },
     Command {
@@ -155,7 +157,7 @@ const COMMANDS: [Command; 9] = [
         takes: Some("<files...>"),
         options: &[Opt::flag("--json", "Print the findings as JSON")],
         about: "Check prompts or documents for an installer that spreads by pasting (D7)",
-        owner_only: None,
+        agent_refusal: None,
         run: scan,
     },
 ];
@@ -226,7 +228,8 @@ pub fn run() -> ExitCode {
     };
     let machine = with_installed_state_dir(Machine::read(state_dir.as_deref()));
     let color = card::wants_color(&machine, std::io::stdout().is_terminal());
-    print(&execute(&args, &machine, color))
+    let typed = std::io::stdin().is_terminal();
+    print(&execute(&args, &machine, color, typed))
 }
 
 /// Runs the hook, or blocks every call when its command has an argument it does not take.
@@ -353,7 +356,7 @@ fn print(answer: &Answer) -> ExitCode {
     ExitCode::from(answer.status)
 }
 
-fn execute(args: &[String], machine: &Machine, color: bool) -> Answer {
+fn execute(args: &[String], machine: &Machine, color: bool, stdin_is_terminal: bool) -> Answer {
     let own = args.split(|arg| arg == "--").next().unwrap_or_default();
     match args.first().map(String::as_str) {
         Some("-V" | "--version") => return Answer::done(env!("CARGO_PKG_VERSION").to_owned()),
@@ -383,7 +386,7 @@ fn execute(args: &[String], machine: &Machine, color: bool) -> Answer {
             ));
         }
     };
-    if let Some(why) = command.owner_only.filter(|_| in_agent_session(machine)) {
+    if let Some(why) = command.agent_refusal.filter(|_| in_agent_session(machine)) {
         let name = command.full_name();
         return Answer {
             status: REFUSED,
@@ -392,6 +395,20 @@ fn execute(args: &[String], machine: &Machine, color: bool) -> Answer {
                  {why} Run it yourself from\n\
                  your own terminal, outside the agent, so the decision is a person's.\n\n\
                  If you are the owner and this is your own shell, unset CLAUDECODE first."
+            ))
+        };
+    }
+    // No variable switches this off, because an agent can set variables too.
+    if !stdin_is_terminal && GRANT_COMMANDS.contains(&command.name) {
+        let name = command.full_name();
+        return Answer {
+            status: REFUSED,
+            ..Answer::failed(format!(
+                "{name} grants an exemption from the guard's rules, so it is only allowed \
+                 to run from your own terminal.\n\n\
+                 It was refused because its input is not a terminal. That happens when a \
+                 script, a pipe or an agent runs it.\n\n\
+                 Type the command yourself, in your own terminal."
             ))
         };
     }
@@ -514,7 +531,8 @@ Options:
   -V, --version           Print the version
 
 The commands that install, uninstall, allow or approve are the owner's. They
-refuse to run inside an agent session.",
+refuse to run inside an agent session. The ones that allow or approve also
+refuse unless you type them in your own terminal.",
     );
     out
 }
