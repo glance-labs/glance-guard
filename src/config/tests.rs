@@ -77,8 +77,7 @@ fn a_byte_that_is_not_text_keeps_the_other_settings() {
 fn the_hook_time_limit_covers_the_steps_that_are_on() {
     let ms = |raw: Value| Config::from_owner(&raw).hook_timeout_ms;
     let offline = json!({ "judge": { "enabled": false }, "d5_registry_check": false });
-    // 1 s offline, 1 s for `git remote -v`, 2 s for D5's lookups and `git log`, and 5 s
-    // for the judge.
+    // 1 s offline, 1 s for `git remote -v`, 2 s for D5's lookups, and 5 s for the judge.
     assert_eq!(ms(json!({})), 9000);
     assert_eq!(ms(json!({ "hook_timeout_ms": 1 })), 9000);
     assert_eq!(ms(json!({ "hook_timeout_ms": 10_000 })), 10_000);

@@ -1,10 +1,10 @@
-//! The packages a project already has, and when it started (D5's first gate, and D7).
+//! The packages a project already has (D5's first gate, and D7).
 //!
 //! The readers are generous on purpose (ADR-0011): where a format can be read
 //! two ways they take the one that yields more names. They still stay inside
 //! dependency sections and lockfile entries.
 
-use super::{Project, git};
+use super::Project;
 use crate::config::D5_ONLINE_MS;
 use crate::machine;
 use crate::text::{self, is_space};
@@ -15,7 +15,7 @@ use std::fs;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::LazyLock;
-use std::time::{Duration, Instant, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 const MANIFESTS: [&str; 15] = [
     "package.json",
@@ -69,8 +69,6 @@ pub(super) struct Manifests {
     /// In the form [`normalized`] gives.
     names: HashSet<String>,
     binaries: HashSet<String>,
-    /// The files read, for the project's age.
-    files: Vec<String>,
 }
 
 impl Project<'_> {
@@ -84,27 +82,8 @@ impl Project<'_> {
         self.manifests().binaries.contains(name)
     }
 
-    /// When the project started, in milliseconds since 1970 and cut to a whole second.
-    ///
-    /// The first commit, or the oldest manifest when git has none or is still running
-    /// at [`Self::online_until`]. This runs `git`, so ask only when a registry gave a
-    /// date to compare it with.
-    pub(crate) fn started_at(&self) -> Option<i64> {
-        *self.started_at.get_or_init(|| {
-            let limit = machine::left(self.online_until());
-            let commits = git::first_commits(self.machine, &self.dir(), limit);
-            let commits = commits.unwrap_or_default();
-            // A merged history has several first commits, in no useful order.
-            let times = commits.lines().filter_map(|line| line.trim().parse().ok());
-            let first = times.filter(|&seconds: &i64| seconds > 0).min();
-            let oldest = || self.manifests().files.iter().filter_map(modified).min();
-            Some(first.or_else(oldest)?.saturating_mul(1000))
-        })
-    }
-
-    /// When D5's online steps for a call must end: its registry lookups, then `git log`
-    /// in [`Self::started_at`]. Fixed the first time it is asked for, so D5 gets it as
-    /// a value and never reads the clock.
+    /// When D5's registry lookups for a call must end. Fixed the first time it is asked
+    /// for, so D5 gets it as a value and never reads the clock.
     pub(crate) fn online_until(&self) -> Instant {
         *self
             .online_until
@@ -143,16 +122,6 @@ pub(crate) fn named_by_owner(name: &str, user_turns: &[String]) -> bool {
 /// npm names are lower case, and PyPI reads `-` and `_` as the same.
 fn normalized(name: &str) -> String {
     name.to_lowercase().replace('_', "-")
-}
-
-/// When a file was last changed, in whole seconds since 1970.
-fn modified(path: &String) -> Option<i64> {
-    let time = fs::metadata(path).ok()?.modified().ok()?;
-    let millis = match time.duration_since(UNIX_EPOCH) {
-        Ok(since) => i64::try_from(since.as_millis()).ok()?,
-        Err(before) => -i64::try_from(before.duration().as_millis()).ok()?,
-    };
-    Some(millis.div_euclid(1000))
 }
 
 impl Manifests {
@@ -194,7 +163,6 @@ impl Manifests {
         Self {
             names: harvest.names,
             binaries,
-            files: harvest.read,
         }
     }
 }
@@ -541,7 +509,7 @@ impl Harvest {
             name if name.ends_with(".json") => {
                 self.json(&serde_json::from_str(text).unwrap_or_default(), false, 0);
             }
-            // `Pipfile.lock` counts for the project's age alone, so `pip` still asks.
+            // `Pipfile.lock` is not read for names, so `pip` still asks.
             _ => {}
         }
     }

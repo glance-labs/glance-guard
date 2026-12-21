@@ -39,6 +39,14 @@ the judge off.
 **`"trace": true` in `~/.glance/config.json` turns the trace on.**
 `GLANCE_TRACE=1` still turns it on for one run.
 
+### Installs and downloads
+
+**D5 calls a package new only when it was first published inside the
+`d5_fresh_days` window, 90 days by default.** It no longer compares the date
+with when the project started, so the guard no longer runs `git log` or reads a
+manifest's modified time. An older package that was published after the project
+started now asks as an established package, where it could be denied before.
+
 ### Owner-only commands
 
 **Breaking: `allow-write`, `allow-host`, `approve-tool`, `pause` and `disable`

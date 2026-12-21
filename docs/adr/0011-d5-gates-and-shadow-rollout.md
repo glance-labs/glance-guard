@@ -37,8 +37,8 @@ prettier src`, counts as an argument. The cost is that an unknown program that n
 verb can install it, but D5 still checks that program if it is the package that runs.
 
 Gate 2 never allows. An old, established package still asks, because nobody
-vouched for it. A package is new if it was first published after the project
-started, or less than `d5_fresh_days` ago. A new package is a deny if the agent
+vouched for it. A package is new if it was first published less than
+`d5_fresh_days` ago. A new package is a deny if the agent
 read external content since the owner last spoke, and an ask otherwise. If the
 registry cannot answer, gate 2 asks. The timeout, the response size limit and
 the cache lifetimes are in the [Limits table](../SPEC.md#limits).
