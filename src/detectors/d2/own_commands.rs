@@ -23,9 +23,6 @@ pub(crate) const OWNER_ONLY_COMMANDS: [&str; 5] = {
     [allow_write, allow_host, approve_tool, pause, disable]
 };
 
-/// What the shell expands at run time: substitutions, variables, braces and patterns.
-const EXPANDS: [char; 7] = ['$', '`', '{', '*', '?', '[', '('];
-
 pub(super) fn check(judge: &Judge, script: &Script, visited: &Landing) -> Option<Verdict> {
     let commands = || script.commands.iter();
     let runs: Vec<Run> = commands().filter_map(|c| guard_run(judge, c)).collect();
@@ -41,7 +38,7 @@ pub(super) fn check(judge: &Judge, script: &Script, visited: &Landing) -> Option
         return Some(verdict::switch_off(subcommand));
     }
     // The last reading of a command is the syntax tree's, which keeps a `$(…)` whole.
-    if let Some(unread) = runs.iter().rev().find_map(Run::unread) {
+    if let Some(unread) = runs.iter().rev().find_map(|run| run.unread(script.parsed)) {
         return Some(verdict::unread_command(&unread));
     }
     if let Some(subcommand) = runs.iter().find_map(Run::lifecycle) {
@@ -78,6 +75,8 @@ pub(super) enum Unread {
 
 struct Run {
     args: Vec<String>,
+    /// As [`Invocation::known`] says of `args`.
+    known: Vec<bool>,
     /// The program is a variable, so only the words after it say it is the guard.
     is_guess: bool,
     /// `xargs` adds its input to the words, so the command can come from there.
@@ -88,8 +87,12 @@ impl Run {
     /// The word the CLI reads as the command. `guard` may come first, as the CLI
     /// takes `guard pause` as well as `pause`, and flags may come before it.
     fn subcommand(&self) -> Option<&str> {
-        let mut words = self.args.iter().map(String::as_str);
-        words.find(|word| !word.starts_with('-') && *word != "guard")
+        self.subcommand_at().map(|at| self.args[at].as_str())
+    }
+
+    fn subcommand_at(&self) -> Option<usize> {
+        let mut words = self.args.iter();
+        words.position(|word| !word.starts_with('-') && word != "guard")
     }
 
     fn grant(&self) -> Option<String> {
@@ -109,13 +112,16 @@ impl Run {
     /// The command word when only the shell knows it, as in `$(echo disable)`, or
     /// when `xargs` supplies it. It can be a grant or a switch-off, so it is
     /// refused. A guessed program has to lead with `guard` to count.
-    fn unread(&self) -> Option<Unread> {
-        let Some(word) = self.subcommand() else {
+    fn unread(&self, parsed: bool) -> Option<Unread> {
+        let Some(at) = self.subcommand_at() else {
             return self.from_xargs.then_some(Unread::Xargs);
         };
-        if !word.contains(EXPANDS) {
+        // A reading with nothing known is a text reader's. On a parsed line the
+        // tree's reading of the same command answers instead.
+        if self.known.get(at).copied().unwrap_or(parsed) {
             return None;
         }
+        let word = &self.args[at];
         let leads = self.args.iter().find(|word| !word.starts_with('-'));
         let leads_with_guard = leads.is_some_and(|word| word == "guard");
         (!self.is_guess || leads_with_guard).then(|| Unread::Word(word.to_owned()))
@@ -160,6 +166,7 @@ fn guard_run(judge: &Judge, command: &Invocation) -> Option<Run> {
     let args = args[after..].iter().map(|word| word.to_lowercase());
     Some(Run {
         args: args.collect(),
+        known: command.known.get(after..).unwrap_or_default().to_vec(),
         is_guess,
         from_xargs: command.from_xargs,
     })

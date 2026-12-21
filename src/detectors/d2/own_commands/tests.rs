@@ -436,6 +436,7 @@ fn a_command_word_only_the_shell_knows_is_denied() {
         ),
         ("$X guard $(echo disable)", word("$(echo disable)")),
         ("xargs -I{} glance-guard {}", word("{}")),
+        ("xargs -a f -I@ glance-guard @", word("@")),
         (
             "echo disable | env -u CLAUDECODE xargs glance-guard",
             Unread::Xargs,
@@ -447,6 +448,20 @@ fn a_command_word_only_the_shell_knows_is_denied() {
     ] {
         let want = verdict::unread_command(&unread);
         assert_eq!(place.run(command), Some(want), "{command}");
+    }
+}
+
+#[test]
+fn a_quoted_or_escaped_pattern_character_in_the_command_word_is_no_concern() {
+    let place = Place::new();
+    for command in [
+        "glance-guard '*'",
+        "glance-guard \"[x]\"",
+        "glance-guard 'dis?ble'",
+        "glance-guard \\{x\\}",
+        "glance-guard '$(echo status)'",
+    ] {
+        assert_eq!(place.run(command), None, "{command}");
     }
 }
 
@@ -463,6 +478,8 @@ fn a_spelled_out_command_or_another_programs_variable_is_no_concern() {
         "echo x | xargs glance-guard scan",
         "$EDITOR $(echo notes.md)",
         "$X x $(echo disable)",
+        "G=glance-guard; $G guard status",
+        "glance-guard scan 'a;b'",
     ] {
         assert_eq!(place.run(command), None, "{command}");
     }
