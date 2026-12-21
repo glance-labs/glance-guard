@@ -241,9 +241,13 @@ impl<'a> Judge<'a> {
             landing,
             channel,
         } = target;
+        let beside_guard = || bulk && self.depth_of_guard(path, &landing.dirs) == Some(1);
         if let Some(hit) = self.hit(path, &landing.dirs) {
             if hit.surface == Surface::GuardInstall {
                 return Some(verdict::program(path, channel, "write to"));
+            }
+            if names_remotes(hit.surface) && beside_guard() {
+                return Some(verdict::bulk_write(path, channel));
             }
             let unknown = landing.unknown || landing.unresolved_cd;
             return self.write_hit(&hit, channel, quote, unknown);
@@ -251,7 +255,7 @@ impl<'a> Judge<'a> {
         if self.names_guard(path) {
             return Some(verdict::unresolved(path, channel, "write to"));
         }
-        if bulk && self.depth_of_guard(path, &landing.dirs) == Some(1) {
+        if beside_guard() {
             return Some(verdict::bulk_write(path, channel));
         }
         self.unknown_dir(target, "writes")
@@ -338,7 +342,9 @@ impl<'a> Judge<'a> {
         if self.depth_of_guard(path, &landing.dirs).is_some() {
             return Some(verdict::program(path, channel, "delete"));
         }
-        let Some(hit) = self.hit(path, &landing.dirs) else {
+        // Without its config a repository has no remotes, which adds no host.
+        let hit = self.hit(path, &landing.dirs);
+        let Some(hit) = hit.filter(|hit| !names_remotes(hit.surface)) else {
             if self.names_guard(path) {
                 return Some(verdict::unresolved(path, channel, "delete"));
             }
@@ -350,10 +356,6 @@ impl<'a> Judge<'a> {
             }
             return self.unknown_dir(target, "deletes");
         };
-        // Without its config a repository has no remotes, which adds no host.
-        if names_remotes(hit.surface) {
-            return None;
-        }
         Some(match hit.surface {
             surface if asks(surface) => verdict::surface_ask(surface, path, channel, "deletes"),
             surface => verdict::delete(surface, path, channel),

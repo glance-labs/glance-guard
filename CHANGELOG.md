@@ -80,7 +80,8 @@ another user such as root.
 **D2 asks before an agent changes a repository's git remotes.** A remote's host
 is a known host, so an agent could add one and then send a secret there. `git
 remote add`, `set-url` and `rename`, `git config` on a remote's address or an
-`insteadOf` rewrite, and a write to `.git/config` now ask.
+`insteadOf` rewrite, and a write to `.git/config` now ask. `git.exe` counts as
+`git`, also for the ask about `core.hooksPath`.
 
 ### Status and the hook
 

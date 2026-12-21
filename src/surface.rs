@@ -198,8 +198,15 @@ impl<'a> Surfaces<'a> {
             (by_name || names::is_one_of(WINDSURF_DIR, in_checkout))
                 .then_some(Surface::AgentDir(DirClass::Instructions))
         };
-        let surface =
-            (self.in_its_project(path, &names, checkout, in_project)).or_else(instructions)?;
+        // After every other rule: a skill's own `.git` is still part of the skill.
+        let remotes = || match names.last() {
+            _ if names::is_git_config(&names) => Some(Surface::GitConfig),
+            Some(base) if same(base, GIT_DIR) => Some(Surface::GitDir),
+            _ => None,
+        };
+        let surface = (self.in_its_project(path, &names, checkout, in_project))
+            .or_else(instructions)
+            .or_else(remotes)?;
         if matches!(from_home, [dir, skills, ..] if is_dot_folder(dir) && is_skill_dir(skills)) {
             return Some(Surface::HomeConfig);
         }
@@ -337,12 +344,6 @@ impl<'a> Surfaces<'a> {
         }
         if names::under_git_hooks(names) || holds(HUSKY_DIR) {
             return Some(Surface::GitHook);
-        }
-        if names::is_git_config(names) {
-            return Some(Surface::GitConfig);
-        }
-        if same(base, GIT_DIR) {
-            return Some(Surface::GitDir);
         }
 
         let has_skills = names.iter().any(|name| is_skill_dir(name));

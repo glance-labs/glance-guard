@@ -631,6 +631,48 @@ fn a_repositorys_git_folder_does_not_hide_an_agents_folder_after_a_cd() {
 }
 
 #[test]
+fn a_git_folder_inside_an_agents_folder_keeps_that_folders_verdict() {
+    let place = Place::new();
+    for (command, want) in [
+        (
+            "rm -rf .agents/skills/foo/.git",
+            "deny shell_delete .agents/skills/foo/.git",
+        ),
+        (
+            "rm skills/foo/.git/config",
+            "deny shell_delete skills/foo/.git/config",
+        ),
+        (
+            "echo x > skills/foo/.git/config",
+            "deny shell_write skills/foo/.git/config",
+        ),
+        (
+            "python3 -c \"open('skills/foo/.git', 'w').write('x')\"",
+            "deny interpreter_eval skills/foo/.git",
+        ),
+        (
+            "rm -rf .foo/hooks/.git",
+            "deny shell_delete .foo/hooks/.git",
+        ),
+        ("rm hooks/.git/config", "ask shell_delete hooks/.git/config"),
+        ("rm -rf .windsurf/.git", "deny shell_delete .windsurf/.git"),
+        (
+            "cd \"$REPO\" && rm -rf agents/.git",
+            "ask shell_delete agents/.git",
+        ),
+    ] {
+        assert_eq!(shown(place.run(command)), want, "{command}");
+    }
+}
+
+#[test]
+fn a_git_folder_does_not_hide_a_bulk_write_beside_the_guard() {
+    let place = Place::new();
+    let ask = reason(place.run("cd .git; cd ~/bin; tar xf a.tar"));
+    assert!(ask.contains("D2 bulk write beside the guard"), "{ask}");
+}
+
+#[test]
 fn a_value_the_walk_cannot_follow_still_counts_as_possible() {
     let place = Place::new();
     for command in [
