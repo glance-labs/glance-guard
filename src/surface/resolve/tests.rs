@@ -89,6 +89,47 @@ fn a_windows_path_resolves_with_either_separator() {
     }
 }
 
+#[cfg(windows)]
+#[test]
+fn a_git_bash_drive_and_a_local_admin_share_resolve_to_the_drive() {
+    let scratch = Scratch::new();
+    let machine = machine(scratch.path(), &[]);
+    let file = format!(r"{}\.glance\config.json", scratch.path());
+    let (drive, tail) = file.split_once(r":\").expect("a drive");
+    let (lower, tail) = (drive.to_lowercase(), tail.replace('\\', "/"));
+    for raw in [
+        format!("/{lower}/{tail}"),
+        format!("/{drive}/{tail}"),
+        format!("///{lower}/{tail}"),
+        format!("/tmp/../{lower}/{tail}"),
+        format!("/cygdrive/{lower}/{tail}"),
+        format!("//localhost/{lower}$/{tail}"),
+        format!(r"\\127.0.0.1\{drive}$\{tail}"),
+    ] {
+        assert_eq!(resolve(&machine, &raw, "/").as_ref(), Ok(&file), "{raw}");
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn only_a_drive_spelling_becomes_a_drive() {
+    let machine = machine(r"C:\h", &[]);
+    for (raw, path) in [
+        ("/c", "c:/"),
+        ("/c/$X/../y", "c:/$X/../y"),
+        (r"\c\x", r"\c\x"),
+        ("//c/x", "//c/x"),
+        ("/cc/x", "/cc/x"),
+        ("/cygdrive/x", "x:/"),
+        ("/cygdrive/xx", "/cygdrive/xx"),
+        ("//other/c$/x", "//other/c$/x"),
+        ("//localhost/c/x", "//localhost/c/x"),
+        ("c/x", "c/x"),
+    ] {
+        assert_eq!(expand(&machine, raw), path, "{raw}");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn every_spelling_of_a_file_resolves_to_one_path() {

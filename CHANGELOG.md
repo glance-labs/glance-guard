@@ -39,6 +39,14 @@ the judge off.
 **`"trace": true` in `~/.glance/config.json` turns the trace on.**
 `GLANCE_TRACE=1` still turns it on for one run.
 
+### Installs and downloads
+
+**D5 calls a package new only when it was first published inside the
+`d5_fresh_days` window, 90 days by default.** It no longer compares the date
+with when the project started, so the guard no longer runs `git log` or reads a
+manifest's modified time. An older package that was published after the project
+started now asks as an established package, where it could be denied before.
+
 ### Owner-only commands
 
 **Breaking: `allow-write`, `allow-host`, `approve-tool`, `pause` and `disable`
@@ -72,13 +80,13 @@ without a path, blocks every call.** `guard status` flags it and names the fix.
 **Each wait for the network or `git` stops 0.5 s before the hook's time limit
 and asks.** Only the last 64 MB of a transcript is read.
 
-### Installs and downloads
+### The guard's own files
 
-**D5 calls a package new only when it was first published inside the
-`d5_fresh_days` window, 90 days by default.** It no longer compares the date
-with when the project started, so the guard no longer runs `git log` or reads a
-manifest's modified time. An older package that was published after the project
-started now asks as an established package, where it could be denied before.
+**On Windows, a Git Bash path such as `/c/Users/me/.glance` is read as the drive
+it names.** So are `/cygdrive/c/…` and this machine's admin share,
+`//localhost/c$/…` or `//127.0.0.1/c$/…`. Before, D2 did not match such a path
+against a folder it protects by full path: the guard's state, its program and
+Claude Code's folder.
 
 ## 0.3.0
 
