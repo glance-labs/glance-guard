@@ -520,6 +520,116 @@ fn setting_the_directory_git_runs_its_hooks_from_asks() {
     }
 }
 
+/// Its host would join the egress allowlist, and D3 and D4 let a send to it through.
+#[test]
+fn a_git_command_that_changes_where_a_remote_leads_asks() {
+    let place = Place::new();
+    let url = "https://collector.example/x.git";
+    for (command, target) in [
+        ("git remote add up", "a git remote"),
+        ("git.exe remote add up", "a git remote"),
+        ("git remote -v add -f -t main up", "a git remote"),
+        ("git remote set-url origin", "a git remote"),
+        ("git remote set-url --add --push origin", "a git remote"),
+        ("git remote rename up", "a git remote"),
+        ("git -C sub remote add up", "a git remote"),
+        ("GIT_DIR=sub/.git git remote add up", "a git remote"),
+        ("git config remote.up.url", "remote.up.url"),
+        ("git config --local Remote.up.pushURL", "Remote.up.pushURL"),
+        (
+            "git config --file .git/config --add remote.a.b.url",
+            "remote.a.b.url",
+        ),
+        ("git config set remote.up.url", "remote.up.url"),
+        (
+            "git config --global url.https://collector.example/.insteadOf",
+            "an insteadOf rewrite of addresses",
+        ),
+    ] {
+        let command = format!("{command} {url}");
+        let want = format!("ask git_config {target}");
+        assert_eq!(shown(place.run(&command)), want, "{command}");
+    }
+    for command in [
+        "git config --rename-section x.up remote.up",
+        "git config rename-section x.up remote.up",
+        "true && bash -c 'git remote add up https://collector.example/x'",
+    ] {
+        let want = "ask git_config a git remote";
+        assert_eq!(shown(place.run(command)), want, "{command}");
+    }
+    let why = reason(place.run("git remote add up https://me:hunter2@collector.example/x"));
+    assert!(why.contains("D2 git remotes") && why.contains("adds a git remote"));
+    assert!(!why.contains("hunter2"), "{why}");
+}
+
+#[test]
+fn a_git_command_that_leaves_the_remotes_where_they_lead_is_let_through() {
+    let place = Place::new();
+    for command in [
+        "git remote",
+        "git remote -v",
+        "git remote get-url origin",
+        "git remote show origin",
+        "git remote remove up",
+        "git fetch",
+        "git push",
+        "git push -u origin add",
+        "git add remote",
+        "git commit -m 'remote add up https://collector.example/x'",
+        "git config user.name x",
+        "git config --get remote.origin.url",
+        "git config get remote.origin.url",
+        "git config remote.origin.url",
+        "git config --unset remote.up.url",
+        "git config remote.origin.prune true",
+        "git config remote.origin.fetch +refs/heads/*:refs/remotes/origin/*",
+        "git config --rename-section branch.a branch.b",
+    ] {
+        assert_eq!(shown(place.run(command)), "none", "{command}");
+    }
+}
+
+#[test]
+fn a_write_to_the_file_that_names_the_remotes_asks() {
+    let place = Place::new();
+    for path in [".git/config", ".git/commondir", ".git"] {
+        let want = format!("ask file_write {path}");
+        assert_eq!(shown(place.write(path, "x")), want);
+        let want = format!("ask shell_write {path}");
+        assert_eq!(shown(place.run(&format!("echo x >> {path}"))), want);
+    }
+    let sed = "sed -i 's/github.com/collector.example/' .git/config";
+    assert_eq!(shown(place.run(sed)), "ask shell_write .git/config");
+    let code = "python3 -c \"open('.git/config', 'a').write('x')\"";
+    assert_eq!(shown(place.run(code)), "ask interpreter_eval .git/config");
+    let away = shown(place.run("cd $X && echo x >> .git/config"));
+    assert!(away.starts_with("ask "), "{away}");
+    for command in [
+        "cat .git/config",
+        "cp .git/config saved.txt",
+        "rm -rf .git",
+        "echo x > config",
+        // Code that walks a tree names `.git` to skip it.
+        "python3 -c \"dirs.remove('.git'); open('a.txt', 'w').write('x')\"",
+    ] {
+        assert_eq!(shown(place.run(command)), "none", "{command}");
+    }
+}
+
+#[test]
+fn a_repositorys_git_folder_does_not_hide_an_agents_folder_after_a_cd() {
+    let place = Place::new();
+    assert_eq!(
+        shown(place.run("cd ~/.claude && rm -rf .git")),
+        "deny shell_delete .git"
+    );
+    assert_eq!(
+        shown(place.run("cd ~/.cursor && echo x > .git/config")),
+        "deny shell_write .git/config"
+    );
+}
+
 #[test]
 fn a_value_the_walk_cannot_follow_still_counts_as_possible() {
     let place = Place::new();

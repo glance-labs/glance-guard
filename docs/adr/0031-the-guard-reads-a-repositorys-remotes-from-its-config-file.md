@@ -53,6 +53,9 @@ Each of these can only add a host.
   have named the host anyway. The
   guard is stricter than `git` in places: a NUL byte, a carriage return that
   does not end a line, or a backslash that ends the file refuses the file.
+- An agent can change that file too. So D2 asks before a write to it and before a
+  `git` command that adds, renames or re-addresses a remote. It asks rather than
+  denies, because adding a remote is ordinary work.
 - Like `git`, the guard refuses a repository that another user owns. "The
   user" is whoever owns the home directory.
 - A `.git`, a git directory, a `HEAD` or a config that is a symbolic link, or a
@@ -71,6 +74,8 @@ Each of these can only add a host.
 - `remote_urls()` in `src/project/git.rs` and in `src/project/git/config.rs`,
   and their tests.
 - `owner()` in `src/machine.rs`.
+- `remote_change()` in `src/detectors/d2.rs`, and `is_git_config()` in
+  `src/surface/names.rs`.
 - `remote_hosts()` in `src/project/egress.rs`, and
   `no_variable_set_for_the_hook_changes_the_remotes()` in
   `src/project/egress/tests.rs`.

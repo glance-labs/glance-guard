@@ -283,6 +283,18 @@ pub(super) fn surface_ask(surface: Surface, target: &str, channel: &str, verb: &
     if surface == Surface::Link {
         return unresolvable(target, what, channel, verb);
     }
+    if matches!(surface, Surface::GitConfig | Surface::GitDir) {
+        return ask(
+            "D2 git remotes",
+            &format!("This command {verb} {target}, in {what}."),
+            "The guard lets a send go to the host of a remote, so a change there is raised rather \
+             than waved through. It is not blocked because adding a remote is ordinary work when \
+             the owner asked for it.",
+            channel,
+        )
+        .with("target", target)
+        .with("surface", what);
+    }
     if surface != Surface::OutsideCwd {
         return hook_ask(what, target, channel, verb);
     }

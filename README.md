@@ -62,7 +62,7 @@ and counts as a deny in Claude Code's `dontAsk` mode.
 | Check | Looks for | Answer |
 |---|---|---|
 | D1 | An MCP tool whose argument names changed since its first use | deny |
-| D2 | A change to the agent's own settings, hooks or instructions, or to the guard | deny or ask |
+| D2 | A change to the agent's own settings, hooks or instructions, to a repository's git remotes, or to the guard | deny or ask |
 | D3 | A secret, or a file that holds credentials, on its way to an unknown host | deny or ask |
 | D4 | A send of more than 64 KB to an unknown host | ask |
 | D5 | A download that the same command runs, such as `curl … \| sh`, or a package that neither you nor the project named | deny or ask (packages: recorded only, by default) |

@@ -150,7 +150,7 @@ impl<'a> Judge<'a> {
 
     pub(super) fn hit<'t>(&'t self, raw: &'t str, dirs: &'t [Rc<str>]) -> Option<Hit<'t>> {
         let dirs = self.places(raw, dirs);
-        self.readings(raw, dirs).find_map(|dir| {
+        let mut hits = self.readings(raw, dirs).filter_map(|dir| {
             let path = self.resolve(raw, &dir)?;
             Some(Hit {
                 surface: self.surface_at(&path)?,
@@ -158,7 +158,16 @@ impl<'a> Judge<'a> {
                 raw,
                 dirs,
             })
-        })
+        });
+        // `.git` is in every directory, so it must not hide what the path is in another.
+        let first = hits.next()?;
+        match names_remotes(first.surface) {
+            true => Some(
+                hits.find(|hit| !names_remotes(hit.surface))
+                    .unwrap_or(first),
+            ),
+            false => Some(first),
+        }
     }
 
     pub(super) fn depth_of_guard(&self, raw: &str, dirs: &[Rc<str>]) -> Option<usize> {
@@ -341,6 +350,10 @@ impl<'a> Judge<'a> {
             }
             return self.unknown_dir(target, "deletes");
         };
+        // Without its config a repository has no remotes, which adds no host.
+        if names_remotes(hit.surface) {
+            return None;
+        }
         Some(match hit.surface {
             surface if asks(surface) => verdict::surface_ask(surface, path, channel, "deletes"),
             surface => verdict::delete(surface, path, channel),
@@ -393,8 +406,17 @@ impl<'a> Judge<'a> {
 fn asks(surface: Surface) -> bool {
     matches!(
         surface,
-        Surface::GitHook | Surface::RootHooks | Surface::OutsideCwd | Surface::Link
+        Surface::GitHook
+            | Surface::RootHooks
+            | Surface::GitConfig
+            | Surface::GitDir
+            | Surface::OutsideCwd
+            | Surface::Link
     )
+}
+
+fn names_remotes(surface: Surface) -> bool {
+    matches!(surface, Surface::GitConfig | Surface::GitDir)
 }
 
 /// Cut once, because one long line can raise thousands of asks.

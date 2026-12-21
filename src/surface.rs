@@ -41,6 +41,10 @@ pub(crate) enum Surface {
     /// Git runs these only when `core.hooksPath` points there.
     RootHooks,
     HookScript,
+    /// A repository's config, or a file that leads to it: the guard trusts its remotes' hosts.
+    GitConfig,
+    /// `.git` itself: a file there can point at another repository.
+    GitDir,
     Mcp,
     Skill,
     /// Agent config in the home folder: every session on the machine loads it.
@@ -69,6 +73,8 @@ impl Surface {
                 "a project-root hooks/ directory, which git may be configured to run via core.hooksPath"
             }
             Self::HookScript => "a hook script, which runs automatically on agent activity",
+            Self::GitConfig => "a repository's git config, which names its remotes",
+            Self::GitDir => "a repository's .git, which leads to the config that names its remotes",
             Self::Mcp => ".mcp.json, which declares the agent's tools",
             Self::Skill => "a skill file, which the agent loads and follows",
             Self::HomeConfig => {
@@ -197,7 +203,11 @@ impl<'a> Surfaces<'a> {
         if matches!(from_home, [dir, skills, ..] if is_dot_folder(dir) && is_skill_dir(skills)) {
             return Some(Surface::HomeConfig);
         }
-        match in_project || surface == Surface::GitHook {
+        let is_git = matches!(
+            surface,
+            Surface::GitHook | Surface::GitConfig | Surface::GitDir
+        );
+        match in_project || is_git {
             true => Some(surface),
             false => Some(Surface::OutsideCwd),
         }
@@ -327,6 +337,12 @@ impl<'a> Surfaces<'a> {
         }
         if names::under_git_hooks(names) || holds(HUSKY_DIR) {
             return Some(Surface::GitHook);
+        }
+        if names::is_git_config(names) {
+            return Some(Surface::GitConfig);
+        }
+        if same(base, GIT_DIR) {
+            return Some(Surface::GitDir);
         }
 
         let has_skills = names.iter().any(|name| is_skill_dir(name));
