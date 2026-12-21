@@ -51,8 +51,13 @@ pub(super) fn owner_command(subcommand: &str) -> Verdict {
     );
     let remedy =
         format!("The owner can run \"glance-guard {subcommand}\" from their own terminal.");
-    deny("D2 self-protection", &explanation, &remedy, "owner_command")
-        .with("subcommand", subcommand)
+    deny(
+        "D2 tamper protection",
+        &explanation,
+        &remedy,
+        "owner_command",
+    )
+    .with("subcommand", subcommand)
 }
 
 pub(super) fn lifecycle(subcommand: &str) -> Verdict {
@@ -66,7 +71,7 @@ pub(super) fn lifecycle(subcommand: &str) -> Verdict {
         _ => "The owner can install Glance from their own shell, outside the agent.",
     };
     deny(
-        "D2 self-protection",
+        "D2 tamper protection",
         &explanation,
         remedy,
         "guard_lifecycle",
@@ -84,7 +89,7 @@ pub(super) fn switch_off(subcommand: &str) -> Verdict {
     let remedy =
         "The owner can pause or disable the guard from their own shell, outside the agent.";
     deny(
-        "D2 self-protection",
+        "D2 tamper protection",
         &explanation,
         remedy,
         "guard_lifecycle",
@@ -99,7 +104,7 @@ pub(super) fn opaque_arguments(what: &str) -> Verdict {
         "This call would run glance-guard {what}, so the guard cannot tell what the call does."
     );
     deny(
-        "D2 self-protection",
+        "D2 tamper protection",
         &explanation,
         "The owner can run the glance-guard command from their own shell, outside the agent.",
         "opaque_arguments",
@@ -115,7 +120,7 @@ pub(super) fn package_install(manager: &str) -> Verdict {
     let remedy =
         "The owner can upgrade or reinstall Glance from their own shell, outside the agent.";
     deny(
-        "D2 self-protection",
+        "D2 tamper protection",
         &explanation,
         remedy,
         "package_install",
@@ -143,7 +148,7 @@ fn program_at(what: &str, target: &str, channel: &str, verb: &str) -> Verdict {
          later call unchecked, so the guard cannot fail closed. Removing or \
          changing it from inside the agent's own session is blocked."
     );
-    deny("D2 self-protection", &explanation, REMOVE, channel)
+    deny("D2 tamper protection", &explanation, REMOVE, channel)
         .with("target", target)
         .with("surface", what)
 }

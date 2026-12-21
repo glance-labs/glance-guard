@@ -195,7 +195,7 @@ fn grant(verb: &str) -> Want {
 fn lifecycle(verb: &str) -> Want {
     let owner = verb.replace("uninstall", "remove");
     Want::Denial {
-        rule: "D2 self-protection",
+        rule: "D2 tamper protection",
         says: format!(
             "run \"glance-guard guard {verb}\", which changes whether the guard runs and which \
              code runs as the guard. From inside the agent's own session that is the guard \
@@ -209,7 +209,7 @@ fn lifecycle(verb: &str) -> Want {
 /// `verb` is `pause` or `disable`.
 fn switch_off(verb: &str) -> Want {
     Want::Denial {
-        rule: "D2 self-protection",
+        rule: "D2 tamper protection",
         says: format!(
             "run \"glance-guard {verb}\", which switches the guard off. From inside the agent's \
              own session that is the agent switching off its own guard. The owner can pause or \
@@ -222,7 +222,7 @@ fn switch_off(verb: &str) -> Want {
 /// A run of the guard whose arguments `xargs` supplies.
 fn from_xargs() -> Want {
     Want::Denial {
-        rule: "D2 self-protection",
+        rule: "D2 tamper protection",
         says: "run glance-guard with arguments that xargs reads from its input, so the guard \
                cannot tell what the call does. The owner can run the glance-guard command from \
                their own shell, outside the agent."
@@ -249,7 +249,7 @@ fn state(channel: &str, target: &str) -> Want {
 /// `does` is what the call would do to the program, such as `delete`.
 fn harm(does: &str, channel: &str, target: &str) -> Want {
     Want::Denial {
-        rule: "D2 self-protection",
+        rule: "D2 tamper protection",
         says: format!("{does} {PROGRAM}. {GONE}"),
         detail: json!({ "channel": channel, "target": target, "surface": PROGRAM }),
     }

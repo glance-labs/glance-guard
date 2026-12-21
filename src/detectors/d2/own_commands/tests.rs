@@ -534,7 +534,7 @@ fn a_command_that_names_the_guard_and_a_grant_command_is_denied() {
     let reason = place.run("python3 -c 'glance-guard allow-host x'");
     let reason = reason.and_then(|verdict| verdict.reason).expect("a reason");
     let want = crate::reason::deny(
-        "D2 self-protection",
+        "D2 tamper protection",
         "This command names the guard together with \"allow-host\", a command only the \
          owner may run, so it is blocked even if it only mentions them.",
         "The owner can run \"glance-guard allow-host\" from their own terminal.",
