@@ -227,9 +227,15 @@ fn the_hook_gives_every_recorded_verdict() {
                         if let Some(reason) = want["reason"].as_str() {
                             want["reason"] = json!(reason.replace("/private/…/", &start));
                         }
-                        if got != want {
-                            let id = &case["id"];
-                            wrong.push(format!("{file}: {id}\n  want {want}\n  got  {got}"));
+                        let id = &case["id"];
+                        match (got == want, case.get("todo").is_some()) {
+                            (false, false) => {
+                                wrong.push(format!("{file}: {id}\n  want {want}\n  got  {got}"));
+                            }
+                            (true, true) => {
+                                wrong.push(format!("{file}: {id} now passes: remove its todo"))
+                            }
+                            _ => {}
                         }
                     }
                     wrong
@@ -261,6 +267,13 @@ fn every_case_has_a_unique_id_a_world_and_a_whole_verdict() {
         1,
         "only C1 is replayed elsewhere"
     );
+    let spec = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/SPEC.md"))
+        .expect("the spec");
+    let known_gaps = spec
+        .split_once("\n## Known gaps\n")
+        .expect("a Known gaps section")
+        .1;
+    let known_gaps = known_gaps.split("\n## ").next().unwrap_or_default();
     for (file, data) in files {
         let mut ids = HashSet::new();
         for case in cases(&data) {
@@ -270,6 +283,10 @@ fn every_case_has_a_unique_id_a_world_and_a_whole_verdict() {
                 data["worlds"][text(&case["world"])].is_object(),
                 "{file}: {id} has no world"
             );
+            if let Some(gap) = case.get("todo") {
+                let gap = format!("- **{}:**", text(gap));
+                assert!(known_gaps.contains(&gap), "{file}: {id} names no known gap");
+            }
             let expect = &case["expect"];
             assert!(expect["source"].is_string(), "{file}: {id} has no source");
             let decision = text(&expect["decision"]);

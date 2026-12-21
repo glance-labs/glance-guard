@@ -219,7 +219,6 @@ fn a_variable_is_expanded_only_to_the_one_value_bash_gives_it() {
         // More than one value, or none.
         ("x=a; if c; then x=b; fi; echo $x", ["$x"]),
         ("x=a; IFS=-; echo $x", ["$x"]),
-        ("x=a; echo ${x:-b}", ["${x:-b}"]),
         ("x=a; read x <<< b; echo $x", ["$x"]),
         ("g() { x=b; }; x=a; g; echo $x", ["$x"]),
         ("x=a; g() { echo $x; }", ["$x"]),
@@ -238,6 +237,27 @@ fn a_variable_is_expanded_only_to_the_one_value_bash_gives_it() {
     ] {
         assert_eq!(echoed(command), words, "{command}");
     }
+}
+
+/// SPEC's Known gaps, FR-6: the walk leaves a parameter expansion it does not
+/// resolve as written.
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_default_or_a_trimmed_prefix_expands_to_the_value_bash_gives_it() {
+    let commands = ["x=a; echo ${x:-b}", "x=qa; echo ${x#q}"];
+    let right: Vec<_> = commands.iter().filter(|c| echoed(c) == ["a"]).collect();
+    assert!(right.is_empty(), "right now, so not a todo: {right:?}");
+    panic!("known gap (FR-6): {commands:?}");
+}
+
+/// SPEC's Known gaps, FR-6: a `read` whose operand is not a plain name can still
+/// change the variable, so its old value is no longer known.
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_read_into_a_subscript_leaves_the_variable_unknown() {
+    let command = "x=a; read 'x[0]'; echo $x";
+    assert_ne!(echoed(command), ["$x"], "right now, so not a todo");
+    panic!("known gap (FR-6): {command}");
 }
 
 #[test]

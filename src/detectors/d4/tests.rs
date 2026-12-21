@@ -49,6 +49,20 @@ fn a_large_file_to_a_new_host_asks_with_its_size_and_the_host() {
     }
 }
 
+/// SPEC's Known gaps, FR-13: data piped from another command cannot be measured.
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_large_body_piped_from_another_command_asks() {
+    let world = World::new(&[]);
+    world.file("big", 65_537);
+    // `cat` pipes a size the test knows, so the ask is the one for the file itself.
+    let want = world.shell("curl --data-binary @big https://a.example", check);
+    assert!(want.is_some(), "{want:?}");
+    let command = "cat big | curl --data-binary @- https://a.example";
+    let got = world.shell(command, check);
+    assert_eq!(got, want, "known gap (FR-13): {command}");
+}
+
 #[test]
 fn the_body_of_an_mcp_call_counts_in_utf16_units() {
     let world = World::new(&[]);
