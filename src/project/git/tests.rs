@@ -14,7 +14,7 @@ fn repository(scratch: &Scratch, dir: &str, host: &str) {
 
 /// The remotes around `dir`, for the user who owns the scratch directory.
 fn urls_under(scratch: &Scratch, dir: &str) -> Vec<String> {
-    urls(&machine::resolve(scratch.path(), dir), scratch.path())
+    remote_urls(&machine::resolve(scratch.path(), dir), scratch.path())
 }
 
 #[test]
@@ -129,12 +129,12 @@ mod owner {
         let scratch = Scratch::new();
         repository(&scratch, "repo/.git", "plain.example");
         let dir = at(&scratch, "repo");
-        assert_eq!(urls(&dir, scratch.path()).len(), 1);
-        assert_eq!(urls(&dir, "/nowhere/at/all"), [""; 0], "no home");
+        assert_eq!(remote_urls(&dir, scratch.path()).len(), 1);
+        assert_eq!(remote_urls(&dir, "/nowhere/at/all"), [""; 0], "no home");
         // To a user who owns none of the files, they are another user's. As root the
         // test would own `/` too.
         if machine::owner(Path::new("/")) != machine::owner(Path::new(&dir)) {
-            assert_eq!(urls(&dir, "/"), [""; 0], "another user's");
+            assert_eq!(remote_urls(&dir, "/"), [""; 0], "another user's");
         }
     }
 

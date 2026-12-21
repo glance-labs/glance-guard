@@ -68,7 +68,7 @@ Each of these can only add a host.
 
 ## Evidence
 
-- `urls()` in `src/project/remotes.rs` and in `src/project/remotes/config.rs`,
+- `remote_urls()` in `src/project/git.rs` and in `src/project/git/config.rs`,
   and their tests.
 - `owner()` in `src/machine.rs`.
 - `remote_hosts()` in `src/project/egress.rs`, and

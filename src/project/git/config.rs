@@ -14,7 +14,7 @@ use std::str::Chars;
 type Rest<'a> = Peekable<Chars<'a>>;
 
 /// Every `url` and `pushurl` of a remote, or none when `git` would refuse the text.
-pub(super) fn urls(config: &str) -> Vec<String> {
+pub(super) fn remote_urls(config: &str) -> Vec<String> {
     parse(config).unwrap_or_default()
 }
 

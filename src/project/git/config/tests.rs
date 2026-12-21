@@ -28,7 +28,7 @@ fn every_url_and_pushurl_of_every_remote_is_read() {
         "git@two.example:o/r.git",
         "https://one.example/o/r.git",
     ];
-    assert_eq!(urls(config), want);
+    assert_eq!(remote_urls(config), want);
 }
 
 #[test]
@@ -37,14 +37,14 @@ fn an_include_or_an_alias_adds_no_address() {
         [includeIf \"gitdir:/\"]\n\tpath = other\n\
         [url \"https://real.example/\"]\n\tinsteadOf = gh:\n\
         [remote \"origin\"]\n\turl = gh:o/r.git\n";
-    assert_eq!(urls(config), ["gh:o/r.git"]);
+    assert_eq!(remote_urls(config), ["gh:o/r.git"]);
 }
 
 const REMOTE: &str = "[remote \"a\"]\n\turl = https://a.example/r\n";
 
 #[test]
 fn text_that_git_refuses_names_no_remote() {
-    assert_eq!(urls(REMOTE), ["https://a.example/r"]);
+    assert_eq!(remote_urls(REMOTE), ["https://a.example/r"]);
     for broken in [
         "[remote \"b\"\n",
         "[remote \"b\n\"]\n",
@@ -66,14 +66,18 @@ fn text_that_git_refuses_names_no_remote() {
         "\u{a0}url = https://b.example/r\n",
         "\u{2028}url = https://b.example/r\n",
     ] {
-        assert_eq!(urls(&format!("{REMOTE}{broken}")), [""; 0], "{broken}");
+        assert_eq!(
+            remote_urls(&format!("{REMOTE}{broken}")),
+            [""; 0],
+            "{broken}"
+        );
     }
     assert_eq!(
-        urls(&format!("\u{feff}\u{feff}{REMOTE}")),
+        remote_urls(&format!("\u{feff}\u{feff}{REMOTE}")),
         [""; 0],
         "two marks"
     );
-    assert_eq!(urls(""), [""; 0]);
+    assert_eq!(remote_urls(""), [""; 0]);
 }
 
 #[test]
@@ -84,7 +88,7 @@ fn text_that_git_reads_is_refused_where_the_guard_is_stricter() {
         "\r\turl = https://b.example/r\r \n",
         "\turl = https://b.example/r\\",
     ] {
-        assert_eq!(urls(&format!("{REMOTE}{odd}")), [""; 0], "{odd:?}");
+        assert_eq!(remote_urls(&format!("{REMOTE}{odd}")), [""; 0], "{odd:?}");
     }
 }
 
@@ -138,6 +142,6 @@ fn the_addresses_are_the_ones_git_lists() {
         ),
     ];
     for (more, want) in cases {
-        assert_eq!(urls(&format!("{REMOTE}{more}")), want, "{more:?}");
+        assert_eq!(remote_urls(&format!("{REMOTE}{more}")), want, "{more:?}");
     }
 }

@@ -21,9 +21,9 @@ const MAX_LEVELS: usize = 64;
 /// Only from directories and files that are no links and that the user who
 /// owns `home` owns: `git` refuses another user's repository, and a link can
 /// lend the user's own files to one.
-pub(super) fn urls(dir: &str, home: &str) -> Vec<String> {
+pub(super) fn remote_urls(dir: &str, home: &str) -> Vec<String> {
     let me = machine::owner(Path::new(home));
-    config::urls(&config_text(dir, me).unwrap_or_default())
+    config::remote_urls(&config_text(dir, me).unwrap_or_default())
 }
 
 /// The config of the first `.git` at or above `dir`. One that is refused ends

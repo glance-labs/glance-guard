@@ -80,7 +80,7 @@ impl Project<'_> {
     }
 
     fn remote_hosts(&self) -> Vec<String> {
-        let urls = remotes::urls(&self.dir(), &self.machine.home).join("\n");
+        let urls = git::remote_urls(&self.dir(), &self.machine.home).join("\n");
         hosts_in(&urls, r"(?:https?://|@)([A-Za-z0-9_.-]+)[/:]")
     }
 
