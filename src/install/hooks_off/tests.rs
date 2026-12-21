@@ -9,6 +9,11 @@ fn write(scratch: &Scratch, name: &str, body: &str) {
 
 /// The check on the folders `project`, `home`, `managed` and `user` of `scratch`.
 fn check_in(scratch: &Scratch) -> HooksOff {
+    check_with(scratch, false)
+}
+
+/// [`check_in`], with the guard's hook in the managed settings or the user's.
+fn check_with(scratch: &Scratch, managed_hook: bool) -> HooksOff {
     let path = |name: &str| machine::resolve(scratch.path(), name);
     fs::create_dir_all(path("home")).expect("a home");
     check(&Places {
@@ -16,6 +21,7 @@ fn check_in(scratch: &Scratch) -> HooksOff {
         home: &path("home"),
         managed: &path("managed"),
         user: &path("user"),
+        managed_hook,
     })
 }
 
@@ -273,4 +279,38 @@ fn an_empty_key_is_told_apart_from_a_set_one() {
         ),
     ];
     assert_eq!(found, want);
+}
+
+#[test]
+fn only_a_managed_file_stops_a_managed_hook() {
+    let only = r#"{"allowManagedHooksOnly":true}"#;
+    let off = r#"{"disableAllHooks":true}"#;
+    let main = "managed/managed-settings.json";
+    for (files, stopped_by) in [
+        (&[("project/.claude/settings.json", off)][..], None),
+        (&[("project/.claude/settings.local.json", off)], None),
+        (&[("user/settings.json", off)], None),
+        (&[(main, only)], None),
+        (&[(main, only), ("user/settings.json", off)], None),
+        (&[(main, off)], Some("disableAllHooks")),
+        (
+            &[
+                (main, r#"{"disableAllHooks":false}"#),
+                ("user/settings.json", off),
+            ],
+            None,
+        ),
+    ] {
+        let scratch = Scratch::new();
+        for (name, body) in files {
+            write(&scratch, name, body);
+        }
+        let checked = check_with(&scratch, true);
+        let found = checked
+            .stopped_by
+            .as_ref()
+            .map(|by| (by.key, by.file.managed));
+        assert_eq!(found, stopped_by.map(|key| (key, true)), "{files:?}");
+        assert_eq!(checked.start_command, None, "{files:?}");
+    }
 }

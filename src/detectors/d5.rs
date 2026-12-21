@@ -323,7 +323,7 @@ fn check_registry(case: &Case, network: &dyn Network, fetched: bool, findings: &
     if packages.is_empty() {
         return;
     }
-    // The lookups and the `git` run after them share one budget, which the hook's limit counts.
+    // All the lookups share one budget, which the hook's limit counts.
     let until = case.project.online_until();
     let answers = if case.config.d5_registry_check {
         network.registry(&packages, until)
@@ -366,7 +366,7 @@ fn settle(case: &Case, finding: &mut Finding, package: &Package, answer: &Lookup
             (Decision::Ask, fact)
         }
         Lookup::Present { first_publish } => {
-            // In whole seconds, as the project's start is.
+            // In whole seconds, as the finding records it.
             let first = first_publish.map(|ms| ms.div_euclid(1000));
             registry["firstPublish"] = json!(first);
             match first {
@@ -393,10 +393,6 @@ fn judge_age(case: &Case, name: &str, first_publish: i64, fetched: bool) -> (Dec
         false => Decision::Ask,
     };
     let window = case.config.d5_fresh_days;
-    let started = case.project.started_at();
-    if started.is_some_and(|started| first_publish > started) {
-        return (new, format!("{published}, after this project started"));
-    }
     // A name someone registered to catch a model's wrong guess is usually new.
     if (days as f64) < window {
         return (new, format!("{published}, inside the {window}-day window"));

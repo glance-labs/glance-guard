@@ -13,7 +13,8 @@ judgment call: name the smell and the hunk, and do not fail Soft on it alone. A
 documented rule beats a smell.
 
 **Spec (done-when).** Does the code do what the issue or the spec asked for?
-Missing requirements, scope creep and a wrong implementation fail Spec. When the
+Missing requirements, scope creep and a wrong implementation fail Spec. So does
+a change a user would notice with no `CHANGELOG.md` entry ([docs.md](docs.md)). When the
 code reads as done but nobody has run it for real, the verdict is
 `Pass (provisional)`, which does not block.
 

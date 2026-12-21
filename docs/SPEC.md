@@ -20,7 +20,10 @@ already known are in [Known gaps](#known-gaps).
 - **FR-1, interception:** The guard is registered for every tool call the host
   makes, a subagent's included. If the guard fails, by default the call goes
   back to the host's own permission flow with no approval from the guard
-  ([ADR-0002](adr/0002-failure-policy.md)).
+  ([ADR-0002](adr/0002-failure-policy.md)). A project's settings can turn the
+  owner's hooks off, the guard's included, unless the owner installed it with
+  `guard install --managed`
+  ([ADR-0030](adr/0030-a-managed-install-keeps-a-project-from-stopping-the-hook.md)).
 
   One exception: if the hook's command has an argument the hook does not take,
   such as a misspelt `--state-dir`, the hook blocks every call (exit 2) and
@@ -198,13 +201,13 @@ Each limit is a key in `config.json`, unless the table says otherwise.
 | `intent_char_cap`: length of each of those messages | 2,000 characters | The message is cut |
 | `judge.timeout_ms`: wait for the judge, never over 10 s | 5 s | The judge asks |
 | `d5_registry_timeout_ms`: wait for a registry | 1.5 s | D5 asks |
-| All of D5's online steps for one call: the registry lookups, then `git log` for when the project started (fixed) | 2 s | D5 asks, or dates the project by its oldest manifest |
+| All of D5's registry lookups for one call (fixed) | 2 s | D5 asks |
 | The repository's config file, read for the project's remotes (fixed) | 1 MB | The project's remotes are not known hosts |
 | Registry response size (fixed) | 5 MB | D5 asks |
 | Packages of one command that D5 checks (fixed) | 100 | D5 asks |
 | `d5_registry_cache_ttl_days`: how long D5 trusts "this package exists" | 7 days | D5 looks it up again |
 | `d5_negative_cache_ttl_days`: how long D5 trusts "no such package" | 1 day | D5 looks it up again |
-| `d5_fresh_days`: age under which a package is new | 90 days | The package is not new, unless it was published after the project started |
+| `d5_fresh_days`: age under which a package is new | 90 days | The package is not new |
 | `hook_timeout_ms`: the whole hook, never under 1 s plus the online steps that are on (D5's 2 s, then `judge.timeout_ms`), and never over 14 s, under the host's 15 s. `guard status` shows the limit in force. | 8 s | Each wait stops 0.5 s before the limit and asks. Past the limit, the hook gives no verdict and the host decides. |
 
 ## Known gaps

@@ -6,7 +6,6 @@
 
 mod baseline;
 mod egress;
-mod git;
 mod grants;
 mod log;
 mod manifests;
@@ -41,7 +40,6 @@ pub(crate) struct Project<'a> {
     grants: OnceCell<grants::Grants>,
     manifests: OnceCell<manifests::Manifests>,
     secrets: OnceCell<Secrets>,
-    started_at: OnceCell<Option<i64>>,
     online_until: OnceCell<Instant>,
 }
 
@@ -56,7 +54,6 @@ impl<'a> Project<'a> {
             grants: OnceCell::new(),
             manifests: OnceCell::new(),
             secrets: OnceCell::new(),
-            started_at: OnceCell::new(),
             online_until: OnceCell::new(),
         }
     }

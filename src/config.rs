@@ -186,8 +186,7 @@ const HOOK_OFFLINE_MS: u64 = 1000;
 /// the answer. A wait that would run into it ends early and asks.
 pub(crate) const ANSWER_RESERVE_MS: u64 = 500;
 
-/// For all of D5's online steps in a call: the registry lookups, then `git log` for
-/// when the project started, which shares their deadline.
+/// For all of D5's registry lookups in a call.
 pub(crate) const D5_ONLINE_MS: u64 = 2000;
 
 /// So that the judge's own "ask" fits in the hook after every step before it, with

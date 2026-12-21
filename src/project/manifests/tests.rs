@@ -165,7 +165,6 @@ fn a_requirements_file_is_followed_for_one_level() {
     write(&scratch, "p/sub/deeper.in", "b\n");
     let found = read(&scratch, "p");
     assert_eq!(found.names, HashSet::from(["a".to_owned()]));
-    assert_eq!(found.files.len(), 2);
 }
 
 #[test]
@@ -264,26 +263,6 @@ fn a_file_over_the_limit_is_not_read() {
     let body = |size| format!("a\n{}", " ".repeat(size));
     assert_eq!(names("requirements.txt", &body(100)), ["a"]);
     assert!(names("requirements.txt", &body(MAX_FILE_BYTES as usize)).is_empty());
-}
-
-#[test]
-fn a_project_without_commits_starts_with_its_oldest_manifest() {
-    let scratch = Scratch::new();
-    let machine = machine(&scratch);
-    assert_eq!(Project::new(&machine, scratch.path()).started_at(), None);
-    for (file, seconds) in [
-        ("package.json", 1_600_000_000.9),
-        ("go.mod", 1_500_000_000.9),
-    ] {
-        write(&scratch, file, "{}");
-        let file = fs::File::options()
-            .write(true)
-            .open(join(scratch.path(), file));
-        let time = UNIX_EPOCH + std::time::Duration::from_secs_f64(seconds);
-        file.expect("a file").set_modified(time).expect("a time");
-    }
-    let project = Project::new(&machine, scratch.path());
-    assert_eq!(project.started_at(), Some(1_500_000_000_000));
 }
 
 #[test]
