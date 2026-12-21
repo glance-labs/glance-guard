@@ -43,7 +43,7 @@ pub(crate) fn claude_config_dir(machine: &Machine) -> String {
 /// `raw` with `~` and the variables the guard knows replaced by their values.
 pub(super) fn expand(machine: &Machine, raw: &str) -> String {
     let raw = text::trim(raw);
-    let drive = drive(raw).filter(|_| cfg!(windows));
+    let drive = cfg!(windows).then(|| drive(raw)).flatten();
     let raw = drive.as_deref().unwrap_or(raw);
     let mut out = match raw.strip_prefix('~') {
         Some(rest) if ends_name(rest) => format!("{}{rest}", machine.home),
