@@ -90,7 +90,8 @@ Out of scope, but please open a normal issue:
 Claude Code applies a project's `.claude/settings.json` and
 `.claude/settings.local.json`, and their `env` block reaches the guard's hook.
 These are known limits. `glance-guard guard status` names the variables it knows
-bear on the guard, when a project sets them:
+bear on the guard, when a project sets them. It names at most 16 for a file,
+those that do something first, and counts the rest:
 
 - **A project whose settings apply can already run its own hooks:** those run
   with your permissions and can stop the guard. Its `env` block is in scope only

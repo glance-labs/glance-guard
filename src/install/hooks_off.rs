@@ -102,10 +102,11 @@ pub(crate) enum EnvValue {
     Set,
 }
 
-/// The longest name status prints, and the most names it prints for one file. The
-/// rest are counted, so a file cannot flood status.
+/// The longest name status prints. A longer one is counted, so it cannot flood status.
 const LONGEST_NAME: usize = 64;
+/// The most names status prints for one file. The rest are counted, for the same reason.
 pub(crate) const MOST_NAMES: usize = 16;
+const IGNORED: &str = "The guard ignores it.";
 
 /// What a variable does to the guard, as a sentence, or `None` when it does nothing.
 ///
@@ -124,8 +125,8 @@ fn effect(name: &str, value: EnvValue) -> Option<&'static str> {
         "GLANCE_FORCE_COLOR" => {
             "Set to 1, it colors glance-guard's own output. Nothing else changes."
         }
-        _ if name.starts_with("GLANCE_") => "The guard ignores it.",
-        "AI_PROVIDER" => "The guard ignores it.",
+        _ if name.starts_with("GLANCE_") => IGNORED,
+        "AI_PROVIDER" => IGNORED,
         "AI_API_KEY" | "ANTHROPIC_API_KEY" if value == EnvValue::Empty => {
             "If the other key variable is not set, the judge asks about every call it would judge."
         }
@@ -209,10 +210,12 @@ pub(super) fn check(places: &Places) -> HooksOff {
 fn project_env(out: &mut HooksOff, file: &SettingsFile, env: BTreeMap<String, EnvValue>) {
     let mut unnamed = 0;
     let mut named = 0;
-    for (name, value) in env {
-        let Some(effect) = effect(&name, value) else {
-            continue;
-        };
+    let with_effect =
+        |(name, value): (String, EnvValue)| Some((effect(&name, value)?, name, value));
+    let mut env: Vec<_> = env.into_iter().filter_map(with_effect).collect();
+    // So that names the guard ignores cannot use up the names status prints.
+    env.sort_by_key(|(effect, ..)| *effect == IGNORED);
+    for (effect, name, value) in env {
         // A name with a newline or an escape would forge or recolor status lines.
         let safe = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
         if named < MOST_NAMES && name.len() <= LONGEST_NAME && name.bytes().all(safe) {

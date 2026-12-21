@@ -233,11 +233,13 @@ fn only_so_many_names_are_kept_for_one_file_and_the_rest_are_counted() {
     let names: Vec<String> = (0..MOST_NAMES + 5)
         .map(|n| format!(r#""GLANCE_{n}":"1""#))
         .collect();
-    let env = format!(r#"{{"env":{{{}}}}}"#, names.join(","));
+    let env = format!(r#"{{"env":{{{},"LD_PRELOAD":"x"}}}}"#, names.join(","));
     write(&scratch, "project/.claude/settings.json", &env);
     let found = check_in(&scratch);
     assert_eq!(found.project_env.len(), MOST_NAMES);
-    assert_eq!(found.unnamed_env[0].1, 5);
+    assert_eq!(found.unnamed_env[0].1, 6);
+    // A name that does something is kept ahead of those the guard ignores.
+    assert_eq!(found.project_env[0].name, "LD_PRELOAD");
 }
 
 #[test]
