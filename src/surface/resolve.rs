@@ -15,37 +15,51 @@ pub(crate) fn resolve(machine: &Machine, raw: &str, cwd: &str) -> Result<String,
     if raw.contains('\0') {
         return Err("path contains a NUL byte".to_owned());
     }
-    let mut path = expand(machine, raw);
-    if let Some(expansion) = unresolved(&path) {
+    let path = expand(machine, raw);
+    let read = match cfg!(windows) {
+        true => git_bash(machine, &path, cwd),
+        false => machine::resolve(&machine::resolve(&machine.process_dir, cwd), &path),
+    };
+    // Past a link the path is unreadable, whatever an expansion in it holds.
+    if let Some(expansion) = unresolved(&path).filter(|_| !is_link(&read)) {
         return Err(format!(
             "contains unresolvable shell expansion \"{expansion}\""
         ));
     }
-    let root = cwd == GIT_BASH_ROOT;
-    let cwd = machine::resolve(&machine.process_dir, cwd);
-    if let Some((drive, rest)) = drive_relative(&path) {
-        // Under `cwd` on its own drive. From Git Bash's root, or from another
-        // drive, under the root of `drive`.
-        let on_drive = |dir: &str| {
-            dir.get(..2)
-                .is_some_and(|on| on.eq_ignore_ascii_case(drive))
-        };
-        path = match !root && on_drive(&cwd) {
-            true => rest.to_owned(),
-            false => format!("{drive}/{rest}"),
-        };
-    } else if cfg!(windows) {
-        if root && !is_absolute(&path) {
-            let rooted = format!("/{path}");
-            path = drive(&rooted).unwrap_or(rooted);
-        }
-        // Kept as written, so that a later path under it is read from the root:
-        // `cd / && rm e/x` deletes on drive `e`.
-        if path == GIT_BASH_ROOT {
-            return Ok(path);
-        }
+    // A folder of Git Bash's own stays as written, so that a later path under it
+    // is read from there: `cd / && rm e/x` deletes on drive `e`.
+    match is_git_bash(&read) {
+        true => Ok(read),
+        false => Ok(machine::canonical(&read)),
     }
-    Ok(machine::canonical(&machine::resolve(&cwd, &path)))
+}
+
+/// `path` in `cwd` as Git Bash reads it: the parent of a drive is the root that
+/// holds every drive.
+fn git_bash(machine: &Machine, path: &str, cwd: &str) -> String {
+    let cwd = match is_git_bash(cwd) {
+        true => cwd.to_owned(),
+        false => machine::resolve(&machine.process_dir, cwd),
+    };
+    // `e:x` is under `cwd` on drive `e`, and under the root of `e:` from anywhere else.
+    let own = |d: &str| cwd.get(..2).is_some_and(|on| on.eq_ignore_ascii_case(d));
+    let path = match drive_relative(path) {
+        Some((drive, rest)) if own(drive) => rest.to_owned(),
+        Some((drive, rest)) => format!("{drive}/{rest}"),
+        None => path.to_owned(),
+    };
+    let full = match is_absolute(&path) {
+        true => path,
+        false => format!("{}/{path}", cwd.trim_end_matches('/')),
+    };
+    let spelled = match full.as_bytes().get(1) == Some(&b':') {
+        true => format!("/{}", full.replacen(':', "", 1)),
+        false => full.clone(),
+    };
+    match drive(&spelled) {
+        Some(own) if is_git_bash(&own) => own,
+        read => machine::resolve(&cwd, &read.unwrap_or(full)),
+    }
 }
 
 /// Does where this path lands depend on the working directory? `~/x` and `$HOME/x` do not.
@@ -53,9 +67,10 @@ pub(crate) fn is_cwd_relative(machine: &Machine, raw: &str) -> bool {
     !is_absolute(&expand(machine, raw))
 }
 
-/// Is this `e:x`, which Windows reads on drive `e` from that drive's own directory?
-pub(crate) fn is_drive_relative(machine: &Machine, raw: &str) -> bool {
-    drive_relative(&expand(machine, raw)).is_some()
+/// Git Bash's root, for `e:x` only. Bash's `cd` reads that from there, under the
+/// root of `e:`, and a Windows program reads it under the directory on `e:`.
+pub(crate) fn cd_reading(machine: &Machine, raw: &str) -> Option<&'static str> {
+    drive_relative(&expand(machine, raw)).map(|_| GIT_BASH_ROOT)
 }
 
 fn drive_relative(path: &str) -> Option<(&str, &str)> {
@@ -94,8 +109,8 @@ pub(super) fn expand(machine: &Machine, raw: &str) -> String {
 /// The root of Git Bash's own tree, which holds each drive as a folder.
 const GIT_BASH_ROOT: &str = "/";
 
-/// A Git Bash or Cygwin drive (`/c/x`, `/cygdrive/c/x`, `/proc/cygdrive/c/x`) or
-/// an admin share (`//host/c$/x`) as `c:/x`. Only Windows reads these as a drive.
+/// A Git Bash or Cygwin drive (`/c/x`, `/cygdrive/c/x`) or an admin share
+/// (`//host/c$/x`) as `c:/x`, and a folder of Git Bash's own as written.
 ///
 /// Any host's share counts: the guard cannot tell which names mean this machine,
 /// and reading another machine's share as a local drive only makes it stricter.
@@ -117,31 +132,21 @@ fn drive(path: &str) -> Option<String> {
         names.drain(..2);
         names.insert(0, share);
     } else if path.starts_with('/') {
-        // Git Bash follows a link before the `..` after it, so the names are read
-        // in order. An unknown value keeps its `..`: it may hold more than one name.
+        // Git Bash follows a link before the `..` after it, so that `..` stays. So
+        // does one after an unknown value, which may hold more than one name.
         let known = unresolved(path).is_none();
-        let mut later = segments(rest).into_iter();
-        while let Some(name) = later.next() {
-            match name {
-                "." => continue,
-                ".." if known => {
-                    names.pop();
-                }
-                _ => names.push(name),
-            }
-            match &names[..] {
-                // Each of these links to the root, whose parent is the root.
-                ["cygdrive"] | ["proc", "cygdrive"] | ["proc", _, "root"] => names.clear(),
-                ["dev", "fd"] => names = vec!["proc", "self", "fd"],
-                // A link to the shell's own directory.
-                ["proc", _, "cwd"] => {
-                    return Some(format!("./{}", later.collect::<Vec<_>>().join("/")));
-                }
-                _ => {}
+        for name in segments(rest).into_iter().filter(|name| *name != ".") {
+            names.push(name);
+            if name == ".." && known && !through_link(&names) {
+                names.truncate(names.len().saturating_sub(2));
             }
         }
-        if names.is_empty() {
-            return Some(GIT_BASH_ROOT.to_owned());
+        if names.first() == Some(&"cygdrive") {
+            names.remove(0);
+        }
+        // The root and the folders that hold the links are Git Bash's own.
+        if matches!(names[..], [] | ["dev" | "proc", ..]) {
+            return Some(format!("{GIT_BASH_ROOT}{}", names.join("/")));
         }
     } else {
         return None;
@@ -149,6 +154,27 @@ fn drive(path: &str) -> Option<String> {
     let (letter, tail) = names.split_first()?;
     let is_drive = letter.len() == 1 && letter.starts_with(|c: char| c.is_ascii_alphabetic());
     is_drive.then(|| format!("{letter}:/{}", tail.join("/")))
+}
+
+/// On Windows, does this path go through a link that the guard cannot follow?
+pub(crate) fn is_link(path: &str) -> bool {
+    is_git_bash(path) && through_link(&segments(path))
+}
+
+/// Is this a folder of Git Bash's own, as [`drive`] leaves it? On Windows no
+/// resolved path starts with one `/`, and `//` starts a host.
+fn is_git_bash(path: &str) -> bool {
+    cfg!(windows) && path.starts_with('/') && !path.starts_with("//")
+}
+
+/// The link alone is no such path: `/dev/stdout` and `/dev/fd/3` are ordinary.
+fn through_link(names: &[&str]) -> bool {
+    match names {
+        ["proc", name, ..] => *name != "..",
+        ["dev", "fd", "..", ..] | ["dev", "fd", _, _, ..] => true,
+        ["dev", "stdin" | "stdout" | "stderr", _, ..] => true,
+        _ => false,
+    }
 }
 
 /// The first expansion in expanded text whose value the guard cannot know:

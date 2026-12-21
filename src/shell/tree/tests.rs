@@ -465,10 +465,6 @@ fn a_target_comes_with_the_directories_it_can_be_in() {
     // Bash goes to `c` under the root of `E:`.
     let drive = if cfg!(windows) { "E:/c" } else { "/repo/E:c" };
     assert_eq!(dirs("cd E:c && tee a"), [drive]);
-    if cfg!(windows) {
-        assert_eq!(dirs("cd /proc/$$/root && tee a"), ["/proc/$$/root"]);
-        assert_eq!(dirs("cd \"/proc/${$}/root\" && tee a"), ["/proc/$$/root"]);
-    }
 }
 
 #[test]

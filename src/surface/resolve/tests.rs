@@ -105,19 +105,15 @@ fn a_git_bash_drive_and_a_local_admin_share_resolve_to_the_drive() {
         format!("/cygdrive/{lower}/{tail}"),
         format!("//localhost/{lower}$/{tail}"),
         format!(r"\\127.0.0.1\{drive}$\{tail}"),
-        format!("/proc/cygdrive/{lower}/{tail}"),
-        format!("/proc/self/root/{lower}/{tail}"),
-        format!("/proc/self/root/proc/cygdrive/{lower}/{tail}"),
         format!("//127.0.0.2/{lower}$/{tail}"),
         format!("//localhost./{lower}$/{tail}"),
         format!("//0--1.ipv6-literal.net/{lower}$/{tail}"),
         format!("//this-machine.local/{lower}$/{tail}"),
         format!("//?/UNC/localhost/{lower}$/{tail}"),
+        format!("//./{drive}:/{tail}"),
         format!(r"\\?\unc\other\{drive}$\{tail}"),
-        format!("/proc/self/root/../{lower}/{tail}"),
-        format!("/proc/cygdrive/../{lower}/{tail}"),
-        format!("/dev/fd/../root/{lower}/{tail}"),
-        format!("/proc/$$/root/{lower}/{tail}"),
+        format!("/proc/../{lower}/{tail}"),
+        format!("/dev/../{lower}/{tail}"),
     ] {
         assert_eq!(resolve(&machine, &raw, "/").as_ref(), Ok(&file), "{raw}");
     }
@@ -138,18 +134,13 @@ fn only_a_drive_spelling_becomes_a_drive() {
         ("//other/c$/x", "c:/x"),
         ("//other/cc$/x", "//other/cc$/x"),
         ("//?/c:/x", "//?/c:/x"),
-        ("/proc/cygdrive", "/"),
-        ("/proc/cygdrive/xx", "/proc/cygdrive/xx"),
-        ("/proc/self/cwd/x/y", "./x/y"),
-        ("/proc/321/cwd/../x", "./../x"),
-        ("/dev/fd/../cwd/../x", "./../x"),
-        ("/proc/self/root/proc/self/cwd/x", "./x"),
-        ("/proc/self/root/../c/x", "c:/x"),
-        ("/proc/cygdrive/..", "/"),
+        // A `..` after a link stays: only the shell knows the link's parent.
+        ("/proc/self/root/../c/x", "/proc/self/root/../c/x"),
+        ("/dev/fd/../cwd/../x", "/dev/fd/../cwd/../x"),
+        ("/dev/./fd/3/../x", "/dev/fd/3/../x"),
+        ("/dev/shm/../x", "/dev/x"),
         ("/c/x/y/../..", "c:/"),
         ("/c/x/../..", "/"),
-        ("/dev/fd/c/x", "/dev/fd/c/x"),
-        ("/PROC/cygdrive/c/x", "/PROC/cygdrive/c/x"),
         ("//localhost/c/x", "//localhost/c/x"),
         ("c/x", "c/x"),
     ] {
@@ -165,17 +156,7 @@ fn a_path_under_the_git_bash_root_starts_with_its_drive() {
     let file = format!(r"{}\.glance\config.json", scratch.path());
     let (drive, tail) = file.split_once(r":\").expect("a drive");
     let below = format!("{}/{}", drive.to_lowercase(), tail.replace('\\', "/"));
-    for dir in [
-        "/",
-        "//",
-        "/usr/..",
-        "/c/..",
-        "/proc/cygdrive",
-        "/proc/self/root",
-        "/proc/321/root",
-        "/proc/self/root/..",
-        "/proc/cygdrive/..",
-    ] {
+    for dir in ["/", "//", "/usr/..", "/c/..", "/proc/..", "/dev/.."] {
         let root = resolve(&machine, dir, r"C:\project").expect("a directory");
         assert_eq!(root, "/", "{dir}");
         assert_eq!(
@@ -208,28 +189,81 @@ fn a_drive_relative_path_is_under_the_working_directory_only_on_its_drive() {
         ("e:/a", false),
         ("ee:a", false),
     ] {
-        assert_eq!(is_drive_relative(&machine, raw), relative, "{raw}");
+        assert_eq!(cd_reading(&machine, raw).is_some(), relative, "{raw}");
     }
 }
 
 #[cfg(windows)]
 #[test]
-fn the_shells_own_directory_under_proc_is_the_working_directory() {
+fn a_relative_path_that_climbs_above_its_drive_is_under_the_git_bash_root() {
     let machine = machine(r"C:\h", &[]);
-    assert!(is_cwd_relative(&machine, "/proc/self/cwd/a"));
-    assert_eq!(
-        resolve(&machine, "/proc/self/cwd/a/b", r"E:\project").as_deref(),
-        Ok(r"E:\project\a\b")
-    );
-    for raw in [
-        "/proc/self/cwd/../home/a",
-        "/proc/321/cwd/../home/a",
-        "/dev/fd/../cwd/../home/a",
-        "/proc/self/root/proc/self/cwd/../home/a",
+    // A drive that exists comes back in the case the file system gives it.
+    let resolve = |raw, cwd| resolve(&machine, raw, cwd).map(|path| path.to_lowercase());
+    for (raw, cwd, path) in [
+        ("../../x", r"E:\a\b", r"e:\x"),
+        ("../../../e/x", r"E:\a\b", r"e:\x"),
+        (r"..\..\..\..\..\e\x", r"E:\a\b", r"e:\x"),
+        ("../../../c/x", r"E:\a\b", r"c:\x"),
+        ("../../..", r"E:\a\b", "/"),
+        ("E:/a/../../c/x", r"E:\a\b", r"c:\x"),
+        // No drive: under the root of the directory's drive.
+        ("../../../usr/x", r"E:\a\b", r"e:\usr\x"),
     ] {
-        let path = resolve(&machine, raw, r"E:\project");
-        assert_eq!(path.as_deref(), Ok(r"E:\home\a"), "{raw}");
+        assert_eq!(resolve(raw, cwd), Ok(path.to_owned()), "{raw}");
     }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_path_through_a_link_stays_as_written_and_is_a_link() {
+    let machine = machine(r"C:\h", &[]);
+    for (raw, cwd, kept) in [
+        ("/proc/self/root/e/x", r"E:\a", "/proc/self/root/e/x"),
+        ("/proc/cygdrive/e/x", r"E:\a", "/proc/cygdrive/e/x"),
+        (
+            "/proc/321/cwd/./../../e/x",
+            r"E:\a",
+            "/proc/321/cwd/../../e/x",
+        ),
+        ("/proc/$$/fd/3/x", r"E:\a", "/proc/$$/fd/3/x"),
+        ("/proc/$X/root/e", r"E:\a", "/proc/$X/root/e"),
+        ("/proc/cpuinfo", r"E:\a", "/proc/cpuinfo"),
+        ("/dev/fd/../cwd/x", r"E:\a", "/dev/fd/../cwd/x"),
+        ("/dev/fd/3/x", r"E:\a", "/dev/fd/3/x"),
+        ("/dev/stdin/../x", r"E:\a", "/dev/stdin/../x"),
+        ("../../proc/self/root/e", r"E:\a", "/proc/self/root/e"),
+        // After a `cd` to the link, or to a folder above it.
+        ("e/x", "/proc/self/root", "/proc/self/root/e/x"),
+        ("../root/e", "/proc/self/cwd", "/proc/self/cwd/../root/e"),
+        ("self/root/e", "/proc", "/proc/self/root/e"),
+        ("fd/3/x", "/dev", "/dev/fd/3/x"),
+        ("x", "/dev/fd/3", "/dev/fd/3/x"),
+    ] {
+        let path = resolve(&machine, raw, cwd).expect("a path");
+        assert_eq!(path, kept, "{raw}");
+        assert!(is_link(&path), "{raw}");
+    }
+    // The link alone, and what is no link.
+    for raw in [
+        "/dev/null",
+        "/dev/stdin",
+        "/dev/stderr",
+        "/dev/fd/3",
+        "/dev/fd",
+        "/dev/shm/x",
+        "/dev/stdinx/y",
+        "/proc",
+    ] {
+        let path = resolve(&machine, raw, r"E:\a").expect("a path");
+        assert_eq!(path, raw);
+        assert!(!is_link(&path), "{raw}");
+    }
+    let path = resolve(&machine, "/tmp/$X/../proc/self/root", r"E:\a");
+    assert_eq!(
+        path,
+        Err("contains unresolvable shell expansion \"$X\"".to_owned())
+    );
+    assert!(!is_link("//proc/self/root"));
 }
 
 #[cfg(unix)]

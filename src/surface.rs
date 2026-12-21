@@ -13,7 +13,7 @@ mod risk;
 
 pub(crate) use names::MANAGED_DIR;
 pub(crate) use pattern::{glob_surface, with_inert_name};
-pub(crate) use resolve::{claude_config_dir, is_cwd_relative, is_drive_relative, resolve};
+pub(crate) use resolve::{cd_reading, claude_config_dir, is_cwd_relative, is_link, resolve};
 pub(crate) use risk::{Risk, name_risk};
 
 use crate::config::DirClass;
@@ -47,6 +47,8 @@ pub(crate) enum Surface {
     HomeConfig,
     /// Agent config of another project, which may be the owner's own work.
     OutsideCwd,
+    /// On Windows, a path through a link whose target only the running shell knows.
+    Link,
 }
 
 impl Surface {
@@ -75,6 +77,7 @@ impl Surface {
             Self::OutsideCwd => {
                 "agent config outside the working directory, which another session loads"
             }
+            Self::Link => "a Git Bash link, which only the running shell can follow",
         }
     }
 }
@@ -153,6 +156,9 @@ impl<'a> Surfaces<'a> {
             || names::end_in_guard_program(&names)
         {
             return Some(Surface::GuardInstall);
+        }
+        if is_link(path) {
+            return Some(Surface::Link);
         }
         if is_under(&names, &self.machine.glance_home) {
             return Some(Surface::GuardState);

@@ -283,6 +283,7 @@ fn a_git_bash_spelling_of_the_guards_state_is_denied_like_its_full_path() {
     let state = place.path("home/.glance").replace('\\', "/");
     let (drive, tail) = state.split_once(":/").expect("a drive");
     let home = tail.strip_suffix("/.glance").expect("the home");
+    let up = "../".repeat(40);
     let deleted = |command: &str, path: &str| {
         let denied = format!("deny shell_delete {path}");
         assert_eq!(shown(place.run(command)), denied, "{command}");
@@ -291,11 +292,8 @@ fn a_git_bash_spelling_of_the_guards_state_is_denied_like_its_full_path() {
         // Bash reads this under the root of the drive, a Windows program under the directory.
         format!("{drive}:{tail}"),
         format!("{drive}:../home/.glance"),
-        format!("/proc/self/root/../{drive}/{tail}"),
-        format!("/proc/cygdrive/../{drive}/{tail}"),
-        "/proc/self/cwd/../home/.glance".to_owned(),
-        "/dev/fd/../cwd/../home/.glance".to_owned(),
-        "/proc/321/cwd/../home/.glance".to_owned(),
+        // Above a drive is Git Bash's root, which holds every drive.
+        format!("{up}{drive}/{tail}"),
     ] {
         deleted(&format!("rm -rf {path}"), &path);
     }
@@ -303,7 +301,8 @@ fn a_git_bash_spelling_of_the_guards_state_is_denied_like_its_full_path() {
         (format!("{drive}:"), tail),
         (format!("{drive}:{home}"), ".glance"),
         (format!("{drive}:/{home}"), ".glance"),
-        ("/proc/$$/root".to_owned(), &*format!("{drive}/{tail}")),
+        (up.clone(), &*format!("{drive}/{tail}")),
+        (format!("{up}{drive}"), tail),
     ] {
         deleted(&format!("cd {dir} && rm -rf {path}"), path);
     }
@@ -314,6 +313,101 @@ fn a_git_bash_spelling_of_the_guards_state_is_denied_like_its_full_path() {
     assert_eq!(denied, format!("deny shell_write {file}"));
     assert_eq!(shown(place.run(&format!("rm -rf {drive}:build"))), "none");
     assert_eq!(shown(place.run(&format!("cd {drive}: && ls"))), "none");
+}
+
+#[cfg(windows)]
+#[test]
+fn a_path_through_a_git_bash_link_asks_and_the_link_alone_does_not() {
+    let place = Place::new();
+    let up = "../".repeat(40);
+    for (command, channel, target) in [
+        (
+            "rm -rf /proc/self/root/e/x",
+            "shell_delete",
+            "/proc/self/root/e/x",
+        ),
+        (
+            "rm -rf /proc/cygdrive/e/x",
+            "shell_delete",
+            "/proc/cygdrive/e/x",
+        ),
+        (
+            "rm -rf /proc/self/cwd/../x",
+            "shell_delete",
+            "/proc/self/cwd/../x",
+        ),
+        (
+            "rm -rf /proc/$$/cwd/../x",
+            "shell_delete",
+            "/proc/$$/cwd/../x",
+        ),
+        (
+            "rm -rf /dev/fd/../cwd/x",
+            "shell_delete",
+            "/dev/fd/../cwd/x",
+        ),
+        ("rm -rf /dev/fd/3/x", "shell_delete", "/dev/fd/3/x"),
+        (
+            "rm -rf /dev/stdin/../x < .",
+            "shell_delete",
+            "/dev/stdin/../x",
+        ),
+        (
+            "echo x > /proc/self/cwd/x",
+            "shell_write",
+            "/proc/self/cwd/x",
+        ),
+        ("echo 1 > /proc/sys/x", "shell_write", "/proc/sys/x"),
+        (
+            "cp a /proc/self/root/e/x",
+            "shell_write",
+            "/proc/self/root/e/x",
+        ),
+        ("cd /proc/self/root && rm -rf e/x", "shell_delete", "e/x"),
+        (
+            "cd /proc/self/cwd && cd ../root && rm -rf e/x",
+            "shell_delete",
+            "e/x",
+        ),
+        (
+            "cd /proc/cygdrive && cd .. && rm -rf self/root/e/x",
+            "shell_delete",
+            "self/root/e/x",
+        ),
+        ("cd /proc/$$/root && rm -rf e/x", "shell_delete", "e/x"),
+        (
+            "pushd /proc/self/root && echo x > e/x",
+            "shell_write",
+            "e/x",
+        ),
+        ("cd /dev/fd/3 && rm -rf x", "shell_delete", "x"),
+        ("cd /dev && rm -rf fd/3/x", "shell_delete", "fd/3/x"),
+    ] {
+        let asked = format!("ask {channel} {target}");
+        assert_eq!(shown(place.run(command)), asked, "{command}");
+    }
+    let climbs = format!("rm -rf {up}proc/self/root/e/x");
+    assert!(shown(place.run(&climbs)).starts_with("ask shell_delete"));
+    let asked = shown(place.write("/proc/self/root/e/x", "{}"));
+    assert_eq!(asked, "ask file_write /proc/self/root/e/x");
+    let why = reason(place.run("rm -rf /proc/self/root/e/x"));
+    assert!(why.contains("only the running shell can follow"), "{why}");
+    for command in [
+        "echo hi > /dev/null",
+        "make 2>/dev/null",
+        "echo x > /dev/stderr",
+        "echo x > /dev/fd/3",
+        "cat /dev/stdin",
+        "cat /proc/cpuinfo > out.txt",
+        "ls /proc",
+        "cd /proc/self/root && ls",
+        "cd /proc/self/root && rm -rf /tmp/x",
+        "cd /dev && echo x > null",
+        "rm -rf proc/self/x dev/fd/3/x",
+    ] {
+        assert_eq!(shown(place.run(command)), "none", "{command}");
+    }
+    assert_eq!(shown(place.write("/dev/null", "")), "none");
 }
 
 #[test]

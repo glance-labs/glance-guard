@@ -8,8 +8,8 @@ use crate::machine::Machine;
 use crate::project::{Project, Secrets};
 use crate::shell::{Dirs, Part, Script, Word};
 use crate::surface::{
-    self, Risk, Surface, Surfaces, glob_surface, is_cwd_relative, is_drive_relative,
-    is_hook_script, name_risk, with_inert_name,
+    self, Risk, Surface, Surfaces, glob_surface, is_cwd_relative, is_hook_script, name_risk,
+    with_inert_name,
 };
 use std::borrow::Cow;
 use std::cell::{Cell, OnceCell, RefCell};
@@ -142,10 +142,9 @@ impl<'a> Judge<'a> {
         }
     }
 
-    /// `dirs`, and Git Bash's root for `E:x`. Bash reads that under the root of
-    /// `E:` and a Windows program under the directory, so both readings count.
+    /// `dirs`, and the directory bash's `cd` reads `E:x` from: both readings count.
     fn readings<'t>(&self, raw: &str, dirs: &'t [Rc<str>]) -> impl Iterator<Item = Rc<str>> + 't {
-        let root = is_drive_relative(self.machine(), raw).then(|| Rc::from("/"));
+        let root = surface::cd_reading(self.machine(), raw).map(Rc::from);
         dirs.iter().cloned().chain(root)
     }
 
@@ -208,8 +207,10 @@ impl<'a> Judge<'a> {
         let mut landing = Landing::default();
         let mut seen = HashSet::new();
         for word in &dirs.known {
-            let known = word.is_known().then(|| self.resolve(&word.render(), cwd));
-            let dir = known.flatten();
+            let known = word.is_known();
+            // Past a link a directory is unreadable, whatever its unknown part holds.
+            let read = (known || cfg!(windows)).then(|| self.resolve(&word.render(), cwd));
+            let dir = read.flatten().filter(|dir| known || surface::is_link(dir));
             landing.unknown |= dir.is_none() && !self.is_spent();
             let dir = dir.unwrap_or_else(|| cwd.clone());
             if seen.insert(dir.clone()) {
@@ -392,7 +393,7 @@ impl<'a> Judge<'a> {
 fn asks(surface: Surface) -> bool {
     matches!(
         surface,
-        Surface::GitHook | Surface::RootHooks | Surface::OutsideCwd
+        Surface::GitHook | Surface::RootHooks | Surface::OutsideCwd | Surface::Link
     )
 }
 

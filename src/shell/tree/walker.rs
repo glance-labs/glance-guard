@@ -791,13 +791,6 @@ impl<'a> Walker<'a> {
                 }
                 words
             }
-            // The shell's id is one name, so the path around it is still known.
-            // Only Windows needs it: Git Bash reaches a drive under `/proc/$$/root`.
-            Piece::Variable { text, .. } | Piece::Parameter { text, .. }
-                if cfg!(windows) && matches!(text.as_str(), "$$" | "${$}") =>
-            {
-                one(Part::Literal("$$".to_owned()))
-            }
             Piece::Variable { reads, .. } | Piece::Parameter { reads, .. } => {
                 let Some(Reads::Whole(name)) = reads else {
                     return vec![unknown(splits)];
