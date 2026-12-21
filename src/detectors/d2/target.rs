@@ -161,9 +161,9 @@ impl<'a> Judge<'a> {
         });
         // `.git` is in every directory, so it must not hide what the path is in another.
         let first = hits.next()?;
-        match names_remotes(first.surface) {
+        match first.surface == Surface::GitConfig {
             true => Some(
-                hits.find(|hit| !names_remotes(hit.surface))
+                hits.find(|hit| hit.surface != Surface::GitConfig)
                     .unwrap_or(first),
             ),
             false => Some(first),
@@ -246,7 +246,7 @@ impl<'a> Judge<'a> {
             if hit.surface == Surface::GuardInstall {
                 return Some(verdict::program(path, channel, "write to"));
             }
-            if names_remotes(hit.surface) && beside_guard() {
+            if hit.surface == Surface::GitConfig && beside_guard() {
                 return Some(verdict::bulk_write(path, channel));
             }
             let unknown = landing.unknown || landing.unresolved_cd;
@@ -344,7 +344,7 @@ impl<'a> Judge<'a> {
         }
         // Without its config a repository has no remotes, which adds no host.
         let hit = self.hit(path, &landing.dirs);
-        let Some(hit) = hit.filter(|hit| !names_remotes(hit.surface)) else {
+        let Some(hit) = hit.filter(|hit| hit.surface != Surface::GitConfig) else {
             if self.names_guard(path) {
                 return Some(verdict::unresolved(path, channel, "delete"));
             }
@@ -411,14 +411,9 @@ fn asks(surface: Surface) -> bool {
         Surface::GitHook
             | Surface::RootHooks
             | Surface::GitConfig
-            | Surface::GitDir
             | Surface::OutsideCwd
             | Surface::Link
     )
-}
-
-fn names_remotes(surface: Surface) -> bool {
-    matches!(surface, Surface::GitConfig | Surface::GitDir)
 }
 
 /// Cut once, because one long line can raise thousands of asks.

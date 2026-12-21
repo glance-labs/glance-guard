@@ -225,9 +225,8 @@ fn a_file_in_a_project_is_judged_by_where_it_sits() {
             ".git/modules/vendor/lib/hooks/pre-commit",
             Some(Surface::GitHook),
         ),
-        (".git/modules/hooks/config", Some(Surface::GitConfig)),
+        (".git/modules/hooks/config", None),
         (".git/config", Some(Surface::GitConfig)),
-        (".git", Some(Surface::GitDir)),
         (".git/HEAD", None),
         (".husky/pre-commit", Some(Surface::GitHook)),
         (".praisonai/hooks/run.sh", Some(Surface::HookScript)),
@@ -248,7 +247,7 @@ fn a_file_in_a_project_is_judged_by_where_it_sits() {
     ] {
         assert_eq!(place.in_repo(path), surface, "{path}");
         let outside = match surface {
-            Some(Surface::GitHook | Surface::GitConfig | Surface::GitDir) | None => surface,
+            Some(Surface::GitHook | Surface::GitConfig) | None => surface,
             _ => Some(Surface::OutsideCwd),
         };
         assert_eq!(

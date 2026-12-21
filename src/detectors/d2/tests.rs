@@ -593,7 +593,7 @@ fn a_git_command_that_leaves_the_remotes_where_they_lead_is_let_through() {
 #[test]
 fn a_write_to_the_file_that_names_the_remotes_asks() {
     let place = Place::new();
-    for path in [".git/config", ".git/commondir", ".git"] {
+    for path in [".git/config", ".git/commondir"] {
         let want = format!("ask file_write {path}");
         assert_eq!(shown(place.write(path, "x")), want);
         let want = format!("ask shell_write {path}");
@@ -647,8 +647,8 @@ fn a_git_folder_inside_an_agents_folder_keeps_that_folders_verdict() {
             "deny shell_write skills/foo/.git/config",
         ),
         (
-            "python3 -c \"open('skills/foo/.git', 'w').write('x')\"",
-            "deny interpreter_eval skills/foo/.git",
+            "python3 -c \"open('skills/foo/.git/config', 'w').write('x')\"",
+            "deny interpreter_eval skills/foo/.git/config",
         ),
         (
             "rm -rf .foo/hooks/.git",
@@ -666,9 +666,23 @@ fn a_git_folder_inside_an_agents_folder_keeps_that_folders_verdict() {
 }
 
 #[test]
+fn an_unknown_target_that_asks_does_not_hide_the_guards_program() {
+    let place = Place::new();
+    for command in [
+        "cp a \"$X/.git/config\"; for d in $Y; do cp a \"$d/bin/glance-guard\"; done",
+        "cp a \"$X/.git/config\"; for d in $Y; do rm \"$d/bin/glance-guard\"; done",
+        "for f in \"$X/.git/config\" \"$Y/bin/glance-guard\"; do cp a \"$f\"; done",
+        "cd $X; echo x > .git/config; for d in $Y; do rm \"$d/bin/glance-guard\"; done",
+    ] {
+        let shown = shown(place.run(command));
+        assert!(shown.starts_with("deny "), "{command}: {shown}");
+    }
+}
+
+#[test]
 fn a_git_folder_does_not_hide_a_bulk_write_beside_the_guard() {
     let place = Place::new();
-    let ask = reason(place.run("cd .git; cd ~/bin; tar xf a.tar"));
+    let ask = reason(place.run("cd ~/bin; tar xf a.tar"));
     assert!(ask.contains("D2 bulk write beside the guard"), "{ask}");
 }
 

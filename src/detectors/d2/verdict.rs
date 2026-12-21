@@ -283,7 +283,7 @@ pub(super) fn surface_ask(surface: Surface, target: &str, channel: &str, verb: &
     if surface == Surface::Link {
         return unresolvable(target, what, channel, verb);
     }
-    if matches!(surface, Surface::GitConfig | Surface::GitDir) {
+    if surface == Surface::GitConfig {
         return ask(
             "D2 git remotes",
             &format!("This command {verb} {target}, in {what}."),

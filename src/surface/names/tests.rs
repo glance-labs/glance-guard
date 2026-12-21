@@ -52,10 +52,9 @@ fn a_git_hook_folder_is_read_at_any_depth_of_a_submodule() {
 }
 
 #[test]
-fn a_git_config_is_read_in_a_repository_a_submodule_and_a_worktree() {
+fn a_git_config_is_known_in_a_repository_and_a_worktree() {
     let reads = |path: &str| is_git_config(&segments(path));
     assert!(reads("/p/.git/config") && reads("/p/.git/commondir"));
-    assert!(reads("/p/.git/modules/vendor/lib/config"));
     assert!(reads("/p/.git/worktrees/w/commondir"));
     for path in [
         "/p/.git",

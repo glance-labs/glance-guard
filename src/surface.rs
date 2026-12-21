@@ -43,8 +43,6 @@ pub(crate) enum Surface {
     HookScript,
     /// A repository's config, or a file that leads to it: the guard trusts its remotes' hosts.
     GitConfig,
-    /// `.git` itself: a file there can point at another repository.
-    GitDir,
     Mcp,
     Skill,
     /// Agent config in the home folder: every session on the machine loads it.
@@ -74,7 +72,6 @@ impl Surface {
             }
             Self::HookScript => "a hook script, which runs automatically on agent activity",
             Self::GitConfig => "a repository's git config, which names its remotes",
-            Self::GitDir => "a repository's .git, which leads to the config that names its remotes",
             Self::Mcp => ".mcp.json, which declares the agent's tools",
             Self::Skill => "a skill file, which the agent loads and follows",
             Self::HomeConfig => {
@@ -199,21 +196,14 @@ impl<'a> Surfaces<'a> {
                 .then_some(Surface::AgentDir(DirClass::Instructions))
         };
         // After every other rule: a skill's own `.git` is still part of the skill.
-        let remotes = || match names.last() {
-            _ if names::is_git_config(&names) => Some(Surface::GitConfig),
-            Some(base) if same(base, GIT_DIR) => Some(Surface::GitDir),
-            _ => None,
-        };
+        let remotes = || names::is_git_config(&names).then_some(Surface::GitConfig);
         let surface = (self.in_its_project(path, &names, checkout, in_project))
             .or_else(instructions)
             .or_else(remotes)?;
         if matches!(from_home, [dir, skills, ..] if is_dot_folder(dir) && is_skill_dir(skills)) {
             return Some(Surface::HomeConfig);
         }
-        let is_git = matches!(
-            surface,
-            Surface::GitHook | Surface::GitConfig | Surface::GitDir
-        );
+        let is_git = matches!(surface, Surface::GitHook | Surface::GitConfig);
         match in_project || is_git {
             true => Some(surface),
             false => Some(Surface::OutsideCwd),

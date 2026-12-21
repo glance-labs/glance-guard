@@ -253,10 +253,6 @@ impl<'a> Line<'a> {
                     return Some(verdict::program(path, CHANNEL, "modify"));
                 }
                 let hit = self.judge.hit(path, dirs)?;
-                // Code that walks a tree names `.git` to skip it.
-                if hit.surface == Surface::GitDir {
-                    return None;
-                }
                 Some(match hit.surface {
                     Surface::GuardInstall => verdict::program(path, CHANNEL, "modify"),
                     _ => self.judge.write_in_code(&hit, CHANNEL, unknown_dir),
@@ -267,6 +263,11 @@ impl<'a> Line<'a> {
 
     fn guess(&self) -> Option<Verdict> {
         let script = self.script;
+        // First, so that no ask hides the deny for the guard's own program.
+        let possible = match self.unknown_target() {
+            Some(deny) if deny.is_deny() => return Some(deny),
+            possible => possible,
+        };
         if let Some((risk, target)) = self.named_after_unknown_cd() {
             let channel = "shell_write";
             return Some(verdict::unknown_dir(&risk, target, channel, "writes"));
@@ -281,31 +282,8 @@ impl<'a> Line<'a> {
         if let Some(unread) = unread.find(|unread| changes_files || unread.evaluates) {
             return Some(verdict::unread(&unread.why));
         }
-        let patterns = [
-            (&script.writes, "shell_unresolved", "write to", "writes to"),
-            (
-                &script.deletes,
-                "shell_delete_unresolved",
-                "delete",
-                "deletes",
-            ),
-        ];
-        for (targets, channel, verb, verbs) in patterns {
-            let mut seen = HashSet::new();
-            let targets = targets.iter().filter(|t| t.seen_by == SeenBy::Tree);
-            for target in targets.filter(|t| seen.insert((&t.raw, &t.can_be, &t.dirs))) {
-                let landing = self.judge.landing(&target.dirs, &self.visited);
-                let mut open = target.can_be.iter().filter(|word| !word.is_known());
-                let risk = open.find_map(|word| self.judge.pattern_risk(word, &landing));
-                if let Some(risk) = risk {
-                    return Some(match risk {
-                        Risk::GuardInstall => verdict::unresolved(&target.raw, channel, verb),
-                        Risk::Possible(why) => {
-                            verdict::unresolvable(&target.raw, &why, channel, verbs)
-                        }
-                    });
-                }
-            }
+        if possible.is_some() {
+            return possible;
         }
         if !script.dynamic {
             return None;
@@ -321,6 +299,47 @@ impl<'a> Line<'a> {
                 "writes to",
             ))
         })
+    }
+
+    /// The deny for a target that names the guard's program, or else the first ask
+    /// about one that could be a control surface.
+    fn unknown_target(&self) -> Option<Verdict> {
+        let patterns = [
+            (
+                &self.script.writes,
+                "shell_unresolved",
+                "write to",
+                "writes to",
+            ),
+            (
+                &self.script.deletes,
+                "shell_delete_unresolved",
+                "delete",
+                "deletes",
+            ),
+        ];
+        let mut first = None;
+        for (targets, channel, verb, verbs) in patterns {
+            let mut seen = HashSet::new();
+            let targets = targets.iter().filter(|t| t.seen_by == SeenBy::Tree);
+            for target in targets.filter(|t| seen.insert((&t.raw, &t.can_be, &t.dirs))) {
+                let landing = self.judge.landing(&target.dirs, &self.visited);
+                let open = target.can_be.iter().filter(|word| !word.is_known());
+                for risk in open.filter_map(|word| self.judge.pattern_risk(word, &landing)) {
+                    match risk {
+                        Risk::GuardInstall => {
+                            return Some(verdict::unresolved(&target.raw, channel, verb));
+                        }
+                        Risk::Possible(why) => {
+                            first.get_or_insert_with(|| {
+                                verdict::unresolvable(&target.raw, &why, channel, verbs)
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        first
     }
 
     fn named_after_unknown_cd(&self) -> Option<(String, &'a str)> {
