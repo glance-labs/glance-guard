@@ -13,13 +13,18 @@ file and starts no process for them. It finds the first `.git` at or above the
 project's directory, follows the pointer a worktree or a submodule has there,
 and reads every `url` and `pushurl` of a remote as the file spells it.
 
+In doubt the guard reads no remote at all. A host that `git` would not report
+is one the owner never chose, and a host left out costs one ask. So the guard
+refuses a `.git` that is not a repository, a repository another user owns, a
+pointer to another machine, and a config file it does not fully understand.
+
 The guard deliberately leaves out what `git` would add from elsewhere:
 
 - `include` and `includeIf`, which read another file.
 - The user's and the system's config.
 - `url.<base>.insteadOf`, which rewrites an address.
 
-Each of these can only add a host, and a host left out costs one ask.
+Each of these can only add a host.
 
 ## Considered and rejected
 
@@ -41,14 +46,21 @@ Each of these can only add a host, and a host left out costs one ask.
   defines. A send to such a host asks until the owner runs `allow-host`.
 - No variable changes the remotes, and the guard waits for no process to learn
   them. The hook's shortest time limit drops by the second that wait had.
-- A config file that `git` would refuse, or one over 1 MB, adds no host.
-- `git` refuses a repository that another user owns. The guard reads its config
-  file all the same.
+- A config file that `git` would refuse, or one over 1 MB, adds no host. The
+  guard is stricter than `git` in places: a NUL byte, a carriage return that
+  does not end a line, or a backslash that ends the file refuses the file.
+- Like `git`, the guard refuses a repository that another user owns. "The
+  user" is whoever owns the home directory.
+- On Windows the guard does not check the owner, because the standard library
+  cannot name one. On a machine several people use, another user can put a
+  `.git` folder above a project that has none, and its remotes become known
+  hosts.
 
 ## Evidence
 
 - `urls()` in `src/project/remotes.rs` and in `src/project/remotes/config.rs`,
   and their tests.
+- `owner()` in `src/machine.rs`.
 - `remote_hosts()` in `src/project/egress.rs`, and
   `no_variable_set_for_the_hook_changes_the_remotes()` in
   `src/project/egress/tests.rs`.

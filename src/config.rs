@@ -190,8 +190,10 @@ pub(crate) const ANSWER_RESERVE_MS: u64 = 500;
 /// when the project started, which shares their deadline.
 pub(crate) const D5_ONLINE_MS: u64 = 2000;
 
-/// So that the judge's own "ask" fits in the hook after every step before it.
-pub(crate) const JUDGE_TIMEOUT_MAX_MS: u64 = HOOK_TIMEOUT_MAX_MS - HOOK_OFFLINE_MS - D5_ONLINE_MS;
+/// So that the judge's own "ask" fits in the hook after every step before it, with
+/// a second to spare.
+pub(crate) const JUDGE_TIMEOUT_MAX_MS: u64 =
+    HOOK_TIMEOUT_MAX_MS - HOOK_OFFLINE_MS - D5_ONLINE_MS - 1000;
 
 impl Config {
     /// The settings in `config.json`, or the defaults when it is missing or is not JSON.

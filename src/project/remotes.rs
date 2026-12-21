@@ -17,36 +17,54 @@ const MAX_FILE: u64 = 1024 * 1024;
 const MAX_LEVELS: usize = 64;
 
 /// Every `url` and `pushurl` of the repository around `dir`, as its config spells them.
-pub(super) fn urls(dir: &str) -> Vec<String> {
-    let text = git_dir(dir).and_then(|git_dir| {
+///
+/// Only a repository that the user who owns `home` owns, as `git` refuses another's.
+pub(super) fn urls(dir: &str, home: &str) -> Vec<String> {
+    let mine = |path: &str| small(path).filter(|_| owned_by(path, home));
+    let text = git_dir(dir, &mine).and_then(|git_dir| {
         // A linked worktree keeps the config in the repository it was added from.
-        let shared = small(&machine::resolve(&git_dir, "commondir"));
-        let shared = shared.map_or(git_dir.clone(), |to| machine::resolve(&git_dir, to.trim()));
-        small(&machine::resolve(&shared, "config"))
+        let shared = match mine(&machine::resolve(&git_dir, "commondir")) {
+            Some(to) => machine::resolve(&git_dir, local(to.trim_end_matches('\n'))?),
+            None => git_dir,
+        };
+        mine(&machine::resolve(&shared, "config"))
     });
     config::urls(&text.unwrap_or_default())
 }
 
-/// Where the first `.git` at or above `dir` keeps the repository.
-fn git_dir(dir: &str) -> Option<String> {
+/// Where the first `.git` at or above `dir` keeps the repository. One that is
+/// not a repository ends the search: what is above it is not this project's.
+fn git_dir(dir: &str, mine: &impl Fn(&str) -> Option<String>) -> Option<String> {
     let levels = Path::new(dir).ancestors().take(MAX_LEVELS);
     let (level, dot_git) = levels
         .map(|level| (level, level.join(".git")))
         .find(|(_, dot_git)| dot_git.exists())?;
-    let dot_git = dot_git.to_string_lossy();
-    if dot_git_is_dir(&dot_git) {
-        return Some(dot_git.into_owned());
-    }
+    let dot_git = dot_git.to_string_lossy().into_owned();
     // A worktree or a submodule has a file that names the directory.
-    let pointer = small(&dot_git)?;
-    let to = pointer.strip_prefix("gitdir:")?.trim();
-    Some(machine::resolve(&level.to_string_lossy(), to))
+    let git_dir = match mine(&dot_git) {
+        Some(pointer) => {
+            let to = pointer.strip_prefix("gitdir: ")?.trim_end_matches('\n');
+            machine::resolve(&level.to_string_lossy(), local(to)?)
+        }
+        None => dot_git,
+    };
+    mine(&machine::resolve(&git_dir, "HEAD")).map(|_| git_dir)
 }
 
-fn dot_git_is_dir(path: &str) -> bool {
-    fs::metadata(path).is_ok_and(|found| found.is_dir())
+/// `path`, unless it is on another machine: opening it could outlast the hook.
+fn local(path: &str) -> Option<&str> {
+    let separators = path.chars().take_while(|&c| c == '/' || c == '\\');
+    (separators.count() < 2).then_some(path)
 }
 
+/// On Windows nothing cheap names a file's owner, so every file passes there.
+fn owned_by(path: &str, home: &str) -> bool {
+    // "The user" is who owns the home directory: the standard library has no `getuid`.
+    let owner = |path: &str| machine::owner(Path::new(path));
+    cfg!(windows) || owner(path).is_some_and(|found| Some(found) == owner(home))
+}
+
+/// The text of a regular file that is small enough to read.
 fn small(path: &str) -> Option<String> {
     let size = fs::metadata(path).ok()?.len();
     (size <= MAX_FILE).then(|| read(path))?

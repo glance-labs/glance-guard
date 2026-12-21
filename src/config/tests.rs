@@ -111,9 +111,9 @@ fn the_hook_time_limit_ends_before_the_host_stops_the_hook() {
         let config = config(json!({ "hook_timeout_ms": long }));
         assert_eq!(config.hook_timeout_ms, 14_000);
     }
-    // 14 s, less 1 s offline and 2 s for D5.
+    // 14 s, less 1 s offline, 2 s for D5 and 1 s to spare.
     let slow_judge = config(json!({ "judge": { "timeout_ms": 60_000 } }));
     assert_eq!(slow_judge.judge.timeout_ms, JUDGE_TIMEOUT_MAX_MS);
-    assert_eq!(JUDGE_TIMEOUT_MAX_MS, 11_000);
-    assert_eq!(slow_judge.hook_timeout_ms, 14_000);
+    assert_eq!(JUDGE_TIMEOUT_MAX_MS, 10_000);
+    assert_eq!(slow_judge.hook_timeout_ms, 13_000);
 }

@@ -42,6 +42,8 @@ fn a_host_of_a_million_names_does_not_hang_the_guard() {
 #[test]
 fn the_hosts_in_the_remotes_and_in_the_package_file_are_allowed() {
     let scratch = Scratch::new();
+    write(&scratch, "home/x", "");
+    write(&scratch, ".git/HEAD", "ref: refs/heads/main\n");
     write(
         &scratch,
         ".git/config",
@@ -80,7 +82,10 @@ fn the_hosts_in_the_remotes_and_in_the_package_file_are_allowed() {
 fn no_variable_set_for_the_hook_changes_the_remotes() {
     let scratch = Scratch::new();
     let remote = |host: &str| format!("[remote \"o\"]\n\turl = https://{host}/o/r.git\n");
+    write(&scratch, "home/x", "");
+    write(&scratch, "repo/.git/HEAD", "");
     write(&scratch, "repo/.git/config", remote("real.example"));
+    write(&scratch, "other/.git/HEAD", "");
     write(&scratch, "other/.git/config", remote("dir.example"));
     write(&scratch, "other/config", remote("file.example"));
     let mut machine = machine(&scratch);
