@@ -10,12 +10,36 @@ not belong in an ADR.
 | `GLOSSARY.md` | What each term means | Yes |
 | `README.md` | What an owner needs to install and use the guard | With the product |
 | `CONTRIBUTING.md` | How a person builds, tests and sends a change | Yes |
+| `CHANGELOG.md` | What a release changes for the people who use the guard | `## Unreleased` yes, a released section no |
 | `docs/agents/` | The rules an agent follows here, one topic per file | Yes |
 | `docs/research/` | A dated investigation | No |
 | Issue or pull request | Work, acceptance, verification | Yes |
 | Code comment | The local why, beside the code ([comments.md](comments.md)) | With the code |
 
 `AGENTS.md` stays short: one or two sentences per topic, and a link.
+
+## The changelog
+
+**Add an entry in the same pull request** when the change is one a user of the
+guard would notice. Put it under `## Unreleased` in `CHANGELOG.md`, in a `###`
+group that fits, or a new one.
+
+| A user would notice | A user would not |
+|---|---|
+| A call that gets a different verdict | A refactor, a rename inside the code |
+| A command, flag, config key or variable added, removed or changed | A test, a fixture, CI |
+| Different output from a command, or a different reason or rule name | A comment, an ADR, agent docs |
+| A fix for a bug they could hit | A dependency bump with no effect on them |
+
+- **An entry is a paragraph that opens with a bold headline:** one sentence that
+  stands alone, because the release notes show only the headlines. The detail
+  follows on the next lines.
+- **Say what changed for the user, not how:** no module names, no issue or pull
+  request numbers.
+- **Start the headline with `Breaking:`** when the user must change something on
+  their side, and say what.
+- **Leave the released sections and the version alone.** Releases are the
+  maintainers' ([RELEASING.md](../../RELEASING.md)).
 
 ## ADR gates: all three, or skip it
 
