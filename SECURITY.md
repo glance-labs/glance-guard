@@ -94,8 +94,8 @@ a project sets:
 
 - **A project whose settings apply can already run its own hooks:** those run
   with your permissions and can stop the guard. Its `env` block is in scope only
-  where it does quietly what would otherwise take a visible hook, such as
-  switching the guard off or moving where it reads its state.
+  where it does quietly what would otherwise take a visible hook. No `GLANCE_*`
+  variable switches the guard off or moves its state.
 - **Loader variables act before the guard starts:** `LD_PRELOAD`,
   `DYLD_INSERT_LIBRARIES` and the like load code into the hook before any of the
   guard's code runs, so the guard cannot strip or refuse them.
