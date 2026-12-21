@@ -250,6 +250,16 @@ fn todo_a_default_or_a_trimmed_prefix_expands_to_the_value_bash_gives_it() {
     panic!("known gap (FR-6): {commands:?}");
 }
 
+/// SPEC's Known gaps, FR-6: a `read` whose operand is not a plain name can still
+/// change the variable, so its old value is no longer known.
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_read_into_a_subscript_leaves_the_variable_unknown() {
+    let command = "x=a; read 'x[0]'; echo $x";
+    assert_ne!(echoed(command), ["$x"], "right now, so not a todo");
+    panic!("known gap (FR-6): {command}");
+}
+
 #[test]
 fn an_unquoted_value_is_split_into_the_words_bash_makes_of_it() {
     let words: &[(&str, &[&str])] = &[

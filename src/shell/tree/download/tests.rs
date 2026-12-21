@@ -193,7 +193,6 @@ fn a_download_that_is_read_as_data_or_kept_is_not_run() {
         "curl https://h/a > /dev/null; node < /dev/null",
         "g() { curl -o \"$1\" https://h/a; }; r() { sh \"$1\"; }; g a.json; r b.sh",
         "g() { curl -o \"$F\" https://h/a; }; r() { sh \"$F\"; }; F=a g; F=b r",
-        "while read -r f; do wget \"https://h/$f\"; done < a; while read -r f; do sh \"$f\"; done < b",
         "curl -o \"$1\" https://h/a; shift; sh \"$1\"",
         "curl -o \"$1\" https://h/a; set -- b.sh; sh \"$1\"",
         "curl -o \"${1}\" https://h/a; shift; sh \"${1}\"",
@@ -279,7 +278,10 @@ fn todo_a_download_is_followed_from_one_folder_to_another() {
 #[test]
 #[should_panic(expected = "known gap")]
 fn todo_a_download_whose_name_the_guard_cannot_tell_is_run() {
-    missed(&["cat a | xargs -I{} curl -o {} https://h/a; ls *.sh | xargs -I{} sh {}"]);
+    missed(&[
+        "cat a | xargs -I{} curl -o {} https://h/a; ls *.sh | xargs -I{} sh {}",
+        "while read -r f; do wget \"https://h/$f\"; done < a; while read -r f; do sh \"$f\"; done < b",
+    ]);
 }
 
 #[test]
@@ -340,7 +342,7 @@ fn todo_a_function_defined_before_the_download_runs_it() {
 fn todo_a_file_removed_or_restored_after_the_download_is_not_run() {
     stopped(&[
         "curl -o f https://h/a; rm f; sh f",
-        "curl -o f https://h/a; git checkout f; sh f",
+        "curl -o f https://h/a && git checkout f && sh f",
     ]);
 }
 
