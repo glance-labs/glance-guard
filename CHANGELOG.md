@@ -58,6 +58,17 @@ guard.** Only `glance-guard` is.
 **Breaking: the rule "D2 self-protection" is now "D2 tamper protection".** This
 matters only if you match the rule's name in a denial or in the log.
 
+### Secrets and sends
+
+**The guard reads a project's git remotes from the repository's config file and
+no longer starts `git` for them.** A variable that a project's Claude Code
+settings set for the hook, such as `GIT_CONFIG_COUNT` or `GIT_DIR`, could add a
+host to the egress allowlist, and now cannot. A remote behind an `insteadOf`
+alias, in an included config file or in the user's own git config is no longer
+a known host, so a send to it asks until the owner runs `allow-host`. The same
+goes for a repository whose `.git`, `HEAD` or config is a link, or is owned by
+another user such as root.
+
 ### Status and the hook
 
 **`guard status` shows the guard's state, its state folder, its time limit and
@@ -71,16 +82,13 @@ without a path, blocks every call.** `guard status` flags it and names the fix.
 **Each wait for the network or `git` stops 0.5 s before the hook's time limit
 and asks.** Only the last 64 MB of a transcript is read.
 
-### Secrets and sends
+### The guard's own files
 
-**The guard reads a project's git remotes from the repository's config file and
-no longer starts `git` for them.** A variable that a project's Claude Code
-settings set for the hook, such as `GIT_CONFIG_COUNT` or `GIT_DIR`, could add a
-host to the egress allowlist, and now cannot. A remote behind an `insteadOf`
-alias, in an included config file or in the user's own git config is no longer
-a known host, so a send to it asks until the owner runs `allow-host`. The same
-goes for a repository whose `.git`, `HEAD` or config is a link, or is owned by
-another user such as root.
+**On Windows, a Git Bash path such as `/c/Users/me/.glance` is read as the drive
+it names.** So are `/cygdrive/c/…` and this machine's admin share,
+`//localhost/c$/…` or `//127.0.0.1/c$/…`. Before, D2 did not match such a path
+against a folder it protects by full path: the guard's state, its program and
+Claude Code's folder.
 
 ## 0.3.0
 
