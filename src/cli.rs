@@ -666,12 +666,12 @@ fn status(typed: &Typed) -> Answer {
         }
         (_, Some(by)) => {
             let mut why = format!(
-                "NO. Claude Code settings stop the hook in this directory.\n{:17}{} is true in {} ({} settings)",
-                "", by.key, by.file.path, by.file.scope
+                "NO. Claude Code settings stop the hook in this directory.\n{} is true in {} ({} settings)",
+                by.key, by.file.path, by.file.scope
             );
             if let Some(command) = off.start_command {
                 let to_start = "To start Claude Code with the guard on, run:";
-                let _ = write!(why, "\n{:17}{to_start} {command}", "");
+                let _ = write!(why, "\n{to_start} {command}");
             }
             why
         }
