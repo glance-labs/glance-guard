@@ -225,12 +225,14 @@ Where the guard falls short of a requirement.
   pseudo-terminal. The name can be built at run time, as in Python that joins it
   from two halves and starts it with `pty.spawn`, or the binary can sit on
   `PATH` under another name. D2 lets the call through, and the pseudo-terminal
-  passes the CLI's terminal check ([ADR-0029](adr/0029-an-agent-cannot-grant-itself-an-exemption.md)).
+  passes the CLI's terminal check
+  ([ADR-0029](adr/0029-an-agent-cannot-grant-itself-an-exemption.md)).
 - **FR-10:** on Windows the CLI's terminal check accepts a console, and also the
   named pipes that the MSYS2, Git Bash and Cygwin terminals use, so that owners
   in Git Bash and mintty can type a grant. An agent can supply either one in
   place of a pseudo-terminal, as in the gap above. D2's text check is then the
-  only barrier ([ADR-0029](adr/0029-an-agent-cannot-grant-itself-an-exemption.md)).
+  only barrier
+  ([ADR-0029](adr/0029-an-agent-cannot-grant-itself-an-exemption.md)).
 - **FR-12:** D2 does not match a write whose path an interpreter, such as Python
   or Node, builds at run time. Such a write can reach Claude Code's settings
   files, or the switch file in the guard's state directory, which switches the

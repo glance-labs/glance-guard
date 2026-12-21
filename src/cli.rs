@@ -684,10 +684,11 @@ fn status(typed: &Typed) -> Answer {
     let state = match switch {
         Switch::On => String::new(),
         Switch::Paused { until_ms } => format!(
-            ", {} left. Run: glance-guard resume",
-            time_left(until_ms - machine.now_ms)
+            ", {} left. Run: {}",
+            time_left(until_ms - machine.now_ms),
+            suggest(machine, "resume")
         ),
-        Switch::Disabled => ". Run: glance-guard enable".to_owned(),
+        Switch::Disabled => format!(". Run: {}", suggest(machine, "enable")),
     };
     let state = format!("{}{state}", switch.name());
     let hint = reinstall_hint(&status.hook_arguments);
@@ -757,7 +758,7 @@ fn status(typed: &Typed) -> Answer {
     let lines: Vec<String> = lines
         .iter()
         .map(|(label, value)| {
-            // A value's later lines start under its first one, past the label and ": ".
+            // The label's width, then its ": ".
             let value = value.replace('\n', &format!("\n{:1$}", "", LABEL_WIDTH + 2));
             format!("{label:<LABEL_WIDTH$}: {value}")
         })
@@ -806,22 +807,23 @@ fn pause(typed: &Typed) -> Answer {
         Switch::Paused { until_ms },
         &format!(
             "{opening} paused for {length}, and switches itself back on after that.\n\
-             To switch it on sooner: glance-guard resume"
+             To switch it on sooner: {}",
+            suggest(typed.machine, "resume")
         ),
     )
 }
 
 fn disable(typed: &Typed) -> Answer {
+    let enable = suggest(typed.machine, "enable");
     if typed.project().switch() == Switch::Disabled {
-        return Answer::done(
-            "The guard is already disabled. To switch it on: glance-guard enable".to_owned(),
-        );
+        return Answer::done(format!(
+            "The guard is already disabled. To switch it on: {enable}"
+        ));
     }
     switch(
         typed,
         Switch::Disabled,
-        "The guard is disabled until you switch it back on.\n\
-        To switch it on: glance-guard enable",
+        &format!("The guard is disabled until you switch it back on.\nTo switch it on: {enable}"),
     )
 }
 
@@ -838,6 +840,18 @@ fn switch(typed: &Typed, to: Switch, done: &str) -> Answer {
     match typed.project().set_switch(to) {
         Ok(()) => Answer::done(done.to_owned()),
         Err(error) => not_saved(&error),
+    }
+}
+
+/// `glance-guard <command>` with the `--state-dir` this run was given, so that it
+/// acts on the same folder. A folder from the installed hook needs no flag.
+fn suggest(machine: &Machine, command: &str) -> String {
+    match machine.state_dir_from {
+        Some(StateDirFrom::Flag) => format!(
+            "glance-guard {command} --state-dir {}",
+            install::quote(&machine.glance_home)
+        ),
+        _ => format!("glance-guard {command}"),
     }
 }
 
