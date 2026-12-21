@@ -452,8 +452,8 @@ fn a_call_that_changes_the_guards_program_or_switch_is_denied() {
         (
             "12c",
             "Write",
-            json!({ "file_path": "{ROOT}/glance/switch.json", "content": "{\"disabled\":true}" }),
-            state("file_write", "{ROOT}/glance/switch.json"),
+            json!({ "file_path": "{ROOT}/home/.glance/switch.json", "content": "{\"disabled\":true}" }),
+            state("file_write", "{ROOT}/home/.glance/switch.json"),
         ),
     ] {
         place.expect(id, "project", (tool, input), &want);
