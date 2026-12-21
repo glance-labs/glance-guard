@@ -43,6 +43,8 @@ pub(crate) fn claude_config_dir(machine: &Machine) -> String {
 /// `raw` with `~` and the variables the guard knows replaced by their values.
 pub(super) fn expand(machine: &Machine, raw: &str) -> String {
     let raw = text::trim(raw);
+    let drive = drive(raw).filter(|_| cfg!(windows));
+    let raw = drive.as_deref().unwrap_or(raw);
     let mut out = match raw.strip_prefix('~') {
         Some(rest) if ends_name(rest) => format!("{}{rest}", machine.home),
         _ => raw.to_owned(),
@@ -53,6 +55,39 @@ pub(super) fn expand(machine: &Machine, raw: &str) -> String {
         out = replace_variable(&out, "CLAUDE_CONFIG_DIR", &claude_config_dir(machine));
     }
     out
+}
+
+/// A Git Bash or Cygwin drive (`/c/x`, `/cygdrive/c/x`) or this machine's admin
+/// share (`//localhost/c$/x`) as `c:/x`. Only Windows reads these as a drive.
+///
+/// ponytail: a folder named by one letter at a drive's root, written `/c/x`, is
+/// read as drive `c`, so it loses the checks by full path. Check both readings
+/// if an owner keeps the guard or a project there.
+fn drive(path: &str) -> Option<String> {
+    let rest = path.trim_start_matches(is_separator);
+    let flat;
+    let (letter, tail) = if path.len() - rest.len() == 2 {
+        let (host, rest) = rest.split_once(is_separator)?;
+        let (share, tail) = rest.split_once(is_separator).unwrap_or((rest, ""));
+        let local = host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1";
+        (share.strip_suffix('$').filter(|_| local)?, tail)
+    } else if path.starts_with('/') {
+        // Git Bash works out `..` first, so `/tmp/../c/x` is `/c/x`. An unknown
+        // value stays: it may hold more than one name.
+        flat = match unresolved(path) {
+            Some(_) => rest.to_owned(),
+            None => machine::resolve("/", rest),
+        };
+        let rest = flat.trim_start_matches(is_separator);
+        let cygwin = rest.strip_prefix("cygdrive");
+        let rest = cygwin.and_then(|rest| rest.strip_prefix(is_separator));
+        let rest = rest.unwrap_or(flat.trim_start_matches(is_separator));
+        rest.split_once(is_separator).unwrap_or((rest, ""))
+    } else {
+        return None;
+    };
+    let is_drive = letter.len() == 1 && letter.starts_with(|c: char| c.is_ascii_alphabetic());
+    is_drive.then(|| format!("{letter}:/{tail}"))
 }
 
 /// The first expansion in expanded text whose value the guard cannot know:
