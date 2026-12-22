@@ -31,15 +31,16 @@ fn line(command: &str, cwd: &str, budget: &mut Budget, depth: usize) -> Script {
         line::add_reading(&mut line.targets, scanned.cloned().collect());
     }
     let mut commands: Vec<Invocation> = shape.commands.into_iter().map(Invocation::new).collect();
-    let mut seen: HashSet<Invocation> = commands.iter().cloned().collect();
-    for command in line.commands {
+    for command in &line.commands {
         let (name, args) = (command.name(), &command.args);
         shape.inline_code.extend(scan::inline_code(name, args));
         shape.kills.extend(scan::kills(name, args));
-        if seen.insert(command.clone()) {
-            commands.push(command);
-        }
     }
+    // By reference: a command can hold millions of words.
+    let mut seen: HashSet<&Invocation> = commands.iter().collect();
+    let new = line.commands.iter().filter(|command| seen.insert(command));
+    let new: Vec<Invocation> = new.cloned().collect();
+    commands.extend(new);
     let mut script = Script {
         text: command.to_owned(),
         writes: join(shape.writes, tree.writes, command),
