@@ -778,8 +778,8 @@ fn status(typed: &Typed) -> Answer {
             _ => "has no args, so Claude Code starts it in a shell",
         };
         let warning = format!(
-            "{how}. A project's settings can set BASH_ENV or SHELLOPTS to stop that \
-             shell before the guard runs.\nRun {replace} to start the guard without one."
+            "{how}. A project's settings can set a variable such as BASH_ENV or SHELLOPTS \
+             to stop that shell before the guard runs.\nRun {replace} to start the guard without one."
         );
         lines.push(("hook command", warning));
     }

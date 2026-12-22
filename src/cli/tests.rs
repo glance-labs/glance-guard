@@ -309,8 +309,8 @@ fn status_warns_about_a_hook_that_a_shell_starts() {
     };
     let warning = |how: &str| {
         format!(
-            "hook command   : {how}. A project's settings can set BASH_ENV or SHELLOPTS \
-             to stop that shell before the guard runs.\n                 Run glance-guard \
+            "hook command   : {how}. A project's settings can set a variable such as \
+             BASH_ENV or SHELLOPTS to stop that shell before the guard runs.\n                 Run glance-guard \
              guard install to start the guard without one."
         )
     };
