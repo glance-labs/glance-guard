@@ -154,7 +154,7 @@ impl<'a> Line<'a> {
         if let Some(deny) = own_commands::check(self.judge, self.script, &self.visited) {
             return Some(deny);
         }
-        let mut held = self.hooks_path();
+        let mut held = self.git_settings();
         for verdict in self.facts() {
             if verdict.is_deny() {
                 return Some(verdict);
@@ -185,17 +185,15 @@ impl<'a> Line<'a> {
         writes.chain(deletes).chain(self.interpreter())
     }
 
-    /// `git config core.hooksPath <dir>`, `git -c core.hooksPath=<dir>`, or unsetting
-    /// `core.hooksPath` changes which hooks git runs, so it asks like a write to a git
-    /// hook (ADR-0013).
-    fn hooks_path(&self) -> Option<Verdict> {
-        let (verb, target) = self.script.commands.iter().find_map(hooks_path_change)?;
-        Some(verdict::surface_ask(
-            Surface::GitHook,
-            &target,
-            "git_config",
-            verb,
-        ))
+    /// A git command that changes which hooks git runs, or where a remote leads, asks
+    /// like a write to the file that says so (ADR-0013, ADR-0031).
+    fn git_settings(&self) -> Option<Verdict> {
+        let commands = &self.script.commands;
+        let (surface, (verb, target)) = commands.iter().find_map(|command| {
+            let hooks = hooks_path_change(command).map(|change| (Surface::GitHook, change));
+            hooks.or_else(|| Some((Surface::GitConfig, remote_change(command)?)))
+        })?;
+        Some(verdict::surface_ask(surface, &target, "git_config", verb))
     }
 
     /// `reader` is `Scan` for every target the scan found, also when the tree found it.
@@ -265,6 +263,11 @@ impl<'a> Line<'a> {
 
     fn guess(&self) -> Option<Verdict> {
         let script = self.script;
+        // First, so that no ask hides the deny for the guard's own program.
+        let possible = match self.unknown_target() {
+            Some(deny) if deny.is_deny() => return Some(deny),
+            possible => possible,
+        };
         if let Some((risk, target)) = self.named_after_unknown_cd() {
             let channel = "shell_write";
             return Some(verdict::unknown_dir(&risk, target, channel, "writes"));
@@ -279,31 +282,8 @@ impl<'a> Line<'a> {
         if let Some(unread) = unread.find(|unread| changes_files || unread.evaluates) {
             return Some(verdict::unread(&unread.why));
         }
-        let patterns = [
-            (&script.writes, "shell_unresolved", "write to", "writes to"),
-            (
-                &script.deletes,
-                "shell_delete_unresolved",
-                "delete",
-                "deletes",
-            ),
-        ];
-        for (targets, channel, verb, verbs) in patterns {
-            let mut seen = HashSet::new();
-            let targets = targets.iter().filter(|t| t.seen_by == SeenBy::Tree);
-            for target in targets.filter(|t| seen.insert((&t.raw, &t.can_be, &t.dirs))) {
-                let landing = self.judge.landing(&target.dirs, &self.visited);
-                let mut open = target.can_be.iter().filter(|word| !word.is_known());
-                let risk = open.find_map(|word| self.judge.pattern_risk(word, &landing));
-                if let Some(risk) = risk {
-                    return Some(match risk {
-                        Risk::GuardInstall => verdict::unresolved(&target.raw, channel, verb),
-                        Risk::Possible(why) => {
-                            verdict::unresolvable(&target.raw, &why, channel, verbs)
-                        }
-                    });
-                }
-            }
+        if possible.is_some() {
+            return possible;
         }
         if !script.dynamic {
             return None;
@@ -319,6 +299,47 @@ impl<'a> Line<'a> {
                 "writes to",
             ))
         })
+    }
+
+    /// The deny for a target that names the guard's program, or else the first ask
+    /// about one that could be a control surface.
+    fn unknown_target(&self) -> Option<Verdict> {
+        let patterns = [
+            (
+                &self.script.writes,
+                "shell_unresolved",
+                "write to",
+                "writes to",
+            ),
+            (
+                &self.script.deletes,
+                "shell_delete_unresolved",
+                "delete",
+                "deletes",
+            ),
+        ];
+        let mut first = None;
+        for (targets, channel, verb, verbs) in patterns {
+            let mut seen = HashSet::new();
+            let targets = targets.iter().filter(|t| t.seen_by == SeenBy::Tree);
+            for target in targets.filter(|t| seen.insert((&t.raw, &t.can_be, &t.dirs))) {
+                let landing = self.judge.landing(&target.dirs, &self.visited);
+                let open = target.can_be.iter().filter(|word| !word.is_known());
+                for risk in open.filter_map(|word| self.judge.pattern_risk(word, &landing)) {
+                    match risk {
+                        Risk::GuardInstall => {
+                            return Some(verdict::unresolved(&target.raw, channel, verb));
+                        }
+                        Risk::Possible(why) => {
+                            first.get_or_insert_with(|| {
+                                verdict::unresolvable(&target.raw, &why, channel, verbs)
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        first
     }
 
     fn named_after_unknown_cd(&self) -> Option<(String, &'a str)> {
@@ -385,13 +406,20 @@ fn prefer_fact(held: Option<Verdict>, guess: Verdict) -> Verdict {
     }
 }
 
-/// How `command` changes `core.hooksPath`: the verb and the target of the ask.
-/// Only `-c` before the git subcommand sets config; after it belongs to that subcommand.
-fn hooks_path_change(command: &shell::Invocation) -> Option<(&'static str, String)> {
-    if !command.name().eq_ignore_ascii_case("git") {
+/// A git command, split at its subcommand.
+struct Git<'a> {
+    /// The values of `-c` before the subcommand. After it, `-c` is the subcommand's own.
+    settings: Vec<&'a str>,
+    subcommand: &'a str,
+    args: &'a [String],
+}
+
+fn git(command: &shell::Invocation) -> Option<Git<'_>> {
+    let name = command.name().to_ascii_lowercase();
+    if name.strip_suffix(".exe").unwrap_or(&name) != "git" {
         return None;
     }
-    const GLOBAL_VALUED: [&str; 6] = [
+    const VALUED: [&str; 6] = [
         "-C",
         "--git-dir",
         "--work-tree",
@@ -399,62 +427,106 @@ fn hooks_path_change(command: &shell::Invocation) -> Option<(&'static str, Strin
         "--namespace",
         "--config-env",
     ];
+    let mut settings = Vec::new();
+    let mut args = command.args.iter();
+    let subcommand = loop {
+        match args.next().map_or("", String::as_str) {
+            "-c" => settings.extend(args.next().map(String::as_str)),
+            flag if VALUED.contains(&flag) => drop(args.next()),
+            "--" => break "",
+            flag if flag.starts_with('-') => settings.extend(flag.strip_prefix("-c")),
+            word => break word,
+        }
+    };
+    Some(Git {
+        settings,
+        subcommand,
+        args: args.as_slice(),
+    })
+}
+
+/// `git config` only reads with one of these.
+fn reads_config(args: &[String]) -> bool {
+    const READS: [&str; 5] = ["--get", "--get-all", "--get-regexp", "--list", "-l"];
+    args.iter().any(|word| READS.contains(&word.as_str()))
+}
+
+fn unsets_config(args: &[String]) -> bool {
+    args.iter()
+        .any(|word| ["--unset", "--unset-all"].contains(&word.as_str()))
+}
+
+/// How `command` changes `core.hooksPath`: the verb and the target of the ask.
+fn hooks_path_change(command: &shell::Invocation) -> Option<(&'static str, String)> {
+    let git = git(command)?;
     let is_key = |word: &str| word.eq_ignore_ascii_case("core.hookspath");
-    let args = &command.args;
-    let mut at = 0;
-    while let Some(word) = args.get(at) {
-        if word == "--" {
-            return None;
-        }
-        if let Some(glued) = word.strip_prefix("-c") {
-            let value = match glued {
-                "" => {
-                    at += 1;
-                    args.get(at)?.as_str()
-                }
-                rest => rest,
-            };
-            if let Some((key, dir)) = value.split_once('=')
-                && is_key(key)
-            {
-                return Some(("sets", format!("core.hooksPath to {dir}")));
-            }
-            at += 1;
-            continue;
-        }
-        if GLOBAL_VALUED.contains(&word.as_str()) {
-            at += 2;
-            continue;
-        }
-        if word.starts_with('-') {
-            at += 1;
-            continue;
-        }
-        if word != "config" {
-            return None;
-        }
-        let rest = &args[at + 1..];
-        const READS: [&str; 5] = ["--get", "--get-all", "--get-regexp", "--list", "-l"];
-        if rest.iter().any(|word| READS.contains(&word.as_str())) {
-            return None;
-        }
-        let key = rest.iter().position(|word| {
-            is_key(word) || word.split_once('=').is_some_and(|(key, _)| is_key(key))
-        })?;
-        const UNSETS: [&str; 2] = ["--unset", "--unset-all"];
-        if rest.iter().any(|word| UNSETS.contains(&word.as_str())) {
-            return Some(("unsets", "core.hooksPath".to_owned()));
-        }
-        let dir = match rest[key].split_once('=') {
-            Some((_, dir)) => Some(dir),
-            None => rest
-                .get(key + 1)
-                .map(String::as_str)
-                .filter(|dir| !dir.starts_with('-')),
-        }?;
+    let mut settings = git.settings.iter().filter_map(|set| set.split_once('='));
+    if let Some((_, dir)) = settings.find(|(key, _)| is_key(key)) {
         return Some(("sets", format!("core.hooksPath to {dir}")));
     }
-    None
+    let args = git.args;
+    if git.subcommand != "config" || reads_config(args) {
+        return None;
+    }
+    let key = args.iter().position(|word| {
+        is_key(word) || word.split_once('=').is_some_and(|(key, _)| is_key(key))
+    })?;
+    if unsets_config(args) {
+        return Some(("unsets", "core.hooksPath".to_owned()));
+    }
+    let dir = match args[key].split_once('=') {
+        Some((_, dir)) => dir,
+        None => value_after(args, key)?,
+    };
+    Some(("sets", format!("core.hooksPath to {dir}")))
+}
+
+fn value_after(args: &[String], key: usize) -> Option<&str> {
+    let value = args.get(key + 1).map(String::as_str);
+    value.filter(|value| !value.starts_with('-'))
+}
+
+/// How `command` changes where a repository's remotes lead: the verb and the target
+/// of the ask. The target holds no address, because one can hold a password.
+fn remote_change(command: &shell::Invocation) -> Option<(&'static str, String)> {
+    let git = git(command)?;
+    let args = git.args;
+    if git.subcommand == "remote" {
+        let verb = match args.iter().find(|word| !word.starts_with('-'))?.as_str() {
+            "add" => "adds",
+            "set-url" => "changes the address of",
+            "rename" => "renames",
+            _ => return None,
+        };
+        return Some((verb, "a git remote".to_owned()));
+    }
+    if git.subcommand != "config" || reads_config(args) || unsets_config(args) {
+        return None;
+    }
+    // A section under any other name can hold an address before it becomes a remote.
+    let renames = |word: &String| ["--rename-section", "rename-section"].contains(&word.as_str());
+    let opens = |word: &String, section: &str| word.to_lowercase().starts_with(section);
+    if args.iter().any(renames) {
+        let to = args.last()?;
+        return (opens(to, "remote.") || opens(to, "url."))
+            .then(|| ("renames a section to", "a git remote".to_owned()));
+    }
+    let ends = |word: &String, keys: [&str; 2]| {
+        let word = word.to_lowercase();
+        keys.iter().any(|key| word.ends_with(key))
+    };
+    let is_remote = |word: &String| opens(word, "remote.") && ends(word, [".url", ".pushurl"]);
+    let is_alias =
+        |word: &String| opens(word, "url.") && ends(word, [".insteadof", ".pushinsteadof"]);
+    let key = args
+        .iter()
+        .position(|word| is_remote(word) || is_alias(word))?;
+    value_after(args, key)?;
+    let target = match is_remote(&args[key]) {
+        true => args[key].clone(),
+        false => "an insteadOf rewrite of addresses".to_owned(),
+    };
+    Some(("sets", target))
 }
 
 #[cfg(test)]

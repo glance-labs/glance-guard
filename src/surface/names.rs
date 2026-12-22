@@ -203,5 +203,20 @@ pub(super) fn under_git_hooks(names: &[&str]) -> bool {
     })
 }
 
+/// Is this a file under `.git` that says which remotes a repository has?
+///
+/// Its config, or the `commondir` that leads a worktree to one.
+pub(super) fn is_git_config(names: &[&str]) -> bool {
+    let Some((base, folders)) = names.split_last() else {
+        return false;
+    };
+    let git = folders.iter().rposition(|name| same(name, GIT_DIR));
+    git.is_some_and(|git| match folders[git + 1..] {
+        [] => is_one_of(base, &["config", "commondir"]),
+        [kind, _] => same(kind, WORKTREES_DIR) && same(base, "commondir"),
+        _ => false,
+    })
+}
+
 #[cfg(test)]
 mod tests;
