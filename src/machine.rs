@@ -3,6 +3,9 @@
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
+/// The tag and commit this binary was built from, as `build.rs` found them.
+pub(crate) const BUILD: &str = env!("GLANCE_BUILD");
+
 pub(crate) struct Machine {
     pub(crate) home: String,
     /// The guard process's own directory. `$PWD` in a tool's path argument means this one.

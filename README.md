@@ -205,12 +205,14 @@ go back to `~/.glance`, run `guard uninstall` and then `guard install`.
 
 The hook runs whatever file it names, so a build or an update over that file
 changes the rules at once, also in a session that is open. Claude Code then shows
-one notice per session with the old and the new build. It changes no verdict.
+a notice with the old and the new build, once in each open session. Calls that
+start together can each show it. It changes no verdict.
 Run `glance-guard guard install` right after an update and the open sessions stay
 quiet, except after an install with `--managed`.
 
 The new program shows the notice, so it finds accidents and not a program made to
-stay silent. `glance-guard guard status` shows the build next to the version.
+stay silent. Nor does it see a hook that starts to name another file.
+`glance-guard guard status` shows the build next to the version.
 
 ### Projects that turn hooks off
 

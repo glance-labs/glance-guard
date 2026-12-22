@@ -37,9 +37,10 @@ already known are in [Known gaps](#known-gaps).
   because a plain `guard install` moves the state back to `~/.glance`.
 - **FR-2, a quiet allow:** An `allow` adds no output and no prompt, and never
   skips the host's own prompt ([ADR-0001](adr/0001-allow-defers-to-the-host.md)).
-  One exception: when the guard's own program changed since the session began and
-  `guard install` did not register the new one, the owner is told once. The notice
-  changes no decision.
+  One exception: when the file the hook runs changed during a session, the owner is
+  told once for each change, unless `guard install` registered the new one. An
+  install with `--managed` is not recorded, so it is told too. The notice changes
+  no decision.
   Design target: the check takes under 10 ms for 95% of allowed calls, not
   counting process start or a model or registry call.
 - **FR-3, a deny explains itself:** A `deny` stops the call and tells the agent

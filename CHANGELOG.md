@@ -66,7 +66,8 @@ path has a space or another character a shell reads.
 `GLANCE_TRACE=1` still turns it on for one run.
 
 **`guard status` shows the guard's state, its state folder, its time limit and
-the variables a project sets for it.** It names up to 16 guard-related variables
+the variables a project sets for it.** The tag and commit it was built from
+stand next to the version. It names up to 16 guard-related variables
 for each project settings file, says what each does, and counts the rest. It
 never prints a value.
 
@@ -75,9 +76,9 @@ settings, where no project can switch it off.** It needs `sudo`, or an
 administrator's terminal on Windows. `guard uninstall --managed` removes it.
 
 **Claude Code shows a notice when the guard's program changes during a session
-and `guard install` did not register the new one.** It names both builds, comes
-once per session and changes no verdict. `guard status` shows the tag and commit
-of the build next to the version.
+and `guard install` did not register the new one.** It names both builds
+and changes no verdict. Each open session gets it once for each change, also
+after `guard install --managed`, which is not registered this way.
 
 ### Changed
 
