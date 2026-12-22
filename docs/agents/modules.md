@@ -33,7 +33,7 @@ passes the time, the home directory and the config in as values. A test then
 builds the input and asserts on the verdict, with nothing to stub.
 
 - **`Machine` holds what is read once:** the home directory, the environment,
-  the time, and the hook's deadline (`answer_by`, `None` outside the hook).
+  the time, the commit the binary was built from, and the hook's deadline (`answer_by`, `None` outside the hook).
 - **Only the hook, `machine`, `Project` and `Network` read the monotonic
   clock:** the hook takes its deadline, `Machine::until` caps a step's own
   budget at it, and `machine::left` is the time left before a deadline.

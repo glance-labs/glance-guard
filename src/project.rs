@@ -110,7 +110,6 @@ impl<'a> Project<'a> {
             .write_all(text.as_bytes())
     }
 
-    /// One write per line, so that hooks running at once do not mix their lines.
     fn append_state(&self, name: &str, line: &Value) -> io::Result<()> {
         append(self.state_dir(), &self.state_file(name), line)
     }
@@ -120,6 +119,7 @@ impl<'a> Project<'a> {
     }
 }
 
+/// One write per line, so that hooks running at once do not mix their lines.
 fn append(dir: &str, file: &str, line: &Value) -> io::Result<()> {
     open_private(dir, file, OpenOptions::new().append(true))?
         .write_all(format!("{line}\n").as_bytes())

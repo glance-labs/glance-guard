@@ -27,6 +27,9 @@ fn main() {
     println!("cargo::rustc-env=GLANCE_BUILD_COMMIT={commit}");
     println!("cargo::rustc-env=GLANCE_BUILD_PROBLEM={problem}");
     // `logs/HEAD` changes on a commit, when `HEAD` itself still names the same branch.
+    //
+    // ponytail: a fetch that moves `main` onto the built commit is not seen, so the build
+    // stays "not merged" until an input or `HEAD` changes. Watch the refs if that misleads.
     let heads = ["HEAD", "logs/HEAD"]
         .iter()
         .filter_map(|name| git(&root, &["rev-parse", "--git-path", name]));
@@ -46,17 +49,18 @@ pub(crate) fn stamp(root: &Path) -> (String, String) {
         return packaged(root);
     }
     let refs = |args: &[&str]| git(root, &[&["for-each-ref", "--count=1"], args].concat());
-    let diff = ["diff", "--no-ext-diff", "HEAD", "--"];
+    // An untracked module is compiled in too, whatever the owner's git config hides.
+    let status = ["status", "--porcelain", "--untracked-files=normal", "--"];
     let (Some(commit), Some(changes), Some(main), Some(shipped)) = (
         git(root, &["rev-parse", "--short=12", "HEAD"]),
-        git(root, &[&diff[..], &INPUTS[..]].concat()),
+        git(root, &[&status[..], &INPUTS[..]].concat()),
         refs(&[MAIN]),
         // A release is built from a checkout that has its tag and no branch.
         refs(&["--contains=HEAD", MAIN, "refs/tags/v*"]),
     ) else {
         // Windows git cannot follow a worktree that WSL made, for one.
-        let problem = "git could not read its checkout";
-        return (String::new(), problem.to_owned());
+        let problem = "git could not read its checkout, source";
+        return (String::new(), format!("{problem} {}", source_hash(root)));
     };
     // `cargo install --git` leaves no `main` to compare with, so nothing is said of it.
     let unmerged = !main.is_empty() && shipped.is_empty();
@@ -68,15 +72,29 @@ pub(crate) fn stamp(root: &Path) -> (String, String) {
     };
     let mut problem = problem.to_owned();
     if !changes.is_empty() {
-        // So that two such builds from one commit can be told apart.
-        let mut hash = DefaultHasher::new();
-        changes.hash(&mut hash);
-        problem += &format!(" {:08x}", hash.finish() as u32);
+        problem += &format!(" {}", source_hash(root));
     }
     (commit, problem)
 }
 
-/// The same for a crate from crates.io, where `cargo publish` left the commit in a file.
+/// Tells apart two builds that git cannot, by every byte of [`INPUTS`].
+fn source_hash(root: &Path) -> String {
+    let mut hash = DefaultHasher::new();
+    let mut left: Vec<PathBuf> = INPUTS.iter().map(|name| root.join(name)).collect();
+    while let Some(path) = left.pop() {
+        if let Ok(entries) = fs::read_dir(&path) {
+            let mut entries: Vec<_> = entries.flatten().map(|entry| entry.path()).collect();
+            entries.sort();
+            left.extend(entries);
+        } else if let Ok(bytes) = fs::read(&path) {
+            path.strip_prefix(root).unwrap_or(&path).hash(&mut hash);
+            bytes.hash(&mut hash);
+        }
+    }
+    format!("{:08x}", hash.finish() as u32)
+}
+
+/// [`stamp`] for a crate from crates.io, where `cargo publish` left the commit in a file.
 fn packaged(root: &Path) -> (String, String) {
     let info = fs::read_to_string(root.join(".cargo_vcs_info.json")).unwrap_or_default();
     let sha = info.split_once("\"sha1\"").map_or("", |(_, rest)| rest);

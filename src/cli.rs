@@ -700,6 +700,10 @@ fn status(typed: &Typed) -> Answer {
             )
         }
     };
+    let mut policy_build = machine.build.name();
+    if !matches!(&status.hook, None | Some((_, Binary::This))) {
+        policy_build.push_str(" (this binary, which may not be the one the hook runs)");
+    }
     let off = &status.hooks_off;
     let switch = typed.project().switch();
     let broken = hook_state_dir(status.hook_arguments.clone()).err();
@@ -749,7 +753,7 @@ fn status(typed: &Typed) -> Answer {
             "version",
             format!("glance-guard {}", env!("CARGO_PKG_VERSION")),
         ),
-        ("policy build", machine.build.name()),
+        ("policy build", policy_build),
         ("hook installed", status.hook.is_some().to_string()),
         (
             "settings",

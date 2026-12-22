@@ -54,10 +54,18 @@ fn a_build_is_shipped_when_it_is_clean_and_on_main_or_tagged() {
 
     repo.git(&["update-ref", "refs/remotes/upstream/main", "HEAD"]);
     assert_eq!(repo.problem(), "");
-    // Neither is in the binary.
+    // It is not in the binary.
     repo.write("README.md", "2");
-    repo.write("src/untracked.txt", "1");
     assert_eq!(repo.problem(), "");
+    // A module nobody added yet is, although no file in git changed.
+    repo.write("src/fresh.rs", "1");
+    let fresh = repo.problem();
+    assert!(fresh.starts_with("with uncommitted changes "), "{fresh}");
+    repo.write("src/fresh.rs", "2");
+    assert_ne!(repo.problem(), fresh);
+    fs::remove_file(repo.0.join("src/fresh.rs")).expect("removed");
+    assert_eq!(repo.problem(), "");
+
     repo.write("src/main.rs", "2");
     let dirty = repo.problem();
     assert!(dirty.starts_with("with uncommitted changes "), "{dirty}");
@@ -82,8 +90,13 @@ fn a_build_is_shipped_when_it_is_clean_and_on_main_or_tagged() {
 fn a_checkout_git_cannot_read_is_a_problem() {
     let broken = Checkout::new("broken");
     broken.write(".git", "gitdir: /no/such/repository");
-    let problem = "git could not read its checkout".to_owned();
-    assert_eq!(script::stamp(&broken.0), (String::new(), problem));
+    broken.write("src/main.rs", "1");
+    let (commit, problem) = script::stamp(&broken.0);
+    assert_eq!(commit, "");
+    let says = "git could not read its checkout, source ";
+    assert!(problem.starts_with(says), "{problem}");
+    broken.write("src/main.rs", "2");
+    assert_ne!(script::stamp(&broken.0).1, problem);
 }
 
 #[test]
