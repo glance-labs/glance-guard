@@ -10,7 +10,7 @@ use crate::machine;
 use crate::text;
 
 const UNDER_GIT_HOOKS: &str = "it is under a git hooks folder, a control surface";
-const IS_GIT_CONFIG: &str = "it is a repository's git config, which names its remotes";
+pub(crate) const IS_GIT_CONFIG: &str = "it is a repository's git config, which names its remotes";
 
 /// Why a path that cannot be resolved could still be a control surface.
 #[derive(Clone, Debug, PartialEq, Eq)]

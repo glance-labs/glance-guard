@@ -254,7 +254,10 @@ impl<'a> Line<'a> {
                 }
                 let hit = self.judge.hit(path, dirs)?;
                 // Code that walks a tree names a bare `.git` to skip it.
-                if hit.surface == Surface::GitConfig && path.eq_ignore_ascii_case(".git") {
+                let bare = path.trim_start_matches("**/").trim_start_matches("./");
+                if hit.surface == Surface::GitConfig
+                    && bare.trim_end_matches('/').eq_ignore_ascii_case(".git")
+                {
                     return None;
                 }
                 Some(match hit.surface {

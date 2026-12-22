@@ -8,8 +8,8 @@ use crate::machine::Machine;
 use crate::project::{Project, Secrets};
 use crate::shell::{Dirs, Part, Script, Word};
 use crate::surface::{
-    self, Risk, Surface, Surfaces, glob_surface, is_cwd_relative, is_hook_script, name_risk,
-    with_inert_name,
+    self, IS_GIT_CONFIG, Risk, Surface, Surfaces, glob_surface, is_cwd_relative, is_hook_script,
+    name_risk, with_inert_name,
 };
 use std::borrow::Cow;
 use std::cell::{Cell, OnceCell, RefCell};
@@ -369,6 +369,10 @@ impl<'a> Judge<'a> {
             return None;
         }
         let risk = name_risk(path)?;
+        // Without its config a repository has no remotes, which adds no host.
+        if verb == "deletes" && risk == IS_GIT_CONFIG {
+            return None;
+        }
         Some(verdict::unknown_dir(&risk, path, target.channel, verb))
     }
 

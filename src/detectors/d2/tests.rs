@@ -618,6 +618,8 @@ fn a_write_to_the_file_that_names_the_remotes_asks() {
         "echo x > config",
         // Code that walks a tree names `.git` to skip it.
         "python3 -c \"dirs.remove('.git'); open('a.txt', 'w').write('x')\"",
+        "python3 -c \"skip = {'.git/', './.git'}; open('a.txt', 'w').write('x')\"",
+        "cd $X && rm -rf .git",
     ] {
         assert_eq!(shown(place.run(command)), "none", "{command}");
     }
