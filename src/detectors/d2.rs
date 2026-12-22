@@ -253,6 +253,11 @@ impl<'a> Line<'a> {
                     return Some(verdict::program(path, CHANNEL, "modify"));
                 }
                 let hit = self.judge.hit(path, dirs)?;
+                // shortcut: code that walks a tree names a bare `.git` to skip it, so only
+                // a path to one counts; parse the call if `open('.git')` turns up in a bypass.
+                if hit.surface == Surface::GitConfig && path.eq_ignore_ascii_case(".git") {
+                    return None;
+                }
                 Some(match hit.surface {
                     Surface::GuardInstall => verdict::program(path, CHANNEL, "modify"),
                     _ => self.judge.write_in_code(&hit, CHANNEL, unknown_dir),
