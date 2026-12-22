@@ -1,9 +1,10 @@
 //! Stamps the binary with the commit it was built from, and with what is wrong with
 //! that commit, if anything. `src/build.rs` reads both.
 //!
-//! It never fails a build: without `git` or a repository the commit is unknown.
+//! It never fails a build: without a repository the commit is unknown.
 
 use std::fs;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -45,15 +46,17 @@ pub(crate) fn stamp(root: &Path) -> (String, String) {
         return packaged(root);
     }
     let refs = |args: &[&str]| git(root, &[&["for-each-ref", "--count=1"], args].concat());
-    let status = ["status", "--porcelain", "--untracked-files=no", "--"];
+    let diff = ["diff", "--no-ext-diff", "HEAD", "--"];
     let (Some(commit), Some(changes), Some(main), Some(shipped)) = (
         git(root, &["rev-parse", "--short=12", "HEAD"]),
-        git(root, &[&status[..], &INPUTS[..]].concat()),
+        git(root, &[&diff[..], &INPUTS[..]].concat()),
         refs(&[MAIN]),
         // A release is built from a checkout that has its tag and no branch.
         refs(&["--contains=HEAD", MAIN, "refs/tags/v*"]),
     ) else {
-        return Default::default();
+        // Windows git cannot follow a worktree that WSL made, for one.
+        let problem = "git could not read its checkout";
+        return (String::new(), problem.to_owned());
     };
     // `cargo install --git` leaves no `main` to compare with, so nothing is said of it.
     let unmerged = !main.is_empty() && shipped.is_empty();
@@ -63,7 +66,14 @@ pub(crate) fn stamp(root: &Path) -> (String, String) {
         (true, true) => "not merged to main",
         (true, false) => "not merged to main, with uncommitted changes",
     };
-    (commit, problem.to_owned())
+    let mut problem = problem.to_owned();
+    if !changes.is_empty() {
+        // So that two such builds from one commit can be told apart.
+        let mut hash = DefaultHasher::new();
+        changes.hash(&mut hash);
+        problem += &format!(" {:08x}", hash.finish() as u32);
+    }
+    (commit, problem)
 }
 
 /// The same for a crate from crates.io, where `cargo publish` left the commit in a file.
@@ -88,5 +98,5 @@ pub(crate) fn git(dir: &Path, args: &[&str]) -> Option<String> {
     }
     let out = git.arg("--no-optional-locks").arg("-C").arg(dir).args(args);
     let out = out.output().ok().filter(|out| out.status.success())?;
-    Some(String::from_utf8(out.stdout).ok()?.trim().to_owned())
+    Some(String::from_utf8_lossy(&out.stdout).trim().to_owned())
 }

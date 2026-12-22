@@ -69,7 +69,10 @@ fn a_denial_keeps_its_decision_beside_the_notice() {
     let noticed = respond_as(&world, DIRTY, "s", "Write", write());
     let plain = respond_as(&world, DIRTY, "s", "Write", write());
     assert_eq!(noticed["systemMessage"], json!(DIRTY.notice()));
-    assert_eq!(plain["hookSpecificOutput"]["permissionDecision"], "deny");
+    let decided = &plain["hookSpecificOutput"];
+    assert_eq!(decided["permissionDecision"], "deny");
+    let reason = decided["permissionDecisionReason"].as_str();
+    assert!(reason.is_some_and(|reason| reason.contains("rule: D2")));
     assert_eq!(noticed["hookSpecificOutput"], plain["hookSpecificOutput"]);
 }
 

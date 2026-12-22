@@ -77,7 +77,7 @@ administrator's terminal on Windows. `guard uninstall --managed` removes it.
 **The guard tells you once per session when it runs a build that is not merged
 to `main` or has uncommitted changes.** `guard status` names the commit as
 `policy build`, and `~/.glance/builds.jsonl` lists the sessions that ran such a
-build. No verdict changes, and a release never shows it.
+build. A rebuild with other changes is a new build. No verdict changes, and a release never shows it.
 
 ### Changed
 

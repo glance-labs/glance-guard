@@ -205,8 +205,9 @@ go back to `~/.glance`, run `guard uninstall` and then `guard install`.
 
 The hook runs whatever binary it names, so a `cargo build` over that binary
 changes the rules at once. When a build's commit is not on `main`, or its source
-has uncommitted changes, Claude Code shows a notice once per session that names
-the build. It changes no verdict. `glance-guard guard status` shows the commit as
+has uncommitted changes, Claude Code shows a notice that names the build, once
+per session for each such build. So it does when `git` could not read the
+checkout. The notice changes no verdict. `glance-guard guard status` shows the commit as
 `policy build`, and `~/.glance/builds.jsonl` keeps which sessions ran such a build.
 A release never shows the notice. Neither does a clean `cargo install --git`,
 whose checkout has no `main` to compare with.

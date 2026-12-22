@@ -19,7 +19,8 @@ impl Build {
 
     pub(crate) fn name(&self) -> String {
         match (self.commit, self.problem) {
-            ("", _) => "unknown commit".to_owned(),
+            ("", "") => "unknown commit".to_owned(),
+            ("", problem) => format!("unknown commit, {problem}"),
             (commit, "") => commit.to_owned(),
             (commit, problem) => format!("{commit}, {problem}"),
         }
@@ -29,8 +30,8 @@ impl Build {
     pub(crate) fn notice(&self) -> Option<String> {
         (!self.problem.is_empty()).then(|| {
             format!(
-                "Glance guard is running a build of {}. Its rules may differ from any release. \
-                 Shown once per session.",
+                "This build of Glance guard may not have the rules of any release: {}. \
+                 Shown once per session for each such build.",
                 self.name()
             )
         })

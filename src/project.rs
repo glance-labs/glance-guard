@@ -112,13 +112,17 @@ impl<'a> Project<'a> {
 
     /// One write per line, so that hooks running at once do not mix their lines.
     fn append_state(&self, name: &str, line: &Value) -> io::Result<()> {
-        self.open_state(name, OpenOptions::new().append(true))?
-            .write_all(format!("{line}\n").as_bytes())
+        append(self.state_dir(), &self.state_file(name), line)
     }
 
     fn open_state(&self, name: &str, options: &mut OpenOptions) -> io::Result<File> {
         open_private(self.state_dir(), &self.state_file(name), options)
     }
+}
+
+fn append(dir: &str, file: &str, line: &Value) -> io::Result<()> {
+    open_private(dir, file, OpenOptions::new().append(true))?
+        .write_all(format!("{line}\n").as_bytes())
 }
 
 /// Opens a file only the owner can read, and makes its directory.

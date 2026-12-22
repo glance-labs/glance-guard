@@ -1,9 +1,9 @@
 # An allow defers to the host
 
 The guard sits in front of a host that already has its own permission flow. We
-decided that an `allow` decision emits nothing: the adapter writes no output
+decided that an `allow` emits no decision: the adapter writes none
 and exits 0, so the call goes back to the host, which prompts or runs it as it
-would without the guard. Only `deny` and `ask` produce output. The first design
+would without the guard. Only `deny` and `ask` produce a decision. The first design
 mapped `allow` to the host's explicit allow. Testing against a live host showed
 that an explicit allow skips the host's own prompt, so a command the host would
 have refused ran unprompted in `default` mode. With that mapping, installing

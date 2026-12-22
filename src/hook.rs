@@ -86,7 +86,7 @@ fn respond(
         project.log_near_miss(&call, &verdict, elapsed_ms, project.secrets(config));
     }
     let notice = machine.build.notice();
-    let notice = notice.filter(|_| project.log_build(&call.session_id));
+    let notice = notice.filter(|_| project.record_build(&call.session_id));
     adapter::answer(&verdict, notice.as_deref())
 }
 
