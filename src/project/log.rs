@@ -6,11 +6,15 @@
 use super::Project;
 use super::secrets::Secrets;
 use crate::call::{Call, Origin, Verdict};
+use crate::machine;
 use crate::text;
 use serde_json::{Map, Value, json};
+use std::fs::OpenOptions;
+use std::io::Write;
 
 const NEAR_MISSES: &str = "near-miss.log.jsonl";
 const TRACE: &str = "trace.jsonl";
+const BUILDS: &str = "builds.jsonl";
 
 /// A send to known hosts that carried a secret or a credentials file.
 #[derive(Clone, Debug, PartialEq)]
@@ -109,6 +113,31 @@ impl Project<'_> {
             line.extend(entry);
         }
         let _ = self.append_state(TRACE, &line);
+    }
+
+    /// Records that `session` runs under this build, in one file for every project because a
+    /// session can move between them. Whether that is news, and was recorded.
+    ///
+    /// ponytail: hooks that start at once can each find it new, which shows the notice twice.
+    /// Lock the file if owners complain.
+    pub(crate) fn log_build(&self, session: &str) -> bool {
+        let build = self.machine.build.name();
+        let file = machine::resolve(&self.machine.glance_home, BUILDS);
+        let known = super::read(&file).unwrap_or_default().lines().any(|line| {
+            let line: Value = serde_json::from_str(line).unwrap_or_default();
+            line["session_id"] == session && line["build"] == build
+        });
+        let line = json!({
+            "ts": self.machine.now_ms.div_euclid(1000), "session_id": session, "build": build,
+        });
+        !known
+            && super::open_private(
+                &self.machine.glance_home,
+                &file,
+                OpenOptions::new().append(true),
+            )
+            .and_then(|mut log| log.write_all(format!("{line}\n").as_bytes()))
+            .is_ok()
     }
 
     /// The newest `count` lines of the near-miss log, oldest first.

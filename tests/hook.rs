@@ -65,7 +65,11 @@ impl World {
             return None;
         }
         assert!(stdout.ends_with(b"}\n"));
-        Some(serde_json::from_slice(&stdout).expect("JSON"))
+        let mut answer: Value = serde_json::from_slice(&stdout).expect("JSON");
+        // Whether this build gets the notice depends on the checkout, not on the case.
+        let fields = answer.as_object_mut().expect("an object");
+        fields.remove("systemMessage");
+        (!fields.is_empty()).then_some(answer)
     }
 
     /// The lines of a log, without its times.

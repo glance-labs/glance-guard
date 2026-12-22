@@ -1,0 +1,94 @@
+//! Stamps the binary with the commit it was built from, and with what is wrong with
+//! that commit, if anything. `src/build.rs` reads both.
+//!
+//! It never fails a build: without `git` or a repository the commit is unknown.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// What the binary is made from. A change to any other file does not make a build dirty.
+const INPUTS: [&str; 6] = [
+    "src",
+    "build.rs",
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml",
+    ".cargo",
+];
+
+fn main() {
+    let root = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets it"));
+    let (commit, problem) = stamp(&root);
+    println!("cargo::rustc-env=GLANCE_BUILD_COMMIT={commit}");
+    println!("cargo::rustc-env=GLANCE_BUILD_PROBLEM={problem}");
+    // `logs/HEAD` changes on a commit, when `HEAD` itself still names the same branch.
+    let heads = ["HEAD", "logs/HEAD"]
+        .iter()
+        .filter_map(|name| git(&root, &["rev-parse", "--git-path", name]));
+    for path in INPUTS.map(str::to_owned).into_iter().chain(heads) {
+        // Cargo would run this again on every build for a path that does not exist.
+        if root.join(&path).exists() {
+            println!("cargo::rerun-if-changed={path}");
+        }
+    }
+}
+
+/// The commit `root` is at, and why its rules may not be the shipped ones. Each is
+/// empty when there is nothing to say.
+pub(crate) fn stamp(root: &Path) -> (String, String) {
+    // Only a repository of its own: an unpacked crate can lie inside another one.
+    if !root.join(".git").exists() {
+        return packaged(root);
+    }
+    let status = ["status", "--porcelain", "--untracked-files=no", "--"];
+    let (Some(commit), Some(changes), Some(shipped)) = (
+        git(root, &["rev-parse", "--short=12", "HEAD"]),
+        git(root, &[&status[..], &INPUTS[..]].concat()),
+        // A release is built from a checkout that has its tag and no branch.
+        git(
+            root,
+            &[
+                "for-each-ref",
+                "--count=1",
+                "--contains=HEAD",
+                "refs/remotes/*/main",
+                "refs/tags/v*",
+            ],
+        ),
+    ) else {
+        return Default::default();
+    };
+    let problem = match (shipped.is_empty(), changes.is_empty()) {
+        (false, true) => "",
+        (false, false) => "with uncommitted changes",
+        (true, true) => "not merged to main",
+        (true, false) => "not merged to main, with uncommitted changes",
+    };
+    (commit, problem.to_owned())
+}
+
+/// The same for a crate from crates.io, where `cargo publish` left the commit in a file.
+fn packaged(root: &Path) -> (String, String) {
+    let info = fs::read_to_string(root.join(".cargo_vcs_info.json")).unwrap_or_default();
+    let sha = info.split_once("\"sha1\"").map_or("", |(_, rest)| rest);
+    let commit = sha.split('"').nth(1).unwrap_or_default();
+    let commit = commit.chars().take(12).collect();
+    let problem = match info.contains("\"dirty\": true") {
+        true => "with uncommitted changes",
+        false => "",
+    };
+    (commit, problem.to_owned())
+}
+
+/// What `git` prints in `dir`, or `None` when it fails.
+pub(crate) fn git(dir: &Path, args: &[&str]) -> Option<String> {
+    let mut git = Command::new("git");
+    // A git hook that builds sets these, and they would name another repository or index.
+    for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
+        git.env_remove(name);
+    }
+    let out = git.arg("--no-optional-locks").arg("-C").arg(dir).args(args);
+    let out = out.output().ok().filter(|out| out.status.success())?;
+    Some(String::from_utf8(out.stdout).ok()?.trim().to_owned())
+}

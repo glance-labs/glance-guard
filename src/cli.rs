@@ -749,6 +749,7 @@ fn status(typed: &Typed) -> Answer {
             "version",
             format!("glance-guard {}", env!("CARGO_PKG_VERSION")),
         ),
+        ("policy build", machine.build.name()),
         ("hook installed", status.hook.is_some().to_string()),
         (
             "settings",

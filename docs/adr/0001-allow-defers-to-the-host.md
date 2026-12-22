@@ -18,12 +18,13 @@ the guard would have left the owner less protected than not installing it.
   stay safe. [ADR-0002](0002-failure-policy.md) relies on this.
 - An allow leaves no trace on screen or in the near-miss log. That keeps the
   guard invisible when it agrees, but the only way to see allows is the opt-in
-  trace.
+  trace. The once-per-session notice about an unmerged build is not a decision,
+  and the host still prompts as it would without it.
 - An adapter for another host has to find that host's "no opinion" output
   before it can ship. Copying the explicit-allow mapping would bring back the
   bypass.
 
 ## Evidence
 
-- `answer()` in `src/adapter.rs` prints nothing on an allow.
+- `answer()` in `src/adapter.rs` prints no decision on an allow.
 - `run()` in `src/hook.rs` exits 0 in silence on anything unexpected.

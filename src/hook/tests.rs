@@ -3,6 +3,7 @@
 mod answers;
 #[cfg(unix)]
 mod self_protection;
+mod unshipped_build;
 
 /// The lines of the log `name` of every project in `state`, with their times set to 0.
 #[cfg(unix)]
