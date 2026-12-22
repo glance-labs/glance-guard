@@ -49,7 +49,8 @@ fn a_build_is_shipped_when_it_is_clean_and_on_main_or_tagged() {
     repo.write("README.md", "1");
     repo.git(&["add", "."]);
     repo.git(&["commit", "-qm", "one"]);
-    assert_eq!(repo.problem(), "not merged to main");
+    // `cargo install --git` builds from a checkout with no `main` to compare with.
+    assert_eq!(repo.problem(), "");
 
     repo.git(&["update-ref", "refs/remotes/upstream/main", "HEAD"]);
     assert_eq!(repo.problem(), "");

@@ -17,6 +17,9 @@ const INPUTS: [&str; 6] = [
     ".cargo",
 ];
 
+/// `main` of any remote, as a fork's own can be behind.
+const MAIN: &str = "refs/remotes/*/main";
+
 fn main() {
     let root = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets it"));
     let (commit, problem) = stamp(&root);
@@ -41,25 +44,20 @@ pub(crate) fn stamp(root: &Path) -> (String, String) {
     if !root.join(".git").exists() {
         return packaged(root);
     }
+    let refs = |args: &[&str]| git(root, &[&["for-each-ref", "--count=1"], args].concat());
     let status = ["status", "--porcelain", "--untracked-files=no", "--"];
-    let (Some(commit), Some(changes), Some(shipped)) = (
+    let (Some(commit), Some(changes), Some(main), Some(shipped)) = (
         git(root, &["rev-parse", "--short=12", "HEAD"]),
         git(root, &[&status[..], &INPUTS[..]].concat()),
+        refs(&[MAIN]),
         // A release is built from a checkout that has its tag and no branch.
-        git(
-            root,
-            &[
-                "for-each-ref",
-                "--count=1",
-                "--contains=HEAD",
-                "refs/remotes/*/main",
-                "refs/tags/v*",
-            ],
-        ),
+        refs(&["--contains=HEAD", MAIN, "refs/tags/v*"]),
     ) else {
         return Default::default();
     };
-    let problem = match (shipped.is_empty(), changes.is_empty()) {
+    // `cargo install --git` leaves no `main` to compare with, so nothing is said of it.
+    let unmerged = !main.is_empty() && shipped.is_empty();
+    let problem = match (unmerged, changes.is_empty()) {
         (false, true) => "",
         (false, false) => "with uncommitted changes",
         (true, true) => "not merged to main",
