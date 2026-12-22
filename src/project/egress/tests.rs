@@ -1,4 +1,5 @@
 use super::*;
+use crate::project::read;
 use crate::project::tests::{machine, write};
 use crate::tests::Scratch;
 
@@ -40,7 +41,7 @@ fn a_host_of_a_million_names_does_not_hang_the_guard() {
 }
 
 #[test]
-fn the_hosts_in_the_remotes_and_in_the_package_file_are_allowed() {
+fn the_hosts_in_the_remotes_are_allowed_and_those_in_the_package_file_are_not() {
     let scratch = Scratch::new();
     write(&scratch, "home/x", "");
     write(&scratch, ".git/HEAD", "ref: refs/heads/main\n");
@@ -66,15 +67,7 @@ fn the_hosts_in_the_remotes_and_in_the_package_file_are_allowed() {
         .into_iter()
         .filter(|host| !BUILT_IN.contains(host))
         .collect();
-    let want = [
-        "bugs.example",
-        "git.one.example",
-        "home.example",
-        "npm.example",
-        "repo.example",
-        "three.example",
-        "two.example",
-    ];
+    let want = ["git.one.example", "three.example", "two.example"];
     assert_eq!(added, want);
 }
 
@@ -145,7 +138,6 @@ fn a_file_that_cannot_be_read_allows_no_host() {
         let project = Project::new(&machine, scratch.path());
         let file = project.state_file(FILE).replace(scratch.path(), "");
         write(&scratch, file.trim_start_matches(['/', '\\']), body);
-        write(&scratch, "package.json", body);
         assert_eq!(project.allowed_hosts().len(), BUILT_IN.len(), "{body}");
     }
 }

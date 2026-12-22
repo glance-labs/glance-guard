@@ -34,6 +34,10 @@ fn an_unresolved_path_says_why_it_could_be_a_surface() {
         ("$X/.husky/a", "it is under .husky/, a control surface"),
         ("$X/.git/modules/a/b/hooks/pre-commit", hooks),
         ("$X/.git//hooks/pre-commit", hooks),
+        (
+            "$X/.git/config",
+            "it is a repository's git config, which names its remotes",
+        ),
         ("skills//$X/a.md", skills),
         ("skills/$X/a.md", skills),
         ("$X/.agents/skills/a.md", skills),

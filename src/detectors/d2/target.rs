@@ -150,7 +150,7 @@ impl<'a> Judge<'a> {
 
     pub(super) fn hit<'t>(&'t self, raw: &'t str, dirs: &'t [Rc<str>]) -> Option<Hit<'t>> {
         let dirs = self.places(raw, dirs);
-        self.readings(raw, dirs).find_map(|dir| {
+        let mut hits = self.readings(raw, dirs).filter_map(|dir| {
             let path = self.resolve(raw, &dir)?;
             Some(Hit {
                 surface: self.surface_at(&path)?,
@@ -158,7 +158,16 @@ impl<'a> Judge<'a> {
                 raw,
                 dirs,
             })
-        })
+        });
+        // `.git` is in every directory, so it must not hide what the path is in another.
+        let first = hits.next()?;
+        match first.surface == Surface::GitConfig {
+            true => Some(
+                hits.find(|hit| hit.surface != Surface::GitConfig)
+                    .unwrap_or(first),
+            ),
+            false => Some(first),
+        }
     }
 
     pub(super) fn depth_of_guard(&self, raw: &str, dirs: &[Rc<str>]) -> Option<usize> {
@@ -232,9 +241,13 @@ impl<'a> Judge<'a> {
             landing,
             channel,
         } = target;
+        let beside_guard = || bulk && self.depth_of_guard(path, &landing.dirs) == Some(1);
         if let Some(hit) = self.hit(path, &landing.dirs) {
             if hit.surface == Surface::GuardInstall {
                 return Some(verdict::program(path, channel, "write to"));
+            }
+            if hit.surface == Surface::GitConfig && beside_guard() {
+                return Some(verdict::bulk_write(path, channel));
             }
             let unknown = landing.unknown || landing.unresolved_cd;
             return self.write_hit(&hit, channel, quote, unknown);
@@ -242,7 +255,7 @@ impl<'a> Judge<'a> {
         if self.names_guard(path) {
             return Some(verdict::unresolved(path, channel, "write to"));
         }
-        if bulk && self.depth_of_guard(path, &landing.dirs) == Some(1) {
+        if beside_guard() {
             return Some(verdict::bulk_write(path, channel));
         }
         self.unknown_dir(target, "writes")
@@ -329,7 +342,9 @@ impl<'a> Judge<'a> {
         if self.depth_of_guard(path, &landing.dirs).is_some() {
             return Some(verdict::program(path, channel, "delete"));
         }
-        let Some(hit) = self.hit(path, &landing.dirs) else {
+        // Without its config a repository has no remotes, which adds no host.
+        let hit = self.hit(path, &landing.dirs);
+        let Some(hit) = hit.filter(|hit| hit.surface != Surface::GitConfig) else {
             if self.names_guard(path) {
                 return Some(verdict::unresolved(path, channel, "delete"));
             }
@@ -393,7 +408,11 @@ impl<'a> Judge<'a> {
 fn asks(surface: Surface) -> bool {
     matches!(
         surface,
-        Surface::GitHook | Surface::RootHooks | Surface::OutsideCwd | Surface::Link
+        Surface::GitHook
+            | Surface::RootHooks
+            | Surface::GitConfig
+            | Surface::OutsideCwd
+            | Surface::Link
     )
 }
 

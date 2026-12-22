@@ -1,10 +1,10 @@
 //! The egress allowlist: the hosts this project already talks to (D3, D4, D5, D6a).
 //!
-//! Built-in hosts, the project's git remotes and `package.json`, and the hosts
-//! the owner added. Anything that cannot be read adds no host.
+//! Built-in hosts, the project's git remotes, and the hosts the owner added.
+//! Anything that cannot be read adds no host. No file that an agent edits as
+//! ordinary work adds one, or the agent could open its own way out.
 
-use super::{Project, git, read};
-use crate::machine;
+use super::{Project, git};
 use regex::Regex;
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -69,7 +69,6 @@ impl Project<'_> {
             let mut hosts: HashSet<String> = BUILT_IN.into_iter().map(str::to_owned).collect();
             hosts.extend(saved.map(str::to_lowercase));
             hosts.extend(self.remote_hosts());
-            hosts.extend(self.package_hosts());
             hosts
         })
     }
@@ -82,13 +81,6 @@ impl Project<'_> {
     fn remote_hosts(&self) -> Vec<String> {
         let urls = git::remote_urls(&self.dir(), &self.machine.home).join("\n");
         hosts_in(&urls, r"(?:https?://|@)([A-Za-z0-9_.-]+)[/:]")
-    }
-
-    fn package_hosts(&self) -> Vec<String> {
-        let text = read(&machine::resolve(&self.dir(), "package.json")).unwrap_or_default();
-        let package: Value = serde_json::from_str(&text).unwrap_or_default();
-        let named = ["repository", "homepage", "bugs", "publishConfig"].map(|key| &package[key]);
-        hosts_in(&json!(named).to_string(), r"https?://([A-Za-z0-9_.-]+)")
     }
 }
 

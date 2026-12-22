@@ -45,6 +45,12 @@ guard.** Only `glance-guard` is.
 **The rule "D2 self-protection" is now "D2 tamper protection".** This
 matters only if you match the rule's name in a denial or in the log.
 
+**The hosts in `package.json` are no longer known hosts.** An agent could write
+a `homepage` there and then send a secret to it. A `curl` or an upload to your
+own registry or homepage is now checked like any other. `npm publish` and other
+package managers are as before. To allow such a host again, run
+`glance-guard allow-host <host>`.
+
 **`guard install` writes a hook that Claude Code starts without a shell. Run
 `glance-guard guard install` again.** With the old hook, a project's settings
 could set a variable that ends the shell before the guard runs, and every call
@@ -92,6 +98,12 @@ alias, in an included config file or in the user's own git config is no longer
 a known host, so a send to it asks until the owner runs `allow-host`. The same
 goes for a repository whose `.git`, `HEAD` or config is a link, or is owned by
 another user such as root.
+
+**D2 asks before an agent changes a repository's git remotes.** A remote's host
+is a known host, so an agent could add one and then send a secret there. `git
+remote add`, `set-url` and `rename`, `git config` on a remote's address or an
+`insteadOf` rewrite, and a write to `.git/config` now ask. `git.exe` counts as
+`git`, also for the ask about `core.hooksPath`.
 
 **A hook command with an argument the hook does not take, or `--state-dir`
 without a path, blocks every call.** `guard status` flags it and names the fix.

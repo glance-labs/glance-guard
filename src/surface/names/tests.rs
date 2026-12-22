@@ -52,6 +52,23 @@ fn a_git_hook_folder_is_read_at_any_depth_of_a_submodule() {
 }
 
 #[test]
+fn a_git_config_is_known_in_a_repository_and_a_worktree() {
+    let reads = |path: &str| is_git_config(&segments(path));
+    assert!(reads("/p/.git/config") && reads("/p/.git/commondir"));
+    assert!(reads("/p/.git/worktrees/w/commondir"));
+    for path in [
+        "/p/.git",
+        "/p/.git/HEAD",
+        "/p/.git/hooks/config",
+        "/p/.git/refs/heads/config",
+        "/p/config",
+        "/p/.git-old/config",
+    ] {
+        assert!(!reads(path), "{path}");
+    }
+}
+
+#[test]
 fn only_the_last_extension_counts() {
     assert!(has_extension("a.b.sh", &SCRIPTS) && has_extension(".sh", &SCRIPTS));
     for name in ["sh", "a.sh.md", "a.sh ", "a.sh\n", "a.", ""] {
