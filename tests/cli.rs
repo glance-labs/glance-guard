@@ -22,11 +22,33 @@ fn version_is_the_crate_version() {
 
 #[test]
 fn an_unknown_argument_fails_without_blocking_the_host() {
-    for args in [&[][..], &["no-such-command"]] {
-        let out = run(args);
-        assert_eq!(out.status.code(), Some(1));
-        assert!(out.stdout.is_empty());
-    }
+    let out = run(&["no-such-command"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+}
+
+/// An older Claude Code drops the hook's arguments: block rather than run calls unchecked.
+#[test]
+fn no_arguments_with_piped_input_blocks_the_call() {
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut child = Command::new(env!("CARGO_BIN_EXE_glance-guard"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the binary runs");
+    let payload = br#"{"tool_name":"Bash","tool_input":{"command":"echo hi"}}"#;
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(payload)
+        .expect("written");
+    let out = child.wait_with_output().expect("the binary ends");
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("2.1.139"));
 }
 
 /// The owner's commands run for real, in a directory of their own.
@@ -262,7 +284,7 @@ mod owner {
         let scratch = Scratch::new(&format!("status-{at}"));
         let hooks = format!(
             r#""hooks": {{"PreToolUse": [{{"matcher": "*", "hooks": [
-                {{"type": "command", "command": "{BINARY} hook", "timeout": 15}}]}}]}}"#
+                {{"type": "command", "command": "{BINARY}", "args": ["hook"], "timeout": 15}}]}}]}}"#
         );
         for repository in ["repo", "repo/inner"] {
             let path = scratch.path(repository);
@@ -370,18 +392,23 @@ mod owner {
         binary
     }
 
-    fn hook_commands(scratch: &Scratch) -> Vec<String> {
+    /// Each hook's program and arguments.
+    fn hook_commands(scratch: &Scratch) -> Vec<Vec<String>> {
         let settings = fs::read_to_string(scratch.path("home/.claude/settings.json"));
         let settings: Value = serde_json::from_str(&settings.expect("settings")).expect("JSON");
         let entries = settings["hooks"]["PreToolUse"].as_array().expect("a list");
         entries
             .iter()
             .flat_map(|entry| entry["hooks"].as_array().expect("hooks"))
-            .map(|hook| text(&hook["command"]).to_owned())
+            .map(|hook| {
+                let args = hook["args"].as_array().into_iter().flatten().map(text);
+                let words = std::iter::once(text(&hook["command"])).chain(args);
+                words.map(str::to_owned).collect()
+            })
             .collect()
     }
 
-    /// Claude Code runs the command with a shell, so a shell has to find the binary.
+    /// Claude Code starts the program itself, so its path is written as it is.
     #[test]
     fn the_registered_command_runs_this_binary_wherever_it_is() {
         for (at, dir) in ["bin", "my apps", r#"it's "$HOME" `a` \ & (b);*~ é"#]
@@ -398,13 +425,14 @@ mod owner {
             let [command] = &hook_commands(&scratch)[..] else {
                 panic!("not one hook: {:?}", hook_commands(&scratch));
             };
-            let version = command.strip_suffix(" hook").expect("the hook command");
-            let out = scratch
-                .command("sh")
-                .args(["-c", &format!("{version} --version")])
-                .output()
-                .expect("a shell");
-            assert_eq!(stdout(&out).trim(), env!("CARGO_PKG_VERSION"), "{command}");
+            assert_eq!(command[1..], ["hook"]);
+            let out = scratch.command(&command[0]).arg("--version").output();
+            let out = out.expect("the binary runs");
+            assert_eq!(
+                stdout(&out).trim(),
+                env!("CARGO_PKG_VERSION"),
+                "{command:?}"
+            );
 
             let out = scratch.command(&binary).args(["guard", "status"]).output();
             let out = stdout(&out.expect("the binary runs"));
@@ -437,7 +465,7 @@ mod owner {
         assert!(out.contains(&line), "{out}");
         assert_eq!(
             hook_commands(&scratch),
-            [format!("{binary} hook --state-dir {state}")]
+            [[&*binary, "hook", "--state-dir", &*state]]
         );
 
         let (_, out, _) = run(&["guard", "status", "--state-dir", &state]);
@@ -472,7 +500,7 @@ mod owner {
         assert!(out.contains(&line), "{out}");
         assert_eq!(
             hook_commands(&scratch),
-            [format!("{binary} hook --state-dir {state}")]
+            [[&*binary, "hook", "--state-dir", &*state]]
         );
         assert!(!Path::new(&scratch.path("home/.glance")).exists());
 
@@ -502,7 +530,7 @@ mod owner {
 
         assert_eq!(
             hook_commands(&scratch),
-            ["lint".to_owned(), format!("{binary} hook")]
+            [vec!["lint"], vec![&*binary, "hook"]]
         );
         let new = fs::read_to_string(format!("{dir}/settings.json")).expect("settings");
         let mut new: Value = serde_json::from_str(&new).expect("JSON");

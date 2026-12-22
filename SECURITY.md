@@ -92,7 +92,9 @@ Claude Code applies a project's `.claude/settings.json` and
 sets environment variables for every hook, the guard's included.
 
 In scope: a project variable that switches the guard off, weakens a decision or
-moves the guard's state. No `GLANCE_*` variable does any of these.
+moves the guard's state. No `GLANCE_*` variable does any of these. No variable
+for a shell does either, because `guard install` writes a hook that Claude Code
+starts without one.
 
 Out of scope, because the guard cannot stop them:
 

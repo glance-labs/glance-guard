@@ -145,6 +145,11 @@ first, and leaves any hook it did not write alone. To remove that entry, run
 [`guard install --managed`](#projects-that-turn-hooks-off) installs one it
 cannot.
 
+The guard needs Claude Code 2.1.139 or later. An earlier version does not read
+the hook's `args`, so the guard blocks every call until you update Claude Code.
+If the guard's path has a space or another character a shell reads, such as `&`
+or `$`, an earlier version may not start it at all and runs every call unchecked.
+
 There is no `curl | sh` installer. The guard stops an agent from running one, so
 it does not ask you to.
 
@@ -164,7 +169,7 @@ it does not ask you to.
 The hook and every command take `--state-dir <path>`. The guard then keeps its
 config, grants and logs in that folder, not in `~/.glance`. A relative path is
 from the directory the command runs in, so give the hook an absolute one. Only
-you can set it: it is in the hook's command in your own settings, or in what you
+you can set it: it is in the hook's arguments in your own settings, or in what you
 type. A repository can set environment variables, but not that command.
 
 To try a build in Claude Code for one session, without changing your settings
@@ -174,8 +179,8 @@ or `~/.glance`, give that session its own hook:
 mkdir -p /tmp/glance-try
 cat > /tmp/glance-try/hook.json <<'EOF'
 {"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command",
-  "command": "/path/to/glance-guard hook --state-dir /tmp/glance-try/state",
-  "timeout": 15}]}]}}
+  "command": "/path/to/glance-guard",
+  "args": ["hook", "--state-dir", "/tmp/glance-try/state"], "timeout": 15}]}]}}
 EOF
 claude --settings /tmp/glance-try/hook.json --setting-sources project,local
 glance-guard log --state-dir /tmp/glance-try/state
@@ -185,7 +190,7 @@ glance-guard log --state-dir /tmp/glance-try/state
 you installed does not run as well and write to `~/.glance`.
 
 `glance-guard guard install --state-dir <path>` writes the flag into the hook's
-command for you. It changes your real `~/.claude/settings.json`, and replaces the
+arguments for you. It changes your real `~/.claude/settings.json`, and replaces the
 hook you have there. For a test setup, point it at a separate Claude Code with
 `CLAUDE_CONFIG_DIR`, as the [demo's script](assets/readme-demo.tape) does.
 

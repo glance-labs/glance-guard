@@ -270,6 +270,14 @@ pub fn run() -> ExitCode {
         arguments.remove(at);
         return run_hook(arguments);
     }
+    // Claude Code before 2.1.139 drops the hook's `args` and pipes the call to the bare command.
+    if args.is_empty() && !std::io::stdin().is_terminal() {
+        return refuse_hook(
+            "glance-guard hook: Claude Code started the guard without its arguments.\n\
+             The guard blocks every tool call until Claude Code is 2.1.139 or newer."
+                .to_owned(),
+        );
+    }
     let (state_dir, args) = match take_state_dir(args) {
         Ok(found) => found,
         Err(wrong) => return print(&Answer::failed(wrong)),
@@ -281,31 +289,34 @@ pub fn run() -> ExitCode {
 }
 
 /// Runs the hook, or blocks every call when its command has an argument it does not take.
-///
-/// Not exit 1: Claude Code would run the call unchecked, and nobody would notice
-/// that the guard is off. Exit 2 blocks it and shows Claude the reason.
 fn run_hook(arguments: Vec<String>) -> ExitCode {
     match hook_state_dir(arguments.clone()) {
         Ok(state_dir) => hook::run(state_dir),
         Err(problem) => {
-            // Claude Code may still be writing the payload, and a closed pipe is another failure.
-            if !std::io::stdin().is_terminal() {
-                let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
-            }
             let ReinstallHint {
                 command, effect, ..
             } = reinstall_hint(&arguments);
-            print(&Answer {
-                status: REFUSED,
-                ..Answer::failed(format!(
-                    "glance-guard hook: the hook command has {problem}.\n\
-                     The guard blocks every tool call until the owner runs\n\
-                     `{command}` in their own terminal,\n\
-                     which rewrites it and {effect}."
-                ))
-            })
+            refuse_hook(format!(
+                "glance-guard hook: the hook command has {problem}.\n\
+                 The guard blocks every tool call until the owner runs\n\
+                 `{command}` in their own terminal,\n\
+                 which rewrites it and {effect}."
+            ))
         }
     }
+}
+
+/// Blocks the call and shows Claude `reason`. Not exit 1: Claude Code would run the
+/// call unchecked, and nobody would notice that the guard is off.
+fn refuse_hook(reason: String) -> ExitCode {
+    // Claude Code may still be writing the payload, and a closed pipe is another failure.
+    if !std::io::stdin().is_terminal() {
+        let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+    }
+    print(&Answer {
+        status: REFUSED,
+        ..Answer::failed(reason)
+    })
 }
 
 /// `machine` in the installed hook's state directory, unless the owner gave one.
@@ -760,6 +771,17 @@ fn status(typed: &Typed) -> Answer {
             hint.command, hint.effect
         );
         lines.push(("hook command", format!("has {problem}; {fix}")));
+    }
+    if let Some((start, replace)) = status.replace_with.filter(|_| broken.is_none()) {
+        let how = match start {
+            install::Start::Shell => "names a shell, which then starts the guard",
+            _ => "has no args, so Claude Code starts it in a shell",
+        };
+        let warning = format!(
+            "{how}. A project's settings can set a variable such as BASH_ENV or SHELLOPTS \
+             to stop that shell before the guard runs.\nRun {replace} to start the guard without one."
+        );
+        lines.push(("hook command", warning));
     }
     let hooks = install::installed_hooks(machine);
     let dirs: Vec<_> = hooks.iter().map(|(_, a)| named_state_dir(a)).collect();
