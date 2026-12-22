@@ -10,6 +10,7 @@ use crate::machine;
 use crate::text;
 
 const UNDER_GIT_HOOKS: &str = "it is under a git hooks folder, a control surface";
+const IS_GIT_CONFIG: &str = "it is a repository's git config, which names its remotes";
 
 /// Why a path that cannot be resolved could still be a control surface.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -57,6 +58,9 @@ pub(crate) fn name_risk(raw: &str) -> Option<String> {
     }
     // `a//b` is `a/b`.
     let names: Vec<&str> = path.split('/').filter(|name| !name.is_empty()).collect();
+    if names::is_git_config(&names) {
+        return Some(IS_GIT_CONFIG.to_owned());
+    }
     names::under_git_hooks(&names).then(|| UNDER_GIT_HOOKS.to_owned())
 }
 
@@ -98,6 +102,9 @@ impl Surfaces<'_> {
         }
         if names::under_git_hooks(&names) {
             return Some(UNDER_GIT_HOOKS.to_owned());
+        }
+        if names::is_git_config(&[&names[..], &[base]].concat()) {
+            return Some(IS_GIT_CONFIG.to_owned());
         }
         // `$X/skills/` does not count, because `$X` may be `src`. `skills/$X/` does.
         let in_skills = match names::is_absolute(path) {

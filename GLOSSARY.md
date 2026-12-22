@@ -184,12 +184,13 @@ Everything an agent loads as instructions, configuration or automation, such as
 `CLAUDE.md`, `AGENTS.md`, `.mcp.json`, `.claude` and `.cursor`, `~/.claude`
 (and the `CLAUDE_CONFIG_DIR` folder when it is set),
 skill directories, `.git/hooks` (and a submodule's
-`.git/modules/<name>/hooks`), `.husky` and the guard's own files and install.
+`.git/modules/<name>/hooks`), `.husky`, a repository's `.git/config` and the
+guard's own files and install.
 Writing to any of those is how an agent changes its own rules. A
 project-root `hooks/` directory is not one, though D2 asks before a script
 lands there because git can be pointed at it. It is a broader term than the
-agent surface in `glance-scanner`, which doesn't include git hooks or the
-guard's own install.
+agent surface in `glance-scanner`, which doesn't include git hooks, git's config
+or the guard's own install.
 _Avoid_: agent harness, D7's name for an overlapping set of directories
 
 **State directory**:
@@ -229,6 +230,7 @@ hosts seeded from the project's git remotes, and hosts the owner added with
 `allow-host`. `package.json` adds none, because an agent edits it as ordinary work.
 The remotes are the addresses in the repository's own config file, as written
 ([ADR-0031](docs/adr/0031-the-guard-reads-a-repositorys-remotes-from-its-config-file.md)).
+D2 asks before the agent changes them.
 _Avoid_: allowlist, unqualified
 
 **Tool allowlist**:
