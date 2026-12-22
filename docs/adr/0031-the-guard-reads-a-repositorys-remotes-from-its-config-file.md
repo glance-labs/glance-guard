@@ -53,7 +53,8 @@ Each of these can only add a host.
   have named the host anyway. The
   guard is stricter than `git` in places: a NUL byte, a carriage return that
   does not end a line, or a backslash that ends the file refuses the file.
-- An agent can change that file too. So D2 asks before a write to it and before a
+- An agent can change that file too, or a `.git` file or `commondir` that leads
+  the guard to another one. So D2 asks before a write to any of them and before a
   `git` command that adds, renames or re-addresses a remote. It asks rather than
   denies, because adding a remote is ordinary work.
 - Like `git`, the guard refuses a repository that another user owns. "The
