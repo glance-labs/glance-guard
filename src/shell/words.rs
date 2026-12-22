@@ -427,8 +427,13 @@ pub(super) fn simple_commands(text: &str) -> Vec<Vec<String>> {
 }
 
 pub(super) fn strip_quotes(word: &str) -> String {
+    without_quotes(word).to_owned()
+}
+
+/// The same without a copy, for a check made on every word of a long command.
+pub(super) fn without_quotes(word: &str) -> &str {
     let word = word.strip_prefix(['"', '\'']).unwrap_or(word);
-    word.strip_suffix(['"', '\'']).unwrap_or(word).to_owned()
+    word.strip_suffix(['"', '\'']).unwrap_or(word)
 }
 
 pub(super) fn basename(path: &str) -> &str {

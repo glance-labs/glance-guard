@@ -4,8 +4,9 @@
 //! registry can be asked about one, and asking would give a false block.
 
 use super::invocation::name;
-use super::words::strip_quotes;
+use super::words::{strip_quotes, without_quotes};
 use crate::text::trim;
+use std::borrow::Cow;
 use std::iter::Peekable;
 use std::slice::Iter;
 
@@ -491,8 +492,7 @@ fn scheme_end(word: &str) -> Option<&str> {
 /// `word` names a URL or a repository: `git+https://…`, `git@host:…`, `github:owner/repo`,
 /// or to the JavaScript managers a bare `owner/repo`. A Go module is named by its URL.
 fn is_remote(word: &str, program: &str) -> bool {
-    let word = strip_quotes(word);
-    let word = trim(&word);
+    let word = trim(without_quotes(word));
     if program == "go" {
         return false;
     }
@@ -530,9 +530,12 @@ fn is_remote(word: &str, program: &str) -> bool {
 fn package_name(word: &str, program: &str) -> Option<String> {
     // A Go module's name has slashes. Elsewhere one means a path or a URL.
     let go = program == "go";
-    let word = strip_quotes(word);
-    let word = trim(&word);
-    let archive = |suffix| word.to_ascii_lowercase().ends_with(suffix);
+    let word = trim(without_quotes(word));
+    let archive = |suffix: &&str| {
+        let end = word.len().checked_sub(suffix.len());
+        let end = end.and_then(|at| word.as_bytes().get(at..));
+        end.is_some_and(|end| end.eq_ignore_ascii_case(suffix.as_bytes()))
+    };
     // `x@npm:@s/y` installs `@s/y` under the name `x`, and its `/` is no path. A package
     // spec is not shell, so a string split reads it.
     if let Some((alias, spec)) = word.split_once("@npm:")
@@ -552,14 +555,15 @@ fn package_name(word: &str, program: &str) -> Option<String> {
     }
     let name = if is_python(program) && !word.starts_with('@') {
         let marker = word.split(';').next().unwrap_or_default();
-        let name = without_extras(marker);
+        let mut name = without_extras(marker);
         let end = name.find(['=', '<', '>', '!', '~', ' ', '@']);
-        name[..end.unwrap_or(name.len())].to_owned()
+        name.truncate(end.unwrap_or(name.len()));
+        Cow::Owned(name)
     } else {
         // The first `@` of a scoped name is part of it.
         let scope = usize::from(word.starts_with('@'));
         let version = word[scope..].find('@').map(|at| at + scope);
-        word[..version.unwrap_or(word.len())].to_owned()
+        Cow::Borrowed(&word[..version.unwrap_or(word.len())])
     };
     let name = trim(&name);
     let allowed = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-');

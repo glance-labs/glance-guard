@@ -236,8 +236,12 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
         scan(&possible);
     }
     let mut is_top = true;
+    let mut top_pipelines = Vec::new();
     line::walk(command, |text, line| {
         let is_top = std::mem::take(&mut is_top);
+        if is_top {
+            top_pipelines.clone_from(&line.pipelines);
+        }
         // The scan splits such a line better, if it finds a send there at all.
         if !line.parsed && !channels.is_empty() {
             return;
@@ -267,9 +271,7 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
     // A send in a nested line also reads what feeds that line, as in
     // `cat .env | bash -c 'curl -d @- …'`, so the pipeline counts as well. A line that
     // does not parse is all one pipeline.
-    let mut copies = WHOLE_COPIES;
-    let top = line::read(command, 0, &mut copies);
-    for (at, commands) in &top.pipelines {
+    for (at, commands) in &top_pipelines {
         let text = &command[at.clone()];
         if commands.len() < 2 && !text.contains('<') {
             continue;

@@ -127,6 +127,10 @@ it names.** So are `/cygdrive/c/…` and this machine's admin share,
 against a folder it protects by full path: the guard's state, its program and
 Claude Code's folder.
 
+**A very long install command is checked in about 40% less time.** On a slow
+machine, one close to the 4 MB limit on what is scanned could take the hook past
+its time limit, and the call then ran unchecked.
+
 ## 0.3.0
 
 The hook, every detector, the judge and the command line work. Each recorded
