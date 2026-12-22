@@ -61,8 +61,9 @@ Read on 21 December 2026.
 - A project's `env` block still reaches a managed hook. The guard takes nothing
   that weakens a decision from its environment
   ([ADR-0028](0028-only-the-owner-can-switch-the-guard-off.md)), and
-  `SECURITY.md` lists what remains. No shell starts the hook, because such a
-  variable can end a shell before it reaches the guard.
+  `SECURITY.md` lists what remains. No shell starts the hook, because
+  `BASH_ENV` (Git Bash) or `SHELLOPTS` (where `sh` is bash) in that block can
+  stop a shell before it reaches the guard.
 - Server-managed settings, an MDM profile or a registry policy can still turn
   managed hooks off. Status cannot read those and says so.
 

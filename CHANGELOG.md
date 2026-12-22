@@ -49,9 +49,10 @@ matters only if you match the rule's name in a denial or in the log.
 `glance-guard guard install` again.** With the old hook, a project's settings
 could set a variable that ends the shell before the guard runs, and every call
 then went unchecked: `BASH_ENV` with Git Bash on Windows, and `SHELLOPTS` where
-`sh` is bash. `guard status` warns about an old hook. The new one needs Claude
-Code 2.1.139 or later, and blocks every call under an older one, unless the
-guard's path has a space or another character a shell reads.
+`sh` is bash. `guard status` warns about a hook that a shell starts: one with
+no `args`, or one whose command is a shell. The new one needs Claude Code
+2.1.139 or later, and blocks every call under an older one, unless the guard's
+path has a space or another character a shell reads.
 
 ### Added
 

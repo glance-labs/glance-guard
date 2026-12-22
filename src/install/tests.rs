@@ -132,6 +132,13 @@ fn a_hook_comes_back_as_the_program_and_the_arguments_it_names() {
         // As an older install wrote it.
         let older = json!({ "command": format!("{} hook", quote(&for_shell(program))) });
         assert_eq!(found(older), Some((for_shell(program), Vec::new())));
+        // A shell in `command`, with the guard in its script.
+        let script = format!("{} hook", quote(&for_shell(program)));
+        for shell in ["bash", "C:/Program Files/Git/bin/BASH.EXE", "pwsh"] {
+            let wrapped = json!({ "command": shell, "args": ["-NoProfile", "-c", script] });
+            assert_eq!(start(&wrapped), Start::Shell);
+            assert_eq!(found(wrapped), Some((for_shell(program), Vec::new())));
+        }
     }
     let plain = "/usr/local/bin/glance-guard";
     // No shell starts it, so an operator is an argument like any other.
@@ -323,6 +330,12 @@ fn status_says_which_program_the_hook_runs() {
         (entry(&other), Binary::Other, true, false),
         (entry(&gone), Binary::Missing, false, false),
         (command(&shell(&this)), Binary::This, true, true),
+        (
+            json!({ "command": "bash", "args": ["-c", shell(&this)] }),
+            Binary::This,
+            true,
+            true,
+        ),
         (command("glance-guard hook"), Binary::Unknown, true, true),
         (entry("glance-guard"), Binary::Unknown, true, false),
         // Only a shell expands these.
@@ -512,7 +525,7 @@ fn a_managed_hook_counts_before_the_users_and_no_project_can_stop_it() {
 
     // A plain install does not touch the managed file, so the command says which it is.
     let user = "glance-guard guard install";
-    assert_eq!(status.replace_with, Some(user));
+    assert_eq!(status.replace_with, Some((Start::NoArgs, user)));
     let older =
         json!({ "hooks": { "PreToolUse": [{ "hooks": [{ "command": "glance-guard hook" }] }] } });
     let file = path("managed/managed-settings.d/glance-guard.json");
@@ -520,7 +533,7 @@ fn a_managed_hook_counts_before_the_users_and_no_project_can_stop_it() {
     let older = status_in(&machine, &path("project"), &managed);
     assert_eq!(
         older.replace_with,
-        Some("glance-guard guard install --managed")
+        Some((Start::NoArgs, "glance-guard guard install --managed"))
     );
 
     // Without the managed hook, the same project does stop the user's.

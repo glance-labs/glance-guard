@@ -772,10 +772,14 @@ fn status(typed: &Typed) -> Answer {
         );
         lines.push(("hook command", format!("has {problem}; {fix}")));
     }
-    if let Some(replace) = status.replace_with.filter(|_| broken.is_none()) {
+    if let Some((start, replace)) = status.replace_with.filter(|_| broken.is_none()) {
+        let how = match start {
+            install::Start::Shell => "names a shell, which then starts the guard",
+            _ => "has no args, so Claude Code starts it in a shell",
+        };
         let warning = format!(
-            "starts in a shell, which a project's settings can stop before the guard \
-                       runs.\nRun {replace} to start it without one."
+            "{how}. A project's settings can set BASH_ENV or SHELLOPTS to stop that \
+             shell before the guard runs.\nRun {replace} to start the guard without one."
         );
         lines.push(("hook command", warning));
     }

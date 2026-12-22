@@ -40,9 +40,49 @@ pub(crate) struct Status {
     pub(crate) hook: Option<(String, Binary)>,
     /// What the hook's command passes besides `hook`.
     pub(crate) hook_arguments: Vec<String>,
-    /// The command that replaces a hook a shell starts, as an older install wrote it.
-    pub(crate) replace_with: Option<&'static str>,
+    /// How a hook that a shell starts is started, and the command that replaces it.
+    pub(crate) replace_with: Option<(Start, &'static str)>,
     pub(crate) hooks_off: HooksOff,
+}
+
+/// How Claude Code starts a hook.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Start {
+    /// It has no `args`, so Claude Code hands its `command` to a shell.
+    NoArgs,
+    /// Its `command` is a shell, which runs the guard from its `args`.
+    Shell,
+    /// Claude Code starts the program in `command` itself.
+    Direct,
+}
+
+/// The programs that run a script given in their arguments.
+const SHELLS: [&str; 9] = [
+    "sh",
+    "bash",
+    "dash",
+    "zsh",
+    "ksh",
+    "fish",
+    "cmd",
+    "powershell",
+    "pwsh",
+];
+
+fn start(hook: &Value) -> Start {
+    if direct_args(hook).is_none() {
+        return Start::NoArgs;
+    }
+    let command = hook
+        .get("command")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let name = command.rsplit(['/', '\\']).next().unwrap_or_default();
+    let name = name.to_ascii_lowercase();
+    match SHELLS.contains(&name.strip_suffix(".exe").unwrap_or(&name)) {
+        true => Start::Shell,
+        false => Start::Direct,
+    }
 }
 
 /// What the program a hook names turned out to be.
@@ -238,11 +278,13 @@ fn status_in(machine: &Machine, cwd: &str, managed_dir: &str) -> Status {
     let managed_hooks = guard_hooks(machine, &managed_file);
     let user_hooks = guard_hooks(machine, &settings_file(machine));
     let managed = !managed_hooks.is_empty();
-    let in_shell = |hooks: &[GuardHook]| hooks.iter().any(|(hook, _)| direct_args(hook).is_none());
-    let replace_with = if in_shell(&managed_hooks) {
-        Some("glance-guard guard install --managed")
-    } else {
-        in_shell(&user_hooks).then_some("glance-guard guard install")
+    let in_shell = |hooks: &[GuardHook]| {
+        let mut starts = hooks.iter().map(|(hook, _)| start(hook));
+        starts.find(|start| *start != Start::Direct)
+    };
+    let replace_with = match in_shell(&managed_hooks) {
+        Some(start) => Some((start, "glance-guard guard install --managed")),
+        None => in_shell(&user_hooks).map(|start| (start, "glance-guard guard install")),
     };
     let settings = match managed {
         true => managed_file,
@@ -260,7 +302,7 @@ fn status_in(machine: &Machine, cwd: &str, managed_dir: &str) -> Status {
     let (hook, hook_arguments) = match installed {
         Some((hook, (program, arguments))) => {
             // Without a shell nothing expands `~` or `$HOME`.
-            let literal = direct_args(&hook).is_some() && program.starts_with(['~', '$']);
+            let literal = start(&hook) == Start::Direct && program.starts_with(['~', '$']);
             let binary = match literal {
                 true => Binary::Missing,
                 false => identify(machine, &program, &this_program(machine)),
@@ -447,23 +489,31 @@ fn registered_program(hook: &Value, this: &str) -> Option<(String, Vec<String>)>
         arguments.remove(hook_position(&arguments)?);
         Some((program.to_owned(), arguments))
     };
-    // No shell reads these, so no word of them is an operator or another command.
-    if let Some(args) = direct_args(hook) {
-        let args = args.iter().map(|arg| arg.as_str().map(str::to_owned));
-        return found(command, args.collect::<Option<_>>()?).filter(|_| is_guard(command));
-    }
-    let words = words(command);
-    let operator = |word: &&String| {
-        let word = word.trim_start_matches(|c: char| c.is_ascii_digit());
-        word.starts_with(['<', '>', '|', ';', '&'])
+    let in_script = |script: &str| {
+        let words = words(script);
+        let operator = |word: &&String| {
+            let word = word.trim_start_matches(|c: char| c.is_ascii_digit());
+            word.starts_with(['<', '>', '|', ';', '&'])
+        };
+        words.iter().enumerate().find_map(|(at, program)| {
+            if !is_guard(program) {
+                return None;
+            }
+            let after = words[at + 1..].iter().take_while(|word| !operator(word));
+            found(program, after.cloned().collect())
+        })
     };
-    words.iter().enumerate().find_map(|(at, program)| {
-        if !is_guard(program) {
-            return None;
+    let args = direct_args(hook);
+    match start(hook) {
+        Start::NoArgs => in_script(command),
+        // Any argument may be the script, as in `bash -lc` or `pwsh -NoProfile -Command`.
+        Start::Shell => args?.iter().filter_map(Value::as_str).find_map(in_script),
+        // No shell reads these, so no word of them is an operator or another command.
+        Start::Direct => {
+            let args = args?.iter().map(|arg| arg.as_str().map(str::to_owned));
+            found(command, args.collect::<Option<_>>()?).filter(|_| is_guard(command))
         }
-        let after = words[at + 1..].iter().take_while(|word| !operator(word));
-        found(program, after.cloned().collect())
-    })
+    }
 }
 
 /// Where `hook` is in the words after the guard's program. Only `--state-dir`

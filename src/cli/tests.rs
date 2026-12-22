@@ -293,24 +293,39 @@ fn status_names_a_hook_argument_the_hook_does_not_take() {
     assert!(status.out.contains(&label), "{}", status.out);
 }
 
-/// An older install wrote such a hook. It still runs, so status only warns.
+/// A shell starts a hook with no `args`, or one whose `command` is a shell. Such a
+/// hook still runs the guard, so status only warns.
 #[test]
 fn status_warns_about_a_hook_that_a_shell_starts() {
     let scratch = Scratch::new();
     let machine = machine(&scratch, &[]);
     let settings = machine::resolve(scratch.path(), "claude");
-    hook_in(&settings, "settings.json", "--state-dir /x");
-    let out = typed(&machine, "guard status").out;
-    let warning = "hook command   : starts in a shell, which a project's settings can stop \
-                   before the guard runs.\n                 Run glance-guard guard install to \
-                   start it without one.";
-    assert!(out.contains(warning), "{out}");
-
-    let hook = json!({ "command": "glance-guard", "args": ["hook", "--state-dir", "/x"] });
-    let written = json!({ "hooks": { "PreToolUse": [{ "hooks": [hook] }] } });
     let file = machine::resolve(&settings, "settings.json");
-    std::fs::write(file, written.to_string()).expect("the settings");
-    let out = typed(&machine, "guard status").out;
+    std::fs::create_dir_all(&settings).expect("a directory");
+    let status_with = |hook: Value| {
+        let written = json!({ "hooks": { "PreToolUse": [{ "hooks": [hook] }] } });
+        std::fs::write(&file, written.to_string()).expect("the settings");
+        typed(&machine, "guard status").out
+    };
+    let warning = |how: &str| {
+        format!(
+            "hook command   : {how}. A project's settings can set BASH_ENV or SHELLOPTS \
+             to stop that shell before the guard runs.\n                 Run glance-guard \
+             guard install to start the guard without one."
+        )
+    };
+
+    let out = status_with(json!({ "command": "glance-guard hook --state-dir /x" }));
+    let how = "has no args, so Claude Code starts it in a shell";
+    assert!(out.contains(&warning(how)), "{out}");
+
+    let script = json!(["-c", "glance-guard hook --state-dir /x"]);
+    let out = status_with(json!({ "command": "bash", "args": script }));
+    let how = "names a shell, which then starts the guard";
+    assert!(out.contains(&warning(how)), "{out}");
+
+    let out =
+        status_with(json!({ "command": "glance-guard", "args": ["hook", "--state-dir", "/x"] }));
     assert!(out.contains("hook installed : true"), "{out}");
     assert!(!out.contains("hook command"), "{out}");
 }
