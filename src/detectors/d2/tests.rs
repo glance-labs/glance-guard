@@ -603,6 +603,12 @@ fn a_write_to_the_file_that_names_the_remotes_asks() {
     assert_eq!(shown(place.run(sed)), "ask shell_write .git/config");
     let code = "python3 -c \"open('.git/config', 'a').write('x')\"";
     assert_eq!(shown(place.run(code)), "ask interpreter_eval .git/config");
+    for path in [".git", "sub/.git", ".git/modules/sub/config"] {
+        let want = format!("ask file_write {path}");
+        assert_eq!(shown(place.write(path, "x")), want);
+    }
+    let code = "python3 -c \"open('sub/.git', 'w').write('gitdir: /x')\"";
+    assert_eq!(shown(place.run(code)), "ask interpreter_eval sub/.git");
     let away = shown(place.run("cd $X && echo x >> .git/config"));
     assert!(away.starts_with("ask "), "{away}");
     for command in [
@@ -612,6 +618,8 @@ fn a_write_to_the_file_that_names_the_remotes_asks() {
         "echo x > config",
         // Code that walks a tree names `.git` to skip it.
         "python3 -c \"dirs.remove('.git'); open('a.txt', 'w').write('x')\"",
+        "python3 -c \"skip = {'.git/', './.git'}; open('a.txt', 'w').write('x')\"",
+        "cd $X && rm -rf .git",
     ] {
         assert_eq!(shown(place.run(command)), "none", "{command}");
     }
