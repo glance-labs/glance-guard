@@ -1,5 +1,4 @@
-//! The near-miss log and the trace, which the owner reads and no stage does, and the
-//! record of unshipped builds, which tells the hook what it has already said.
+//! The near-miss log and the trace, which the owner reads and no stage does.
 //!
 //! Every write that fails is ignored: a guard that stops on a full disk stops
 //! guarding. Text from the call goes through [`hidden`], so no log holds a secret (FR-19).
@@ -7,13 +6,11 @@
 use super::Project;
 use super::secrets::Secrets;
 use crate::call::{Call, Origin, Verdict};
-use crate::machine;
 use crate::text;
 use serde_json::{Map, Value, json};
 
 const NEAR_MISSES: &str = "near-miss.log.jsonl";
 const TRACE: &str = "trace.jsonl";
-const BUILDS: &str = "builds.jsonl";
 
 /// A send to known hosts that carried a secret or a credentials file.
 #[derive(Clone, Debug, PartialEq)]
@@ -112,27 +109,6 @@ impl Project<'_> {
             line.extend(entry);
         }
         let _ = self.append_state(TRACE, &line);
-    }
-
-    /// Records that `session` runs this build. `true` when that is news and was recorded.
-    ///
-    /// One file for every project, because a session can move between them.
-    ///
-    /// ponytail: reads the whole file on every call of an unshipped build, about 100 bytes a
-    /// session, and hooks that start at once can each find the build new and show the notice
-    /// twice. Trim or lock the file if owners notice either.
-    pub(crate) fn record_build(&self, session: &str) -> bool {
-        let build = self.machine.build.name();
-        let home = &self.machine.glance_home;
-        let file = machine::resolve(home, BUILDS);
-        let known = super::read(&file).unwrap_or_default().lines().any(|line| {
-            let line: Value = serde_json::from_str(line).unwrap_or_default();
-            line["session_id"] == session && line["build"] == build
-        });
-        let line = json!({
-            "ts": self.machine.now_ms.div_euclid(1000), "session_id": session, "build": build,
-        });
-        !known && super::append(home, &file, &line).is_ok()
     }
 
     /// The newest `count` lines of the near-miss log, oldest first.

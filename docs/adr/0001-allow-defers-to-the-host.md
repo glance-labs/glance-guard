@@ -18,8 +18,8 @@ the guard would have left the owner less protected than not installing it.
   stay safe. [ADR-0002](0002-failure-policy.md) relies on this.
 - An allow leaves no trace on screen or in the near-miss log. That keeps the
   guard invisible when it agrees, but the only way to see allows is the opt-in
-  trace. The once-per-session notice about an unmerged build is not a decision,
-  and the host still prompts as it would without it.
+  trace. The notice that the guard's own program changed is not a decision, and
+  the host still prompts as it would without it.
 - An adapter for another host has to find that host's "no opinion" output
   before it can ship. Copying the explicit-allow mapping would bring back the
   bypass.

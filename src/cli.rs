@@ -15,7 +15,7 @@ use crate::hook;
 use crate::install::{self, Binary, EnvValue, Unreadable};
 use crate::machine::{self, Machine, StateDirFrom};
 use crate::project::{PAUSES, Project, Switch};
-use crate::{surface, text};
+use crate::{BUILD, surface, text};
 use serde_json::{Value, json};
 use std::fmt::Write as _;
 use std::io::{IsTerminal, Write as _};
@@ -609,6 +609,10 @@ fn install(typed: &Typed) -> Answer {
         Ok(installed) => installed,
         Err(why) => return Answer::failed(why),
     };
+    // Under `sudo` the state directory is root's, which the hook does not read.
+    if !managed {
+        typed.project().record_install();
+    }
     let mut out = format!("Installed. settings: {}\n", installed.settings);
     if managed {
         out.push_str(
@@ -700,10 +704,6 @@ fn status(typed: &Typed) -> Answer {
             )
         }
     };
-    let mut policy_build = machine.build.name();
-    if !matches!(&status.hook, None | Some((_, Binary::This))) {
-        policy_build.push_str(" (this binary, which may not be the one the hook runs)");
-    }
     let off = &status.hooks_off;
     let switch = typed.project().switch();
     let broken = hook_state_dir(status.hook_arguments.clone()).err();
@@ -751,9 +751,8 @@ fn status(typed: &Typed) -> Answer {
     let mut lines = vec![
         (
             "version",
-            format!("glance-guard {}", env!("CARGO_PKG_VERSION")),
+            format!("glance-guard {} (build {BUILD})", env!("CARGO_PKG_VERSION")),
         ),
-        ("policy build", policy_build),
         ("hook installed", status.hook.is_some().to_string()),
         (
             "settings",

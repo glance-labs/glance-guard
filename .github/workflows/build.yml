@@ -8,7 +8,6 @@ on:
   pull_request:
     paths:
       - .github/workflows/build.yml
-      - build.rs
       - Cargo.toml
       - Cargo.lock
       - rust-toolchain.toml
@@ -53,14 +52,6 @@ jobs:
           VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
           GOT=$("target/$TARGET/release/glance-guard" --version)
           [ "$GOT" = "$VERSION" ] || { echo "::error::The binary says $GOT, not $VERSION."; exit 1; }
-      - name: A release binary knows it is one
-        if: github.ref_type == 'tag'
-        run: |
-          set -euo pipefail
-          # Status exits 3 here, as no hook is installed.
-          BUILD=$("target/$TARGET/release/glance-guard" guard status | grep '^policy build' || true)
-          WANT="policy build   : $(git rev-parse --short=12 HEAD)"
-          [ "$BUILD" = "$WANT" ] || { echo "::error::The binary says '$BUILD', not '$WANT'."; exit 1; }
       - name: Name the binary after its target
         run: |
           set -euo pipefail

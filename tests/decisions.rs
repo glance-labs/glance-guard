@@ -190,12 +190,9 @@ fn replay(root: &Path, world: &Value, case: &Value) -> Value {
     if !out.status.success() {
         verdict["exit"] = json!(out.status.to_string());
     }
-    let answer: Value = match out.stdout.is_empty() {
-        true => Value::Null,
-        false => serde_json::from_slice(&out.stdout).expect("JSON on stdout"),
-    };
-    // A build that is not shipped can print a notice and no decision.
-    if let Some(answer) = answer.get("hookSpecificOutput") {
+    if !out.stdout.is_empty() {
+        let answer: Value = serde_json::from_slice(&out.stdout).expect("JSON on stdout");
+        let answer = &answer["hookSpecificOutput"];
         let reason = text(&answer["permissionDecisionReason"]).replace(root_text, "{ROOT}");
         verdict["decision"] = answer["permissionDecision"].clone();
         verdict["reason"] = json!(mask_quote(&reason, &case["expect"]));

@@ -201,16 +201,16 @@ settings, the file `guard install` writes, never from a project's settings. A
 `--state-dir` you type still wins. A plain `guard install` keeps the folder; to
 go back to `~/.glance`, run `guard uninstall` and then `guard install`.
 
-### Running a build of your own
+### When the guard's program changes
 
-The hook runs whatever binary it names, so a `cargo build` over that binary
-changes the rules at once. When a build's commit is not on `main`, or its source
-has uncommitted changes, Claude Code shows a notice that names the build, once
-per session for each such build. So it does when `git` could not read the
-checkout. The notice changes no verdict. `glance-guard guard status` shows the commit as
-`policy build`, and `~/.glance/builds.jsonl` keeps which sessions ran such a build.
-A release never shows the notice. Neither does a clean `cargo install --git`,
-whose checkout has no `main` to compare with.
+The hook runs whatever file it names, so a build or an update over that file
+changes the rules at once, also in a session that is open. Claude Code then shows
+one notice per session with the old and the new build. It changes no verdict.
+Run `glance-guard guard install` right after an update and the open sessions stay
+quiet, except after an install with `--managed`.
+
+The new program shows the notice, so it finds accidents and not a program made to
+stay silent. `glance-guard guard status` shows the build next to the version.
 
 ### Projects that turn hooks off
 

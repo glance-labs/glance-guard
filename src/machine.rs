@@ -1,6 +1,5 @@
 //! What the guard reads once about the machine: home, directories, variables, time.
 
-use crate::build::Build;
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -17,7 +16,6 @@ pub(crate) struct Machine {
     pub(crate) state_dir_typed: Option<String>,
     /// The running binary, which D2 protects.
     pub(crate) executable: Option<String>,
-    pub(crate) build: Build,
     pub(crate) env: Vec<(String, String)>,
     /// Milliseconds since 1970.
     pub(crate) now_ms: i64,
@@ -57,8 +55,7 @@ impl Machine {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |since| since.as_millis() as i64);
         let executable = std::env::current_exe().ok().map(|path| display(&path));
-        let mut machine = Self::new(home, process_dir, executable, env, now_ms);
-        machine.build = Build::this();
+        let machine = Self::new(home, process_dir, executable, env, now_ms);
         match state_dir {
             Some(dir) => machine.with_state_dir(dir, StateDirFrom::Flag),
             None => machine,
@@ -82,7 +79,6 @@ impl Machine {
             home,
             process_dir,
             executable,
-            build: Build::default(),
             env,
             now_ms,
             answer_by: None,

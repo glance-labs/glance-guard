@@ -37,9 +37,9 @@ already known are in [Known gaps](#known-gaps).
   because a plain `guard install` moves the state back to `~/.glance`.
 - **FR-2, a quiet allow:** An `allow` adds no output and no prompt, and never
   skips the host's own prompt ([ADR-0001](adr/0001-allow-defers-to-the-host.md)).
-  One exception: a build whose commit is not merged to `main`, or that has
-  uncommitted changes, tells the owner so once per session for each such build.
-  So does one whose checkout `git` could not read. The notice changes no decision.
+  One exception: when the guard's own program changed since the session began and
+  `guard install` did not register the new one, the owner is told once. The notice
+  changes no decision.
   Design target: the check takes under 10 ms for 95% of allowed calls, not
   counting process start or a model or registry call.
 - **FR-3, a deny explains itself:** A `deny` stops the call and tells the agent
@@ -150,7 +150,7 @@ with `--state-dir <path>`:
 |---|---|
 | `config.json` | The owner's settings. Every key is optional. |
 | `registry-cache.json` | D5's registry answers |
-| `builds.jsonl` | Each session that ran a build with such a notice, and which build |
+| `binaries.jsonl` | The guard's program in each session, and at each `guard install` |
 | `<project>/tools.lock.json` | D1's baselines |
 | `<project>/egress-allow.json` | Hosts added with `allow-host` |
 | `<project>/session-allow.json` | Paths and tools the owner exempted |

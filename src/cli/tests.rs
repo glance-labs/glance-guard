@@ -223,26 +223,6 @@ fn a_command_uses_the_installed_hooks_state_dir_unless_the_owner_gives_one() {
     assert!(out.contains("hook installed : true"), "{out}");
 }
 
-/// The build is this binary's, which says nothing about the rules of another one.
-#[test]
-fn status_says_when_the_build_may_not_be_the_hooks() {
-    let scratch = Scratch::new();
-    let mut machine = machine(&scratch, &[]);
-    machine.build.commit = "abc";
-    let line = |machine: &Machine| {
-        let out = typed(machine, "guard status").out;
-        let line = out.lines().find(|line| line.starts_with("policy build"));
-        line.expect("the line").to_owned()
-    };
-    assert_eq!(line(&machine), "policy build   : abc");
-    let settings = machine::resolve(scratch.path(), "claude");
-    hook_in(&settings, "settings.json", "");
-    assert_eq!(
-        line(&machine),
-        "policy build   : abc (this binary, which may not be the one the hook runs)"
-    );
-}
-
 /// With several guard hooks the commands use the first one's folder, and status says they differ.
 #[test]
 fn status_warns_when_the_guards_hooks_name_different_state_dirs() {

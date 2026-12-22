@@ -74,10 +74,10 @@ never prints a value.
 settings, where no project can switch it off.** It needs `sudo`, or an
 administrator's terminal on Windows. `guard uninstall --managed` removes it.
 
-**The guard tells you once per session when it runs a build that is not merged
-to `main` or has uncommitted changes.** `guard status` names the commit as
-`policy build`, and `~/.glance/builds.jsonl` lists the sessions that ran such a
-build. A rebuild with other changes is a new build. No verdict changes, and a release never shows it.
+**Claude Code shows a notice when the guard's program changes during a session
+and `guard install` did not register the new one.** It names both builds, comes
+once per session and changes no verdict. `guard status` shows the tag and commit
+of the build next to the version.
 
 ### Changed
 

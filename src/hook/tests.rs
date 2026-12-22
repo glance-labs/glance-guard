@@ -1,9 +1,9 @@
 // These make links and write Unix paths.
 #[cfg(unix)]
 mod answers;
+mod changed_binary;
 #[cfg(unix)]
 mod self_protection;
-mod unshipped_build;
 
 /// The lines of the log `name` of every project in `state`, with their times set to 0.
 #[cfg(unix)]
