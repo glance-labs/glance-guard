@@ -45,6 +45,12 @@ guard.** Only `glance-guard` is.
 **The rule "D2 self-protection" is now "D2 tamper protection".** This
 matters only if you match the rule's name in a denial or in the log.
 
+**The hosts in `package.json` are no longer known hosts.** An agent could write
+a `homepage` there and then send a secret to it. A `curl` or an upload to your
+own registry or homepage is now checked like any other. `npm publish` and other
+package managers are as before. To allow such a host again, run
+`glance-guard allow-host <host>`.
+
 ### Added
 
 **`"trace": true` in `~/.glance/config.json` turns the trace on.**
