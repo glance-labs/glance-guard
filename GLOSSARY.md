@@ -184,7 +184,8 @@ Everything an agent loads as instructions, configuration or automation, such as
 `CLAUDE.md`, `AGENTS.md`, `.mcp.json`, `.claude` and `.cursor`, `~/.claude`
 (and the `CLAUDE_CONFIG_DIR` folder when it is set),
 skill directories, `.git/hooks` (and a submodule's
-`.git/modules/<name>/hooks`), `.husky`, a repository's `.git/config` and the
+`.git/modules/<name>/hooks`), `.husky`, a repository's `.git/config` (and a
+submodule's, and a checkout's `.git` file) and the
 guard's own files and install.
 Writing to any of those is how an agent changes its own rules. A
 project-root `hooks/` directory is not one, though D2 asks before a script

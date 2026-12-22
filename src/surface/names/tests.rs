@@ -56,8 +56,14 @@ fn a_git_config_is_known_in_a_repository_and_a_worktree() {
     let reads = |path: &str| is_git_config(&segments(path));
     assert!(reads("/p/.git/config") && reads("/p/.git/commondir"));
     assert!(reads("/p/.git/worktrees/w/commondir"));
+    assert!(reads("/p/.git") && reads("/p/sub/.git"));
+    assert!(reads("/p/.git/modules/sub/config"));
+    assert!(reads("/p/.git/modules/vendor/lib/config"));
+    assert!(reads("/p/.git/modules/a/modules/b/config"));
+    assert!(reads("/p/.git/modules/hooks/config"));
+    assert!(reads("/p/.git/modules/sub/worktrees/w/commondir"));
     for path in [
-        "/p/.git",
+        "/p/.git/modules/config",
         "/p/.git/HEAD",
         "/p/.git/hooks/config",
         "/p/.git/refs/heads/config",

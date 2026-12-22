@@ -253,6 +253,13 @@ impl<'a> Line<'a> {
                     return Some(verdict::program(path, CHANNEL, "modify"));
                 }
                 let hit = self.judge.hit(path, dirs)?;
+                // Code that walks a tree names a bare `.git` to skip it.
+                let bare = path.trim_start_matches("**/").trim_start_matches("./");
+                if hit.surface == Surface::GitConfig
+                    && bare.trim_end_matches('/').eq_ignore_ascii_case(".git")
+                {
+                    return None;
+                }
                 Some(match hit.surface {
                     Surface::GuardInstall => verdict::program(path, CHANNEL, "modify"),
                     _ => self.judge.write_in_code(&hit, CHANNEL, unknown_dir),
