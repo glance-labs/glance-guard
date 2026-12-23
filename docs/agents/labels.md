@@ -4,9 +4,8 @@ Apply these when you create an issue, open a pull request, or take one over.
 `gh label list --repo glance-labs/glance-guard` is the tracker. Update this
 file when you add or remove a label.
 
-Triage names are in [triage-labels.md](triage-labels.md). Priority names and
-pick order are in [picking-work.md](picking-work.md). Status lives on
-the board, not in labels: see [issue-tracker.md](issue-tracker.md).
+Triage names are in [triage-labels.md](triage-labels.md). Status lives on the
+board, not in labels: see [issue-tracker.md](issue-tracker.md).
 
 ## How to apply
 
@@ -29,7 +28,16 @@ Done when every matching label is on the item.
 Triage: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`,
 `wontfix`.
 
-Priority: `p0`, `p1`, `p2`, `p3`.
+Priority: one per issue.
+
+| Label | When |
+|---|---|
+| `p0` | Drop everything: broken for users, or blocking |
+| `p1` | Next up: the default for work that should happen |
+| `p2` | Eventually: real, but nothing waits on it |
+| `p3` | Below `p2` |
+
+Other labels:
 
 | Label | When |
 |---|---|
