@@ -357,5 +357,4 @@ agent negligently run wild.
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). A copy you share keeps
-both. The npm package up to and including 0.2.0 and the crate up to and
-including 0.3.0 are MIT, and stay MIT.
+both.
