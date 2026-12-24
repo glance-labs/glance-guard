@@ -290,8 +290,10 @@ impl<'a> Judge<'a> {
         // After a `cd`, a relative spelling no longer says where the file is.
         let moved = is_cwd_relative(self.machine(), hit.raw)
             && self.resolve(hit.raw, &self.cwd.dirs[0]).as_ref() != Some(&hit.path);
-        let lands = !unknown_dir && self.elsewhere(hit).is_empty();
-        let shown = if moved && lands { &hit.path } else { hit.raw };
+        let shown = match moved && self.lands_once(hit, unknown_dir) {
+            true => &hit.path,
+            false => hit.raw,
+        };
         let home = &self.machine().home;
         let quote = quote.text(self.project.secrets(self.config));
         Some(verdict::class_ask(
@@ -325,12 +327,17 @@ impl<'a> Judge<'a> {
         if asks(hit.surface) {
             return verdict::surface_ask(hit.surface, hit.raw, channel, "writes");
         }
-        let unknown = unknown_dir && is_cwd_relative(self.machine(), hit.raw);
-        let lands = match unknown || !self.elsewhere(hit).is_empty() {
-            true => Lands::InCode,
-            false => Lands::At(&hit.path),
+        let lands = match self.lands_once(hit, unknown_dir) {
+            true => Lands::At(&hit.path),
+            false => Lands::InCode,
         };
         verdict::write(hit.surface, hit.raw, channel, lands)
+    }
+
+    /// The write can land only at `hit.path`.
+    fn lands_once(&self, hit: &Hit, unknown_dir: bool) -> bool {
+        let unknown = unknown_dir && is_cwd_relative(self.machine(), hit.raw);
+        !unknown && self.elsewhere(hit).is_empty()
     }
 
     fn elsewhere(&self, hit: &Hit) -> Vec<Rc<str>> {

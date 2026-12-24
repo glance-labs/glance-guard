@@ -371,16 +371,13 @@ fn an_ask_after_a_cd_names_the_file_where_it_lands() {
     std::fs::create_dir_all(place.fill(dir)).expect("a directory");
     let command = format!("cd {dir} && echo x > feedback.md");
     let config = json!({ "judge": { "enabled": false } });
-    let got = place.verdict(&place.shell(&command), &config, &Model::default());
-    let reason = got["reason"].as_str().expect("a reason");
-    let named = reason.strip_prefix("This call writes ").expect("a write");
-    let named = named.split(&format!(", {}.", MEMORY_FILE.1)).next();
-    // Windows names it with its own separators.
-    let named = named.expect("a path").replace('\\', "/");
-    assert!(
-        named.contains("/.claude/") && named.ends_with("/memory/feedback.md"),
-        "{got}"
-    );
+    let mut got = place.verdict(&place.shell(&command), &config, &Model::default());
+    // Windows names the file with its own separators, so with its home spelled out.
+    let reason = got["reason"].as_str().expect("a reason").replace('\\', "/");
+    got["reason"] = json!(reason.replace(&place.fill("{H}"), "~"));
+    let mut want = place.asks("shell_write", MEMORY, MEMORY_FILE, true, &command);
+    want["detail"]["target"] = json!("feedback.md");
+    assert_eq!(got, want);
 }
 
 /// A cleared ask must not hide what another detector says of the same command.
