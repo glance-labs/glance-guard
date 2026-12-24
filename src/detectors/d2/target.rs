@@ -364,13 +364,13 @@ impl<'a> Judge<'a> {
                 return Some(verdict::unresolved(path, channel, "delete"));
             }
             // Asks wherever it is, even where writing one is ordinary work.
-            let resolved = self.resolve(path, &self.cwd.dirs[0]);
-            if let Some(resolved) = resolved.filter(|path| is_hook_script(path)) {
+            let dirs = &landing.dirs;
+            let mut scripts = dirs.iter().filter_map(|dir| self.resolve(path, dir));
+            if let Some(script) = scripts.find(|path| is_hook_script(path)) {
                 let surface = Surface::HookScript;
-                let dirs = &landing.dirs;
                 let hit = Hit {
                     surface,
-                    path: resolved,
+                    path: script,
                     raw: path,
                     dirs,
                 };

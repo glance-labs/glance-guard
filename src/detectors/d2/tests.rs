@@ -790,10 +790,8 @@ fn an_ask_names_each_real_path_the_call_may_reach() {
             "cd a && python3 -c \"open('.husky/pre-push', 'w')\"",
             "ask interpreter_eval {R}/.husky/pre-push or {R}/a/.husky/pre-push",
         ),
-        (
-            "cd a && rm hooks/x.sh",
-            "ask shell_delete {R}/hooks/x.sh or {R}/a/hooks/x.sh",
-        ),
+        ("cd a && rm hooks/x.sh", "ask shell_delete {R}/a/hooks/x.sh"),
+        ("cd a/hooks && rm x.sh", "ask shell_delete {R}/a/hooks/x.sh"),
         ("cd $X && rm hooks/x.sh", "ask shell_delete hooks/x.sh"),
     ] {
         assert_eq!(run(command), want, "{command}");
