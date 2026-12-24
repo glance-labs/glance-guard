@@ -199,7 +199,7 @@ fn a_guess_keeps_the_ask_about_a_known_write_and_takes_it_from_the_judge() {
 #[test]
 fn every_class_has_a_rank_and_only_a_git_hook_has_none() {
     let place = Place::new();
-    let rank_of = |class| rank(&verdict::class_ask(class, false, "a", "/h", "c", ""));
+    let rank_of = |class| rank(&verdict::class_ask(class, false, "a", "a", "/h", "c", ""));
     let mut ranks = DirClass::ALL.map(rank_of).to_vec();
     ranks.push(rank(&verdict::path_change()));
     ranks.sort_unstable();

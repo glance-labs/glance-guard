@@ -287,12 +287,18 @@ impl<'a> Judge<'a> {
             DirAction::AskJudge => true,
             DirAction::AlwaysAsk => false,
         };
+        // After a `cd`, a relative spelling no longer says where the file is.
+        let moved = is_cwd_relative(self.machine(), hit.raw)
+            && self.resolve(hit.raw, &self.cwd.dirs[0]).as_ref() != Some(&hit.path);
+        let lands = !unknown_dir && self.elsewhere(hit).is_empty();
+        let shown = if moved && lands { &hit.path } else { hit.raw };
         let home = &self.machine().home;
         let quote = quote.text(self.project.secrets(self.config));
         Some(verdict::class_ask(
             class,
             judge_route,
             hit.raw,
+            shown,
             home,
             channel,
             quote,

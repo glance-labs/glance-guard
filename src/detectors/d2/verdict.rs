@@ -244,6 +244,7 @@ pub(super) fn class_ask(
     class: DirClass,
     judge_route: bool,
     target: &str,
+    shown: &str,
     home: &str,
     channel: &str,
     quote: &str,
@@ -251,7 +252,7 @@ pub(super) fn class_ask(
     let what = Surface::AgentDir(class).describe();
     let reason = reason::ask(
         &format!("D2 agent dir {}", class.name()),
-        &format!("This call writes {}, {what}.", shorten(target, home)),
+        &format!("This call writes {}, {what}.", shorten(shown, home)),
         "The owner sees what is written before it lands.",
         quote,
     );

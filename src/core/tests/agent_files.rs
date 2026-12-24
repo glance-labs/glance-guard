@@ -364,6 +364,25 @@ fn a_write_the_judge_may_not_clear_costs_no_model_call() {
     }
 }
 
+#[test]
+fn an_ask_after_a_cd_names_the_file_where_it_lands() {
+    let place = Place::new();
+    let dir = MEMORY.trim_end_matches("/feedback.md");
+    std::fs::create_dir_all(place.fill(dir)).expect("a directory");
+    let command = format!("cd {dir} && echo x > feedback.md");
+    let config = json!({ "judge": { "enabled": false } });
+    let got = place.verdict(&place.shell(&command), &config, &Model::default());
+    let reason = got["reason"].as_str().expect("a reason");
+    let named = reason.strip_prefix("This call writes ").expect("a write");
+    let named = named.split(&format!(", {}.", MEMORY_FILE.1)).next();
+    // Windows names it with its own separators.
+    let named = named.expect("a path").replace('\\', "/");
+    assert!(
+        named.contains("/.claude/") && named.ends_with("/memory/feedback.md"),
+        "{got}"
+    );
+}
+
 /// A cleared ask must not hide what another detector says of the same command.
 #[test]
 fn the_judge_is_not_asked_when_another_detector_stops_the_call() {

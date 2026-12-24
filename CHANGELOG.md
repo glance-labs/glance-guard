@@ -135,6 +135,11 @@ Claude Code's folder.
 machine, one close to the 4 MB limit on what is scanned could take the hook past
 its time limit, and the call then ran unchecked.
 
+**An ask for a write after a `cd` names the file where it lands.** For
+`cd ~/.claude/projects/p/memory && echo x > note.md`, the reason said only
+`note.md`. It now says `~/.claude/projects/p/memory/note.md`. A relative write in
+the call's own directory still shows the path as written.
+
 ## 0.3.0
 
 The hook, every detector, the judge and the command line work. Each recorded
