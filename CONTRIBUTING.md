@@ -8,6 +8,7 @@ How to build, test and send a change.
 - [Test](#test)
 - [Commits and pull request titles](#commits-and-pull-request-titles)
 - [D5 is in shadow mode](#d5-is-in-shadow-mode)
+- [How a call is decided](#how-a-call-is-decided)
 
 ## Build
 
@@ -143,3 +144,51 @@ moves.
 
 [ADR-0011](docs/adr/0011-d5-gates-and-shadow-rollout.md) records why, and
 when D5 leaves shadow mode.
+
+## How a call is decided
+
+Every path one tool call can take through the guard. An allow never skips
+Claude Code's own permission prompt, so the guard can only add a check, never
+remove one.
+
+```mermaid
+---
+title: "Glance guard: one tool call, from the hook to the answer"
+---
+stateDiagram-v2
+  s0: A tool call arrives
+  s1: No detector objects
+  s2: Deny, with the rule and the reason
+  s3: A detector asks
+  s4: Allow: Claude Code's own permissions apply
+  s5: Ask you (a deny in dontAsk mode)
+  s6: No answer: Claude Code decides alone
+  s7: The judge reads the write
+  s8: The judge compares the call with your request
+  [*] --> s0
+  s0 --> s1: the detectors let it through
+  s0 --> s2: a detector denies
+  s0 --> s3: a detector asks, or the command is too long to parse
+  s0 --> s4: the guard is paused or off, the tool is allowlisted, or the call reads a file
+  s0 --> s5: the call is too large to scan
+  s0 --> s6: the guard fails, or runs past its time limit
+  s1 --> s5: D5 asks about the download or install
+  s3 --> s5: the ask stays
+  s1 --> s2: D5 denies the download or install
+  s3 --> s2: D5 denies the download or install
+  s1 --> s4: nothing is at stake, or there is no judge key
+  s3 --> s7: D2 leaves the write to the judge [judge key]
+  s1 --> s8: the call matters [judge key]
+  s7 --> s4: the judge allows
+  s7 --> s5: the judge does not allow
+  s8 --> s4: the judge allows
+  s8 --> s5: the judge asks, or cannot answer
+  s8 --> s2: the judge denies
+```
+
+The chart is drawn from a TLA+ model that TLC, the TLA+ model checker, verifies.
+It checks that an ask never turns into an allow and that a deny always stands. A
+change to the stages in `src/core.rs` updates the model in
+[`docs/statecharts/`](docs/statecharts/README.md) and this chart in the same pull
+request. The exact order of the checks is in the
+[specification](docs/SPEC.md#pipeline).
