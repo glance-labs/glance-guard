@@ -13,7 +13,7 @@ not belong in an ADR.
 | `CHANGELOG.md` | What a release changes for the people who use the guard | `## Unreleased` yes, a released section no |
 | `docs/agents/` | The rules an agent follows here, one topic per file | Yes |
 | `docs/research/` | A dated investigation | No |
-| `docs/statecharts/` | The TLA+ model of the pipeline, and the chart the README shows | With the pipeline |
+| `docs/statecharts/` | The TLA+ model of the pipeline, and the chart `CONTRIBUTING.md` shows | With the pipeline |
 | Issue or pull request | Work, acceptance, verification | Yes |
 | Code comment | The local why, beside the code ([comments.md](comments.md)) | With the code |
 

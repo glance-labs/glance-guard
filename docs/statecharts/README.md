@@ -80,5 +80,5 @@ statechart Pipeline.tla --config Pipeline.cfg --view pipeline-view.ts --out /tmp
 ```
 
 The chart above is `chart.mmd`. Update the model in the same pull request as a
-change to the stages in `src/core.rs`, and paste the new chart here and in the
-[README](../../README.md#how-a-call-is-decided).
+change to the stages in `src/core.rs`, and paste the new chart here and in
+[CONTRIBUTING.md](../../CONTRIBUTING.md#how-a-call-is-decided).
