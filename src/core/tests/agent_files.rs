@@ -81,7 +81,15 @@ impl Place {
         let quoted = Regex::new(r"allow-write '([A-Z]:[^']*)'").expect("a pattern");
         let plain = |path: &Captures| format!("allow-write {}", path[1].replace(r"\\", "/"));
         let verdict = verdict.to_string();
-        serde_json::from_str(&quoted.replace_all(&verdict, plain)).expect("JSON")
+        let mut verdict: Value =
+            serde_json::from_str(&quoted.replace_all(&verdict, plain)).expect("JSON");
+        // And names the file by its real path, with its own separators.
+        for named in ["/reason", "/detail/target"] {
+            if let Some(Value::String(text)) = verdict.pointer_mut(named) {
+                *text = text.replace('\\', "/");
+            }
+        }
+        verdict
     }
 
     fn write(&self, path: &str, content: &str) -> Value {
@@ -590,7 +598,12 @@ fn the_guard_and_the_agents_settings_are_kept_from_the_agent() {
         (
             "S5h6",
             place.shell("rm -rf tools/hooks/lint.py"),
-            hook_ask("deletes", delete, "tools/hooks/lint.py", script),
+            hook_ask(
+                "deletes",
+                delete,
+                &place.fill("{P}/tools/hooks/lint.py"),
+                script,
+            ),
         ),
         (
             "S5j",

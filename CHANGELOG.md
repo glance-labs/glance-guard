@@ -137,10 +137,11 @@ its time limit, and the call then ran unchecked.
 
 **A D2 ask names the file by its real path.** For
 `cd ~/.claude/projects/p/memory && echo x > note.md`, the reason said only
-`note.md`, and a long path was cut to `~/.claude/…/memory/note.md`. Every ask
-about a write or delete in a known place now names the whole real path, such as
-`/Users/me/.claude/projects/p/memory/note.md`. The path stays as written only
-where the guard cannot tell the place, such as after `cd "$X"`.
+`note.md`, and a long path was cut to `~/.claude/…/memory/note.md`. Every D2 ask
+about a write or delete now names the whole real path, such as
+`/Users/me/.claude/projects/p/memory/note.md`, or each path when the call may
+reach more than one. The path stays as written only where the guard cannot tell
+the directory, such as after `cd "$X"`.
 
 ## 0.3.0
 

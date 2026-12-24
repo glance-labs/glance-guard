@@ -145,8 +145,8 @@ fn the_remedy_names_the_file_only_when_one_place_is_possible() {
 fn a_hook_script_asks_wherever_it_is_deleted() {
     let place = Place::new();
     assert_eq!(
-        shown(place.run("rm src/hooks/a.ts")),
-        "ask shell_delete src/hooks/a.ts"
+        place.said(place.run("rm src/hooks/a.ts")),
+        "ask shell_delete {R}/src/hooks/a.ts"
     );
     assert_eq!(place.run("echo x > src/hooks/a.ts"), None);
 }

@@ -775,3 +775,27 @@ fn another_agents_rules_in_git_hooks_are_a_git_hook() {
         }
     }
 }
+
+#[test]
+fn an_ask_names_each_real_path_the_call_may_reach() {
+    let place = Place::new();
+    fs::create_dir_all(place.path("repo/a")).expect("a directory");
+    let run = |command: &str| place.said(place.run(command));
+    for (command, want) in [
+        (
+            "cd a && echo x > .husky/pre-push",
+            "ask shell_write {R}/a/.husky/pre-push",
+        ),
+        (
+            "cd a && python3 -c \"open('.husky/pre-push', 'w')\"",
+            "ask interpreter_eval {R}/.husky/pre-push or {R}/a/.husky/pre-push",
+        ),
+        (
+            "cd a && rm hooks/x.sh",
+            "ask shell_delete {R}/hooks/x.sh or {R}/a/hooks/x.sh",
+        ),
+        ("cd $X && rm hooks/x.sh", "ask shell_delete hooks/x.sh"),
+    ] {
+        assert_eq!(run(command), want, "{command}");
+    }
+}
