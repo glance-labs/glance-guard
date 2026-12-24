@@ -374,7 +374,8 @@ fn an_ask_after_a_cd_names_the_file_where_it_lands() {
     let mut got = place.verdict(&place.shell(&command), &config, &Model::default());
     // Windows names the file with its own separators, so with its home spelled out.
     let reason = got["reason"].as_str().expect("a reason").replace('\\', "/");
-    got["reason"] = json!(reason.replace(&place.fill("{H}"), "~"));
+    let writes = format!("This call writes {}", place.fill("{H}"));
+    got["reason"] = json!(reason.replacen(&writes, "This call writes ~", 1));
     let mut want = place.asks("shell_write", MEMORY, MEMORY_FILE, true, &command);
     want["detail"]["target"] = json!("feedback.md");
     assert_eq!(got, want);
