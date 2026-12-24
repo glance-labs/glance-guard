@@ -1,6 +1,6 @@
 # Scope
 
-This repo holds the guard: detectors, judge, CLI and hook adapter. It is MIT
+This repo holds the guard: detectors, judge, CLI and hook adapter. It is Apache 2.0
 licensed.
 
 ## Written for public readers

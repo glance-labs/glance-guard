@@ -1,7 +1,7 @@
 # glance-guard
 
-Glance guard in Rust: detectors, judge, CLI and hook adapter. MIT licensed, and
-written for public readers.
+Glance guard in Rust: detectors, judge, CLI and hook adapter. Apache 2.0 licensed,
+and written for public readers.
 
 ## Which repository this is
 

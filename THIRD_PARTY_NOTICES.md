@@ -17,7 +17,7 @@ release has this file next to the binaries. A change that adds a dependency, or
 copies a fixture from another project, adds its name, version or commit, license
 and copyright notice here.
 
-Where a crate offers a choice of licenses, this repository uses MIT. The
+Where a crate offers a choice of licenses, this repository takes it under MIT. The
 crates marked "none" name no holder in their license files.
 
 | Crate | License | Copyright |

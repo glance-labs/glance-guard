@@ -100,7 +100,7 @@ jobs:
           cd release
           FILES=(*)
           [ "${#FILES[@]}" -eq 4 ] || { echo "::error::Expected 4 binaries, got: ${FILES[*]}"; exit 1; }
-          cp ../LICENSE ../THIRD_PARTY_NOTICES.md .
+          cp ../LICENSE ../NOTICE ../THIRD_PARTY_NOTICES.md .
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
       - uses: actions/upload-artifact@v7.0.2

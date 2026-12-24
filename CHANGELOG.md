@@ -76,6 +76,12 @@ administrator's terminal on Windows. `guard uninstall --managed` removes it.
 
 ### Changed
 
+**The license is now the Apache License 2.0.** It was MIT. Apache 2.0 adds a
+patent grant from each contributor, and a copy you share keeps `LICENSE` and the
+new `NOTICE` file, which the crate and each release now ship. The npm package up
+to and including 0.2.0 and the crate up to and including 0.3.0 stay under the
+MIT License.
+
 **D5 calls a package new only when it was first published inside the
 `d5_fresh_days` window, 90 days by default.** It no longer compares the date
 with when the project started, so the guard no longer runs `git log` or reads a
