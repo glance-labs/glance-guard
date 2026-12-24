@@ -16,7 +16,7 @@ impl Scratch {
     pub(crate) fn new() -> Self {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let next = NEXT.fetch_add(1, Ordering::Relaxed);
-        // Always as long, so a message cuts the same paths and quotes short.
+        // Always as long, so a message cuts the same quotes short.
         let name = format!("glance-{:0>40}", format!("{}-{next}", std::process::id()));
         let dir = std::env::temp_dir().join(name);
         fs::create_dir_all(&dir).expect("a scratch directory");

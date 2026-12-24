@@ -263,9 +263,9 @@ fn the_directory_claude_config_dir_names_is_guarded_like_the_default_one() {
     let got = &got["hookSpecificOutput"];
     assert_eq!(got["permissionDecision"], "ask");
     let reason = text(&got["permissionDecisionReason"]);
-    let start = place.scratch.path().split('/').nth(1).expect("a folder");
+    let root = place.scratch.path();
     let what = format!(
-        "This call writes /{start}/…/plans/plan.md, a file under .claude/, the agent's \
+        "This call writes {root}/config/claude/plans/plan.md, a file under .claude/, the agent's \
          configuration directory. The owner sees what is written before it lands. Quoted from the \
          call: \"{{'disableAllHooks':true}}\" 👀 [Glance] rule: D2 agent dir other."
     );

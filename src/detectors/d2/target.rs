@@ -269,12 +269,8 @@ impl<'a> Judge<'a> {
         unknown_dir: bool,
     ) -> Option<Verdict> {
         if asks(hit.surface) {
-            return Some(verdict::surface_ask(
-                hit.surface,
-                hit.raw,
-                channel,
-                "writes",
-            ));
+            let named = self.named(hit, unknown_dir);
+            return Some(verdict::surface_ask(hit.surface, &named, channel, "writes"));
         }
         let class = match hit.surface {
             Surface::AgentDir(class) => class,
@@ -287,13 +283,11 @@ impl<'a> Judge<'a> {
             DirAction::AskJudge => true,
             DirAction::AlwaysAsk => false,
         };
-        let home = &self.machine().home;
         let quote = quote.text(self.project.secrets(self.config));
         Some(verdict::class_ask(
             class,
             judge_route,
-            hit.raw,
-            home,
+            &self.named(hit, unknown_dir),
             channel,
             quote,
         ))
@@ -317,14 +311,35 @@ impl<'a> Judge<'a> {
     /// writes, as in `'~/.claude/CLAUDE.md'.replace(…)`.
     pub(super) fn write_in_code(&self, hit: &Hit, channel: &str, unknown_dir: bool) -> Verdict {
         if asks(hit.surface) {
-            return verdict::surface_ask(hit.surface, hit.raw, channel, "writes");
+            let named = self.named(hit, unknown_dir);
+            return verdict::surface_ask(hit.surface, &named, channel, "writes");
         }
-        let unknown = unknown_dir && is_cwd_relative(self.machine(), hit.raw);
-        let lands = match unknown || !self.elsewhere(hit).is_empty() {
-            true => Lands::InCode,
-            false => Lands::At(&hit.path),
+        let lands = match self.lands_once(hit, unknown_dir) {
+            true => Lands::At(&hit.path),
+            false => Lands::InCode,
         };
         verdict::write(hit.surface, hit.raw, channel, lands)
+    }
+
+    /// Each real path the call may reach. A link, or a directory the guard cannot
+    /// name, leaves only the path as written.
+    fn named<'h>(&self, hit: &'h Hit, unknown_dir: bool) -> Cow<'h, str> {
+        let unknown = unknown_dir && is_cwd_relative(self.machine(), hit.raw);
+        if unknown || hit.surface == Surface::Link {
+            return Cow::Borrowed(hit.raw);
+        }
+        let elsewhere = self.elsewhere(hit);
+        let paths = std::iter::once(&hit.path).chain(&elsewhere);
+        match elsewhere.is_empty() {
+            true => Cow::Borrowed(&hit.path),
+            false => Cow::Owned(paths.map(|path| &**path).collect::<Vec<_>>().join(" or ")),
+        }
+    }
+
+    /// The write can land only at `hit.path`.
+    fn lands_once(&self, hit: &Hit, unknown_dir: bool) -> bool {
+        let unknown = unknown_dir && is_cwd_relative(self.machine(), hit.raw);
+        !unknown && self.elsewhere(hit).is_empty()
     }
 
     fn elsewhere(&self, hit: &Hit) -> Vec<Rc<str>> {
@@ -349,15 +364,24 @@ impl<'a> Judge<'a> {
                 return Some(verdict::unresolved(path, channel, "delete"));
             }
             // Asks wherever it is, even where writing one is ordinary work.
-            let resolved = self.resolve(path, &self.cwd.dirs[0]);
-            if resolved.is_some_and(|path| is_hook_script(&path)) {
+            let dirs = &landing.dirs;
+            let mut scripts = dirs.iter().filter_map(|dir| self.resolve(path, dir));
+            if let Some(script) = scripts.find(|path| is_hook_script(path)) {
                 let surface = Surface::HookScript;
-                return Some(verdict::surface_ask(surface, path, channel, "deletes"));
+                let hit = Hit {
+                    surface,
+                    path: script,
+                    raw: path,
+                    dirs,
+                };
+                let named = self.named(&hit, landing.unknown || landing.unresolved_cd);
+                return Some(verdict::surface_ask(surface, &named, channel, "deletes"));
             }
             return self.unknown_dir(target, "deletes");
         };
+        let named = self.named(&hit, landing.unknown || landing.unresolved_cd);
         Some(match hit.surface {
-            surface if asks(surface) => verdict::surface_ask(surface, path, channel, "deletes"),
+            surface if asks(surface) => verdict::surface_ask(surface, &named, channel, "deletes"),
             surface => verdict::delete(surface, path, channel),
         })
     }

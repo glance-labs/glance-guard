@@ -135,6 +135,17 @@ Claude Code's folder.
 machine, one close to the 4 MB limit on what is scanned could take the hook past
 its time limit, and the call then ran unchecked.
 
+**A D2 ask names the file by its real path.** For
+`cd ~/.claude/projects/p/memory && echo x > note.md`, the reason said only
+`note.md`, and a long path was cut to `~/.claude/…/memory/note.md`. Every D2 ask
+that names a file it writes or deletes now gives the whole real path, such as
+`/Users/me/.claude/projects/p/memory/note.md`, or each path when the call may
+reach more than one. The path stays as written only where the guard cannot tell
+the directory, such as after `cd "$X"`.
+
+**A hook script deleted after a `cd` asks.** The guard looked for it only in the
+call's own directory, so `cd src/hooks && rm a.ts` was not raised.
+
 ## 0.3.0
 
 The hook, every detector, the judge and the command line work. Each recorded
