@@ -135,10 +135,12 @@ Claude Code's folder.
 machine, one close to the 4 MB limit on what is scanned could take the hook past
 its time limit, and the call then ran unchecked.
 
-**An ask for a write after a `cd` names the file where it lands.** For
+**A D2 ask names the file by its real path.** For
 `cd ~/.claude/projects/p/memory && echo x > note.md`, the reason said only
-`note.md`. It now says `~/.claude/projects/p/memory/note.md`. A relative write in
-the call's own directory still shows the path as written.
+`note.md`, and a long path was cut to `~/.claude/…/memory/note.md`. Every ask
+about a write or delete in a known place now names the whole real path, such as
+`/Users/me/.claude/projects/p/memory/note.md`. The path stays as written only
+where the guard cannot tell the place, such as after `cd "$X"`.
 
 ## 0.3.0
 

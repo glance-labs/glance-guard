@@ -4,7 +4,6 @@ use crate::call::{Source, Verdict};
 use crate::config::DirClass;
 use crate::reason;
 use crate::surface::{Risk, Surface};
-use crate::text;
 use serde_json::Value;
 
 pub(super) const CLASS: &str = "claude_dir_class";
@@ -244,15 +243,13 @@ pub(super) fn class_ask(
     class: DirClass,
     judge_route: bool,
     target: &str,
-    shown: &str,
-    home: &str,
     channel: &str,
     quote: &str,
 ) -> Verdict {
     let what = Surface::AgentDir(class).describe();
     let reason = reason::ask(
         &format!("D2 agent dir {}", class.name()),
-        &format!("This call writes {}, {what}.", shorten(shown, home)),
+        &format!("This call writes {target}, {what}."),
         "The owner sees what is written before it lands.",
         quote,
     );
@@ -262,20 +259,6 @@ pub(super) fn class_ask(
         .with("surface", what)
         .with(CLASS, class.name())
         .with(JUDGE_ROUTE, judge_route)
-}
-
-fn shorten(target: &str, home: &str) -> String {
-    let below_home = target
-        .strip_prefix(home)
-        .filter(|rest| rest.starts_with(std::path::is_separator));
-    let path = below_home.map_or_else(|| target.to_owned(), |rest| format!("~{rest}"));
-    let names: Vec<&str> = path.split('/').collect();
-    match names[..] {
-        [first, second, _, .., folder, file] if text::length(&path) > 60 => {
-            format!("{first}/{second}/…/{folder}/{file}")
-        }
-        _ => path,
-    }
 }
 
 /// Asks where a block would land on real work (ADR-0013, ADR-0014).

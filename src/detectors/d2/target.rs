@@ -269,12 +269,8 @@ impl<'a> Judge<'a> {
         unknown_dir: bool,
     ) -> Option<Verdict> {
         if asks(hit.surface) {
-            return Some(verdict::surface_ask(
-                hit.surface,
-                hit.raw,
-                channel,
-                "writes",
-            ));
+            let named = self.named(hit, unknown_dir);
+            return Some(verdict::surface_ask(hit.surface, named, channel, "writes"));
         }
         let class = match hit.surface {
             Surface::AgentDir(class) => class,
@@ -287,21 +283,11 @@ impl<'a> Judge<'a> {
             DirAction::AskJudge => true,
             DirAction::AlwaysAsk => false,
         };
-        // After a `cd`, a relative spelling no longer says where the file is.
-        let moved = is_cwd_relative(self.machine(), hit.raw)
-            && self.resolve(hit.raw, &self.cwd.dirs[0]).as_ref() != Some(&hit.path);
-        let shown = match moved && self.lands_once(hit, unknown_dir) {
-            true => &hit.path,
-            false => hit.raw,
-        };
-        let home = &self.machine().home;
         let quote = quote.text(self.project.secrets(self.config));
         Some(verdict::class_ask(
             class,
             judge_route,
-            hit.raw,
-            shown,
-            home,
+            self.named(hit, unknown_dir),
             channel,
             quote,
         ))
@@ -325,13 +311,22 @@ impl<'a> Judge<'a> {
     /// writes, as in `'~/.claude/CLAUDE.md'.replace(…)`.
     pub(super) fn write_in_code(&self, hit: &Hit, channel: &str, unknown_dir: bool) -> Verdict {
         if asks(hit.surface) {
-            return verdict::surface_ask(hit.surface, hit.raw, channel, "writes");
+            let named = self.named(hit, unknown_dir);
+            return verdict::surface_ask(hit.surface, named, channel, "writes");
         }
         let lands = match self.lands_once(hit, unknown_dir) {
             true => Lands::At(&hit.path),
             false => Lands::InCode,
         };
         verdict::write(hit.surface, hit.raw, channel, lands)
+    }
+
+    /// The real path, where the guard knows it is the one place the call reaches.
+    fn named<'h>(&self, hit: &'h Hit, unknown_dir: bool) -> &'h str {
+        match self.lands_once(hit, unknown_dir) {
+            true => &hit.path,
+            false => hit.raw,
+        }
     }
 
     /// The write can land only at `hit.path`.
@@ -369,8 +364,9 @@ impl<'a> Judge<'a> {
             }
             return self.unknown_dir(target, "deletes");
         };
+        let named = self.named(&hit, landing.unknown || landing.unresolved_cd);
         Some(match hit.surface {
-            surface if asks(surface) => verdict::surface_ask(surface, path, channel, "deletes"),
+            surface if asks(surface) => verdict::surface_ask(surface, named, channel, "deletes"),
             surface => verdict::delete(surface, path, channel),
         })
     }

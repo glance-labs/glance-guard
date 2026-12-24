@@ -10,21 +10,6 @@ fn a_path_is_quoted_when_a_shell_would_split_or_expand_it() {
 }
 
 #[test]
-fn a_long_target_keeps_its_ends() {
-    let shown = |target: &str| shorten(target, "/home/me");
-    let long = format!("/home/me/.claude/{}/memory/a.md", "x".repeat(60));
-    #[cfg(unix)]
-    assert_eq!(shown(&long), "~/.claude/…/memory/a.md");
-    assert_eq!(shown("/home/me2/a"), "/home/me2/a");
-    assert_eq!(
-        shown(&long.replace('x', "")),
-        long.replace('x', "").replace("/home/me", "~")
-    );
-    let few = format!("a/b/c/{}", "x".repeat(80));
-    assert_eq!(shown(&few), few);
-}
-
-#[test]
 fn a_denied_write_names_an_exemption_only_for_one_known_place() {
     let reason = |lands| {
         let verdict = write(Surface::Mcp, ".mcp.json", "shell_write", lands);

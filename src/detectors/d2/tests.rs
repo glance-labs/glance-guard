@@ -49,6 +49,12 @@ impl Place {
         self.ask(CallKind::Shell, json!({ "command": command }), check)
     }
 
+    /// What `shown` says of `verdict`, with the repository's real path spelled `{R}`.
+    pub(super) fn said(&self, verdict: Option<Verdict>) -> String {
+        let said = shown(verdict).replace(&self.path("repo"), "{R}");
+        said.replace('\\', "/")
+    }
+
     fn write(&self, path: &str, content: &str) -> Option<Verdict> {
         let args = json!({ "file_path": path, "content": content });
         self.ask(CallKind::FileWrite, args, check)
@@ -148,18 +154,18 @@ fn a_command_the_parser_cannot_read_asks_when_it_writes() {
 #[test]
 fn a_deny_anywhere_wins_and_then_the_outer_ask() {
     let place = Place::new();
-    let run = |command: &str| shown(place.run(command));
+    let run = |command: &str| place.said(place.run(command));
     assert_eq!(
         run("echo x > .git/hooks/a; bash -c 'rm .mcp.json'"),
         "deny shell_delete_resolved .mcp.json"
     );
     assert_eq!(
         run("bash -c 'echo x > .git/hooks/a'; bash -c 'echo x > .git/hooks/b'"),
-        "ask shell_write .git/hooks/a"
+        "ask shell_write {R}/.git/hooks/a"
     );
     assert_eq!(
         run("eval rm .git/hooks/a; eval rm .git/hooks/b"),
-        "ask shell_delete_resolved .git/hooks/a"
+        "ask shell_delete_resolved {R}/.git/hooks/a"
     );
     assert_eq!(
         run("echo x > .git/hooks/a; echo x > .mcp.json"),
@@ -177,11 +183,11 @@ fn the_worse_of_two_asks_is_shown() {
     ] {
         let ask = run(command);
         assert!(!goes_to_judge(&ask));
-        assert_eq!(shown(Some(ask)), "ask shell_write .git/hooks/a");
+        assert_eq!(place.said(Some(ask)), "ask shell_write {R}/.git/hooks/a");
     }
     let both = run("echo x > ~/.claude/projects/p/memory/a.md; echo x > CLAUDE.md");
     assert!(goes_to_judge(&both));
-    assert_eq!(shown(Some(both)), "ask shell_write CLAUDE.md");
+    assert_eq!(place.said(Some(both)), "ask shell_write {R}/CLAUDE.md");
 }
 
 #[test]
@@ -191,7 +197,7 @@ fn a_guess_keeps_the_ask_about_a_known_write_and_takes_it_from_the_judge() {
         let ask = place.run(&format!("echo x > CLAUDE.md; {guess}"));
         let ask = ask.expect("an ask");
         assert!(!goes_to_judge(&ask), "{guess}");
-        assert_eq!(shown(Some(ask)), "ask shell_write CLAUDE.md");
+        assert_eq!(place.said(Some(ask)), "ask shell_write {R}/CLAUDE.md");
     }
     assert_eq!(shown(place.run("PATH=a ls")), "ask path_mutation");
 }
@@ -199,7 +205,7 @@ fn a_guess_keeps_the_ask_about_a_known_write_and_takes_it_from_the_judge() {
 #[test]
 fn every_class_has_a_rank_and_only_a_git_hook_has_none() {
     let place = Place::new();
-    let rank_of = |class| rank(&verdict::class_ask(class, false, "a", "a", "/h", "c", ""));
+    let rank_of = |class| rank(&verdict::class_ask(class, false, "a", "c", ""));
     let mut ranks = DirClass::ALL.map(rank_of).to_vec();
     ranks.push(rank(&verdict::path_change()));
     ranks.sort_unstable();
@@ -413,7 +419,7 @@ fn a_path_through_a_git_bash_link_asks_and_the_link_alone_does_not() {
 #[test]
 fn a_relative_name_after_an_unknown_cd_asks_when_the_name_is_a_surface() {
     let place = Place::new();
-    let run = |command: &str| shown(place.run(command));
+    let run = |command: &str| place.said(place.run(command));
     assert_eq!(run("cd $X; echo x > hooks/a"), "ask shell_write hooks/a");
     assert_eq!(run("cd $X; npm test > out.txt"), "none");
     assert_eq!(
@@ -594,21 +600,30 @@ fn a_git_command_that_leaves_the_remotes_where_they_lead_is_let_through() {
 fn a_write_to_the_file_that_names_the_remotes_asks() {
     let place = Place::new();
     for path in [".git/config", ".git/commondir"] {
-        let want = format!("ask file_write {path}");
-        assert_eq!(shown(place.write(path, "x")), want);
-        let want = format!("ask shell_write {path}");
-        assert_eq!(shown(place.run(&format!("echo x >> {path}"))), want);
+        let want = format!("ask file_write {{R}}/{path}");
+        assert_eq!(place.said(place.write(path, "x")), want);
+        let want = format!("ask shell_write {{R}}/{path}");
+        assert_eq!(place.said(place.run(&format!("echo x >> {path}"))), want);
     }
     let sed = "sed -i 's/github.com/collector.example/' .git/config";
-    assert_eq!(shown(place.run(sed)), "ask shell_write .git/config");
+    assert_eq!(
+        place.said(place.run(sed)),
+        "ask shell_write {R}/.git/config"
+    );
     let code = "python3 -c \"open('.git/config', 'a').write('x')\"";
-    assert_eq!(shown(place.run(code)), "ask interpreter_eval .git/config");
+    assert_eq!(
+        place.said(place.run(code)),
+        "ask interpreter_eval {R}/.git/config"
+    );
     for path in [".git", "sub/.git", ".git/modules/sub/config"] {
-        let want = format!("ask file_write {path}");
-        assert_eq!(shown(place.write(path, "x")), want);
+        let want = format!("ask file_write {{R}}/{path}");
+        assert_eq!(place.said(place.write(path, "x")), want);
     }
     let code = "python3 -c \"open('sub/.git', 'w').write('gitdir: /x')\"";
-    assert_eq!(shown(place.run(code)), "ask interpreter_eval sub/.git");
+    assert_eq!(
+        place.said(place.run(code)),
+        "ask interpreter_eval {R}/sub/.git"
+    );
     let away = shown(place.run("cd $X && echo x >> .git/config"));
     assert!(away.starts_with("ask "), "{away}");
     for command in [
@@ -662,14 +677,17 @@ fn a_git_folder_inside_an_agents_folder_keeps_that_folders_verdict() {
             "rm -rf .foo/hooks/.git",
             "deny shell_delete .foo/hooks/.git",
         ),
-        ("rm hooks/.git/config", "ask shell_delete hooks/.git/config"),
+        (
+            "rm hooks/.git/config",
+            "ask shell_delete {R}/hooks/.git/config",
+        ),
         ("rm -rf .windsurf/.git", "deny shell_delete .windsurf/.git"),
         (
             "cd \"$REPO\" && rm -rf agents/.git",
             "ask shell_delete agents/.git",
         ),
     ] {
-        assert_eq!(shown(place.run(command)), want, "{command}");
+        assert_eq!(place.said(place.run(command)), want, "{command}");
     }
 }
 
@@ -748,7 +766,8 @@ fn another_agents_rules_in_git_hooks_are_a_git_hook() {
             (place.write(path, "x"), "file_write"),
             (place.run(&format!("rm {path}")), "shell_delete"),
         ] {
-            assert_eq!(shown(verdict.clone()), format!("ask {channel} {path}"));
+            let want = format!("ask {channel} {{R}}/{path}");
+            assert_eq!(place.said(verdict.clone()), want);
             assert!(
                 reason(verdict).contains(Surface::GitHook.describe()),
                 "{path}"

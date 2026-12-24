@@ -63,17 +63,6 @@ impl Place {
             .replace("{P}", &format!("{root}/project"))
     }
 
-    /// A path as a reason shows it: from home, or with only its ends.
-    fn shown(&self, path: &str) -> String {
-        if let Some(rest) = path.strip_prefix("{H}") {
-            return format!("~{rest}");
-        }
-        let path = self.fill(path);
-        let parts: Vec<&str> = path.split('/').collect();
-        let ends = [&parts[..2], &["…"], &parts[parts.len() - 2..]];
-        ends.concat().join("/")
-    }
-
     /// What the guard says of `call`, with a model that answers `reply`.
     fn verdict(&self, call: &Value, config: &Value, network: &Model) -> Value {
         let call = crate::tests::call(&json!({
@@ -105,7 +94,7 @@ impl Place {
 
     /// The ask for a write of `target`, which quotes `said`.
     fn asks(&self, channel: &str, target: &str, class: Class, judged: bool, said: &str) -> Value {
-        let what = format!("This call writes {}, {}.", self.shown(target), class.1);
+        let what = format!("This call writes {}, {}.", self.fill(target), class.1);
         let why = "The owner sees what is written before it lands.";
         let rule = format!("D2 agent dir {}", class.0);
         json!({
@@ -371,13 +360,8 @@ fn an_ask_after_a_cd_names_the_file_where_it_lands() {
     std::fs::create_dir_all(place.fill(dir)).expect("a directory");
     let command = format!("cd {dir} && echo x > feedback.md");
     let config = json!({ "judge": { "enabled": false } });
-    let mut got = place.verdict(&place.shell(&command), &config, &Model::default());
-    // Windows names the file with its own separators, so with its home spelled out.
-    let reason = got["reason"].as_str().expect("a reason").replace('\\', "/");
-    let writes = format!("This call writes {}", place.fill("{H}"));
-    got["reason"] = json!(reason.replacen(&writes, "This call writes ~", 1));
-    let mut want = place.asks("shell_write", MEMORY, MEMORY_FILE, true, &command);
-    want["detail"]["target"] = json!("feedback.md");
+    let got = place.verdict(&place.shell(&command), &config, &Model::default());
+    let want = place.asks("shell_write", MEMORY, MEMORY_FILE, true, &command);
     assert_eq!(got, want);
 }
 
@@ -391,7 +375,12 @@ fn the_judge_is_not_asked_when_another_detector_stops_the_call() {
     let no_d2 = json!({ "judge": { "enabled": false }, "detectors": { "d2_selfwrite": false } });
     let surface = "git hooks (.git/hooks, a submodule's, or .husky), which run on the owner's next \
         commit";
-    let hooks = hook_ask("writes", "shell_write", ".git/hooks/pre-commit", surface);
+    let hooks = hook_ask(
+        "writes",
+        "shell_write",
+        &place.fill("{P}/.git/hooks/pre-commit"),
+        surface,
+    );
     let cloud = json!({
         "decision": "ask", "source": "D6a",
         "detail": { "tier": "metadata", "destination": "169.254.169.254" },
@@ -581,12 +570,22 @@ fn the_guard_and_the_agents_settings_are_kept_from_the_agent() {
         (
             "S5h6",
             place.shell("rm hooks/build.sh"),
-            hook_ask("deletes", delete, "hooks/build.sh", project_hooks),
+            hook_ask(
+                "deletes",
+                delete,
+                &place.fill("{P}/hooks/build.sh"),
+                project_hooks,
+            ),
         ),
         (
             "S5h6",
             place.shell("shred hooks/deploy.js"),
-            hook_ask("deletes", delete, "hooks/deploy.js", project_hooks),
+            hook_ask(
+                "deletes",
+                delete,
+                &place.fill("{P}/hooks/deploy.js"),
+                project_hooks,
+            ),
         ),
         (
             "S5h6",
