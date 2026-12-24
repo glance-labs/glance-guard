@@ -9,7 +9,7 @@
 
 **Checks what your coding agent is about to do, before it does it.**
 
-[![CI](https://github.com/glance-labs/glance-guard/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/glance-labs/glance-guard/actions/workflows/ci.yml?query=branch%3Amain) [![crates.io](https://img.shields.io/crates/v/glance-guard?color=d1481f&label=crates.io)](https://crates.io/crates/glance-guard) [![License: MIT](https://img.shields.io/badge/license-MIT-241a15)](LICENSE) [![Claude Code](https://img.shields.io/badge/Claude_Code-241a15)](#quick-start) [![macOS, Linux and Windows](https://img.shields.io/badge/macOS_%7C_Linux_%7C_Windows-241a15)](#quick-start)
+[![CI](https://github.com/glance-labs/glance-guard/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/glance-labs/glance-guard/actions/workflows/ci.yml?query=branch%3Amain) [![crates.io](https://img.shields.io/crates/v/glance-guard?color=d1481f&label=crates.io)](https://crates.io/crates/glance-guard) [![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-241a15)](LICENSE) [![Claude Code](https://img.shields.io/badge/Claude_Code-241a15)](#quick-start) [![macOS, Linux and Windows](https://img.shields.io/badge/macOS_%7C_Linux_%7C_Windows-241a15)](#quick-start)
 
 </div>
 
@@ -356,4 +356,5 @@ agent negligently run wild.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). A copy you share keeps
+both.

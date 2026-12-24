@@ -118,5 +118,5 @@ work with you to understand and fix the issue.
 
 ## No bug bounty
 
-This is an MIT-licensed project with no bug bounty. What we can offer is
+This is an Apache 2.0 licensed project with no bug bounty. What we can offer is
 public credit and our thanks.

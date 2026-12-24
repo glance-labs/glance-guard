@@ -1,6 +1,6 @@
 # Releasing Glance guard
 
-A release is a GitHub release with one binary per platform, `LICENSE`,
+A release is a GitHub release with one binary per platform, `LICENSE`, `NOTICE`,
 `THIRD_PARTY_NOTICES.md` and a `SHA256SUMS` file, and the same version of the
 `glance-guard` crate on crates.io. GitHub Actions builds and publishes both.
 Nothing is published to npm.
@@ -44,7 +44,7 @@ Publishing starts `.github/workflows/release.yml`:
 |---|---|
 | `validate` | The tag is `v` + the `Cargo.toml` version, the changelog has its heading, and the commit is on `main`. Summarizes the version's `CHANGELOG.md` section with `scripts/release_prep.py notes` |
 | `ci` | All of `ci.yml`, on the tag |
-| `build` | All of `build.yml`: builds the four binaries, runs each one, adds the two license files, and writes `SHA256SUMS` |
+| `build` | All of `build.yml`: builds the four binaries, runs each one, adds the three license files, and writes `SHA256SUMS` |
 | `attach` | Writes the release notes: GitHub's generated notes, the summary's headlines with a link to the full section at the tag, then the commits link. Then uploads the binaries, the license files and `SHA256SUMS` to the release |
 | `publish` | Publishes the crate to crates.io |
 

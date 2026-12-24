@@ -4,11 +4,11 @@ version = "0.3.0"
 description = "Checks each tool call an AI coding agent makes before it runs, and stops the ones that do not serve what you asked for"
 edition = "2024"
 rust-version = "1.99"
-license = "MIT"
+license = "Apache-2.0"
 repository = "https://github.com/glance-labs/glance-guard"
 keywords = ["ai-agents", "claude-code", "hooks", "security"]
 categories = ["command-line-utilities", "development-tools"]
-include = ["/src", "/CHANGELOG.md", "/LICENSE", "/README.md", "/THIRD_PARTY_NOTICES.md"]
+include = ["/src", "/CHANGELOG.md", "/LICENSE", "/NOTICE", "/README.md", "/THIRD_PARTY_NOTICES.md"]
 
 [lints.rust]
 # `forbid`, not `deny`, so no `#[allow]` can turn it off in one place.
