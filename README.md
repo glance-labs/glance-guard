@@ -201,14 +201,18 @@ settings, the file `guard install` writes, never from a project's settings. A
 `--state-dir` you type still wins. A plain `guard install` keeps the folder; to
 go back to `~/.glance`, run `guard uninstall` and then `guard install`.
 
-### Replacing the guard's program
+### Anti-tampering
 
-If you replace the program while a session is open, the new rules apply from the
-next tool call. Claude Code then shows a notice that names the old and the new
-build. To avoid the notice, run `glance-guard guard install` right after you
-replace the program. An install with `--managed` does not prevent it.
+The guard signals when something changes the guard itself:
 
-The new program prints the notice, so a program made to stay silent shows none.
+| Signal | What it means | What to do |
+|---|---|---|
+| A block with `rule: D2 tamper protection` | An agent tried to change, remove, or switch off the guard. The call did not run. | Check what the agent was doing. To make the change yourself, use your own terminal. |
+| The notice "Glance guard's program changed during this session" | The file that the hook runs was replaced, and the new program now checks your calls. | If you did not update the guard, find out what replaced the file. |
+
+To update without the notice, run `glance-guard guard install` right after you
+replace the file. An install with `--managed` does not prevent the notice. The new
+program prints it, so a malicious replacement can stay silent.
 
 ### Projects that turn hooks off
 
