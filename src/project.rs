@@ -68,12 +68,7 @@ impl<'a> Project<'a> {
         self.state_dir.get_or_init(|| {
             let text = self.dir();
             let real = machine::real_path(&text).unwrap_or(text);
-            let id: String = Sha256::digest(real)
-                .iter()
-                .take(8)
-                .map(|b| format!("{b:02x}"))
-                .collect();
-            machine::resolve(&self.machine.glance_home, &id)
+            machine::resolve(&self.machine.glance_home, &short_hash(&real))
         })
     }
 
@@ -121,6 +116,12 @@ impl<'a> Project<'a> {
     fn open_state(&self, name: &str, options: &mut OpenOptions) -> io::Result<File> {
         open_private(self.state_dir(), &self.state_file(name), options)
     }
+}
+
+/// Names a file or a directory after text that cannot be in a name.
+fn short_hash(text: &str) -> String {
+    let hash = Sha256::digest(text);
+    hash.iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
 
 /// Opens a file only the owner can read, and makes its directory.

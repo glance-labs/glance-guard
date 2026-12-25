@@ -15,7 +15,9 @@ fn guard(world: &World) -> Machine {
     Machine::new(home, dir, Some(program), Vec::new(), 7000)
 }
 
-fn replace(machine: &Machine, contents: &str) {
+/// Replaces the program, long enough after the last call for the next one to check it.
+fn replace(machine: &mut Machine, contents: &str) {
+    machine.now_ms += 30_000;
     let program = machine.executable.as_deref().expect("a program");
     fs::write(program, contents).expect("a program");
 }
@@ -37,11 +39,11 @@ fn call(machine: &Machine, session: &str, tool: &str) -> Value {
 #[test]
 fn a_changed_program_is_told_once_in_each_open_session() {
     let world = World::new(&[]);
-    let machine = guard(&world);
+    let mut machine = guard(&world);
     assert_eq!(call(&machine, "a", "Read"), Value::Null);
     let denied = call(&machine, "b", "Write");
     assert_eq!(denied["hookSpecificOutput"]["permissionDecision"], "deny");
-    replace(&machine, "another");
+    replace(&mut machine, "another");
 
     let mut told = call(&machine, "a", "Read");
     assert!(told["systemMessage"].is_string());
@@ -61,9 +63,21 @@ fn a_changed_program_is_told_once_in_each_open_session() {
 #[test]
 fn a_program_that_guard_install_registered_is_not_told() {
     let world = World::new(&[]);
-    let machine = guard(&world);
+    let mut machine = guard(&world);
     call(&machine, "s", "Read");
-    replace(&machine, "another");
+    replace(&mut machine, "another");
     Project::new(&machine, "").binary_change(INSTALL);
     assert_eq!(call(&machine, "s", "Read"), Value::Null);
+}
+
+#[test]
+fn a_session_checks_the_program_at_most_every_30_seconds() {
+    let world = World::new(&[]);
+    let mut machine = guard(&world);
+    call(&machine, "s", "Read");
+    replace(&mut machine, "another");
+    machine.now_ms -= 1;
+    assert_eq!(call(&machine, "s", "Read"), Value::Null);
+    machine.now_ms += 1;
+    assert!(call(&machine, "s", "Read")["systemMessage"].is_string());
 }
