@@ -37,13 +37,13 @@ fn an_answer_is_one_line_of_json_and_an_allow_is_silent() {
         format!("{opening}\"{decision}\",\"permissionDecisionReason\":\"r\"}}}}\n")
     };
     let reason = || "r".to_owned();
-    assert_eq!(answer(&Verdict::allow(Source::Prefilter)), None);
+    assert_eq!(answer(&Verdict::allow(Source::Prefilter), None), None);
     assert_eq!(
-        answer(&Verdict::deny(Source::D3, reason())),
+        answer(&Verdict::deny(Source::D3, reason()), None),
         Some(line("deny"))
     );
     assert_eq!(
-        answer(&Verdict::ask(Source::D3, reason())),
+        answer(&Verdict::ask(Source::D3, reason()), None),
         Some(line("ask"))
     );
 }

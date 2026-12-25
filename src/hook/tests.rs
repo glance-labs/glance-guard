@@ -1,6 +1,7 @@
 // These make links and write Unix paths.
 #[cfg(unix)]
 mod answers;
+mod changed_binary;
 #[cfg(unix)]
 mod self_protection;
 

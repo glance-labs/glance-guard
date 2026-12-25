@@ -85,7 +85,8 @@ fn respond(
     if verdict.decision != Decision::Allow || judged {
         project.log_near_miss(&call, &verdict, elapsed_ms, project.secrets(config));
     }
-    adapter::answer(&verdict)
+    let notice = project.binary_change(&call.session_id);
+    adapter::answer(&verdict, notice.as_deref())
 }
 
 #[cfg(test)]

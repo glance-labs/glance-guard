@@ -201,6 +201,20 @@ settings, the file `guard install` writes, never from a project's settings. A
 `--state-dir` you type still wins. A plain `guard install` keeps the folder; to
 go back to `~/.glance`, run `guard uninstall` and then `guard install`.
 
+### Anti-tampering
+
+The guard signals when something changes the guard itself:
+
+| Signal | What it means | What to do |
+|---|---|---|
+| A block with `rule: D2 tamper protection` or `rule: D2 self-modification` | The agent made a call that could change, remove, or switch off the guard, or change its own settings. The call did not run. | Check what the agent was doing. To make the change yourself, use your own terminal. |
+| The notice "Glance guard's program changed during this session" | The file that the hook runs was replaced, and the new program now checks your calls. | If you did not update the guard, find out what replaced the file. |
+
+Each session checks the file at most every 30 seconds. To update without the
+notice, run `glance-guard guard install` right after you replace the file. An
+install with `--managed` does not prevent the notice. The new program prints it,
+so a malicious replacement can stay silent.
+
 ### Projects that turn hooks off
 
 A project can commit `{"disableAllHooks": true}` in `.claude/settings.json`.

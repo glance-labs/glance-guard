@@ -50,22 +50,25 @@ pub(crate) fn call(payload: &[u8], config: &Config) -> Option<Call> {
     })
 }
 
-/// What the hook prints: nothing for an allow.
+/// What the hook prints: nothing for an allow, unless the owner gets a `notice`.
 ///
 /// Claude Code reads a printed allow as an approval and skips its own prompt, so
-/// the guard would approve every call it has no objection to (ADR-0001).
-pub(crate) fn answer(verdict: &Verdict) -> Option<String> {
-    if verdict.decision == Decision::Allow {
-        return None;
-    }
-    let answer = json!({
-        "hookSpecificOutput": {
+/// the guard would approve every call it has no objection to (ADR-0001). A
+/// `systemMessage` alone decides nothing.
+pub(crate) fn answer(verdict: &Verdict, notice: Option<&str>) -> Option<String> {
+    let mut answer = Map::new();
+    if verdict.decision != Decision::Allow {
+        let decision = json!({
             "hookEventName": EVENT,
             "permissionDecision": verdict.decision.name(),
             "permissionDecisionReason": verdict.reason,
-        },
-    });
-    Some(format!("{answer}\n"))
+        });
+        answer.insert("hookSpecificOutput".to_owned(), decision);
+    }
+    if let Some(notice) = notice {
+        answer.insert("systemMessage".to_owned(), notice.into());
+    }
+    (!answer.is_empty()).then(|| format!("{}\n", Value::Object(answer)))
 }
 
 fn kind_of(tool_name: &str) -> CallKind {

@@ -74,6 +74,12 @@ never prints a value.
 settings, where no project can switch it off.** It needs `sudo`, or an
 administrator's terminal on Windows. `guard uninstall --managed` removes it.
 
+**Claude Code shows a notice when the guard's program changes during a session.**
+The notice names the old and the new build and changes no verdict. To avoid it
+after an update, run a plain `guard install`.
+
+**`guard status` shows the tag and commit of the build next to the version.**
+
 ### Changed
 
 **The license is now the Apache License 2.0.** It includes a patent grant from
