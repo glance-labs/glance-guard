@@ -21,8 +21,8 @@ owner less protected than not installing it.
   guard invisible when it agrees, but the only way to see allows is the opt-in
   trace.
 - The anti-tampering notice tells the owner that the guard's program changed
-  during a session. It can go with an allow, because it is a `systemMessage`,
-  which decides nothing.
+  during a session. It can go with an allow, because the message carries no
+  decision.
 - An adapter for another host has to find that host's "no opinion" output
   before it can ship. Copying the explicit-allow mapping would bring back the
   bypass.

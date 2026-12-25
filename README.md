@@ -207,7 +207,7 @@ The guard signals when something changes the guard itself:
 
 | Signal | What it means | What to do |
 |---|---|---|
-| A block with `rule: D2 tamper protection` | An agent tried to change, remove, or switch off the guard. The call did not run. | Check what the agent was doing. To make the change yourself, use your own terminal. |
+| A block with `rule: D2 tamper protection` or `rule: D2 self-modification` | The agent made a call that could change, remove, or switch off the guard, or change its own settings. The call did not run. | Check what the agent was doing. To make the change yourself, use your own terminal. |
 | The notice "Glance guard's program changed during this session" | The file that the hook runs was replaced, and the new program now checks your calls. | If you did not update the guard, find out what replaced the file. |
 
 Each session checks the file at most every 30 seconds. To update without the
