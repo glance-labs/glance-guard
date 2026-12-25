@@ -66,8 +66,7 @@ path has a space or another character a shell reads.
 `GLANCE_TRACE=1` still turns it on for one run.
 
 **`guard status` shows the guard's state, its state folder, its time limit and
-the variables a project sets for it.** The tag and commit it was built from
-stand next to the version. It names up to 16 guard-related variables
+the variables a project sets for it.** It names up to 16 guard-related variables
 for each project settings file, says what each does, and counts the rest. It
 never prints a value.
 
@@ -75,12 +74,17 @@ never prints a value.
 settings, where no project can switch it off.** It needs `sudo`, or an
 administrator's terminal on Windows. `guard uninstall --managed` removes it.
 
-**Claude Code shows a notice when the guard's program changes during a session
-and `guard install` did not register the new one.** It names both builds
-and changes no verdict. Each open session gets it once for each change, also
-after `guard install --managed`, which is not registered this way.
+**Claude Code shows a notice when the guard's program changes during a session.**
+The notice names the old and the new build and changes no verdict. To avoid it
+after an update, run `guard install`.
+
+**`guard status` shows the tag and commit of the build next to the version.**
 
 ### Changed
+
+**The license is now the Apache License 2.0.** It includes a patent grant from
+each contributor, and a copy you share keeps `LICENSE` and the new `NOTICE` file,
+which the crate and each release now ship.
 
 **D5 calls a package new only when it was first published inside the
 `d5_fresh_days` window, 90 days by default.** It no longer compares the date
@@ -136,6 +140,17 @@ Claude Code's folder.
 **A very long install command is checked in about 40% less time.** On a slow
 machine, one close to the 4 MB limit on what is scanned could take the hook past
 its time limit, and the call then ran unchecked.
+
+**A D2 ask names the file by its real path.** For
+`cd ~/.claude/projects/p/memory && echo x > note.md`, the reason said only
+`note.md`, and a long path was cut to `~/.claude/…/memory/note.md`. Every D2 ask
+that names a file it writes or deletes now gives the whole real path, such as
+`/Users/me/.claude/projects/p/memory/note.md`, or each path when the call may
+reach more than one. The path stays as written only where the guard cannot tell
+the directory, such as after `cd "$X"`.
+
+**A hook script deleted after a `cd` asks.** The guard looked for it only in the
+call's own directory, so `cd src/hooks && rm a.ts` was not raised.
 
 ## 0.3.0
 

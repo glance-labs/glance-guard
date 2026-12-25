@@ -9,7 +9,7 @@
 
 **Checks what your coding agent is about to do, before it does it.**
 
-[![CI](https://github.com/glance-labs/glance-guard/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/glance-labs/glance-guard/actions/workflows/ci.yml?query=branch%3Amain) [![crates.io](https://img.shields.io/crates/v/glance-guard?color=d1481f&label=crates.io)](https://crates.io/crates/glance-guard) [![License: MIT](https://img.shields.io/badge/license-MIT-241a15)](LICENSE) [![Claude Code](https://img.shields.io/badge/Claude_Code-241a15)](#quick-start) [![macOS, Linux and Windows](https://img.shields.io/badge/macOS_%7C_Linux_%7C_Windows-241a15)](#quick-start)
+[![CI](https://github.com/glance-labs/glance-guard/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/glance-labs/glance-guard/actions/workflows/ci.yml?query=branch%3Amain) [![crates.io](https://img.shields.io/crates/v/glance-guard?color=d1481f&label=crates.io)](https://crates.io/crates/glance-guard) [![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-241a15)](LICENSE) [![Claude Code](https://img.shields.io/badge/Claude_Code-241a15)](#quick-start) [![macOS, Linux and Windows](https://img.shields.io/badge/macOS_%7C_Linux_%7C_Windows-241a15)](#quick-start)
 
 </div>
 
@@ -201,18 +201,14 @@ settings, the file `guard install` writes, never from a project's settings. A
 `--state-dir` you type still wins. A plain `guard install` keeps the folder; to
 go back to `~/.glance`, run `guard uninstall` and then `guard install`.
 
-### When the guard's program changes
+### Replacing the guard's program
 
-The hook runs whatever file it names, so a build or an update over that file
-changes the rules at once, also in a session that is open. Claude Code then shows
-a notice with the old and the new build, once in each open session. Calls that
-start together can each show it. It changes no verdict.
-Run `glance-guard guard install` right after an update and the open sessions stay
-quiet, except after an install with `--managed`.
+If you replace the program while a session is open, the new rules apply from the
+next tool call. Claude Code then shows a notice that names the old and the new
+build. To avoid the notice, run `glance-guard guard install` right after you
+replace the program. An install with `--managed` does not prevent it.
 
-The new program shows the notice, so it finds accidents and not a program made to
-stay silent. Nor does it see a hook that starts to name another file.
-`glance-guard guard status` shows the build next to the version.
+The new program prints the notice, so a program made to stay silent shows none.
 
 ### Projects that turn hooks off
 
@@ -369,4 +365,5 @@ agent negligently run wild.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). A copy you share keeps
+both.

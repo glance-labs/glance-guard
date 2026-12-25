@@ -13,8 +13,8 @@ use crate::detectors::d2::{OWNER_ONLY_COMMANDS, SWITCHES_OFF};
 use crate::detectors::d7;
 use crate::hook;
 use crate::install::{self, Binary, EnvValue, Unreadable};
-use crate::machine::{self, BUILD, Machine, StateDirFrom};
-use crate::project::{PAUSES, Project, Switch};
+use crate::machine::{self, Machine, StateDirFrom};
+use crate::project::{INSTALL, PAUSES, Project, Switch};
 use crate::{surface, text};
 use serde_json::{Value, json};
 use std::fmt::Write as _;
@@ -609,9 +609,9 @@ fn install(typed: &Typed) -> Answer {
         Ok(installed) => installed,
         Err(why) => return Answer::failed(why),
     };
-    // Under `sudo` the state directory is root's, which the hook does not read.
+    // Under `sudo` this would make the state directory root's.
     if !managed {
-        typed.project().record_install();
+        typed.project().binary_change(INSTALL);
     }
     let mut out = format!("Installed. settings: {}\n", installed.settings);
     if managed {
@@ -751,7 +751,11 @@ fn status(typed: &Typed) -> Answer {
     let mut lines = vec![
         (
             "version",
-            format!("glance-guard {} (build {BUILD})", env!("CARGO_PKG_VERSION")),
+            format!(
+                "glance-guard {} (build {})",
+                env!("CARGO_PKG_VERSION"),
+                env!("GLANCE_BUILD")
+            ),
         ),
         ("hook installed", status.hook.is_some().to_string()),
         (

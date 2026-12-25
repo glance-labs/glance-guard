@@ -194,6 +194,9 @@ fn replay(root: &Path, world: &Value, case: &Value) -> Value {
         let answer: Value = serde_json::from_slice(&out.stdout).expect("JSON on stdout");
         let answer = &answer["hookSpecificOutput"];
         let reason = text(&answer["permissionDecisionReason"]).replace(root_text, "{ROOT}");
+        // A reason names the real path, and on macOS `/tmp` is a link to `/private/tmp`.
+        let tmp = fs::canonicalize("/tmp").expect("a temp dir");
+        let reason = reason.replace(&format!("{}/", tmp.display()), "/tmp/");
         verdict["decision"] = answer["permissionDecision"].clone();
         verdict["reason"] = json!(mask_quote(&reason, &case["expect"]));
     }

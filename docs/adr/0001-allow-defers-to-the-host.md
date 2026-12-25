@@ -1,9 +1,9 @@
 # An allow defers to the host
 
 The guard sits in front of a host that already has its own permission flow. We
-decided that an `allow` emits no decision: the adapter writes none
+decided that an `allow` decision emits nothing: the adapter writes no output
 and exits 0, so the call goes back to the host, which prompts or runs it as it
-would without the guard. Only `deny` and `ask` produce a decision. The first design
+would without the guard. Only `deny` and `ask` produce output. The first design
 mapped `allow` to the host's explicit allow. Testing against a live host showed
 that an explicit allow skips the host's own prompt, so a command the host would
 have refused ran unprompted in `default` mode. With that mapping, installing
@@ -18,8 +18,8 @@ the guard would have left the owner less protected than not installing it.
   stay safe. [ADR-0002](0002-failure-policy.md) relies on this.
 - An allow leaves no trace on screen or in the near-miss log. That keeps the
   guard invisible when it agrees, but the only way to see allows is the opt-in
-  trace. The notice that the guard's own program changed is not a decision, and
-  the host still prompts as it would without it.
+  trace. A notice to the owner, such as that the guard's program changed, can
+  still go with an allow, because a `systemMessage` decides nothing.
 - An adapter for another host has to find that host's "no opinion" output
   before it can ship. Copying the explicit-allow mapping would bring back the
   bypass.

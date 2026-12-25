@@ -1,7 +1,7 @@
 # glance-guard
 
-Glance guard in Rust: detectors, judge, CLI and hook adapter. MIT licensed, and
-written for public readers.
+Glance guard in Rust: detectors, judge, CLI and hook adapter. Apache 2.0 licensed,
+and written for public readers.
 
 ## Which repository this is
 
@@ -60,11 +60,6 @@ the user explicitly asks. One session per working copy, a branch per task. See
 
 Pull request descriptions, issues and comments, and how an agent signs what it
 writes on GitHub. See [docs/agents/writing.md](docs/agents/writing.md).
-
-## Picking work
-
-Take only a `Todo` issue from the board, highest priority first, and claim it
-before you write code. See [docs/agents/picking-work.md](docs/agents/picking-work.md).
 
 ## Reviewing a pull request
 

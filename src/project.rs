@@ -24,6 +24,7 @@ use std::io::{self, Read, Write};
 use std::time::Instant;
 
 pub(crate) use baseline::Baseline;
+pub(crate) use binary::INSTALL;
 pub(crate) use log::TracedSend;
 pub(crate) use manifests::named_by_owner;
 pub(crate) use secrets::{Secrets, holds_credentials, sensitive_file};
@@ -111,19 +112,15 @@ impl<'a> Project<'a> {
             .write_all(text.as_bytes())
     }
 
+    /// One write per line, so that hooks running at once do not mix their lines.
     fn append_state(&self, name: &str, line: &Value) -> io::Result<()> {
-        append(self.state_dir(), &self.state_file(name), line)
+        self.open_state(name, OpenOptions::new().append(true))?
+            .write_all(format!("{line}\n").as_bytes())
     }
 
     fn open_state(&self, name: &str, options: &mut OpenOptions) -> io::Result<File> {
         open_private(self.state_dir(), &self.state_file(name), options)
     }
-}
-
-/// One write per line, so that hooks running at once do not mix their lines.
-fn append(dir: &str, file: &str, line: &Value) -> io::Result<()> {
-    open_private(dir, file, OpenOptions::new().append(true))?
-        .write_all(format!("{line}\n").as_bytes())
 }
 
 /// Opens a file only the owner can read, and makes its directory.

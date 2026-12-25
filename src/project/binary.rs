@@ -3,99 +3,59 @@
 //! The new program does the telling, so this finds an accident, such as a build
 //! over the installed file. Stopping an agent from replacing the program is D2's job.
 
-use super::{Project, append, read};
-use crate::machine::{self, BUILD};
+use super::{Project, open_private, read};
+use crate::machine;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::time::UNIX_EPOCH;
 
-const BINARIES: &str = "binaries.jsonl";
-/// Stands in the log where a session's id would.
-const INSTALL: &str = "guard install";
+/// The session that `guard install` records the program for.
+pub(crate) const INSTALL: &str = "guard install";
 
 impl Project<'_> {
-    /// Records the program that `guard install` registered, which is no surprise later.
-    pub(crate) fn record_install(&self) {
-        let _ = self.record_binary(INSTALL);
-    }
-
-    /// What to tell the owner when `session` last ran another program at this path.
-    /// It is recorded first, so that the next call does not tell it again.
+    /// Records the running program for `session`. Returns what to tell the owner when
+    /// the session last ran another one, unless `guard install` registered this one.
     ///
-    /// ponytail: reads the whole log on every call, about 300 bytes a session, and hooks
+    /// ponytail: reads the whole log on every call, about 250 bytes a session, and hooks
     /// that start at once can each tell of one change. Trim or lock the log if owners notice.
     pub(crate) fn binary_change(&self, session: &str) -> Option<String> {
-        let (before, now) = self.record_binary(session)?;
-        let before = before.filter(|before| before["sha256"] != now["sha256"])?;
-        let log = self.binaries_log();
-        let installed = self
-            .newest_first(&log)
-            .find(|line| line["session_id"] == INSTALL);
-        if installed.is_some_and(|installed| installed["sha256"] == now["sha256"]) {
-            return None;
-        }
-        let name = |binary: &Value| {
-            let text = |key: &str| binary[key].as_str().unwrap_or_default().to_owned();
-            let sha256 = text("sha256");
-            let short = sha256.get(..8).unwrap_or_default();
-            format!("build {} (sha256 {short})", text("build"))
-        };
-        Some(format!(
-            "Glance guard's program changed during this session. It was {} and is now {}. \
-             If you did not update it, find out what replaced {}.",
-            name(&before),
-            name(&now),
-            now["program"].as_str().unwrap_or_default(),
-        ))
-    }
-
-    /// Records the running program for `session`, unless its newest line has it already.
-    /// Returns that line, if there is one, and the new one.
-    fn record_binary(&self, session: &str) -> Option<(Option<Value>, Value)> {
         let program = self.machine.executable.as_deref()?;
         let file = fs::metadata(program).ok()?;
         let modified = file.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
-        let (size, modified_ms) = (json!(file.len()), json!(modified.as_millis() as u64));
-        let is_same = |line: &Value| line["size"] == size && line["modified_ms"] == modified_ms;
-
-        let log = self.binaries_log();
-        let before = self
-            .newest_first(&log)
-            .find(|line| line["session_id"] == session);
-        if before.as_ref().is_some_and(is_same) {
+        let line = json!({
+            "ts": self.machine.now_ms.div_euclid(1000), "session_id": session, "program": program,
+            "size": file.len(), "modified_ms": modified.as_millis() as u64,
+            "build": env!("GLANCE_BUILD"),
+        });
+        // Not in the project's state: a session can move between projects.
+        let home = &self.machine.glance_home;
+        let path = machine::resolve(home, "binaries.jsonl");
+        let log = read(&path).unwrap_or_default();
+        let newest = |session: &str| {
+            let lines = log.lines().rev();
+            let mut lines = lines.filter_map(|line| serde_json::from_str::<Value>(line).ok());
+            // By program too: two hooks can run different ones in one session.
+            lines.find(|line| line["session_id"] == session && line["program"] == program)
+        };
+        let is_this =
+            |old: &Value| old["size"] == line["size"] && old["modified_ms"] == line["modified_ms"];
+        let before = newest(session);
+        if before.as_ref().is_some_and(is_this) {
             return None;
         }
-        // Hashing takes far longer than the rest, so an earlier session's answer is used.
-        let known = self.newest_first(&log).find(is_same);
-        let sha256 = match known {
-            Some(known) => known["sha256"].clone(),
-            None => {
-                let hash = Sha256::digest(fs::read(program).ok()?);
-                let hash: String = hash.iter().map(|b| format!("{b:02x}")).collect();
-                hash.into()
-            }
-        };
-        let now = json!({
-            "ts": self.machine.now_ms.div_euclid(1000), "session_id": session, "program": program,
-            "size": size, "modified_ms": modified_ms, "sha256": sha256, "build": BUILD,
-        });
-        let home = &self.machine.glance_home;
-        append(home, &machine::resolve(home, BINARIES), &now).ok()?;
-        Some((before, now))
-    }
-
-    /// One file for every project, because a session can move between them.
-    fn binaries_log(&self) -> String {
-        read(&machine::resolve(&self.machine.glance_home, BINARIES)).unwrap_or_default()
-    }
-
-    /// The lines about this program. Two hooks can run different ones in one session.
-    /// Each is parsed only when asked for: a running session's line is near the end.
-    fn newest_first<'l>(&self, log: &'l str) -> impl Iterator<Item = Value> + use<'l, '_> {
-        let program = self.machine.executable.as_deref();
-        let lines = log.lines().rev();
-        let lines = lines.filter_map(|line| serde_json::from_str(line).ok());
-        lines.filter(move |line: &Value| line["program"].as_str() == program)
+        // Without the record, every later call would tell it again.
+        let mut log = open_private(home, &path, OpenOptions::new().append(true)).ok()?;
+        log.write_all(format!("{line}\n").as_bytes()).ok()?;
+        let before = before?;
+        if newest(INSTALL).as_ref().is_some_and(is_this) {
+            return None;
+        }
+        Some(format!(
+            "Glance guard's program changed during this session, from build {} to build {}. \
+             If you did not update it, find out what replaced {program}.",
+            before["build"].as_str().unwrap_or("unknown"),
+            env!("GLANCE_BUILD"),
+        ))
     }
 }

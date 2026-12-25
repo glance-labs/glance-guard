@@ -21,6 +21,12 @@ agent-directed boilerplate would bury what that person needs, so the order
 reverses. What is about to happen leads, the reason it is raised follows, and
 the mark goes last.
 
+What is about to happen names a D2 ask's file by its whole real path. A name as
+written, such as `note.md` after a `cd`, does not tell that person where the
+write lands. When the call may reach more than one place, the reason names each
+one. Only where the guard cannot tell the directory, as after `cd "$X"`, does
+the name stay as written.
+
 The `[Glance]` token is the machine-readable contract. The emoji mark is
 decoration. It is U+1F440 EYES, and on a deny the same codepoint followed by
 U+1F534 LARGE RED CIRCLE. Both codepoints are in the
@@ -50,6 +56,7 @@ selector.
 ## Evidence
 
 - `deny()` and `ask()` in `src/reason.rs`.
+- `Judge::named()` in `src/detectors/d2/target.rs`.
 - `TOKEN`, `MARK` and `MARK_DENY` in `src/reason.rs`.
 - `every_reason_in_the_decision_cases_is_fit_for_its_reader()` and
   `a_deny_reason_opens_with_the_mark_and_carries_every_element()` in `src/reason/tests.rs`.
