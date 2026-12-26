@@ -48,10 +48,12 @@ builds the input and asserts on the verdict, with nothing to stub.
   with the facts that several detectors share worked out once.
 - **`shell` is text in, data out:** it opens no file and knows no path that
   matters. Types from the parser crates stay in `shell/tree`.
-- **Only the adapter knows the host:** no other module names a field of Claude
-  Code's payload.
+- **Only `host` knows the hosts:** each host has a module under `src/host/` and
+  an entry in `HOSTS`. No other module reads a host's payload or writes its
+  settings. Code that every host shares stays in `host.rs` or `install.rs`,
+  never in one host's module.
 
-A `use` of the adapter, the judge's HTTP client or the CLI inside the core or a
+A `use` of `host`, the judge's HTTP client or the CLI inside the core or a
 detector is a review failure.
 
 ## Dependencies

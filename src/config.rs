@@ -166,7 +166,7 @@ pub(crate) struct Config {
     pub(crate) trace: bool,
 }
 
-/// How long Claude Code waits for the hook, in seconds. The installer writes it, and
+/// How long the host waits for the hook, in seconds. The installer writes it, and
 /// the hook gives up before that.
 pub(crate) const HOST_HOOK_TIMEOUT_S: u32 = 15;
 

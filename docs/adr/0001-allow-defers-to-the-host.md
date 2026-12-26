@@ -25,5 +25,5 @@ the guard would have left the owner less protected than not installing it.
 
 ## Evidence
 
-- `answer()` in `src/adapter.rs` prints nothing on an allow.
+- `answer()` in `src/host.rs` prints nothing on an allow.
 - `run()` in `src/hook.rs` exits 0 in silence on anything unexpected.

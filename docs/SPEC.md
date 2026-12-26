@@ -109,14 +109,15 @@ already known are in [Known gaps](#known-gaps).
 ## Architecture
 
 ```
-Claude Code ── hook payload ──► adapter ── Call ──► core ──► detectors
-                                                     │
-                                                     ├─────► judge (optional)
-                                                     │
-Claude Code ◄── deny or ask ─── adapter ◄─ Verdict ──┘
+host ── hook payload ──► adapter ── Call ──► core ──► detectors
+                                              │
+                                              ├─────► judge (optional)
+                                              │
+host ◄── deny or ask ─── adapter ◄─ Verdict ──┘
 ```
 
-- **Adapter:** the only module that knows the host's payload. It turns the payload into a `Call`, reads the intent
+- **Adapter:** one per host, in that host's module under `src/host/`, the only
+  code that knows the host's payload. It turns the payload into a `Call`, reads the intent
   window and the call history from the transcript, and writes the verdict in
   the host's format. Only the owner's own messages are in the intent window.
   Text that the host adds to the session, such as a skill's instructions, is not.

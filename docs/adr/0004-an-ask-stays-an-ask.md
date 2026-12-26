@@ -30,6 +30,6 @@ is only recorded in the logs.
 ## Evidence
 
 - `ask_policy()` in `src/core.rs`.
-- `call()` in `src/adapter.rs` reads `permission_mode`. `log_near_miss()` and `log_trace()` in
+- `call()` in `src/host/claude_code.rs` reads `permission_mode`. `log_near_miss()` and `log_trace()` in
   `src/project/log.rs` record it.
 - `check()` in `src/detectors/d4.rs` and in `src/detectors/d7.rs`.

@@ -12,7 +12,8 @@ use crate::config::Config;
 use crate::detectors::d2::{OWNER_ONLY_COMMANDS, SWITCHES_OFF};
 use crate::detectors::d7;
 use crate::hook;
-use crate::install::{self, Binary, EnvValue, Unreadable};
+use crate::host::{self, EnvValue, HOSTS, Unreadable};
+use crate::install::{self, Binary};
 use crate::machine::{self, Machine, StateDirFrom};
 use crate::project::{PAUSES, Project, Switch};
 use crate::{surface, text};
@@ -21,9 +22,9 @@ use std::fmt::Write as _;
 use std::io::{IsTerminal, Write as _};
 use std::process::ExitCode;
 
-// Not 2: Claude Code reads a hook's exit 2 as a block.
+// Not 2: a host reads a hook's exit 2 as a block.
 const FAILED: u8 = 1;
-/// A block, to Claude Code. Returned when an owner's command runs in an agent
+/// A block, to the host. Returned when an owner's command runs in an agent
 /// session or without a terminal, and for a hook command the hook cannot run.
 const REFUSED: u8 = 2;
 /// The LSB code for "program is not running" (ADR-0007).
@@ -77,7 +78,7 @@ const COMMANDS: [Command; 13] = [
             MANAGED,
             "Register it in the managed settings, where no project can switch it off",
         )],
-        about: "Register the hook in Claude Code's settings",
+        about: "Register the hook in the settings of every host the guard supports",
         agent_refusal: Some("This command changes which guard code runs on every tool call."),
         run: install,
     },
@@ -98,7 +99,7 @@ const COMMANDS: [Command; 13] = [
         needs_guard: true,
         takes: None,
         options: &[],
-        about: "Show whether the hook is installed, and whether Claude Code will run it here",
+        about: "Show whether the hook is installed, and whether each host will run it here",
         agent_refusal: None,
         run: status,
     },
@@ -306,10 +307,10 @@ fn run_hook(arguments: Vec<String>) -> ExitCode {
     }
 }
 
-/// Blocks the call and shows Claude `reason`. Not exit 1: Claude Code would run the
+/// Blocks the call and shows the agent `reason`. Not exit 1: the host would run the
 /// call unchecked, and nobody would notice that the guard is off.
 fn refuse_hook(reason: String) -> ExitCode {
-    // Claude Code may still be writing the payload, and a closed pipe is another failure.
+    // The host may still be writing the payload, and a closed pipe is another failure.
     if !std::io::stdin().is_terminal() {
         let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
     }
@@ -325,7 +326,7 @@ fn with_installed_state_dir(machine: Machine) -> Machine {
     if machine.state_dir_from.is_some() {
         return machine;
     }
-    match install::installed_hook(&machine).map(|(_, arguments)| hook_state_dir(arguments)) {
+    match host::installed_hook(&machine).map(|(_, arguments)| hook_state_dir(arguments)) {
         Some(Ok(Some(dir))) => machine.with_state_dir(&dir, StateDirFrom::Hook),
         _ => machine,
     }
@@ -482,11 +483,8 @@ fn execute(args: &[String], machine: &Machine, color: bool, stdin_is_terminal: b
     (command.run)(&typed)
 }
 
-/// Claude Code sets these in the tools it starts.
 fn in_agent_session(machine: &Machine) -> bool {
-    machine.var("CLAUDECODE") == Some("1")
-        || machine.var("CLAUDE_CODE") == Some("1")
-        || machine.var("CLAUDE_TOOL_USE_ID").is_some()
+    HOSTS.iter().any(|host| host.started(machine))
 }
 
 fn parse<'a>(
@@ -605,20 +603,28 @@ fn install(typed: &Typed) -> Answer {
     let managed = typed.option(MANAGED).is_some();
     // A managed install leaves the user's hook as it is.
     let replaced = broken_hook_note(typed.machine).filter(|_| !managed);
-    let installed = match install::install(typed.machine, managed) {
-        Ok(installed) => installed,
-        Err(why) => return Answer::failed(why),
-    };
-    let mut out = format!("Installed. settings: {}\n", installed.settings);
+    let mut out = String::new();
+    for host in HOSTS {
+        let installed = match host.install(typed.machine, managed) {
+            Ok(installed) => installed,
+            Err(why) => {
+                return Answer {
+                    out,
+                    ..Answer::failed(why)
+                };
+            }
+        };
+        let _ = writeln!(out, "Installed. settings: {}", installed.settings);
+        if let Some(backup) = installed.backup {
+            let _ = writeln!(out, "Backup:    {backup}");
+        }
+    }
     if managed {
         out.push_str(
             "No project's settings can switch this hook off.\n\
              It runs this copy of glance-guard for every user of this machine, so keep\n\
              the file where they can run it and only an administrator can change it.\n",
         );
-    }
-    if let Some(backup) = installed.backup {
-        let _ = writeln!(out, "Backup:    {backup}");
     }
     if !managed && typed.machine.given_state_dir().is_some() {
         let _ = writeln!(out, "State dir: {}", state_dir(typed.machine));
@@ -633,13 +639,22 @@ fn install(typed: &Typed) -> Answer {
 
 fn uninstall(typed: &Typed) -> Answer {
     let managed = typed.option(MANAGED).is_some();
-    let mut out = match install::uninstall(typed.machine, managed) {
-        Err(why) => return Answer::failed(why),
-        Ok(done) if done.removed == 0 => format!("Not installed ({})", done.settings),
-        Ok(done) => format!("Removed {} hook entry from {}", done.removed, done.settings),
-    };
+    let mut said = Vec::new();
+    for host in HOSTS {
+        said.push(match host.uninstall(typed.machine, managed) {
+            Err(why) => {
+                return Answer {
+                    out: said.join("\n"),
+                    ..Answer::failed(why)
+                };
+            }
+            Ok(done) if done.removed == 0 => format!("Not installed ({})", done.settings),
+            Ok(done) => format!("Removed {} hook entry from {}", done.removed, done.settings),
+        });
+    }
+    let mut out = said.join("\n");
     let cwd = machine::canonical(&typed.machine.process_dir);
-    let left = install::status(typed.machine, &cwd);
+    let left = host::claude_code_status(typed.machine, &cwd);
     // Under `sudo` the user's settings may not be the ones read here, so that hint is not checked.
     let other = match managed {
         true => Some("A hook in your user settings stays.".to_owned()),
@@ -664,7 +679,7 @@ fn broken_hook_note(machine: &Machine) -> Option<String> {
     if machine.given_state_dir().is_some() {
         return None;
     }
-    let (_, arguments) = install::installed_hook(machine)?;
+    let (_, arguments) = host::installed_hook(machine)?;
     let problem = hook_state_dir(arguments.clone()).err()?;
     let mut note = format!(
         "State dir: {}, as the old hook command had {problem}.\n",
@@ -685,7 +700,7 @@ fn status(typed: &Typed) -> Answer {
     let machine = typed.machine;
     // Claude Code sees the directory with its symlinks resolved, so the files are named so.
     let cwd = machine::canonical(&machine.process_dir);
-    let status = install::status(machine, &cwd);
+    let status = host::claude_code_status(machine, &cwd);
     let runs = match &status.hook {
         None => "nothing".to_owned(),
         Some((program, Binary::This)) => format!("{program} (this binary)"),
@@ -783,7 +798,7 @@ fn status(typed: &Typed) -> Answer {
         );
         lines.push(("hook command", warning));
     }
-    let hooks = install::installed_hooks(machine);
+    let hooks = host::installed_hooks(machine);
     let dirs: Vec<_> = hooks.iter().map(|(_, a)| named_state_dir(a)).collect();
     if dirs.windows(2).any(|pair| pair[0] != pair[1]) {
         let fix = "grants go to the first one's folder and the others never see them. \
@@ -831,7 +846,7 @@ fn status(typed: &Typed) -> Answer {
         let note = format!(
             "{} sets {count} more guard-related {variables}. Status lists up to {} per file, and skips names it cannot print safely.",
             file.relative_to(&cwd),
-            install::MOST_NAMES
+            host::MOST_NAMES
         );
         lines.push(("project env", note));
     }
@@ -844,7 +859,7 @@ fn status(typed: &Typed) -> Answer {
         };
         lines.push(("note", format!("{} {why}", file.path)));
     }
-    lines.push(("not checked", install::NOT_CHECKED.to_owned()));
+    lines.push(("not checked", host::NOT_CHECKED.to_owned()));
     let lines: Vec<String> = lines
         .iter()
         .map(|(label, value)| {
@@ -963,7 +978,7 @@ fn time_limit(config: &Config) -> String {
     let why = match set.as_f64() {
         None => "is not a number of milliseconds, so it was ignored",
         Some(ms) if (ms as u64) < limit => "raised to what the checks that are on need",
-        Some(ms) if (ms as u64) > limit => "lowered to end before Claude Code stops the hook",
+        Some(ms) if (ms as u64) > limit => "lowered to end before the host stops the hook",
         Some(_) => return in_force,
     };
     format!("{in_force} (hook_timeout_ms: {set}, {why})")

@@ -78,9 +78,10 @@ Read on 21 December 2026.
 
 ## Evidence
 
-- `install_managed()` and `status_in()` in `src/install.rs`, and `check()` in
-  `src/install/hooks_off.rs`.
+- `install_managed()` and `status_in()` in `src/host/claude_code/install.rs`,
+  and `check()` in `src/host/claude_code/install/hooks_off.rs`.
 - `a_managed_install_writes_only_the_guards_own_file_and_uninstall_removes_it()`
   and `a_managed_hook_counts_before_the_users_and_no_project_can_stop_it()` in
-  `src/install/tests.rs`, and `only_a_managed_file_stops_a_managed_hook()` in
-  `src/install/hooks_off/tests.rs`.
+  `src/host/claude_code/install/tests.rs`, and
+  `only_a_managed_file_stops_a_managed_hook()` in
+  `src/host/claude_code/install/hooks_off/tests.rs`.

@@ -84,6 +84,6 @@ Read on 23 November 2026.
 
 ## Evidence
 
-- `src/install/hooks_off.rs`, and `status()` in `src/cli.rs`.
+- `src/host/claude_code/install/hooks_off.rs`, and `status()` in `src/cli.rs`.
 - `status_says_whether_the_hook_runs_and_which_file_stops_it()` in `tests/cli.rs`, and
-  `src/install/hooks_off/tests.rs`.
+  `src/host/claude_code/install/hooks_off/tests.rs`.

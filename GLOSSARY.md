@@ -16,12 +16,13 @@ The user is an equivalent word for the same person, and host transcripts use
 it in fields such as `user_turns`.
 
 **Host**:
-The agent runtime the guard is installed into, whose hook payload an adapter
-reads. Claude Code is the only host with an adapter today.
+The agent runtime the guard is installed into. Each host has its own module
+under `src/host/`: its adapter, its installer and its status check. Claude
+Code is the only host today.
 
 **Adapter**:
-The code that turns one host's hook payload into a call and hands the verdict
-back. It holds no detection logic.
+The part of a host's module that turns its hook payload into a call and hands
+the verdict back. It holds no detection logic.
 
 ### Calls and verdicts
 
