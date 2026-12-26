@@ -1,8 +1,8 @@
 //! The hosts the guard runs in: each one's payload, answer, install and status.
 //!
-//! Everything that is true of one host lives in that host's module, and the rest
-//! of the guard names no host. A new host is a module and an entry in [`HOSTS`].
-//! Nothing here judges a call.
+//! Everything that is true of one host lives in that host's module. A new host is
+//! a module and an entry in [`HOSTS`]. `guard status` reads Claude Code alone
+//! until a second host has a status of its own. Nothing here judges a call.
 
 mod claude_code;
 mod json;
@@ -42,7 +42,7 @@ impl Host {
 
     /// Whether this process runs inside one of the host's sessions: the host sets
     /// these in the tools it starts.
-    pub(crate) fn started(self, machine: &Machine) -> bool {
+    pub(crate) fn in_session(self, machine: &Machine) -> bool {
         match self {
             Self::ClaudeCode => {
                 machine.var("CLAUDECODE") == Some("1")
@@ -71,7 +71,7 @@ pub(crate) fn call(payload: &[u8], config: &Config) -> Option<(Call, Host)> {
 }
 
 /// What the hook prints: nothing for an allow, so that the host's own permission
-/// flow runs. Claude Code reads a printed allow as an approval (ADR-0001).
+/// flow runs (ADR-0001).
 pub(crate) fn answer(verdict: &Verdict, host: Host) -> Option<String> {
     if verdict.decision == Decision::Allow {
         return None;

@@ -3,10 +3,8 @@
 mod install;
 mod transcript;
 
-pub(crate) use install::{
-    EnvValue, MOST_NAMES, NOT_CHECKED, Status, Unreadable, install, installed_hooks, status,
-    uninstall,
-};
+pub(crate) use install::{EnvValue, MOST_NAMES, NOT_CHECKED, Status, Unreadable};
+pub(super) use install::{install, installed_hooks, status, uninstall};
 
 use super::{arguments, json, origin, text};
 use crate::call::{Call, CallKind, Verdict};
@@ -41,6 +39,8 @@ pub(super) fn call(mut input: Map<String, Value>, config: &Config) -> Option<Cal
     })
 }
 
+/// The deny or ask as `hookSpecificOutput`. An allow is never printed: Claude Code
+/// reads a printed allow as an approval (ADR-0001).
 pub(super) fn answer(verdict: &Verdict) -> Value {
     json!({
         "hookSpecificOutput": {

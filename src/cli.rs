@@ -484,7 +484,7 @@ fn execute(args: &[String], machine: &Machine, color: bool, stdin_is_terminal: b
 }
 
 fn in_agent_session(machine: &Machine) -> bool {
-    HOSTS.iter().any(|host| host.started(machine))
+    HOSTS.iter().any(|host| host.in_session(machine))
 }
 
 fn parse<'a>(
@@ -604,6 +604,7 @@ fn install(typed: &Typed) -> Answer {
     // A managed install leaves the user's hook as it is.
     let replaced = broken_hook_note(typed.machine).filter(|_| !managed);
     let mut out = String::new();
+    let mut backups = String::new();
     for host in HOSTS {
         let installed = match host.install(typed.machine, managed) {
             Ok(installed) => installed,
@@ -616,7 +617,7 @@ fn install(typed: &Typed) -> Answer {
         };
         let _ = writeln!(out, "Installed. settings: {}", installed.settings);
         if let Some(backup) = installed.backup {
-            let _ = writeln!(out, "Backup:    {backup}");
+            let _ = writeln!(backups, "Backup:    {backup}");
         }
     }
     if managed {
@@ -626,6 +627,7 @@ fn install(typed: &Typed) -> Answer {
              the file where they can run it and only an administrator can change it.\n",
         );
     }
+    out.push_str(&backups);
     if !managed && typed.machine.given_state_dir().is_some() {
         let _ = writeln!(out, "State dir: {}", state_dir(typed.machine));
     }

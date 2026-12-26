@@ -76,9 +76,9 @@ administrator's terminal on Windows. `guard uninstall --managed` removes it.
 
 ### Changed
 
-**`guard install`, `guard uninstall` and `guard status` speak of hosts, not
-only Claude Code.** Their help and messages now say "host" where the text holds
-for any host the guard runs in. The guard still installs into Claude Code only.
+**The help of `guard install` and `guard status` speaks of hosts, not only
+Claude Code.** So does the note on a lowered time limit. The guard still
+installs into Claude Code only.
 
 **The license is now the Apache License 2.0.** It includes a patent grant from
 each contributor, and a copy you share keeps `LICENSE` and the new `NOTICE` file,
