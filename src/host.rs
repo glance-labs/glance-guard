@@ -10,7 +10,7 @@ mod json;
 
 pub(crate) use claude_code::{EnvValue, MOST_NAMES, NOT_CHECKED, Status, Unreadable};
 
-use crate::call::{Call, CallKind, Origin, Verdict};
+use crate::call::{Call, CallKind, Decision, Origin, Verdict};
 use crate::config::Config;
 use crate::install::{Installed, Uninstalled};
 use crate::machine::Machine;
@@ -72,26 +72,39 @@ impl Host {
     }
 }
 
-/// The call in a hook's payload and the host that sent it, or `None` when there is
-/// no call to check.
-pub(crate) fn call(payload: &[u8], config: &Config) -> Option<(Call, Host)> {
+/// The host that sent a hook's payload, and the call in it when there is one to
+/// check. `None` when no host the guard knows sent it.
+pub(crate) fn call(payload: &[u8], config: &Config) -> Option<(Option<Call>, Host)> {
     let Value::Object(input) = json::parse(&String::from_utf8_lossy(payload))? else {
         return None;
     };
     if claude_code::sent(&input) {
-        return Some((claude_code::call(input, config)?, Host::ClaudeCode));
+        return Some((claude_code::call(input, config), Host::ClaudeCode));
     }
-    Some((cursor::call(input)?, Host::Cursor))
+    cursor::sent(&input).then(|| (cursor::call(input), Host::Cursor))
 }
 
-/// What the hook prints: each host's own answer that the guard has no opinion on
-/// an allow, so that the host's permission flow runs (ADR-0001).
+/// What the hook prints for a verdict. An allow is the host's "no opinion", so
+/// that its own permission flow runs (ADR-0001).
 pub(crate) fn answer(verdict: &Verdict, host: Host) -> Option<String> {
+    if verdict.decision == Decision::Allow {
+        return no_opinion(host);
+    }
     let answer = match host {
-        Host::ClaudeCode => claude_code::answer(verdict)?,
+        Host::ClaudeCode => claude_code::answer(verdict),
         Host::Cursor => cursor::answer(verdict),
     };
     Some(format!("{answer}\n"))
+}
+
+/// What the hook prints when it has nothing to say: nothing for Claude Code,
+/// which reads a printed allow as an approval, and `{}` for Cursor, which logs
+/// no output as a hook that failed.
+pub(crate) fn no_opinion(host: Host) -> Option<String> {
+    match host {
+        Host::ClaudeCode => None,
+        Host::Cursor => Some("{}\n".to_owned()),
+    }
 }
 
 /// The guard's hooks in every host's settings, the hook that counts first.

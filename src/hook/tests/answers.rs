@@ -679,3 +679,19 @@ fn hooks_that_run_at_once_each_deny_and_each_log_one_whole_line() {
     want.sort_unstable();
     assert_eq!(ids, want);
 }
+
+#[test]
+fn cursor_hears_no_opinion_on_an_allow_and_on_a_call_its_other_hooks_check() {
+    let place = Place::new(&[]);
+    let cursor = |tool: &str, input: Value| {
+        let payload = json!({
+            "hook_event_name": "preToolUse", "conversation_id": "c",
+            "workspace_roots": ["{ROOT}/project"], "tool_name": tool, "tool_input": input,
+        });
+        place.respond(place.fill(&payload.to_string()).into_bytes(), &Model(None))
+    };
+    let read = json!({ "file_path": "{ROOT}/project/a.txt" });
+    assert_eq!(cursor("Read", read), Some(json!({})));
+    let shell = json!({ "command": "rm -rf /" });
+    assert_eq!(cursor("Shell", shell), Some(json!({})));
+}

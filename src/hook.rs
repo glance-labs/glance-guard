@@ -69,6 +69,9 @@ fn respond(
 ) -> Option<String> {
     let (call, host) = host::call(&payload, config)?;
     drop(payload);
+    let Some(call) = call else {
+        return host::no_opinion(host);
+    };
     let project = Project::new(machine, &call.cwd);
     let case = Case::new(&call, config, &project);
     let started = Instant::now();

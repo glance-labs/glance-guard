@@ -12,7 +12,7 @@ fn read(event: &str, fields: Value) -> Option<Call> {
     let config = Config::from_owner(&Value::Null);
     let (call, host) = call(payload.to_string().as_bytes(), &config)?;
     assert_eq!(host, Host::Cursor);
-    Some(call)
+    call
 }
 
 #[test]
@@ -36,7 +36,7 @@ fn a_shell_command_comes_through_its_own_hook_where_cursor_can_ask() {
 }
 
 #[test]
-fn an_mcp_call_comes_through_its_own_hook_and_is_named_as_d1_names_it() {
+fn an_mcp_call_comes_through_its_own_hook_named_as_d1_names_it_and_cannot_ask() {
     let input = r#"{"repo":"a/b","body":"x"}"#;
     let call = read(
         "beforeMCPExecution",
@@ -52,7 +52,7 @@ fn an_mcp_call_comes_through_its_own_hook_and_is_named_as_d1_names_it() {
         Value::Object(call.args),
         json!({ "repo": "a/b", "body": "x" })
     );
-    assert!(call.can_ask);
+    assert!(!call.can_ask);
     // Arguments that are not an object are still there to scan.
     let call = read("beforeMCPExecution", json!({ "tool_input": "not json" }));
     assert_eq!(call.expect("a call").args["input"], "not json");
@@ -64,7 +64,6 @@ fn every_other_tool_comes_through_pre_tool_use_where_cursor_cannot_ask() {
         ("Write", CallKind::FileWrite),
         ("Delete", CallKind::FileWrite),
         ("StrReplace", CallKind::FileWrite),
-        ("EditNotebook", CallKind::FileWrite),
         ("Read", CallKind::FileRead),
         ("Fetch", CallKind::NetFetch),
         ("WebFetch", CallKind::NetFetch),

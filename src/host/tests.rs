@@ -8,7 +8,7 @@ mod cursor;
 fn read(payload: Value) -> Option<Call> {
     let (call, host) = call(payload.to_string().as_bytes(), &config())?;
     assert_eq!(host, Host::ClaudeCode);
-    Some(call)
+    call
 }
 
 fn config() -> Config {
@@ -131,8 +131,8 @@ fn arguments_that_are_not_an_object_are_still_there_to_scan() {
 #[test]
 fn a_byte_that_is_not_utf8_does_not_hide_the_call() {
     let payload = b"{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls \xff\"}}";
-    let (call, _) = call(payload, &config()).expect("a call");
-    assert_eq!(call.command(), "ls \u{fffd}");
+    let (call, _) = call(payload, &config()).expect("a host");
+    assert_eq!(call.expect("a call").command(), "ls \u{fffd}");
 }
 
 #[test]

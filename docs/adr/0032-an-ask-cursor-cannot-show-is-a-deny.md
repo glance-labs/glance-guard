@@ -1,16 +1,17 @@
 # An ask that Cursor cannot show is a deny
 
-Cursor shows an ask only from the hooks for one kind of call:
-`beforeShellExecution` and `beforeMCPExecution`. Every other tool, a file write
-or a delete among them, reaches a hook only through `preToolUse`. Its
-documentation says an ask there is accepted but not enforced. In practice
-Cursor refuses the call and shows its own message, and the guard's reason is
-dropped.
+Cursor shows an ask only from `beforeShellExecution`, the hook for shell
+commands. An MCP call comes through `beforeMCPExecution`, and every other tool,
+a file write or a delete among them, through `preToolUse`. Its documentation
+says an ask from `preToolUse` is accepted but not enforced. In practice Cursor
+refuses the call from either hook with its own message, and the guard's reason
+is dropped.
 
 We decided that an ask the host cannot show becomes a deny, with the guard's
 reason, as an ask under `dontAsk` does
-([ADR-0004](0004-an-ask-stays-an-ask.md)). Shell commands and MCP calls come
-through their own hooks, where an ask stays an ask. We rejected two
+([ADR-0004](0004-an-ask-stays-an-ask.md)). A shell command comes through its
+own hook, where an ask stays an ask. Cursor sends a shell command to
+`preToolUse` too, and there the guard answers that it has no opinion. We rejected two
 alternatives:
 
 - **Sending the ask anyway.** It ends in the same refusal, without the reason,
@@ -39,9 +40,11 @@ alternatives:
   https://docs.grok.com/build/agents-window/hooks, where cursor.com/docs now
   leads: "`"ask"` is accepted by the schema but not enforced for `preToolUse`
   today."
-- Cursor 3.36.4, its bundled `cursor-agent-exec`: an ask from `preToolUse` on a
-  tool that has no approval step ends in "The tool didn't run: a preToolUse hook
-  asked for approval, which this host's hooks can't do yet."
+- Cursor 3.36.4, its bundled `cursor-agent-exec` and agent-host daemon: an ask
+  from `preToolUse` or `beforeMCPExecution` ends in "The tool didn't run: a
+  <hook> hook asked for approval, which this host's hooks can't do yet."
+  Only a `preToolUseAsk: "forcesPrompt"` policy, for the Shell tool alone, would
+  show it, and nothing in the app sets one.
 - `ask_policy()` in `src/core.rs`.
 - `call()` in `src/host/cursor.rs` sets `can_ask`.
 - `an_ask_the_host_cannot_show_is_a_deny_without_its_quote()` in

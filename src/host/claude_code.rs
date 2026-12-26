@@ -7,18 +7,18 @@ pub(crate) use install::{EnvValue, MOST_NAMES, NOT_CHECKED, Status, Unreadable};
 pub(super) use install::{install, installed_hooks, status, uninstall};
 
 use super::{arguments, json, origin, text};
-use crate::call::{Call, CallKind, Decision, Verdict};
+use crate::call::{Call, CallKind, Verdict};
 use crate::config::Config;
 use serde_json::{Map, Value, json};
 
 const EVENT: &str = "PreToolUse";
 
-/// The call in Claude Code's payload. One that names no event is Claude Code's.
 /// Whether this payload is Claude Code's. One that names no event is.
 pub(super) fn sent(input: &Map<String, Value>) -> bool {
     ["", EVENT].contains(&text(input, "hook_event_name"))
 }
 
+/// The call in Claude Code's payload.
 pub(super) fn call(mut input: Map<String, Value>, config: &Config) -> Option<Call> {
     let args = input.remove("tool_input");
     let text = |key: &str| text(&input, key);
@@ -42,19 +42,15 @@ pub(super) fn call(mut input: Map<String, Value>, config: &Config) -> Option<Cal
     })
 }
 
-/// The deny or ask as `hookSpecificOutput`, and nothing for an allow: Claude Code
-/// reads a printed allow as an approval (ADR-0001).
-pub(super) fn answer(verdict: &Verdict) -> Option<Value> {
-    if verdict.decision == Decision::Allow {
-        return None;
-    }
-    Some(json!({
+/// A deny or an ask, as `hookSpecificOutput`.
+pub(super) fn answer(verdict: &Verdict) -> Value {
+    json!({
         "hookSpecificOutput": {
             "hookEventName": EVENT,
             "permissionDecision": verdict.decision.name(),
             "permissionDecisionReason": verdict.reason,
         },
-    }))
+    })
 }
 
 fn kind_of(tool_name: &str) -> CallKind {

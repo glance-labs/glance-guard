@@ -1,15 +1,24 @@
 //! Cursor's payloads, and the answer it reads.
 //!
-//! A shell command and an MCP call each come through a hook of their own, where
-//! Cursor shows an ask. Every other tool comes through `preToolUse`, where Cursor
-//! refuses an ask and drops its reason, so the core makes that ask a deny.
+//! A shell command comes through `beforeShellExecution`, where Cursor shows an
+//! ask. An MCP call comes through `beforeMCPExecution`, and every other tool
+//! through `preToolUse`. There Cursor refuses an ask and drops its reason, so the
+//! core makes that ask a deny.
 
 use super::{arguments, json, origin, text};
-use crate::call::{Call, CallKind, Decision, IntentWindow, Verdict};
+use crate::call::{Call, CallKind, IntentWindow, Verdict};
 use serde_json::{Map, Value, json};
 
-/// ponytail: no transcript is read, so the judge sees no intent and D5 no history.
-/// Cursor's transcript format is not documented; read it once it is.
+/// The events the guard reads.
+const EVENTS: [&str; 3] = ["beforeShellExecution", "beforeMCPExecution", "preToolUse"];
+
+/// Whether this payload is one of Cursor's that the guard reads.
+pub(super) fn sent(input: &Map<String, Value>) -> bool {
+    EVENTS.contains(&text(input, "hook_event_name"))
+}
+
+/// ponytail: no transcript is read, so the judge sees no intent and D5 no history
+/// (#164).
 pub(super) fn call(mut input: Map<String, Value>) -> Option<Call> {
     let (kind, tool_name, args, can_ask) = match text(&input, "hook_event_name") {
         "beforeShellExecution" => {
@@ -28,7 +37,7 @@ pub(super) fn call(mut input: Map<String, Value>) -> Option<Call> {
                 Value::String(json) => json::parse(json).unwrap_or(args),
                 _ => args,
             });
-            (CallKind::McpTool, name, args, true)
+            (CallKind::McpTool, name, args, false)
         }
         "preToolUse" => {
             let tool = input.get("tool_name")?.as_str()?.to_owned();
@@ -68,9 +77,9 @@ pub(super) fn call(mut input: Map<String, Value>) -> Option<Call> {
 /// Cursor's names, as `preToolUse` gives them.
 fn kind_of(tool_name: &str) -> CallKind {
     match tool_name {
-        // Its edit tools take the model's names, and an older model's spell them so.
-        "Write" | "Delete" | "StrReplace" | "MultiStrReplace" | "MultiEdit" | "EditNotebook"
-        | "ApplyPatch" | "write" | "search_replace" | "edit_notebook" => CallKind::FileWrite,
+        // An edit reaches the hook as the `Write` of the whole file, unless the owner
+        // makes StrReplace and EditNotebook raise hooks of their own.
+        "Write" | "Delete" | "StrReplace" | "EditNotebook" => CallKind::FileWrite,
         "Read" => CallKind::FileRead,
         "Fetch" | "WebFetch" => CallKind::NetFetch,
         "Task" => CallKind::Subagent,
@@ -78,12 +87,8 @@ fn kind_of(tool_name: &str) -> CallKind {
     }
 }
 
-/// The verdict in Cursor's answer. An allow is `{}`, which Cursor reads as no
-/// opinion. It would log no output as a hook that failed (ADR-0001).
+/// A deny or an ask, as Cursor reads it.
 pub(super) fn answer(verdict: &Verdict) -> Value {
-    if verdict.decision == Decision::Allow {
-        return json!({});
-    }
     json!({
         "permission": verdict.decision.name(),
         "user_message": verdict.reason,
