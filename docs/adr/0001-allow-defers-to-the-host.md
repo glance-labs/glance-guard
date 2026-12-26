@@ -21,9 +21,14 @@ the guard would have left the owner less protected than not installing it.
   trace.
 - An adapter for another host has to find that host's "no opinion" output
   before it can ship. Copying the explicit-allow mapping would bring back the
-  bypass.
+  bypass. For Cursor that output is `{}`: it reads `{}` as no decision, and
+  logs a hook that prints nothing as failed, though it still runs the call.
 
 ## Evidence
 
-- `answer()` in `src/host.rs` prints nothing on an allow.
+- `answer()` in `src/host/claude_code.rs` prints nothing on an allow, and
+  `answer()` in `src/host/cursor.rs` prints `{}`.
+- Cursor 3.36.4, its bundled `cursor-agent-exec`: a hook that exits 0 with no
+  output is recorded with `errorClass: "empty_stdout"`, and `{}` as a success
+  with no decision.
 - `run()` in `src/hook.rs` exits 0 in silence on anything unexpected.

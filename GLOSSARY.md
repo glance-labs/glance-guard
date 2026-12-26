@@ -18,7 +18,8 @@ it in fields such as `user_turns`.
 **Host**:
 The agent runtime the guard is installed into. Each host has its own module
 under `src/host/`: its adapter, its installer and its status check. Claude
-Code is the only host today.
+Code and Cursor are the hosts today. Cursor is the Agents Window of Grok Build;
+its Terminal UI is a host of its own.
 
 **Adapter**:
 The part of a host's module that turns its hook payload into a call and hands

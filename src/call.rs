@@ -148,6 +148,8 @@ pub(crate) struct Call {
     pub(crate) history: Vec<ActionRecord>,
     pub(crate) origin: Origin,
     pub(crate) permission_mode: String,
+    /// The host can ask the owner about this call. Where it cannot, an ask is a deny.
+    pub(crate) can_ask: bool,
     /// The key that ties a log line to this call.
     pub(crate) tool_use_id: String,
     /// The agent read something from outside since the owner last spoke.

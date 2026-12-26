@@ -74,6 +74,16 @@ never prints a value.
 settings, where no project can switch it off.** It needs `sudo`, or an
 administrator's terminal on Windows. `guard uninstall --managed` removes it.
 
+**The hook reads Cursor's payloads.** Shell commands come from
+`beforeShellExecution` and MCP calls from `beforeMCPExecution`, where an ask
+stays an ask. Every other tool comes from `preToolUse`, where Cursor cannot show
+an ask, so an ask there is a deny. `guard install` does not write Cursor's hooks
+yet.
+
+**D2 protects Cursor's enterprise hooks folder.** That is
+`/Library/Application Support/Cursor` on macOS, `/etc/cursor` on Linux and
+`C:\ProgramData\Cursor` on Windows.
+
 ### Changed
 
 **The help of `guard install` and `guard status` speaks of hosts, not only

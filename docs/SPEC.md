@@ -121,6 +121,9 @@ host ◄── deny or ask ─── adapter ◄─ Verdict ──┘
   window and the call history from the transcript, and writes the verdict in
   the host's format. Only the owner's own messages are in the intent window.
   Text that the host adds to the session, such as a skill's instructions, is not.
+  The hosts are Claude Code and Cursor. Cursor's adapter reads no transcript
+  yet, and where Cursor cannot show an ask the core makes it a deny
+  ([ADR-0032](adr/0032-an-ask-cursor-cannot-show-is-a-deny.md)).
 - **Core:** runs the pipeline on a `Call` and returns a `Verdict`. It depends on
   no host code.
 - **Detectors:** one module each. A detector returns a

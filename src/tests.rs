@@ -127,6 +127,7 @@ pub(crate) fn call(value: &Value) -> Call {
         history: list(&value["history"]).iter().map(record).collect(),
         origin,
         permission_mode: field("permission_mode"),
+        can_ask: value["can_ask"] != false,
         tool_use_id: field("tool_use_id"),
         fetched_since_last_user: value["fetched_since_last_user"] == true,
     }

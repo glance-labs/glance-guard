@@ -19,9 +19,9 @@ pub(crate) use risk::{IS_GIT_CONFIG, Risk, name_risk};
 use crate::config::DirClass;
 use crate::machine::{self, Machine};
 use names::{
-    CLAUDE_DIR, CURSOR_DIR, DEFINITION_DIRS, GIT_DIR, HOME_CONFIG_FILES, HOOKS_DIR, HUSKY_DIR,
-    NameKind, SCRIPTS, VSCODE_DIR, WINDSURF_DIR, WORKTREES_DIR, below, has_extension,
-    is_dot_folder, is_skill_dir, is_under, same, segments,
+    CLAUDE_DIR, CURSOR_DIR, CURSOR_MANAGED_DIR, DEFINITION_DIRS, GIT_DIR, HOME_CONFIG_FILES,
+    HOOKS_DIR, HUSKY_DIR, NameKind, SCRIPTS, VSCODE_DIR, WINDSURF_DIR, WORKTREES_DIR, below,
+    has_extension, is_dot_folder, is_skill_dir, is_under, same, segments,
 };
 use std::path::Path;
 
@@ -120,6 +120,7 @@ pub(crate) struct Surfaces<'a> {
     /// because the next session may not set it.
     config: Option<String>,
     managed: String,
+    cursor_managed: String,
     /// The running program, as it was started and with every link resolved.
     executable: Vec<String>,
 }
@@ -141,6 +142,7 @@ impl<'a> Surfaces<'a> {
             cursor: real(machine::resolve(&home, CURSOR_DIR)),
             claude: real(machine::resolve(&home, CLAUDE_DIR)),
             managed: real(MANAGED_DIR.to_owned()),
+            cursor_managed: real(CURSOR_MANAGED_DIR.to_owned()),
             home,
             config,
             executable: (machine.executable.iter())
@@ -168,6 +170,9 @@ impl<'a> Surfaces<'a> {
         }
         if is_under(&names, &self.managed) {
             return Some(Surface::AgentDir(DirClass::Settings));
+        }
+        if is_under(&names, &self.cursor_managed) {
+            return Some(Surface::Cursor);
         }
         // A checkout in a home agent folder is a project, so it skips the home rules.
         let checkout = self.below_home_checkout(&names);

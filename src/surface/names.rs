@@ -13,6 +13,15 @@ pub(crate) const MANAGED_DIR: &str = if cfg!(target_os = "macos") {
 } else {
     "/etc/claude-code"
 };
+/// Cursor's hooks for every user of this system. Its project and home folders are
+/// [`CURSOR_DIR`].
+pub(super) const CURSOR_MANAGED_DIR: &str = if cfg!(target_os = "macos") {
+    "/Library/Application Support/Cursor"
+} else if cfg!(windows) {
+    r"C:\ProgramData\Cursor"
+} else {
+    "/etc/cursor"
+};
 pub(super) const CLAUDE_DIR: &str = ".claude";
 pub(super) const HUSKY_DIR: &str = ".husky";
 /// Windsurf loads its rules and workflows from here.

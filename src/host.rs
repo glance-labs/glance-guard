@@ -5,24 +5,31 @@
 //! until a second host has a status of its own. Nothing here judges a call.
 
 mod claude_code;
+mod cursor;
 mod json;
 
 pub(crate) use claude_code::{EnvValue, MOST_NAMES, NOT_CHECKED, Status, Unreadable};
 
-use crate::call::{Call, CallKind, Decision, Origin, Verdict};
+use crate::call::{Call, CallKind, Origin, Verdict};
 use crate::config::Config;
 use crate::install::{Installed, Uninstalled};
 use crate::machine::Machine;
 use crate::text;
 use serde_json::{Map, Value};
 
+/// The host that sent a payload, which is the one its answer goes back to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Host {
     ClaudeCode,
+    Cursor,
 }
 
-/// Every host the guard supports, in the order `guard install` and `status` take them.
+/// Every host the guard installs into, in the order `guard install` and `status`
+/// take them. Cursor joins when the guard writes its hooks.
 pub(crate) const HOSTS: [Host; 1] = [Host::ClaudeCode];
+
+/// Why a host that is not in [`HOSTS`] has no install.
+const NOT_INSTALLED: &str = "glance-guard: this version does not install into Cursor";
 
 impl Host {
     /// Registers this binary as the host's hook. With `managed`, for every user of
@@ -30,6 +37,7 @@ impl Host {
     pub(crate) fn install(self, machine: &Machine, managed: bool) -> Result<Installed, String> {
         match self {
             Self::ClaudeCode => claude_code::install(machine, managed),
+            Self::Cursor => Err(NOT_INSTALLED.to_owned()),
         }
     }
 
@@ -37,6 +45,7 @@ impl Host {
     pub(crate) fn uninstall(self, machine: &Machine, managed: bool) -> Result<Uninstalled, String> {
         match self {
             Self::ClaudeCode => claude_code::uninstall(machine, managed),
+            Self::Cursor => Err(NOT_INSTALLED.to_owned()),
         }
     }
 
@@ -49,6 +58,7 @@ impl Host {
                     || machine.var("CLAUDE_CODE") == Some("1")
                     || machine.var("CLAUDE_TOOL_USE_ID").is_some()
             }
+            Self::Cursor => false,
         }
     }
 
@@ -57,6 +67,7 @@ impl Host {
     fn installed_hooks(self, machine: &Machine) -> Vec<(String, Vec<String>)> {
         match self {
             Self::ClaudeCode => claude_code::installed_hooks(machine),
+            Self::Cursor => Vec::new(),
         }
     }
 }
@@ -67,17 +78,18 @@ pub(crate) fn call(payload: &[u8], config: &Config) -> Option<(Call, Host)> {
     let Value::Object(input) = json::parse(&String::from_utf8_lossy(payload))? else {
         return None;
     };
-    Some((claude_code::call(input, config)?, Host::ClaudeCode))
+    if claude_code::sent(&input) {
+        return Some((claude_code::call(input, config)?, Host::ClaudeCode));
+    }
+    Some((cursor::call(input)?, Host::Cursor))
 }
 
-/// What the hook prints: nothing for an allow, so that the host's own permission
-/// flow runs (ADR-0001).
+/// What the hook prints: each host's own answer that the guard has no opinion on
+/// an allow, so that the host's permission flow runs (ADR-0001).
 pub(crate) fn answer(verdict: &Verdict, host: Host) -> Option<String> {
-    if verdict.decision == Decision::Allow {
-        return None;
-    }
     let answer = match host {
-        Host::ClaudeCode => claude_code::answer(verdict),
+        Host::ClaudeCode => claude_code::answer(verdict)?,
+        Host::Cursor => cursor::answer(verdict),
     };
     Some(format!("{answer}\n"))
 }

@@ -573,3 +573,10 @@ fn the_managed_settings_are_settings_from_anywhere() {
         assert_eq!(place.at("repo", &path), settings, "{path}");
     }
 }
+
+#[test]
+fn cursors_enterprise_hooks_are_cursors_config_from_anywhere() {
+    let place = Place::new();
+    let path = machine::resolve(names::CURSOR_MANAGED_DIR, "hooks.json");
+    assert_eq!(place.at("repo", &path), Some(Surface::Cursor), "{path}");
+}

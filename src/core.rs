@@ -215,15 +215,19 @@ fn not_consequential(case: &Case) -> Option<Verdict> {
     (!matters).then(|| Verdict::allow(Source::NotConsequential))
 }
 
-/// Under `dontAsk` an ask is a deny (ADR-0004).
+/// An ask is a deny under `dontAsk` (ADR-0004), and where the host cannot ask (ADR-0032).
 fn ask_policy(mut verdict: Verdict, call: &Call) -> Verdict {
-    if verdict.decision != Decision::Ask || call.permission_mode != "dontAsk" {
+    let dont_ask = call.permission_mode == "dontAsk";
+    if verdict.decision != Decision::Ask || (call.can_ask && !dont_ask) {
         return verdict;
     }
     verdict.decision = Decision::Deny;
     // The agent reads this one, and the quote in it is text the agent wrote.
     verdict.reason = verdict.reason.as_deref().map(reason::without_quote);
     let verdict = verdict.with("escalated_from", "ask");
+    if !call.can_ask {
+        return verdict.with("note", "the host cannot ask about this call");
+    }
     let verdict = verdict.with("permission_mode", call.permission_mode.as_str());
     verdict.with(
         "note",
