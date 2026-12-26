@@ -58,6 +58,7 @@ Type: one per item.
 | `documentation` | Documentation, including comment-only changes. |
 | `testing` | The change is tests or verification scenarios. Tests inside a behavior change take that behavior's label. |
 | `maintenance` | Dependency or tooling upkeep. Includes a `build` or `ci` change of that kind, and a dependency bump. |
+| `refactor` | A `refactor`. Code restructured, behavior unchanged. |
 
 On a pull request, `ci-macos` runs the macOS jobs of `ci.yml` and `build.yml`.
 When to add it is in [build.md](build.md). `macos` does not run them: it only
