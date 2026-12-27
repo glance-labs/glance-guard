@@ -1,5 +1,7 @@
 use super::*;
-use crate::install::{quote, read_settings, write_whole};
+use crate::install::quote;
+#[cfg(unix)]
+use crate::install::{read_settings, write_whole};
 use crate::machine::StateDirFrom;
 use crate::tests::Scratch;
 use std::fs;
