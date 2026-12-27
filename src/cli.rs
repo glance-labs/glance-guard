@@ -610,6 +610,8 @@ fn install(typed: &Typed) -> Answer {
             Ok(Some(installed)) => installed,
             Ok(None) => continue,
             Err(why) => {
+                // A host written before this one keeps its backup line.
+                out.push_str(&backups);
                 return Answer {
                     out,
                     ..Answer::failed(why)

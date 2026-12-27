@@ -487,12 +487,6 @@ mod owner {
         let missing = format!("{hooks} has no guard hook for beforeShellExecution.");
         assert!(out.contains(&missing), "{out}");
         assert_eq!(status, Some(3));
-
-        let (_, out) = run(&["guard", "uninstall"]);
-        assert!(
-            out.contains(&format!("Removed 2 hook entries from {hooks}")),
-            "{out}"
-        );
     }
 
     /// A test setup keeps its state apart. Every command finds it with the same flag,

@@ -25,6 +25,8 @@ under Cursor as it does under Claude Code
 ## Evidence
 
 - `install()` and `status()` in `src/host/cursor/install.rs`.
+- Cursor 3.36.4, its bundled `cursor-agent-exec`: a hook it takes from Claude
+  Code's settings runs as its `command` followed by its `args`, each quoted.
 - Cursor 3.36.4, its bundled agent-host daemon: an entry's `failClosed`, and
   `empty_stdout` recorded as a failed run that lets the call through when it is
   not set.
