@@ -252,9 +252,9 @@ fn an_ask_the_host_cannot_show_is_a_deny_without_its_quote() {
             },
             "reason": reason::deny(
                 "r",
-                "This host cannot ask the owner about this call, so the guard blocks it. Where a host can ask, the guard asks instead, because: What. Why.",
-                "The owner can make this change themselves, or grant it with a glance-guard command \
-                 from their own terminal.",
+                "This host cannot ask the owner about this call, so the guard blocks it. Where a host can ask, the guard would have asked, and said: What. Why.",
+                "The owner can run this themselves, or grant it from their own terminal with \
+                 glance-guard allow-write, allow-host or approve-tool, where one fits.",
             ),
         })
     );

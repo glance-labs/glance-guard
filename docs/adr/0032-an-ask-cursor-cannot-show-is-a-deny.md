@@ -46,7 +46,10 @@ alternatives:
   <hook> hook asked for approval, which this host's hooks can't do yet."
   Only a `preToolUseAsk: "forcesPrompt"` policy, for the Shell tool alone, would
   show it, and nothing in the app sets one.
-- `ask_policy()` in `src/core.rs`.
+- The same bundle shows a deny's `user_message` in the call's result and hands
+  the agent "<action> was blocked by a hook: <user_message>", followed by "Agent
+  note: Do not suggest workarounds to the blocked tool."
+- `ask_policy()` in `src/core.rs` and `ask_as_deny()` in `src/reason.rs`.
 - `call()` in `src/host/cursor.rs` sets `can_ask`.
 - `an_ask_the_host_cannot_show_is_a_deny_without_its_quote()` in
   `src/core/tests.rs`, and

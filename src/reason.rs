@@ -64,8 +64,8 @@ pub(crate) fn ask(rule: &str, what: &str, why: &str, quote: &str) -> String {
 }
 
 /// What the owner can do about an ask that became a deny.
-const NOT_ASKED: &str = "The owner can make this change themselves, or grant it with a \
-     glance-guard command from their own terminal.";
+const NOT_ASKED: &str = "The owner can run this themselves, or grant it from their own \
+     terminal with glance-guard allow-write, allow-host or approve-tool, where one fits.";
 
 /// An ask the host cannot show, as the deny it becomes. Both the owner and the agent
 /// read it, so it opens as a deny, says why there was no ask, and leaves out the quote.
@@ -78,7 +78,7 @@ pub(crate) fn ask_as_deny(ask: &str) -> String {
     };
     let explanation = format!(
         "This host cannot ask the owner about this call, so the guard blocks it. Where a \
-         host can ask, the guard asks instead, because: {what}"
+         host can ask, the guard would have asked, and said: {what}"
     );
     deny(rule, &explanation, NOT_ASKED)
 }
