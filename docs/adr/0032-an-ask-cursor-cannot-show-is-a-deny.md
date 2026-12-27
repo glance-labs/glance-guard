@@ -29,8 +29,9 @@ alternatives:
   ([ADR-0013](0013-a-git-hook-write-asks.md)) and an argument too large to scan
   ([ADR-0018](0018-an-argument-too-large-to-scan-asks.md)). The owner can make
   the change themselves, or grant it with `allow-write`.
-- The deny's reason leaves out the quote from the call, as under `dontAsk`,
-  because the agent reads it.
+- Cursor shows the deny's reason to the owner and gives it to the agent, so
+  it opens as a deny, says that the host could not ask, and names what the
+  owner can do. It leaves out the quote from the call, as under `dontAsk`.
 - When Cursor shows an ask from `preToolUse`, the adapter can mark those calls
   as able to ask, and this conversion stops for them.
 

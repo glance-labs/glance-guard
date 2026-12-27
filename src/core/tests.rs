@@ -250,7 +250,12 @@ fn an_ask_the_host_cannot_show_is_a_deny_without_its_quote() {
                 "bytes": 1, "escalated_from": "ask",
                 "note": "the host cannot ask about this call",
             },
-            "reason": "What. Why. \u{1F440} [Glance] rule: r.",
+            "reason": reason::deny(
+                "r",
+                "This host cannot ask the owner about this call, so the guard blocks it. Where a host can ask, the guard asks instead, because: What. Why.",
+                "The owner can make this change themselves, or grant it with a glance-guard command \
+                 from their own terminal.",
+            ),
         })
     );
 }

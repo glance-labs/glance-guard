@@ -222,12 +222,14 @@ fn ask_policy(mut verdict: Verdict, call: &Call) -> Verdict {
         return verdict;
     }
     verdict.decision = Decision::Deny;
+    if !call.can_ask {
+        verdict.reason = verdict.reason.as_deref().map(reason::ask_as_deny);
+        let verdict = verdict.with("escalated_from", "ask");
+        return verdict.with("note", "the host cannot ask about this call");
+    }
     // The agent reads this one, and the quote in it is text the agent wrote.
     verdict.reason = verdict.reason.as_deref().map(reason::without_quote);
     let verdict = verdict.with("escalated_from", "ask");
-    if !call.can_ask {
-        return verdict.with("note", "the host cannot ask about this call");
-    }
     let verdict = verdict.with("permission_mode", call.permission_mode.as_str());
     verdict.with(
         "note",

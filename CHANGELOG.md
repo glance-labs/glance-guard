@@ -77,8 +77,8 @@ administrator's terminal on Windows. `guard uninstall --managed` removes it.
 **The hook reads Cursor's payloads.** Shell commands come from
 `beforeShellExecution`, where an ask stays an ask. MCP calls come from
 `beforeMCPExecution` and every other tool from `preToolUse`, where Cursor cannot
-show an ask, so an ask there is a deny. `guard install` does not write Cursor's
-hooks yet.
+show an ask, so an ask there is a deny. The deny says so, and what the owner can
+do. `guard install` does not write Cursor's hooks yet.
 
 **D2 protects Cursor's enterprise hooks folder.** That is
 `/Library/Application Support/Cursor` on macOS, `/etc/cursor` on Linux and
