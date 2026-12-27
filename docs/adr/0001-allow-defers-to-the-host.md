@@ -26,8 +26,8 @@ the guard would have left the owner less protected than not installing it.
 
 ## Evidence
 
-- `answer()` in `src/host/claude_code.rs` prints nothing on an allow, and
-  `answer()` in `src/host/cursor.rs` prints `{}`.
+- `answer()` and `no_opinion()` in `src/host.rs` print nothing on an allow for
+  Claude Code, and `{}` for Cursor.
 - Cursor 3.36.4, its bundled `cursor-agent-exec`: a hook that exits 0 with no
   output is recorded with `errorClass: "empty_stdout"`, and `{}` as a success
   with no decision.
