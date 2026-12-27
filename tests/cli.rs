@@ -489,6 +489,27 @@ mod owner {
         assert_eq!(status, Some(3));
     }
 
+    /// A Cursor file the guard cannot change fails the install after Claude Code's is
+    /// written, and the owner still learns where that backup went.
+    #[test]
+    fn a_failed_cursor_install_keeps_claude_codes_backup_line() {
+        let scratch = Scratch::new("cursor-broken");
+        let binary = installed_at(&scratch, "bin");
+        fs::create_dir_all(scratch.path("home/.claude")).expect("a directory");
+        fs::write(scratch.path("home/.claude/settings.json"), "{}").expect("the settings");
+        fs::create_dir_all(scratch.path("home/.cursor")).expect("a directory");
+        let hooks = scratch.path("home/.cursor/hooks.json");
+        fs::write(&hooks, r#"{"hooks":[]}"#).expect("the hooks");
+        let out = scratch.command(&binary).args(["guard", "install"]).output();
+        let out = out.expect("the binary runs");
+        assert_eq!(out.status.code(), Some(1));
+        assert!(stdout(&out).contains("Backup:    "), "{}", stdout(&out));
+        assert_eq!(
+            fs::read_to_string(&hooks).expect("the hooks"),
+            r#"{"hooks":[]}"#
+        );
+    }
+
     /// A test setup keeps its state apart. Every command finds it with the same flag,
     /// or without one from the installed hook.
     #[test]
