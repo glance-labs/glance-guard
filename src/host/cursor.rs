@@ -5,6 +5,11 @@
 //! through `preToolUse`. There Cursor refuses an ask and drops its reason, so the
 //! core makes that ask a deny.
 
+mod install;
+
+pub(crate) use install::Status as CursorStatus;
+pub(super) use install::{install, installed_hooks, status, uninstall};
+
 use super::{arguments, json, origin, text};
 use crate::call::{Call, CallKind, IntentWindow, Verdict};
 use serde_json::{Map, Value, json};

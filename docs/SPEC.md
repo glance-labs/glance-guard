@@ -5,7 +5,7 @@ What the guard must do, and how it is built. Terms are defined in
 [docs/adr/](adr/), and commands and settings are in the
 [README](../README.md).
 
-The guard runs on the owner's machine as a Claude Code `PreToolUse` hook. It
+The guard runs on the owner's machine as a Claude Code or Cursor hook. It
 sees each tool call before it runs and answers `allow`, `deny` or `ask`. It has
 no server and no account.
 
@@ -221,6 +221,11 @@ Each limit is a key in `config.json`, unless the table says otherwise.
 
 Where the guard falls short of a requirement.
 
+- **FR-8:** under Cursor the judge sees no intent window and no call history,
+  because the guard does not read Cursor's transcript yet (#164).
+- **FR-10:** inside a Cursor session the grant commands do not know they run in
+  an agent session, because Cursor documents no variable that says so. D2 and
+  the terminal check still stop an agent that runs one.
 - **FR-5:** a call that uses an optional argument for the first time looks like a
   changed tool, and D1 denies it.
 - **FR-7:** a secret inside a file the guard does not know by name is missed, as

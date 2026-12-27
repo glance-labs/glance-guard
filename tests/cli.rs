@@ -447,6 +447,54 @@ mod owner {
         }
     }
 
+    /// Cursor runs its hook's command in a shell, and status reads each event's hook.
+    #[test]
+    fn cursor_gets_a_hook_its_shell_runs_and_status_names_a_missing_one() {
+        let scratch = Scratch::new("cursor");
+        fs::create_dir_all(scratch.path("home/.cursor")).expect("a directory");
+        let binary = installed_at(&scratch, "my apps");
+        let run = |args: &[&str]| {
+            let out = scratch.command(&binary).args(args).output();
+            let out = out.expect("the binary runs");
+            (out.status.code(), stdout(&out))
+        };
+        let hooks = scratch.path("home/.cursor/hooks.json");
+        let (status, out) = run(&["guard", "install"]);
+        assert_eq!(status, Some(0));
+        assert!(
+            out.contains(&format!("Installed. settings: {hooks}\n")),
+            "{out}"
+        );
+        let read = || -> Value {
+            serde_json::from_str(&fs::read_to_string(&hooks).expect("the hooks")).expect("JSON")
+        };
+        let command = text(&read()["hooks"]["beforeShellExecution"][0]["command"]).to_owned();
+        let mut shell = scratch.command("sh");
+        let started = shell.args(["-c", &command]).stdin(Stdio::null()).output();
+        assert_eq!(
+            started.expect("sh runs").status.code(),
+            Some(0),
+            "{command}"
+        );
+
+        let (status, out) = run(&["guard", "status"]);
+        assert!(out.contains("cursor running : yes\n"), "{out}");
+        assert_eq!(status, Some(0));
+        let mut settings = read();
+        settings["hooks"]["beforeShellExecution"] = Value::Array(Vec::new());
+        fs::write(&hooks, settings.to_string()).expect("the hooks");
+        let (status, out) = run(&["guard", "status"]);
+        let missing = format!("{hooks} has no guard hook for beforeShellExecution.");
+        assert!(out.contains(&missing), "{out}");
+        assert_eq!(status, Some(3));
+
+        let (_, out) = run(&["guard", "uninstall"]);
+        assert!(
+            out.contains(&format!("Removed 2 hook entries from {hooks}")),
+            "{out}"
+        );
+    }
+
     /// A test setup keeps its state apart. Every command finds it with the same flag,
     /// or without one from the installed hook.
     #[test]

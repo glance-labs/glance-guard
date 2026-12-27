@@ -1,14 +1,14 @@
 //! The hosts the guard runs in: each one's payload, answer, install and status.
 //!
 //! Everything that is true of one host lives in that host's module. A new host is
-//! a module and an entry in [`HOSTS`]. `guard status` reads Claude Code alone
-//! until a second host has a status of its own. Nothing here judges a call.
+//! a module and an entry in [`HOSTS`]. Nothing here judges a call.
 
 mod claude_code;
 mod cursor;
 mod json;
 
 pub(crate) use claude_code::{EnvValue, MOST_NAMES, NOT_CHECKED, Status, Unreadable};
+pub(crate) use cursor::CursorStatus;
 
 use crate::call::{Call, CallKind, Decision, Origin, Verdict};
 use crate::config::Config;
@@ -25,27 +25,34 @@ pub(crate) enum Host {
 }
 
 /// Every host the guard installs into, in the order `guard install` and `status`
-/// take them. Cursor joins when the guard writes its hooks.
-pub(crate) const HOSTS: [Host; 1] = [Host::ClaudeCode];
-
-/// Why a host that is not in [`HOSTS`] has no install.
-const NOT_INSTALLED: &str = "glance-guard: this version does not install into Cursor";
+/// take them.
+pub(crate) const HOSTS: [Host; 2] = [Host::ClaudeCode, Host::Cursor];
 
 impl Host {
     /// Registers this binary as the host's hook. With `managed`, for every user of
-    /// the machine.
-    pub(crate) fn install(self, machine: &Machine, managed: bool) -> Result<Installed, String> {
+    /// the machine. `None` when the host is not on the machine, or takes no
+    /// managed hook.
+    pub(crate) fn install(
+        self,
+        machine: &Machine,
+        managed: bool,
+    ) -> Result<Option<Installed>, String> {
         match self {
-            Self::ClaudeCode => claude_code::install(machine, managed),
-            Self::Cursor => Err(NOT_INSTALLED.to_owned()),
+            Self::ClaudeCode => claude_code::install(machine, managed).map(Some),
+            Self::Cursor => cursor::install(machine, managed),
         }
     }
 
     /// Removes the guard's own hook from the host's settings, and nothing else.
-    pub(crate) fn uninstall(self, machine: &Machine, managed: bool) -> Result<Uninstalled, String> {
+    /// `None` as for [`Host::install`].
+    pub(crate) fn uninstall(
+        self,
+        machine: &Machine,
+        managed: bool,
+    ) -> Result<Option<Uninstalled>, String> {
         match self {
-            Self::ClaudeCode => claude_code::uninstall(machine, managed),
-            Self::Cursor => Err(NOT_INSTALLED.to_owned()),
+            Self::ClaudeCode => claude_code::uninstall(machine, managed).map(Some),
+            Self::Cursor => cursor::uninstall(machine, managed),
         }
     }
 
@@ -58,6 +65,7 @@ impl Host {
                     || machine.var("CLAUDE_CODE") == Some("1")
                     || machine.var("CLAUDE_TOOL_USE_ID").is_some()
             }
+            // ponytail: Cursor marks its agent's shells with no variable it documents.
             Self::Cursor => false,
         }
     }
@@ -67,7 +75,7 @@ impl Host {
     fn installed_hooks(self, machine: &Machine) -> Vec<(String, Vec<String>)> {
         match self {
             Self::ClaudeCode => claude_code::installed_hooks(machine),
-            Self::Cursor => Vec::new(),
+            Self::Cursor => cursor::installed_hooks(machine),
         }
     }
 }
@@ -118,6 +126,11 @@ pub(crate) fn installed_hooks(machine: &Machine) -> Vec<(String, Vec<String>)> {
 /// [`installed_hooks`]' first: the guard hook that counts.
 pub(crate) fn installed_hook(machine: &Machine) -> Option<(String, Vec<String>)> {
     installed_hooks(machine).into_iter().next()
+}
+
+/// Whether Cursor will call the guard, or `None` when Cursor is not on the machine.
+pub(crate) fn cursor_status(machine: &Machine) -> Option<CursorStatus> {
+    cursor::status(machine)
 }
 
 /// Whether Claude Code will call the guard from `cwd`, with its symlinks resolved.

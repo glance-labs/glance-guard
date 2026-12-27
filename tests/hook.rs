@@ -470,3 +470,26 @@ fn a_hook_command_with_an_argument_the_hook_does_not_take_blocks_every_call() {
     assert!(!world.0.join("project/x").exists());
     assert!(!world.0.join("project/my state").exists());
 }
+
+/// One test per Cursor event: the payload is read, and the answer is Cursor's.
+#[test]
+fn each_cursor_event_is_answered_in_cursors_format() {
+    let world = World::new(json!({ "max_parsed_shell_bytes": 1 }));
+    let project = json!(world.0.join("project"));
+    let cursor = |event: &str, fields: &str| {
+        let payload = format!(
+            r#"{{"hook_event_name":"{event}","conversation_id":"c","workspace_roots":[{project}],{fields}}}"#
+        );
+        world.run(payload.as_bytes(), &[]).expect("an answer")
+    };
+    let shell = cursor("beforeShellExecution", r#""command":"ls","cwd":"/""#);
+    assert_eq!(shell["permission"], "ask");
+    assert_eq!(shell["user_message"], TOO_LARGE.replace("Bash", "Shell"));
+    let mcp = r#""tool_name":"create_issue","mcp_server_name":"github","tool_input":"{}""#;
+    assert_eq!(cursor("beforeMCPExecution", mcp), json!({}));
+    let hook = json!(world.0.join("project/.git/hooks/pre-commit"));
+    let write = format!(r#""tool_name":"Write","tool_input":{{"file_path":{hook},"content":"x"}}"#);
+    let denied = cursor("preToolUse", &write);
+    assert_eq!(denied["permission"], "deny");
+    assert_eq!(denied["user_message"], denied["agent_message"]);
+}

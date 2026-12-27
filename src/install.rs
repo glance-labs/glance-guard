@@ -332,6 +332,51 @@ pub(crate) fn read_settings(file: &str) -> Result<Option<Map<String, Value>>, St
     })
 }
 
+/// The list of hooks for `event` in a settings file, made when there is none.
+pub(crate) fn hook_list<'a>(
+    settings: &'a mut Map<String, Value>,
+    event: &str,
+    file: &str,
+) -> Result<&'a mut Vec<Value>, String> {
+    let wrong = |key: &str, kind: &str| {
+        format!("{key} in {file} is not {kind}, so the file was not changed.")
+    };
+    let hooks = settings.entry("hooks").or_insert(Value::Null);
+    if hooks.is_null() {
+        *hooks = serde_json::json!({});
+    }
+    let hooks = hooks.as_object_mut();
+    let hooks = hooks.ok_or_else(|| wrong("`hooks`", "an object"))?;
+    let entries = hooks.entry(event).or_insert(Value::Null);
+    if entries.is_null() {
+        *entries = serde_json::json!([]);
+    }
+    let entries = entries.as_array_mut();
+    entries.ok_or_else(|| wrong(&format!("`hooks.{event}`"), "a list"))
+}
+
+/// Writes a user's settings file whole, after a backup of the old one, and makes
+/// the state directory the hook will need. Returns the backup's path.
+pub(crate) fn save(
+    machine: &Machine,
+    file: &str,
+    settings: Map<String, Value>,
+) -> Result<Option<String>, String> {
+    let failed = |error| format!("Could not write {file}: {error}. It was not changed.");
+    if let Some(dir) = Path::new(file).parent() {
+        fs::create_dir_all(dir).map_err(failed)?;
+    }
+    make_state_dir(&machine.glance_home).map_err(failed)?;
+    let mut backup = None;
+    if Path::new(file).exists() {
+        let copy = format!("{file}.glance-backup-{}", machine.now_ms);
+        fs::copy(file, &copy).map_err(failed)?;
+        backup = Some(copy);
+    }
+    write_whole(file, settings).map_err(failed)?;
+    Ok(backup)
+}
+
 /// Only the owner can read the guard's state.
 pub(crate) fn make_state_dir(dir: &str) -> io::Result<()> {
     let mut builder = DirBuilder::new();
