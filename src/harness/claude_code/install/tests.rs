@@ -354,7 +354,7 @@ fn a_managed_install_writes_only_the_guards_own_file_and_uninstall_removes_it() 
         "matcher": "*",
         "hooks": [{
             "type": "command", "command": for_shell(&this_program(&machine)), "args": ["hook"],
-            "timeout": HOST_HOOK_TIMEOUT_S,
+            "timeout": HARNESS_HOOK_TIMEOUT_S,
         }],
     }] } });
     assert_eq!(written, want);

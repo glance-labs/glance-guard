@@ -104,7 +104,7 @@ fn the_hook_time_limit_covers_the_steps_that_are_on() {
 }
 
 #[test]
-fn the_hook_time_limit_ends_before_the_host_stops_the_hook() {
+fn the_hook_time_limit_ends_before_the_harness_stops_the_hook() {
     let config = |raw: Value| Config::from_owner(&raw);
     assert_eq!(HOOK_TIMEOUT_MAX_MS, 14_000);
     for long in [json!(60_000), json!(u64::MAX)] {

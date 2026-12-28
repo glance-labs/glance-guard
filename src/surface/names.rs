@@ -157,7 +157,7 @@ pub(super) fn has_extension(name: &str, extensions: &[&str]) -> bool {
         .is_some_and(|(_, extension)| is_one_of(extension, extensions))
 }
 
-/// Hosts can't be listed (`.agents`, `.codex`, …), so `.cache` counts too.
+/// Harnesses can't be listed (`.agents`, `.codex`, …), so `.cache` counts too.
 pub(super) fn is_dot_folder(name: &str) -> bool {
     name.starts_with('.') && name != "." && name != ".." && !same(name, GIT_DIR)
 }

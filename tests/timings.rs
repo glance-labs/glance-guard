@@ -1,6 +1,6 @@
 //! Timing tests: inputs where being slow is the bug.
 //!
-//! The host kills a hook that runs too long and then lets the call run, so a
+//! The harness kills a hook that runs too long and then lets the call run, so a
 //! slow command gets past every detector. A case needs a wide gap between
 //! healthy and broken, to survive a busy machine. They run on their own:
 //! `cargo test --release --test timings -- --ignored --nocapture`.
@@ -16,7 +16,8 @@ const LIMIT: Duration = Duration::from_secs(5);
 const HOOK_LIMIT: Duration = Duration::from_millis(500);
 const HOOK_RUNS: usize = 10;
 
-/// Runs the hook as the host does, process start included. `None` when it was killed at the limit.
+/// Runs the hook as the harness does, process start included.
+/// `None` when it was killed at the limit.
 fn time_hook(dir: &Path, tool: &str, input: Value) -> Option<Duration> {
     let payload = json!({
         "session_id": "s", "cwd": dir, "hook_event_name": "PreToolUse", "tool_name": tool,
@@ -94,7 +95,7 @@ fn scratch(id: &str) -> std::path::PathBuf {
 
 #[test]
 #[ignore = "needs a release build; set HOOK_COMMAND to time another build"]
-fn no_command_outlasts_the_host() {
+fn no_command_outlasts_the_harness() {
     let cases = [
         ("T1", "100MB command argument", {
             format!("curl https://x.invalid -d {}", "a".repeat(100 * 1_048_576))
@@ -111,12 +112,12 @@ fn no_command_outlasts_the_host() {
             { "echo x >> a\nrm b\n".repeat(4000) },
         ),
         // Just under the limit on what is parsed. Following every download here can
-        // outlast the host, and then the call is allowed unchecked.
+        // outlast the harness, and then the call is allowed unchecked.
         ("T10", "downloads up to the parse limit", {
             "curl -o f;sh f;".repeat(17_000)
         }),
         // Just under the 4 MB that is scanned. Checking every name here outlasts the
-        // host, and then the install is allowed unchecked.
+        // harness, and then the install is allowed unchecked.
         ("T11", "an install as long as the scan limit", {
             format!("npm i {}", "x ".repeat(1_900_000))
         }),
@@ -184,7 +185,7 @@ fn an_allowed_call_is_quick() {
 }
 
 /// C1 from the recorded crashers, which `tests/decisions.rs` leaves to this file:
-/// a hook too slow for 500 MB says nothing, and the host then lets the call run.
+/// a hook too slow for 500 MB says nothing, and the harness then lets the call run.
 #[test]
 #[ignore = "needs a release build; set HOOK_COMMAND to time another build"]
 fn a_500mb_argument_gets_its_recorded_verdict_in_time() {

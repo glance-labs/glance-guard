@@ -110,7 +110,7 @@ fn describe_class(class: DirClass) -> &'static str {
 /// The folders every path is compared with are resolved once, here.
 pub(crate) struct Surfaces<'a> {
     machine: &'a Machine,
-    /// As the host wrote it.
+    /// As the harness wrote it.
     cwd: &'a str,
     real_cwd: String,
     home: String,

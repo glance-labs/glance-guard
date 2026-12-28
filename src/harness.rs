@@ -1,8 +1,9 @@
-//! The hosts the guard runs in: each one's payload, answer, install and status.
+//! The harnesses the guard runs in: each one's payload, answer, install and status.
 //!
-//! Everything that is true of one host lives in that host's module. A new host is
-//! a module and an entry in [`HARNESSES`]. `guard status` reads Claude Code alone
-//! until a second host has a status of its own. Nothing here judges a call.
+//! Everything that is true of one harness lives in that harness's module. A new
+//! harness is a module and an entry in [`HARNESSES`]. `guard status` reads Claude
+//! Code alone until a second harness has a status of its own. Nothing here judges
+//! a call.
 
 mod claude_code;
 mod json;
@@ -21,11 +22,11 @@ pub(crate) enum Harness {
     ClaudeCode,
 }
 
-/// Every host the guard supports, in the order `guard install` and `status` take them.
+/// Every harness the guard supports, in the order `guard install` and `status` take them.
 pub(crate) const HARNESSES: [Harness; 1] = [Harness::ClaudeCode];
 
 impl Harness {
-    /// Registers this binary as the host's hook. With `managed`, for every user of
+    /// Registers this binary as the harness's hook. With `managed`, for every user of
     /// the machine.
     pub(crate) fn install(self, machine: &Machine, managed: bool) -> Result<Installed, String> {
         match self {
@@ -33,14 +34,14 @@ impl Harness {
         }
     }
 
-    /// Removes the guard's own hook from the host's settings, and nothing else.
+    /// Removes the guard's own hook from the harness's settings, and nothing else.
     pub(crate) fn uninstall(self, machine: &Machine, managed: bool) -> Result<Uninstalled, String> {
         match self {
             Self::ClaudeCode => claude_code::uninstall(machine, managed),
         }
     }
 
-    /// Whether this process runs inside one of the host's sessions: the host sets
+    /// Whether this process runs inside one of the harness's sessions: the harness sets
     /// these in the tools it starts.
     pub(crate) fn in_session(self, machine: &Machine) -> bool {
         match self {
@@ -52,7 +53,7 @@ impl Harness {
         }
     }
 
-    /// The guard's hooks in the host's settings that `install` writes, the one that
+    /// The guard's hooks in the harness's settings that `install` writes, the one that
     /// counts first: each one's program, and what its command passes besides `hook`.
     fn installed_hooks(self, machine: &Machine) -> Vec<(String, Vec<String>)> {
         match self {
@@ -61,7 +62,7 @@ impl Harness {
     }
 }
 
-/// The call in a hook's payload and the host that sent it, or `None` when there is
+/// The call in a hook's payload and the harness that sent it, or `None` when there is
 /// no call to check.
 pub(crate) fn call(payload: &[u8], config: &Config) -> Option<(Call, Harness)> {
     let Value::Object(input) = json::parse(&String::from_utf8_lossy(payload))? else {
@@ -70,23 +71,23 @@ pub(crate) fn call(payload: &[u8], config: &Config) -> Option<(Call, Harness)> {
     Some((claude_code::call(input, config)?, Harness::ClaudeCode))
 }
 
-/// What the hook prints: nothing for an allow, so that the host's own permission
+/// What the hook prints: nothing for an allow, so that the harness's own permission
 /// flow runs (ADR-0001).
-pub(crate) fn answer(verdict: &Verdict, host: Harness) -> Option<String> {
+pub(crate) fn answer(verdict: &Verdict, harness: Harness) -> Option<String> {
     if verdict.decision == Decision::Allow {
         return None;
     }
-    let answer = match host {
+    let answer = match harness {
         Harness::ClaudeCode => claude_code::answer(verdict),
     };
     Some(format!("{answer}\n"))
 }
 
-/// The guard's hooks in every host's settings, the hook that counts first.
+/// The guard's hooks in every harness's settings, the hook that counts first.
 pub(crate) fn installed_hooks(machine: &Machine) -> Vec<(String, Vec<String>)> {
     HARNESSES
         .iter()
-        .flat_map(|host| host.installed_hooks(machine))
+        .flat_map(|harness| harness.installed_hooks(machine))
         .collect()
 }
 

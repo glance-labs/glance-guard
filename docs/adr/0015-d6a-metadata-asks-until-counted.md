@@ -6,7 +6,7 @@ nobody has measured the rule yet. We decided to promote the tier from `ask` to
 
 1. A full week of `trace.jsonl` across real installs shows zero metadata asks
    that a human approved as legitimate.
-2. The guard supports a host where an ask is not a reliable human prompt. There
+2. The guard supports a harness where an ask is not a reliable human prompt. There
    an ask can decay into an allow, which reopens the hole.
 
 Until both hold, the metadata tier stays an ask.

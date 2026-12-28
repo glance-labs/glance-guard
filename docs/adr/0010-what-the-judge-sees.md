@@ -66,6 +66,6 @@ Which calls reach the judge, and what the guard does with each answer, is in
 - `user_message()` and `SYSTEM` in `src/judge/prompt.rs`.
 - `safe_for_block()` and `fold()` in `src/sanitize.rs`.
 - `build()` in `src/judge/payload.rs`.
-- `read()` in `src/host/claude_code/transcript.rs`.
+- `read()` in `src/harness/claude_code/transcript.rs`.
 - `a_forged_fence_does_not_reach_the_payload()` in `src/judge/tests.rs`, and
   `src/sanitize/tests.rs`.

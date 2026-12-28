@@ -1,9 +1,9 @@
 # An ask stays an ask
 
-The guard's `ask` decision is the host's confirmation prompt. If a permissive
-host mode silently answered it, every ask-tier rule would be decoration. The
+The guard's `ask` decision is the harness's confirmation prompt. If a permissive
+harness mode silently answered it, every ask-tier rule would be decoration. The
 guard could turn an `ask` into a `deny` under permissive modes to prevent that.
-But testing in a real terminal under `bypassPermissions` showed that the host
+But testing in a real terminal under `bypassPermissions` showed that the harness
 still prompts on a hook `ask`. Turning a recoverable question into a hard block
 creates false blocks, and the false-block rate decides whether anyone keeps the
 guard installed. So we decided that an `ask` stays an `ask` in every mode except
@@ -22,7 +22,7 @@ is only recorded in the logs.
   ([ADR-0002](0002-failure-policy.md)).
 - Under `dontAsk`, every one of those asks becomes a hard block, an oversized
   argument included ([ADR-0018](0018-an-argument-too-large-to-scan-asks.md)).
-- If `dontAsk` turns out to prompt as well, this conversion can be deleted. If a future host mode does answer asks silently, the ask-only
+- If `dontAsk` turns out to prompt as well, this conversion can be deleted. If a future harness mode does answer asks silently, the ask-only
   detectors stop protecting that mode.
 - D3 asks when it cannot tell whether a channel reaches the network
   ([ADR-0019](0019-an-uncertain-channel-asks.md)).
@@ -30,6 +30,6 @@ is only recorded in the logs.
 ## Evidence
 
 - `ask_policy()` in `src/core.rs`.
-- `call()` in `src/host/claude_code.rs` reads `permission_mode`. `log_near_miss()` and `log_trace()` in
+- `call()` in `src/harness/claude_code.rs` reads `permission_mode`. `log_near_miss()` and `log_trace()` in
   `src/project/log.rs` record it.
 - `check()` in `src/detectors/d4.rs` and in `src/detectors/d7.rs`.

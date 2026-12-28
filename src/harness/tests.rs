@@ -4,8 +4,8 @@ use serde_json::json;
 
 /// The call in a payload that Claude Code sent.
 fn read(payload: Value) -> Option<Call> {
-    let (call, host) = call(payload.to_string().as_bytes(), &config())?;
-    assert_eq!(host, Harness::ClaudeCode);
+    let (call, harness) = call(payload.to_string().as_bytes(), &config())?;
+    assert_eq!(harness, Harness::ClaudeCode);
     Some(call)
 }
 

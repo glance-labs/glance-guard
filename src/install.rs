@@ -1,5 +1,5 @@
-//! What every host's installer shares: the guard's own program, the words of
-//! the hook command a host runs, and settings files written whole.
+//! What every harness's installer shares: the guard's own program, the words of
+//! the hook command a harness runs, and settings files written whole.
 //!
 //! A settings file is the owner's. Every key and hook the guard did not write
 //! stays, a file it cannot read is never written, and a write is whole or does
@@ -22,14 +22,14 @@ pub(crate) struct Uninstalled {
     pub(crate) removed: usize,
 }
 
-/// How a host starts a hook.
+/// How a harness starts a hook.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Start {
-    /// It has no `args`, so the host hands its `command` to a shell.
+    /// It has no `args`, so the harness hands its `command` to a shell.
     NoArgs,
     /// Its `command` is a shell, which runs the guard from its `args`.
     Shell,
-    /// The host starts the program in `command` itself.
+    /// The harness starts the program in `command` itself.
     Direct,
 }
 
@@ -68,11 +68,11 @@ pub(crate) enum Binary {
     This,
     Other,
     Missing,
-    /// Where it is depends on the `PATH` or the directory the host has.
+    /// Where it is depends on the `PATH` or the directory the harness has.
     Unknown,
 }
 
-/// Root writes the managed settings, under any umask, and the host reads them
+/// Root writes the managed settings, under any umask, and the harness reads them
 /// as the owner.
 #[cfg_attr(not(unix), expect(unused_variables, clippy::unnecessary_wraps))]
 pub(crate) fn readable_by_all(path: &Path, mode: u32) -> io::Result<()> {
@@ -109,7 +109,7 @@ pub(crate) fn this_program(machine: &Machine) -> String {
 
 /// [`this_program`], unless the file there will not last.
 ///
-/// A host lets every call through when the hook's file is gone, and says nothing
+/// A harness lets every call through when the hook's file is gone, and says nothing
 /// the owner would notice (ADR-0002).
 pub(crate) fn durable_program(machine: &Machine, temp: &Path) -> Result<String, String> {
     let program = this_program(machine);
@@ -189,7 +189,7 @@ pub(crate) fn quote(word: &str) -> String {
 /// What a backslash makes literal between double quotes.
 const ESCAPED: [char; 4] = ['"', '\\', '$', '`'];
 
-/// The arguments of a hook that the host starts without a shell.
+/// The arguments of a hook that the harness starts without a shell.
 fn direct_args(hook: &Value) -> Option<&Vec<Value>> {
     hook.get("args")?.as_array()
 }

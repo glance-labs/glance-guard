@@ -636,7 +636,7 @@ fn no_secret_is_written_to_the_state_directory() {
     }
 }
 
-/// L2: the host runs the hooks of parallel calls side by side.
+/// L2: the harness runs the hooks of parallel calls side by side.
 #[test]
 fn hooks_that_run_at_once_each_deny_and_each_log_one_whole_line() {
     let place = Place::new(&[]);

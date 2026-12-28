@@ -76,7 +76,7 @@ administrator's terminal on Windows. `guard uninstall --managed` removes it.
 
 ### Changed
 
-**The help of `guard install` and `guard status` speaks of hosts, not only
+**The help of `guard install` and `guard status` speaks of harnesses, not only
 Claude Code.** So does the note on a lowered time limit. The guard still
 installs into Claude Code only.
 
