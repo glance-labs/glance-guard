@@ -221,8 +221,10 @@ fn ask_policy(mut verdict: Verdict, call: &Call) -> Verdict {
         return verdict;
     }
     verdict.decision = Decision::Deny;
-    // The agent reads this one, and the quote in it is text the agent wrote.
-    verdict.reason = verdict.reason.as_deref().map(reason::without_quote);
+    verdict.reason = verdict
+        .reason
+        .as_deref()
+        .map(|ask| reason::ask_as_deny(ask, reason::DONT_ASK));
     let verdict = verdict.with("escalated_from", "ask");
     let verdict = verdict.with("permission_mode", call.permission_mode.as_str());
     verdict.with(
