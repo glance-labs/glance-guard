@@ -149,12 +149,12 @@ A write to it or a delete of it is denied in the working directory and asked
 about outside it. Before, an agent could register a hook of its own there: the
 write got no D2 verdict, or only an ask under `.windsurf/`.
 
-**D2 guards the hooks and skills in a dot folder only when the folder is a known
-agent's.** A write to `.cache/hooks/run.sh` or `.venv/skills/a.md` is no longer
-denied. The known folders are `.agent`, `.agents`, `.claude`, `.codex`,
-`.copilot`, `.cursor`, `.gemini`, `.github`, `.goose`, `.grok`, `.hermes`,
-`.opencode`, `.pi`, `.praisonai`, `.vs`, `.vscode` and `.windsurf`. Other agents
-are not covered.
+**D2 guards hooks and skills only in the folder of an agent it knows by name.**
+A write to `.cache/hooks/run.sh` or `.venv/skills/a.md` is no longer denied. The
+folders are `.agent`, `.agents`, `.claude`, `.codex`, `.copilot`, `.cursor`,
+`.gemini`, `.github`, `.goose`, `.grok`, `.hermes`, `.opencode`, `.pi`,
+`.praisonai`, `.vs`, `.vscode` and `.windsurf`. An agent that keeps its config
+in another folder is not covered until that name is added.
 
 **A hook script deleted after a `cd` asks.** The guard looked for it only in the
 call's own directory, so `cd src/hooks && rm a.ts` was not raised.
