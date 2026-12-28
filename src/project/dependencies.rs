@@ -124,7 +124,7 @@ fn without_comment(line: &str) -> &str {
 /// One line of a requirements file, or one item of a list in `pyproject.toml`.
 fn requirement(line: &str) -> Option<Dependency> {
     let line = without_comment(line.trim_start_matches('\u{feff}'));
-    let spec = without_editable(line);
+    let (spec, _) = without_editable(line);
     if spec.starts_with('-') || spec.contains("file:") || local_project(line).is_some() {
         return None;
     }
@@ -135,19 +135,19 @@ fn requirement(line: &str) -> Option<Dependency> {
     Some(Dependency::package(&name))
 }
 
-fn without_editable(line: &str) -> &str {
+/// The line without a leading `-e`, and whether it had one.
+fn without_editable(line: &str) -> (&str, bool) {
     let editable = ["-e ", "--editable ", "--editable="];
     let editable = editable.iter().find_map(|flag| line.strip_prefix(flag));
-    editable.unwrap_or(line).trim()
+    (editable.unwrap_or(line).trim(), editable.is_some())
 }
 
 /// The path and the extras of a line such as `-e ./app[dev]`.
 pub(super) fn local_project(line: &str) -> Option<(String, Vec<String>)> {
-    let spec = without_editable(without_comment(line));
+    let (spec, is_editable) = without_editable(without_comment(line));
     let spec = spec.split(';').next().unwrap_or_default().trim();
     let (path, extras) = with_extras(spec);
     // `-e app` takes a path too.
-    let is_editable = spec.len() < without_comment(line).split(';').next()?.trim().len();
     let is_path = is_editable || path.starts_with('.') || path.contains('/');
     if !is_path || path.starts_with('-') || path.contains([':', '@', ' ']) || path.ends_with(".whl")
     {

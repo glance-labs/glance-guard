@@ -294,8 +294,17 @@ fn read_names(install: &mut Install, words: &mut Words) {
             }
             None => None,
         };
+        // To pip its value is a path, and to poetry and uv's `add` it is a switch.
+        let is_editable = matches!(word.as_str(), "-e" | "--editable")
+            && matches!(&*install.subcommand, "install" | "pip install")
+            && is_python(&install.manager);
         if let Some(file) = requirement {
             install.add_requirement(file);
+        } else if let Some(project) = words.next_if(|_| is_editable) {
+            match is_remote(project, &install.manager) {
+                true => install.remote_source = true,
+                false => install.projects.push(without_quotes(project).to_owned()),
+            }
         } else if word.starts_with('-') {
             // `--git=https://…`, `--editable=git+https://…` and uv's `--with=git+…`.
             let names_source = |flag: &str| match flag {

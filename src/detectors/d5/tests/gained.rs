@@ -348,6 +348,7 @@ fn pip_reads_the_manifest_of_a_project_it_is_given_and_not_another_one() {
         ("pip install .", vec![ghost.clone()]),
         ("uv pip install -e '.[docs]'", vec![ghost.clone(), docs]),
         ("pip install --editable=.", vec![ghost.clone()]),
+        ("cd .. && pip install -e plain", vec![ghost.clone()]),
         ("uv pip install -r pyproject.toml", vec![ghost.clone()]),
         ("pip install -e . flask", vec![flask, ghost.clone()]),
         ("cd other && pip install -e ..", vec![ghost]),
@@ -452,6 +453,7 @@ fn a_manifest_that_a_call_can_write_is_saved_before_it_runs() {
         "sed --in-place 's/a/b/' package.json",
         "python3 -c \"from pathlib import Path; Path('package.json').open('w').write(x)\"",
         "python3 -c \"import os; os.replace('t.json', 'package.json')\"",
+        "node -e \"fs.writeFileSync(\\\"package.json\\\", x)\"",
         "node -e \"fs.renameSync('t.json', 'package.json')\"",
         "node -e \"const p = 'package.json'; fs.writeFileSync(p, x)\"",
     ] {
@@ -483,6 +485,17 @@ fn a_manifest_that_a_call_can_write_is_saved_before_it_runs() {
         place.agent_runs(command);
         place.put("app/package.json", &with_ghost());
         assert_eq!(place.found("cd app && npm install"), ghost(), "{command}");
+    }
+    // A script that runs in two directories.
+    let place = Place::new();
+    let script = "cat > /tmp/add.py <<'EOF'\nopen('package.json', 'w').write(x)\nEOF\n";
+    place.agent_runs(&format!(
+        "{script}(cd app && python3 /tmp/add.py)\n(cd ui && python3 /tmp/add.py)"
+    ));
+    for folder in ["app", "ui"] {
+        place.put(&format!("{folder}/package.json"), &with_ghost());
+        let command = format!("cd {folder} && npm install");
+        assert_eq!(place.found(&command), ghost(), "{folder}");
     }
     // A manifest that is new, in a directory that is new as well.
     let place = Place::new();
@@ -552,6 +565,15 @@ fn an_install_from_a_manifest_that_the_same_command_changes_asks() {
         "mkdir ui; cat > /tmp/up.sh <<'EOF'\nnpm pkg set dependencies.x=1\nEOF\ncd ui && bash /tmp/up.sh && npm install",
         "tee gen.py <<'EOF' >/dev/null\nopen('package.json', 'w').write(x)\nEOF\npython3 gen.py && npm install",
         "if true; then echo x > package.json; fi; npm install",
+        "if ! grep -q x package.json; then sed -i 's/a/b/' package.json; fi; npm install",
+        "for i in 1; do sed -i 's/a/b/' package.json; done; npm install",
+        "{ sed -i 's/a/b/' package.json; } && npm install",
+        "bash -c \"if true; then cp /tmp/n.json package.json; fi; npm install\"",
+        "node -e \"const fs = require(\\\"fs\\\"); fs.writeFileSync(\\\"package.json\\\", x)\" && npm install",
+        "python3 -c \"d = json.load(open(\\\"package.json\\\")); json.dump(d, open(\\\"package.json\\\", \\\"w\\\"))\" && npm install",
+        "bash <<'EOF'\npython3 - <<'PY'\nopen('package.json', 'w').write(x)\nPY\nnpm install\nEOF",
+        "mkdir ui; cat > /tmp/a.py <<'EOF'\nopen('package.json', 'w').write(x)\nEOF\npython3 /tmp/a.py --help; cd ui && python3 /tmp/a.py && npm install",
+        "cat > up.sh <<'EOF'\necho x > package.json\nEOF\nsudo A=1 ./up.sh && npm install",
         "python3 - <<'EOF' && npm install\nopen('package.json', 'w').write(x)\nEOF",
         "node -e \"fs.writeFileSync('package.json', x)\" && npm install && echo x > package.json",
     ] {
@@ -600,6 +622,12 @@ fn an_install_from_a_manifest_that_the_same_command_changes_asks() {
         "ssh host 'test -f package.json && npm install && echo x > package.json'",
         "eval \"test -f package.json && npm install && echo x > package.json\"",
         "# lodash => package.json\nnpm install",
+        "cat > up.sh <<'EOF'\necho x > package.json\nEOF\ncat > Makefile <<'EOF'\ndeps:\n\tbash up.sh\nEOF\nnpm install",
+        "cat > up.sh <<'EOF'\necho x > package.json\nEOF\ngit commit -m 'Add bash up.sh'; echo \"Run: bash up.sh\"; npm install",
+        "cat > up.sh <<'EOF'\necho x > package.json\nEOF\nbash -n up.sh # then bash up.sh\nnpm install",
+        "cat > gen.py <<'EOF'\nopen('package.json', 'w').write(x)\nEOF\npython3 test_gen.py; npm install",
+        "cat > s.sh <<'EOF'\npython3 - <<'PY'\nopen('package.json', 'w').write(x)\nPY\nEOF\nnpm install && bash s.sh",
+        "gh issue create --title 'fix bash thing' --body-file - <<'EOF'\necho x > package.json\nEOF\nnpm install",
         "mkdir ui; cat package.json && (cd ui && sed -i 's|a|b|' package.json) && npm install",
         "cat package.json && node -e \"fs.writeFileSync('v.txt', '1')\" && npm install",
         "python -c \"open('v', 'w').write('1')\" && test -f package.json && npm install",

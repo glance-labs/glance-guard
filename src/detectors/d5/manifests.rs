@@ -8,10 +8,13 @@ use crate::shell::{self, Install, Script};
 use crate::{machine, surface, text};
 use regex::{Captures, Regex};
 use serde_json::Value;
+use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
-use std::ops::Range;
 use std::sync::LazyLock;
+use walk::{Moment, Part, Walk, any_of, leading, runs_code};
+
+mod walk;
 
 /// Places in the text where D5 looks for one manifest, or for an install that does not
 /// stand there by itself. Each costs file system calls, and a hook that runs too long
@@ -22,9 +25,6 @@ const MAX_PATHS: usize = 200;
 /// Changes of directory, heredocs and parts of a command that are told apart.
 /// Past them an install is checked in the wrong directory.
 const MAX_STEPS: usize = 1_000;
-/// Quotes inside quotes, as in `bash -c "sh -c 'cd x'"`.
-const MAX_QUOTES: usize = 3;
-
 /// Programs that only read the files they are given, or whose writes the shell reader finds.
 const READERS: &str = "cat bat head tail less more grep egrep fgrep rg ag jq ls stat file wc diff \
     cmp find test [ [[ echo printf cd pushd code md5sum sha256sum sort uniq cut tr nl tar zip \
@@ -48,95 +48,6 @@ pub(super) struct ShellCall<'a> {
     writes: OnceCell<Vec<Write>>,
 }
 
-/// From `at` in the command on, it is in `dir`.
-struct Step {
-    at: usize,
-    dir: String,
-}
-
-/// One command of the text, or the body of a heredoc that an interpreter runs.
-struct Part {
-    text: Range<usize>,
-    is_body: bool,
-}
-
-/// What reading the command from its start to its end finds.
-#[derive(Default)]
-struct Walk {
-    /// In the order of the text.
-    steps: Vec<Step>,
-    parts: Vec<Part>,
-    bodies: Vec<Body>,
-}
-
-/// The body of a heredoc that something runs.
-struct Body {
-    text: Range<usize>,
-    /// Where the command that runs it stands. It works in the directory of that place.
-    runs_at: usize,
-    reader: Reader,
-}
-
-/// What gets the body of a heredoc.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Reader {
-    Shell,
-    Interpreter,
-    /// It is only text.
-    Other,
-}
-
-/// A heredoc whose body is still to come.
-struct Heredoc<'t> {
-    delimiter: &'t str,
-    /// Where it stands in the text.
-    at: usize,
-    reader: Reader,
-    /// The file that the body goes to.
-    file: Option<&'t str>,
-}
-
-impl Reader {
-    /// From the line before the heredoc and the line after it.
-    fn of(before: &str, rest: &str) -> Self {
-        /// `cat <<EOF | sudo bash`.
-        static PIPED: LazyLock<Regex> = LazyLock::new(|| {
-            let names = any_of(SHELLS);
-            text::pattern(&format!(
-                r"^[^;&\n]*\|[ \t]*(?:sudo[ \t]+)?(?:[\w./]*/)?(?:{names})\b"
-            ))
-        });
-        if RUNS_SHELL.is_match(before) || PIPED.is_match(rest) {
-            Self::Shell
-        } else if RUNS_CODE.is_match(before) || RUNS_CODE.is_match(rest) {
-            Self::Interpreter
-        } else {
-            Self::Other
-        }
-    }
-
-    /// What runs `file`, whose text is `body`, after `from`, and where.
-    fn later(text: &str, from: usize, file: &str, body: &str) -> Option<(Self, usize)> {
-        let runs = text[from..].match_indices(file_name(file));
-        runs.take(MAX_PLACES).find_map(|(at, _)| {
-            let at = from + at;
-            let line = line_before(text, at);
-            let command = line.rsplit([';', '&', '|', '(']).next()?.trim_start();
-            // `./up.sh`, where the first line of the file names the program.
-            let is_program = command.starts_with(['.', '/']) && !command.contains(' ');
-            let program = match is_program {
-                true => body.lines().next().filter(|line| line.starts_with("#!"))?,
-                false => command,
-            };
-            if RUNS_CODE.is_match(program) {
-                Some((Self::Interpreter, at))
-            } else {
-                RUNS_SHELL.is_match(program).then_some((Self::Shell, at))
-            }
-        })
-    }
-}
-
 /// How sure it is that a command writes a manifest it names.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Evidence {
@@ -147,8 +58,8 @@ enum Evidence {
 
 /// A manifest the command can write.
 struct Write {
-    /// Where the command first names it.
-    at: usize,
+    /// When the command does it, as in [`Moment`](walk::Moment).
+    turn: Vec<usize>,
     /// Its real path.
     path: String,
     evidence: Evidence,
@@ -175,248 +86,8 @@ impl<'a> ShellCall<'a> {
         self.walk.get_or_init(|| {
             let call = self.case.call;
             let dir = machine::resolve(&self.case.machine().process_dir, &call.cwd);
-            let mut walk = Walk::default();
-            walk.steps.push(Step {
-                at: 0,
-                dir: dir.clone(),
-            });
-            self.follow(call.command(), 0, dir, MAX_QUOTES, &mut walk);
-            let Walk { parts, bodies, .. } = &mut walk;
-            parts.sort_by_cached_key(|part| turn(bodies, part.text.start));
-            walk
+            Walk::new(call.command(), dir, &|path, dir| self.resolve(path, dir))
         })
-    }
-
-    fn turn(&self, at: usize) -> (usize, usize) {
-        turn(&self.walk().bodies, at)
-    }
-
-    /// Follows each `cd`, `pushd` and subshell. A `cd` to a path the text does not say
-    /// counts as none.
-    fn steps(&self) -> &[Step] {
-        &self.walk().steps
-    }
-
-    /// Adds what is in `text`, which stands at `start` in the command and begins in `dir`.
-    fn follow(&self, text: &str, start: usize, dir: String, depth: usize, walk: &mut Walk) {
-        static TOKEN: LazyLock<Regex> = LazyLock::new(|| {
-            text::pattern(concat!(
-                r"(?s:\\.)|[<>]&|&>|>\||<<<|(?P<next>&&|\|&?)|",
-                r"(?P<comment>#)|(?P<job>&)|(?P<end>[;\n])|",
-                // `git commit -m "$(cat <<'EOF'` opens a quote that the body does not end.
-                r#"(?P<message>"\$\([^"'\n()]*)?<<-?[ \t]*(?:"(?P<a>[^"\n]+)"|'(?P<b>[^'\n]+)'|(?P<c>[^\s;&|()<>'"]+))|"#,
-                r"(?P<open>[({])|(?P<close>[)}])|\b(?P<back>popd\b|cd[ \t]+-(?:$|[\s;&|)]))|",
-                r"\b(?:cd|pushd)[ \t]+(?:-[A-Za-z-]+[ \t]+)?",
-                r#"(?P<dir>"[^"\n]*"|'[^'\n]*'|[^\s;&|()"'`]+)|"#,
-                r#"(?P<quoted>"(?s:[^"\\]|\\.)*"|'[^']*')"#,
-            ))
-        });
-        // A child gets this text, so where it goes changes nothing here.
-        let child = |text: &str, at: usize, dir: &String, walk: &mut Walk| {
-            let known = walk.steps.len();
-            if depth > 0 {
-                self.follow(text, start + at, dir.clone(), depth - 1, walk);
-            }
-            if walk.steps.len() > known {
-                let (at, dir) = (start + at + text.len(), dir.clone());
-                walk.steps.push(Step { at, dir });
-            }
-        };
-        let add_part = |text: Range<usize>, walk: &mut Walk| {
-            walk.parts.push(Part {
-                text: start + text.start..start + text.end,
-                is_body: false,
-            });
-        };
-        // Where each group and the current list began, and what `cd -` goes back to.
-        let mut groups: Vec<(&str, String, String)> = Vec::new();
-        let (mut list, mut left, mut dir) = (dir.clone(), Vec::new(), dir);
-        let mut bodies = Vec::new();
-        // Their bodies start at the next line.
-        let mut heredocs: Vec<Heredoc> = Vec::new();
-        let (mut from, mut opened, mut part) = (0, 0, 0);
-        while let Some(found) = TOKEN.captures_at(text, from) {
-            let Some(all) = found.get(0).filter(|_| walk.steps.len() < MAX_STEPS) else {
-                break;
-            };
-            // Past the limit the rest is one part.
-            let is_split = walk.parts.len() < MAX_STEPS;
-            let before = text[..all.start()].chars().next_back();
-            let is_word_start = before.is_none_or(|c| c.is_whitespace() || ";&|()".contains(c));
-            from = all.end();
-            if found.name("comment").is_some() {
-                // `a#b` is a word.
-                if is_word_start {
-                    if is_split {
-                        add_part(part..all.start(), walk);
-                    }
-                    from = text[from..].find('\n').map_or(text.len(), |at| from + at);
-                    if is_split {
-                        part = from;
-                    }
-                }
-                continue;
-            }
-            let delimiter = ["a", "b", "c"].iter().find_map(|name| found.name(name));
-            if let Some(delimiter) = delimiter {
-                // Each one searches its line and the text after it.
-                opened += 1;
-                if opened > MAX_STEPS {
-                    continue;
-                }
-                let rest = text[from..].split('\n').next().unwrap_or_default();
-                let before = line_before(text, all.start());
-                let delimiter = delimiter.as_str().trim_start_matches('\\');
-                let line = text[from..].split_inclusive('\n').next();
-                let body = from + line.map_or(0, str::len);
-                match found.name("message") {
-                    Some(_) => {
-                        if let Some((_, end)) = heredoc(text, body, delimiter) {
-                            let quote = text[end..].find('"').map_or(0, |at| at + 1);
-                            from = end + quote;
-                        }
-                    }
-                    None => heredocs.push(Heredoc {
-                        delimiter,
-                        at: all.start(),
-                        reader: Reader::of(before, rest),
-                        file: written_file(before, rest),
-                    }),
-                }
-                continue;
-            }
-            if let Some(quoted) = found.name("quoted") {
-                let inner = &quoted.as_str()[1..quoted.len() - 1];
-                // `bash -c '…'` runs what is quoted, and its commands are the parts. With
-                // an escape in it the text is not yet what the shell gets.
-                let is_script = is_split && depth > 0 && !inner.contains('\\');
-                if is_script && runs_quoted(text, all.start()) {
-                    add_part(part..all.start(), walk);
-                    part = all.end();
-                    child(inner, all.start() + 1, &dir, walk);
-                } else {
-                    let known = walk.parts.len();
-                    child(inner, all.start() + 1, &dir, walk);
-                    walk.parts.truncate(known);
-                }
-                continue;
-            }
-            let is_cut = ["next", "job", "end"]
-                .iter()
-                .any(|name| found.name(name).is_some());
-            if is_split && (is_cut || matches!(all.as_str(), "(" | ")")) {
-                add_part(part..all.start(), walk);
-                part = all.end();
-            }
-            let next = if let Some(to) = found.name("dir") {
-                let to = self.resolve(to.as_str().trim_matches(['"', '\'']), &dir);
-                left.extend(to.is_some().then(|| dir.clone()));
-                to
-            } else if found.name("back").is_some() {
-                left.pop()
-            } else if let Some(open) = found.name("open") {
-                // `${x}` and `{a,b}` are no groups, but each closes itself.
-                groups.push((open.as_str(), dir.clone(), list.clone()));
-                list.clone_from(&dir);
-                None
-            } else if let Some(close) = found.name("close") {
-                let open = if close.as_str() == ")" { "(" } else { "{" };
-                let group = groups.pop_if(|(opened, ..)| *opened == open);
-                group.and_then(|(_, outside, its_list)| {
-                    list = its_list;
-                    // Only a subshell gives back the directory.
-                    (open == "(").then_some(outside)
-                })
-            } else {
-                // `cd app && serve &` runs in a subshell.
-                found.name("job").map(|_| list.clone())
-            };
-            if let Some(next) = next.filter(|next| *next != dir) {
-                dir = next;
-                walk.steps.push(Step {
-                    at: start + all.start(),
-                    dir: dir.clone(),
-                });
-            }
-            if found.name("end").is_some() {
-                list.clone_from(&dir);
-                if all.as_str() == "\n" {
-                    for one in heredocs.drain(..) {
-                        // Without an end it was no heredoc, as in `$((1<<2))`.
-                        let Some((body, end)) = heredoc(text, from, one.delimiter) else {
-                            continue;
-                        };
-                        // A script that is written here can run further on.
-                        let run = one
-                            .file
-                            .and_then(|file| Reader::later(text, end, file, body));
-                        let (reader, at) = run.unwrap_or((one.reader, one.at));
-                        if reader != Reader::Other {
-                            bodies.push(Body {
-                                text: start + from..start + from + body.len(),
-                                runs_at: start + at,
-                                reader,
-                            });
-                        }
-                        from = end;
-                        if is_split {
-                            part = end;
-                        }
-                    }
-                }
-            }
-        }
-        add_part(part..text.len(), walk);
-        self.follow_bodies(bodies, depth, walk);
-    }
-
-    /// Adds the scripts in `bodies`, each in the directory it runs in.
-    fn follow_bodies(&self, bodies: Vec<Body>, depth: usize, walk: &mut Walk) {
-        let mut found = Walk::default();
-        for body in bodies {
-            if found.steps.len().max(found.parts.len()) >= MAX_STEPS {
-                break;
-            }
-            let dir = dir_at(&walk.steps, body.runs_at);
-            let outside = dir_at(&walk.steps, body.text.start);
-            let mut inside = Walk::default();
-            inside.steps.push(Step {
-                at: body.text.start,
-                dir: dir.clone(),
-            });
-            if body.reader == Reader::Interpreter {
-                inside.parts.push(Part {
-                    text: body.text.clone(),
-                    is_body: true,
-                });
-            } else if depth > 0 {
-                let text = &self.case.call.command()[body.text.clone()];
-                self.follow(text, body.text.start, dir, depth - 1, &mut inside);
-            }
-            inside.steps.push(Step {
-                at: body.text.end,
-                dir: outside,
-            });
-            found.steps.append(&mut inside.steps);
-            found.parts.append(&mut inside.parts);
-            found.bodies.append(&mut inside.bodies);
-            found.bodies.push(body);
-        }
-        walk.steps.append(&mut found.steps);
-        walk.steps.sort_by_key(|step| step.at);
-        walk.parts.append(&mut found.parts);
-        walk.bodies.append(&mut found.bodies);
-    }
-
-    /// The first directories the command is in.
-    fn dirs(&self) -> Vec<String> {
-        let mut dirs: Vec<String> = Vec::new();
-        for step in self.steps() {
-            if dirs.len() < MAX_PLACES && !dirs.contains(&step.dir) {
-                dirs.push(step.dir.clone());
-            }
-        }
-        dirs
     }
 
     /// Where each install stands in the text.
@@ -442,16 +113,17 @@ impl<'a> ShellCall<'a> {
     fn install_dirs(&self, install: &Install) -> Vec<String> {
         match self.installs().get(install) {
             Some(places) => self.dirs_at(places.iter().copied()),
-            None => self.dirs(),
+            None => self.walk().dirs(),
         }
     }
 
     fn dirs_at(&self, places: impl Iterator<Item = usize>) -> Vec<String> {
         let mut dirs: Vec<String> = Vec::new();
         for at in places {
-            let dir = dir_at(self.steps(), at);
-            if !dirs.contains(&dir) {
-                dirs.push(dir);
+            for moment in self.walk().moments(at) {
+                if !dirs.contains(&moment.dir) {
+                    dirs.push(moment.dir);
+                }
             }
         }
         dirs
@@ -477,7 +149,7 @@ impl<'a> ShellCall<'a> {
         let script = self.script();
         written_by(script, &mut found);
         // Code in a heredoc is in no argument, and `uv run` can hide the interpreter.
-        let writes = CODE_WRITES.is_match(command) && INTERPRETER.is_match(command);
+        let writes = CODE_WRITES.is_match(&unescaped(command)) && INTERPRETER.is_match(command);
         if writes || !script.parsed {
             named(command).for_each(|name| note(&mut found, name, Evidence::Possible));
         }
@@ -516,21 +188,31 @@ impl<'a> ShellCall<'a> {
         reads
     }
 
-    /// The manifests that one part surely writes, as it spells them.
-    fn written_in(&self, part: &Part) -> HashSet<String> {
+    /// The manifests that one part surely writes, as it spells them, with where.
+    fn written_in(&self, part: &Part) -> Vec<(String, Vec<usize>)> {
         let text = &self.case.call.command()[part.text.clone()];
         let mut found = HashMap::new();
-        if !part.is_body && may_write(text) {
-            let script = shell::read(text, &self.case.call.cwd, limit(self.case));
+        if !may_write(text) {
+            return Vec::new();
+        }
+        if !part.is_code {
+            let command = &text[leading(text)..];
+            let script = shell::read(command, &self.case.call.cwd, limit(self.case));
             written_by(&script, &mut found);
         }
         found.retain(|_, evidence| *evidence == Evidence::Sure);
         let mut names: HashSet<String> = found.into_keys().collect();
-        let runs_code = part.is_body || RUNS_CODE.is_match(text);
-        if runs_code && CODE_WRITES.is_match(text) {
-            names.extend(written_by_code(text));
+        if part.is_code || runs_code(text) {
+            names.extend(written_by_code(&unescaped(text)));
         }
-        names
+        let place = |name: String| {
+            // `npm pkg set` does not spell it.
+            let places = [spelled(text, &name), spelled(text, "pkg"), vec![0]];
+            let places = places.into_iter().find(|places| !places.is_empty());
+            let places = places.unwrap_or_default().into_iter();
+            (name, places.map(|at| part.text.start + at).collect())
+        };
+        names.into_iter().map(place).collect()
     }
 
     /// Resolved once, because each path costs file system calls.
@@ -540,55 +222,57 @@ impl<'a> ShellCall<'a> {
             if !may_write(command) {
                 return Vec::new();
             }
-            let mut writes = Vec::new();
-            let mut seen = HashSet::new();
-            // The sure ones first, because the list has a limit.
-            for part in &self.walk().parts {
-                let text = &command[part.text.clone()];
-                for name in self.written_in(part) {
-                    // `npm pkg set` does not spell it.
-                    let mut places = spelled(text, &name, part.text.start);
-                    if places.is_empty() {
-                        places = spelled(text, "pkg", part.text.start);
+            let mut sure = Vec::new();
+            // A script can run more than once.
+            let mut read = HashMap::new();
+            for (script, walk) in self.walk().all() {
+                for part in &walk.parts {
+                    let written = read
+                        .entry(part.text.clone())
+                        .or_insert_with(|| self.written_in(part));
+                    for (name, places) in written {
+                        sure.extend(places.iter().map(|at| {
+                            let turn = script.iter().chain([at]).copied().collect();
+                            let dir = walk.dir_at(*at);
+                            (Moment { turn, dir }, name.clone())
+                        }));
                     }
-                    if places.is_empty() {
-                        places.push(part.text.start);
-                    }
-                    self.add_writes(&name, Evidence::Sure, &places, &mut seen, &mut writes);
                 }
             }
+            // The first one of each counts.
+            sure.sort_by(|a, b| a.0.turn.cmp(&b.0.turn));
             let mut names: Vec<_> = self.written_names().into_iter().collect();
             names.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-            for (name, _) in names {
-                let mut places = spelled(command, &name, 0);
+            let possible = names.into_iter().flat_map(|(name, _)| {
+                let mut places = spelled(command, &name);
                 if places.is_empty() {
                     places.push(0);
                 }
-                self.add_writes(&name, Evidence::Possible, &places, &mut seen, &mut writes);
+                let moments = places.into_iter().flat_map(|at| self.walk().moments(at));
+                moments.map(move |moment| (moment, name.clone()))
+            });
+            let sure = sure.into_iter().map(|one| (one, Evidence::Sure));
+            let possible = possible.map(|one| (one, Evidence::Possible));
+            let mut writes = Vec::new();
+            let mut seen = HashSet::new();
+            // The sure ones first, because the list has a limit.
+            for ((moment, name), evidence) in sure.chain(possible) {
+                if writes.len() >= MAX_PATHS {
+                    break;
+                }
+                let Moment { turn, dir } = moment;
+                if seen.insert((dir.clone(), name.clone()))
+                    && let Some(path) = self.resolve(&name, &dir)
+                {
+                    writes.push(Write {
+                        turn,
+                        path,
+                        evidence,
+                    });
+                }
             }
             writes
         })
-    }
-
-    /// Adds the manifest that `name` means at each of `places`, unless it is in `seen`.
-    fn add_writes(
-        &self,
-        name: &str,
-        evidence: Evidence,
-        places: &[usize],
-        seen: &mut HashSet<(String, String)>,
-        writes: &mut Vec<Write>,
-    ) {
-        for &at in places {
-            for dir in self.dirs_at([at].into_iter()) {
-                if writes.len() < MAX_PATHS
-                    && seen.insert((dir.clone(), name.to_owned()))
-                    && let Some(path) = self.resolve(name, &dir)
-                {
-                    writes.push(Write { at, path, evidence });
-                }
-            }
-        }
     }
 
     /// The command surely writes a manifest before `install` reads it. An install that does
@@ -607,8 +291,9 @@ impl<'a> ShellCall<'a> {
             return false;
         }
         let places = self.installs().get(install);
-        let last = places.and_then(|places| places.iter().map(|at| self.turn(*at)).max());
-        let before = sure.filter(|write| last.is_none_or(|last| self.turn(write.at) < last));
+        let moments = places.map(|places| places.iter().flat_map(|at| self.walk().moments(*at)));
+        let last = moments.and_then(|moments| moments.map(|one| one.turn).max());
+        let before = sure.filter(|write| last.as_ref().is_none_or(|last| write.turn < *last));
         let before: Vec<&str> = before.map(|write| write.path.as_str()).collect();
         !before.is_empty() && reads.iter().any(|one| history.reads_any(one, &before))
     }
@@ -774,74 +459,21 @@ fn written_by_code(code: &str) -> impl Iterator<Item = String> {
     found.into_iter()
 }
 
-/// Where `text`, which stands at `start`, names a manifest that a write gives as `name`.
+/// Where `text` names a manifest that a write gives as `name`.
 /// `cp a/package.json b` writes a path that the command does not spell.
-fn spelled(text: &str, name: &str, start: usize) -> Vec<usize> {
-    let found = [name, file_name(name)]
-        .into_iter()
-        .find(|one| text.contains(one));
+fn spelled(text: &str, name: &str) -> Vec<usize> {
+    let names = [name, file_name(name)];
+    let found = names.into_iter().find(|one| text.contains(one));
     let places = found.into_iter().flat_map(|one| text.match_indices(one));
-    places.map(|(at, _)| start + at).take(MAX_PLACES).collect()
+    places.map(|(at, _)| at).take(MAX_PLACES).collect()
 }
 
-/// What to compare to tell which of two places in the text runs first.
-fn turn(bodies: &[Body], at: usize) -> (usize, usize) {
-    let body = bodies.iter().find(|body| body.text.contains(&at));
-    (body.map_or(at, |body| body.runs_at), at)
-}
-
-/// The directory that the command is in at a place in the text.
-fn dir_at(steps: &[Step], at: usize) -> String {
-    let step = steps.iter().rev().find(|step| step.at <= at);
-    step.map_or_else(String::new, |step| step.dir.clone())
-}
-
-/// `a|b` for a pattern, from `a b`.
-fn any_of(names: &str) -> String {
-    names.replace(' ', "|")
-}
-
-/// The file that a line with a heredoc sends the body to.
-fn written_file<'t>(before: &'t str, rest: &'t str) -> Option<&'t str> {
-    static TARGET: LazyLock<Regex> = LazyLock::new(|| {
-        text::pattern(r#"(?:>>?|\btee(?:[ \t]+-a)?[ \t])[ \t]*["']?([^\s;&|<>"']+)"#)
-    });
-    let targets = TARGET
-        .captures_iter(rest)
-        .chain(TARGET.captures_iter(before));
-    let mut targets = targets.filter_map(|target| Some(target.get(1)?.as_str()));
-    targets.find(|file| !file.starts_with("/dev/"))
-}
-
-/// The quote at `at` is the script of a shell, as in `bash -lc '…'`.
-fn runs_quoted(text: &str, at: usize) -> bool {
-    /// Enough for the shell and its flags. A command can have very many quotes.
-    const WINDOW: usize = 64;
-    static SCRIPT: LazyLock<Regex> = LazyLock::new(|| {
-        let names = any_of(SHELLS);
-        text::pattern(&format!(
-            r#"(?:^|[\s;&|(/\\])(?:(?:{names}|su)(?:\.exe)?["']?[ \t]+(?:[\w+-]+[ \t]+)*-\w*c|{rest})[ \t]+$"#,
-            rest = r"eval|cmd(?:\.exe)?[ \t]+/c|ssh(?:[ \t]+[^\s;&|]+)+",
-        ))
-    });
-    let from = text.floor_char_boundary(at.saturating_sub(WINDOW));
-    SCRIPT.is_match(&text[from..at])
-}
-
-fn line_before(text: &str, at: usize) -> &str {
-    text[..at].rsplit('\n').next().unwrap_or_default()
-}
-
-/// The body of a heredoc that starts at `from`, and where the line after it starts.
-fn heredoc<'t>(text: &'t str, from: usize, delimiter: &str) -> Option<(&'t str, usize)> {
-    let mut at = from;
-    for line in text[from..].split_inclusive('\n') {
-        if line.trim() == delimiter {
-            return Some((&text[from..at], at + line.len()));
-        }
-        at += line.len();
+/// Code in double quotes, as in `node -e "f(\"x\")"`, the way the interpreter gets it.
+fn unescaped(code: &str) -> Cow<'_, str> {
+    match code.contains("\\\"") {
+        true => Cow::Owned(code.replace("\\\"", "\"")),
+        false => Cow::Borrowed(code),
     }
-    None
 }
 
 /// The commands of `text` with where each stands, the last first. A `\` at the end of a
@@ -863,18 +495,6 @@ fn parts(text: &str) -> Vec<(usize, &str)> {
     parts
 }
 
-/// A line that ends in the arguments of a shell.
-static RUNS_SHELL: LazyLock<Regex> = LazyLock::new(|| {
-    let names = any_of(SHELLS);
-    text::pattern(&format!(r"(?:^|[\s;&|(/])(?:{names})(?:[ \t][^|;&\n]*)?$"))
-});
-/// A command that starts an interpreter, and not just a name such as `gen.py`.
-static RUNS_CODE: LazyLock<Regex> = LazyLock::new(|| {
-    let names = any_of(INTERPRETERS);
-    text::pattern(&format!(
-        r#"(?:^|[\s;&|(/"'`])(?:(?:{names})[\d.]*(?:\.exe)?|uv[ \t]+run|tsx|ts-node)(?:\s|$)"#
-    ))
-});
 static INTERPRETER: LazyLock<Regex> = LazyLock::new(|| {
     let names = any_of(INTERPRETERS);
     text::pattern(&format!(r"\b(?:{names})"))
@@ -893,6 +513,8 @@ fn named(text: &str) -> impl Iterator<Item = &str> {
         text::pattern(&format!("{part}(?i-u:{names}|requirements){part}"))
     });
     let named = NAMED.find_iter(text).map(|found| found.as_str());
+    // `\"package.json\"` in code that is in double quotes.
+    let named = named.map(|path| path.trim_end_matches('\\'));
     named.filter(|path| is_declaring(path))
 }
 

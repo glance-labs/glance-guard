@@ -72,7 +72,8 @@ manifest: asking after every program that is given one would stop ordinary check
 - Known gaps. D5 does not notice:
   - a name the agent writes into a lockfile
   - a write that does not name the manifest, as when a script builds the file's name,
-    a patch has it, or a shell variable holds the path
+    a patch has it, `find` or a glob matches it, `npm pkg set -w ui` picks the member, or
+    a shell variable holds the path
   - an install in a directory, or of a path, that a variable or a substitution names
   - an install in a later session, since each one trusts the manifests it finds
   - a requirements file under another name, as in `pip install -r deps.txt`, and
@@ -94,7 +95,8 @@ manifest: asking after every program that is given one would stop ordinary check
 - The history and what a manifest gained: `src/project/history.rs`.
 - What a manifest declares: `src/project/dependencies.rs`.
 - Which manifests a command writes, and which an install reads:
-  `src/detectors/d5/manifests.rs`.
+  `src/detectors/d5/manifests.rs`. Where and when each part of a command runs:
+  `src/detectors/d5/manifests/walk.rs`.
 - The gates: `check_offline()` and `check_gained()` in `src/detectors/d5.rs`.
 - Its tests, with one for each gap: `src/detectors/d5/tests/gained.rs`. The time limits
   are T13 and T14 in `tests/timings.rs`.
