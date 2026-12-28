@@ -7,7 +7,6 @@ use super::manifests::{file_name, is_requirements_file, normalized, python_name}
 use crate::text;
 use regex::Regex;
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
@@ -25,9 +24,7 @@ impl Dependency {
     }
 
     fn remote(address: &str) -> Self {
-        let hash = Sha256::digest(address);
-        let hash = hash.iter().take(8).map(|byte| format!("{byte:02x}"));
-        Self::Remote(hash.collect())
+        Self::Remote(super::short_hash(address))
     }
 
     /// How the saved history has it. No package name starts with `#`.

@@ -238,6 +238,7 @@ fn an_install_reads_the_manifest_of_the_folder_it_runs_in() {
         "bash <<'EOF'\ncd docs\nnpm install\nEOF",
         "bash -s <<EOF\ncd docs\nnpm install\nEOF",
         "cat <<'EOF' | bash\ncd docs\nnpm install\nEOF",
+        "cat <<EOF | sudo /bin/bash\ncd docs\nnpm install\nEOF",
         "cat <<< x; cd docs && npm install",
         "cat <<'END-X' > n.md\nit's\nEND-X\ncd docs && npm install",
         "cd docs && { npm run dev & npm install; }",
@@ -480,6 +481,16 @@ fn an_install_from_a_manifest_that_the_same_command_changes_asks() {
     ] {
         assert_eq!(Place::new().found(command), from_command(), "{command}");
     }
+    // The second write comes after the install, and hides nothing.
+    for command in [
+        "sed -i 's|a==2|a==3|' requirements.txt && pip install -r requirements.txt && pip freeze > requirements.txt",
+        "sed -i -e 's;a;b;' requirements.txt; pip install -r requirements.txt; pip freeze | tee requirements.txt",
+        "sed -i 's/\"a\": \"(x)\"/b/' package.json && npm install && sed -i 's/x/y/' package.json",
+        "python3 - <<'EOF' && npm install\nopen('package.json', 'w').write(x)\nEOF",
+        "node -e \"fs.writeFileSync('package.json', x)\" && npm install && echo x > package.json",
+    ] {
+        assert_eq!(Place::new().found(command), from_command(), "{command}");
+    }
     let [allowed, asks] = [nothing(), from_command()].map(|[one]| one);
     let twice = "npm ci; echo x > package.json; npm install";
     assert_eq!(Place::new().found(twice), [allowed, asks]);
@@ -509,6 +520,15 @@ fn an_install_from_a_manifest_that_the_same_command_changes_asks() {
         "git diff package.json && npm install && npm pkg set devDependencies.x=1",
         "mkdir ui; cat package.json && (cd ui && sed -i 's/a/b/' package.json) && npm install",
         "node -e \"fs.copyFileSync('package.json', 'dist/package.txt')\"; npm install",
+        "mkdir ui; cat package.json && (cd ui && sed -i 's|a|b|' package.json) && npm install",
+        "cat package.json && node -e \"fs.writeFileSync('v.txt', '1')\" && npm install",
+        "python -c \"open('v', 'w').write('1')\" && test -f package.json && npm install",
+        "python3 -c \"import shutil; shutil.copy('requirements.txt', 'r.bak')\" && pip install -r requirements.txt",
+        "python3 -c \"p = Path('package.json'); Path('v').write_text(p.read_text(encoding='utf-8'))\" && npm install",
+        "python3 - <<'EOF'\np = Path('package.json')\nPath('v').write_text(p.read_text(encoding='utf-8'))\nEOF\nnpm install",
+        "node -e \"fs.copyFileSync(path.join(d, 'package.json'), 'p.txt')\"; npm install",
+        "cat package.json && npm install && node -e \"fs.writeFileSync('package.json', x)\"",
+        "cat > gen.py <<'EOF'\nopen('package.json', 'w').write(x)\nEOF\nnpm install",
         "python3 -c \"p = Path('package.json'); Path('v').write_text(p.read_text())\"; npm install",
     ] {
         assert_eq!(Place::new().found(command), nothing(), "{command}");
@@ -527,7 +547,7 @@ fn a_gained_dependency_from_a_url_asks_without_a_lookup() {
         verdict,
         asked("npm", REMOTE_SOURCE, UNDECLARED, fact, &json!({}))
     );
-    // Written again, so that what the first write added would be saved as well.
+    // Written again, so that what it gained at the first would be saved as well.
     place.agent_writes("package.json", &body);
     let dir = format!("{}/manifests", place.machine.glance_home);
     let files: Vec<_> = fs::read_dir(dir).expect("a folder").flatten().collect();
@@ -702,6 +722,53 @@ fn todo_a_workspace_member_many_levels_down_is_checked() {
     let place = workspace("packages/**", "packages/a/b/c");
     let asked = place.found("npm install");
     assert_eq!(asked, ghost(), "known gap (FR-15): `**` is two levels");
+}
+
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_workspace_member_in_a_skipped_folder_is_checked() {
+    let place = workspace("packages/**", "packages/vendor/a");
+    let asked = place.found("npm install");
+    assert_eq!(asked, ghost(), "known gap (FR-15): `vendor` is skipped");
+}
+
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_workspace_member_among_very_many_is_checked() {
+    let place = workspace("packages/*/app", "packages/one/app");
+    (0..201).for_each(|n| place.put(&format!("packages/p{n}/x"), ""));
+    let asked = place.found("npm install");
+    assert_eq!(asked, ghost(), "known gap (FR-15): over 200 folders match");
+}
+
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_workspace_pattern_with_braces_is_read() {
+    let place = workspace("packages/{a,b}", "packages/a");
+    let asked = place.found("npm install");
+    assert_eq!(asked, ghost(), "known gap (FR-15): braces are not read");
+}
+
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_pnpm_workspace_on_one_line_is_read() {
+    let place = Place::new();
+    place.put("package.json", "{}");
+    place.put("pnpm-workspace.yaml", "packages: ['packages/*']\n");
+    place.agent_writes("packages/a/package.json", &with_ghost());
+    let asked = place.found("pnpm install");
+    assert_eq!(asked, ghost(), "known gap (FR-15): only a list is read");
+}
+
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_write_after_very_many_mentions_is_noticed() {
+    let folders: String = (0..9)
+        .map(|n| format!("(cd d{n} && cat package.json); "))
+        .collect();
+    let stopped =
+        is_stopped_after(|place| place.agent_runs(&format!("{folders}node bump.js package.json")));
+    assert!(stopped, "known gap (FR-15): only the first 8 are saved");
 }
 
 #[test]

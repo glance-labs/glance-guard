@@ -73,12 +73,7 @@ impl<'a> Project<'a> {
         self.state_dir.get_or_init(|| {
             let text = self.dir();
             let real = machine::real_path(&text).unwrap_or(text);
-            let id: String = Sha256::digest(real)
-                .iter()
-                .take(8)
-                .map(|b| format!("{b:02x}"))
-                .collect();
-            machine::resolve(&self.machine.glance_home, &id)
+            machine::resolve(&self.machine.glance_home, &short_hash(&real))
         })
     }
 
@@ -169,6 +164,15 @@ fn read(path: &str) -> Option<String> {
     let mut file = File::open(path).ok()?.take(LIMIT + 1);
     file.read_to_end(&mut bytes).ok()?;
     (bytes.len() as u64 <= LIMIT).then(|| String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// Names a thing in the guard's state without saying what it is.
+fn short_hash(text: &str) -> String {
+    let hash = Sha256::digest(text);
+    hash.iter()
+        .take(8)
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 #[cfg(test)]

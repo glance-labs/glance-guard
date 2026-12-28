@@ -199,8 +199,8 @@ impl Manifests {
     }
 }
 
-/// The directories around the project. Each question counts against [`MAX_LOOKUPS`], and
-/// each file against [`MAX_BYTES`].
+/// The directories around the project. Each folder it lists or looks for counts against
+/// [`MAX_LOOKUPS`], and each file against [`MAX_BYTES`].
 #[derive(Default)]
 pub(super) struct Disk {
     lookups: usize,

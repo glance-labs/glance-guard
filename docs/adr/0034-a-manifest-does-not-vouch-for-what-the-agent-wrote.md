@@ -78,6 +78,8 @@ manifest: asking after every program that is given one would stop ordinary check
   - a requirements file under another name, as in `pip install -r deps.txt`
   - an npm `overrides` entry, pip's `--group`, and an extra that another extra or
     a flag such as `uv pip install --all-extras` names
+  - a workspace member that a pattern with braces names, as in `packages/{a,b}`, or a
+    list on one line in `pnpm-workspace.yaml`
   - a write by a program that is given the manifest, if the same command then
     installs, as in `node bump.js package.json && npm install`. The next command that
     installs is checked.

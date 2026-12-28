@@ -11,7 +11,6 @@ use super::manifests::{Manifests, Written, names_in, normalized};
 use super::{Project, open_private};
 use crate::machine;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, OpenOptions};
@@ -50,8 +49,7 @@ pub(crate) enum Reads {
 
 impl<'a> Project<'a> {
     pub(crate) fn manifest_history(&'a self, session: &str) -> ManifestHistory<'a> {
-        let id = Sha256::digest(session);
-        let id: String = id.iter().take(8).map(|b| format!("{b:02x}")).collect();
+        let id = super::short_hash(session);
         let dir = machine::resolve(&self.machine.glance_home, DIR);
         let file = machine::resolve(&dir, &format!("{id}.jsonl"));
         ManifestHistory {

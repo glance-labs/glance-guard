@@ -10,16 +10,16 @@ use regex::{Captures, Regex};
 use serde_json::Value;
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::sync::LazyLock;
 
 /// Places in the text where D5 looks for one manifest, or for an install that does not
 /// stand there by itself. Each costs file system calls, and a hook that runs too long
 /// gives no verdict.
 const MAX_PLACES: usize = 8;
-/// Manifests that one command can write or one install read.
+/// Manifests that one call can write, and files or projects that one install can name.
 const MAX_PATHS: usize = 200;
-/// Changes of directory and heredocs that are followed, and parts of a command searched
-/// for installs.
+/// Changes of directory, heredocs and parts of a command that are told apart.
 /// Past them an install is checked in the wrong directory.
 const MAX_STEPS: usize = 1_000;
 /// Quotes inside quotes, as in `bash -c "sh -c 'cd x'"`.
@@ -43,7 +43,7 @@ const OUTPUTS: &str = "-o --output --output-file --out-file";
 pub(super) struct ShellCall<'a> {
     case: &'a Case<'a>,
     script: OnceCell<Script>,
-    steps: OnceCell<Vec<Step>>,
+    walk: OnceCell<Walk>,
     installs: OnceCell<HashMap<Install, Vec<usize>>>,
     writes: OnceCell<Vec<Write>>,
 }
@@ -52,6 +52,30 @@ pub(super) struct ShellCall<'a> {
 struct Step {
     at: usize,
     dir: String,
+}
+
+/// One command of the text, or the body of a heredoc that an interpreter runs.
+struct Part {
+    /// Where it runs, which for a body is where the command that gets it stands.
+    at: usize,
+    text: Range<usize>,
+    is_body: bool,
+}
+
+/// What reading the command from its start to its end finds.
+#[derive(Default)]
+struct Walk {
+    steps: Vec<Step>,
+    parts: Vec<Part>,
+}
+
+/// Who gets the body of a heredoc.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reader {
+    Shell,
+    Interpreter,
+    /// It is only text.
+    Other,
 }
 
 /// How sure it is that a command writes a manifest it names.
@@ -76,7 +100,7 @@ impl<'a> ShellCall<'a> {
         Self {
             case,
             script: OnceCell::new(),
-            steps: OnceCell::new(),
+            walk: OnceCell::new(),
             installs: OnceCell::new(),
             writes: OnceCell::new(),
         }
@@ -88,26 +112,33 @@ impl<'a> ShellCall<'a> {
             .get_or_init(|| shell::read(call.command(), &call.cwd, limit(self.case)))
     }
 
-    /// Follows each `cd`, `pushd` and subshell. A `cd` to a path the text does not say
-    /// counts as none.
-    fn steps(&self) -> &[Step] {
-        self.steps.get_or_init(|| {
+    fn walk(&self) -> &Walk {
+        self.walk.get_or_init(|| {
             let call = self.case.call;
             let dir = machine::resolve(&self.case.machine().process_dir, &call.cwd);
-            let mut steps = vec![Step {
+            let mut walk = Walk::default();
+            walk.steps.push(Step {
                 at: 0,
                 dir: dir.clone(),
-            }];
-            self.follow(call.command(), 0, dir, MAX_QUOTES, &mut steps);
-            steps
+            });
+            self.follow(call.command(), 0, dir, MAX_QUOTES, &mut walk);
+            walk.parts.sort_by_key(|part| part.at);
+            walk
         })
     }
 
-    /// Adds the steps of `text`, which stands at `start` in the command and begins in `dir`.
-    fn follow(&self, text: &str, start: usize, dir: String, depth: usize, steps: &mut Vec<Step>) {
+    /// Follows each `cd`, `pushd` and subshell. A `cd` to a path the text does not say
+    /// counts as none.
+    fn steps(&self) -> &[Step] {
+        &self.walk().steps
+    }
+
+    /// Adds what is in `text`, which stands at `start` in the command and begins in `dir`.
+    fn follow(&self, text: &str, start: usize, dir: String, depth: usize, walk: &mut Walk) {
         static TOKEN: LazyLock<Regex> = LazyLock::new(|| {
             text::pattern(concat!(
-                r"(?s:\\.)|&&|[<>|]&|&>|<<<|(?P<comment>#)|(?P<job>&)|(?P<end>[;\n])|",
+                r"(?s:\\.)|[<>]&|&>|>\||<<<|(?P<next>&&|\|&?)|",
+                r"(?P<comment>#)|(?P<job>&)|(?P<end>[;\n])|",
                 // `git commit -m "$(cat <<'EOF'` opens a quote that the body does not end.
                 r#"(?P<message>"\$\([^"'\n()]*)?<<-?[ \t]*(?:"(?P<a>[^"\n]+)"|'(?P<b>[^'\n]+)'|(?P<c>[^\s;&|()<>'"]+))|"#,
                 r"(?P<open>[({])|(?P<close>[)}])|\b(?P<back>popd\b|cd[ \t]+-(?:$|[\s;&|)]))|",
@@ -120,29 +151,40 @@ impl<'a> ShellCall<'a> {
             text::pattern(r"(?:^|[\s;&|(/])(?:bash|sh|zsh|dash)(?:[ \t][^|;&\n]*)?$")
         });
         // `cat <<EOF | bash`.
-        static PIPED: LazyLock<Regex> =
-            LazyLock::new(|| text::pattern(r"^[^;&\n]*\|[ \t]*(?:bash|sh|zsh|dash)\b"));
+        static PIPED: LazyLock<Regex> = LazyLock::new(|| {
+            text::pattern(r"^[^;&\n]*\|[ \t]*(?:sudo[ \t]+)?(?:[\w./]*/)?(?:bash|sh|zsh|dash)\b")
+        });
         // A child gets this text, so where it goes changes nothing here.
-        let child = |text: &str, at: usize, dir: &String, steps: &mut Vec<Step>| {
-            let known = steps.len();
+        let child = |text: &str, at: usize, dir: &String, walk: &mut Walk| {
+            let known = walk.steps.len();
             if depth > 0 {
-                self.follow(text, start + at, dir.clone(), depth - 1, steps);
+                self.follow(text, start + at, dir.clone(), depth - 1, walk);
             }
-            if steps.len() > known {
+            if walk.steps.len() > known {
                 let (at, dir) = (start + at + text.len(), dir.clone());
-                steps.push(Step { at, dir });
+                walk.steps.push(Step { at, dir });
             }
+        };
+        let add_part = |text: Range<usize>, walk: &mut Walk| {
+            let at = start + text.start;
+            walk.parts.push(Part {
+                at,
+                text: at..start + text.end,
+                is_body: false,
+            });
         };
         // Where each group and the current list began, and what `cd -` goes back to.
         let mut groups: Vec<(&str, String, String)> = Vec::new();
         let (mut list, mut left, mut dir) = (dir.clone(), Vec::new(), dir);
-        // The heredocs whose bodies start at the next line, and whether a shell runs each.
-        let mut heredocs: Vec<(&str, bool)> = Vec::new();
-        let (mut from, mut opened) = (0, 0);
+        // The heredocs whose bodies start at the next line, with where each stands.
+        let mut heredocs: Vec<(&str, usize, Reader)> = Vec::new();
+        let (mut from, mut opened, mut part) = (0, 0, 0);
         while let Some(found) = TOKEN.captures_at(text, from) {
-            let Some(all) = found.get(0).filter(|_| steps.len() < MAX_STEPS) else {
-                return;
+            let Some(all) = found.get(0).filter(|_| walk.steps.len() < MAX_STEPS) else {
+                break;
             };
+            // Past the limit the rest is one part.
+            let is_split = walk.parts.len() < MAX_STEPS;
             let before = text[..all.start()].chars().next_back();
             let is_word_start = before.is_none_or(|c| c.is_whitespace() || ";&|()".contains(c));
             from = all.end();
@@ -161,8 +203,14 @@ impl<'a> ShellCall<'a> {
                     continue;
                 }
                 let rest = text[from..].split('\n').next().unwrap_or_default();
-                let is_script =
-                    SHELL.is_match(line_before(text, all.start())) || PIPED.is_match(rest);
+                let before = line_before(text, all.start());
+                let reader = if SHELL.is_match(before) || PIPED.is_match(rest) {
+                    Reader::Shell
+                } else if RUNS_CODE.is_match(before) || RUNS_CODE.is_match(rest) {
+                    Reader::Interpreter
+                } else {
+                    Reader::Other
+                };
                 let delimiter = delimiter.as_str().trim_start_matches('\\');
                 let line = text[from..].split_inclusive('\n').next();
                 let body = from + line.map_or(0, str::len);
@@ -173,14 +221,24 @@ impl<'a> ShellCall<'a> {
                             from = end + quote;
                         }
                     }
-                    None => heredocs.push((delimiter, is_script)),
+                    None => heredocs.push((delimiter, start + all.start(), reader)),
                 }
                 continue;
             }
             if let Some(quoted) = found.name("quoted") {
                 let inner = &quoted.as_str()[1..quoted.len() - 1];
-                child(inner, all.start() + 1, &dir, steps);
+                // The command with the quote is one part.
+                let known = walk.parts.len();
+                child(inner, all.start() + 1, &dir, walk);
+                walk.parts.truncate(known);
                 continue;
+            }
+            let is_cut = ["next", "job", "end"]
+                .iter()
+                .any(|name| found.name(name).is_some());
+            if is_split && (is_cut || matches!(all.as_str(), "(" | ")")) {
+                add_part(part..all.start(), walk);
+                part = all.end();
             }
             let next = if let Some(to) = found.name("dir") {
                 let to = self.resolve(to.as_str().trim_matches(['"', '\'']), &dir);
@@ -207,7 +265,7 @@ impl<'a> ShellCall<'a> {
             };
             if let Some(next) = next.filter(|next| *next != dir) {
                 dir = next;
-                steps.push(Step {
+                walk.steps.push(Step {
                     at: start + all.start(),
                     dir: dir.clone(),
                 });
@@ -215,19 +273,29 @@ impl<'a> ShellCall<'a> {
             if found.name("end").is_some() {
                 list.clone_from(&dir);
                 if all.as_str() == "\n" {
-                    for (delimiter, is_script) in heredocs.drain(..) {
+                    for (delimiter, at, reader) in heredocs.drain(..) {
                         // Without an end it was no heredoc, as in `$((1<<2))`.
                         let Some((body, end)) = heredoc(text, from, delimiter) else {
                             continue;
                         };
-                        if is_script {
-                            child(body, from, &dir, steps);
+                        match reader {
+                            Reader::Shell => child(body, from, &dir, walk),
+                            Reader::Interpreter => walk.parts.push(Part {
+                                at,
+                                text: start + from..start + from + body.len(),
+                                is_body: true,
+                            }),
+                            Reader::Other => {}
                         }
                         from = end;
+                        if is_split {
+                            part = end;
+                        }
                     }
                 }
             }
         }
+        add_part(part..text.len(), walk);
     }
 
     /// The first directories the command is in.
@@ -308,10 +376,6 @@ impl<'a> ShellCall<'a> {
         if writes || !script.parsed {
             named(command).for_each(|name| note(&mut found, name, Evidence::Possible));
         }
-        if writes {
-            let sure = written_by_code(command);
-            sure.for_each(|name| note(&mut found, &name, Evidence::Sure));
-        }
         found
     }
 
@@ -349,71 +413,86 @@ impl<'a> ShellCall<'a> {
         reads
     }
 
+    /// The manifests that one part surely writes, as it spells them.
+    fn written_in(&self, part: &Part) -> HashSet<String> {
+        let text = &self.case.call.command()[part.text.clone()];
+        let mut found = HashMap::new();
+        if !part.is_body && (text.contains("pkg") || named(text).next().is_some()) {
+            let script = shell::read(text, &self.case.call.cwd, limit(self.case));
+            written_by(&script, &mut found);
+        }
+        found.retain(|_, evidence| *evidence == Evidence::Sure);
+        let mut names: HashSet<String> = found.into_keys().collect();
+        let runs_code = part.is_body || RUNS_CODE.is_match(text);
+        if runs_code && CODE_WRITES.is_match(text) {
+            names.extend(written_by_code(text));
+        }
+        names
+    }
+
     /// Resolved once, because each path costs file system calls.
     fn writes(&self) -> &[Write] {
         self.writes.get_or_init(|| {
             let command = self.case.call.command();
-            let mut names: Vec<_> = self.written_names().into_iter().collect();
+            let names = self.written_names();
+            if names.is_empty() {
+                return Vec::new();
+            }
+            let mut writes = Vec::new();
+            let mut seen = HashSet::new();
             // The sure ones first, because the list has a limit.
+            let mut is_placed = HashSet::new();
+            for part in &self.walk().parts {
+                for name in self.written_in(part) {
+                    let mut places = match part.is_body {
+                        true => Vec::new(),
+                        false => spelled(&command[part.text.clone()], &name, part.text.start),
+                    };
+                    // `npm pkg set` does not spell it.
+                    if places.is_empty() {
+                        places.push(part.at);
+                    }
+                    self.add_writes(&name, Evidence::Sure, &places, &mut seen, &mut writes);
+                    is_placed.insert(name);
+                }
+            }
+            let mut names: Vec<_> = names.into_iter().collect();
             names.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-            let parts = self.written_in_parts();
-            let mut writes: Vec<Write> = Vec::new();
             for (name, evidence) in names {
-                // `cp a/package.json b` writes a path that the command does not spell, and
-                // `npm pkg set` spells none.
-                let spelled = [&name, file_name(&name)];
-                let spelled = spelled.into_iter().find(|text| command.contains(text));
-                let named = spelled
-                    .into_iter()
-                    .flat_map(|text| command.match_indices(text));
-                let sets = command.match_indices("pkg").take(MAX_PLACES);
-                let places = named.take(MAX_PLACES).chain(sets);
-                let mut places: Vec<usize> = places.map(|(at, _)| at).collect();
+                // `test -f x && pip freeze > x` names it twice, and writes it once.
+                let evidence = match is_placed.contains(&name) {
+                    true => Evidence::Possible,
+                    false => evidence,
+                };
+                let mut places = spelled(command, &name, 0);
                 if places.is_empty() {
                     places.push(0);
                 }
-                // `test -f x && pip freeze > x` names it twice, and writes it once.
-                let is_write = |at: &usize| {
-                    let part = parts.iter().find(|(start, _)| start <= at);
-                    part.is_some_and(|(_, names)| names.contains(&name))
-                };
-                let is_told_apart = places.iter().any(is_write);
-                for at in places {
-                    let evidence = match is_told_apart && !is_write(&at) {
-                        true => Evidence::Possible,
-                        false => evidence,
-                    };
-                    let dirs = self.dirs_at([at].into_iter());
-                    for path in self.places(&dirs, std::slice::from_ref(&name)) {
-                        if writes.len() >= MAX_PATHS {
-                            return writes;
-                        }
-                        writes.push(Write { at, path, evidence });
-                    }
-                }
+                self.add_writes(&name, evidence, &places, &mut seen, &mut writes);
             }
             writes
         })
     }
 
-    /// The manifests that each command in the text surely writes by itself, the last first.
-    /// Empty if code writes one, because the text of a command does not show that.
-    fn written_in_parts(&self) -> Vec<(usize, HashSet<String>)> {
-        let command = self.case.call.command();
-        if CODE_WRITES.is_match(command) {
-            return Vec::new();
-        }
-        let read = |(at, part): (usize, &str)| {
-            let mut found = HashMap::new();
-            let may_write = part.contains("pkg") || named(part).next().is_some();
-            if may_write {
-                let cwd = &self.case.call.cwd;
-                written_by(&shell::read(part, cwd, limit(self.case)), &mut found);
+    /// Adds the manifest that `name` means at each of `places`, unless it is in `seen`.
+    fn add_writes(
+        &self,
+        name: &str,
+        evidence: Evidence,
+        places: &[usize],
+        seen: &mut HashSet<(String, String)>,
+        writes: &mut Vec<Write>,
+    ) {
+        for &at in places {
+            for dir in self.dirs_at([at].into_iter()) {
+                if writes.len() < MAX_PATHS
+                    && seen.insert((dir.clone(), name.to_owned()))
+                    && let Some(path) = self.resolve(name, &dir)
+                {
+                    writes.push(Write { at, path, evidence });
+                }
             }
-            let sure = found.into_iter().filter(|(_, one)| *one == Evidence::Sure);
-            (at, sure.map(|(name, _)| name).collect())
-        };
-        parts(command).into_iter().map(read).collect()
+        }
     }
 
     /// The command surely writes a manifest before `install` reads it. An install that does
@@ -558,12 +637,13 @@ fn written_by_code(code: &str) -> impl Iterator<Item = String> {
     static CALL: LazyLock<Regex> = LazyLock::new(|| {
         text::pattern(concat!(
             r"\b(?:require|readFile(?:Sync)?|readTextFile(?:Sync)?|open)\((?:[^()]|\([^()]*\))*\)|",
-            r"(?:\bPath\([^()]*\)|\b\w+)\.(?:read_\w+|exists|open)\(\)",
+            r"(?:\bPath\([^()]*\)|\b\w+)\.(?:read_\w+|exists|open)\([^()]*\)",
         ))
     });
     /// The file that is copied, which is only read.
-    static COPIED: LazyLock<Regex> =
-        LazyLock::new(|| text::pattern(r"\b((?:copyFile(?:Sync)?|shutil\.copy\w*)\()[^(),]*,"));
+    static COPIED: LazyLock<Regex> = LazyLock::new(|| {
+        text::pattern(r"\b((?:copyFile(?:Sync)?|shutil\.copy\w*)\()(?:[^(),]|\([^()]*\))*,")
+    });
     static VARIABLE: LazyLock<Regex> = LazyLock::new(|| {
         text::pattern(concat!(
             r"\b([A-Za-z_]\w*)\s*(?::\s*\w+\s*)?=\s*",
@@ -596,6 +676,16 @@ fn written_by_code(code: &str) -> impl Iterator<Item = String> {
         }
     }
     found.into_iter()
+}
+
+/// Where `text`, which stands at `start`, names a manifest that a write gives as `name`.
+/// `cp a/package.json b` writes a path that the command does not spell.
+fn spelled(text: &str, name: &str, start: usize) -> Vec<usize> {
+    let found = [name, file_name(name)]
+        .into_iter()
+        .find(|one| text.contains(one));
+    let places = found.into_iter().flat_map(|one| text.match_indices(one));
+    places.map(|(at, _)| start + at).take(MAX_PLACES).collect()
 }
 
 fn line_before(text: &str, at: usize) -> &str {
@@ -633,6 +723,13 @@ fn parts(text: &str) -> Vec<(usize, &str)> {
     parts
 }
 
+/// A command that starts an interpreter, and not just a name such as `gen.py`.
+static RUNS_CODE: LazyLock<Regex> = LazyLock::new(|| {
+    let names = INTERPRETERS.replace(' ', "|");
+    text::pattern(&format!(
+        r#"(?:^|[\s;&|(/"'`])(?:{names})[\d.]*(?:\.exe)?(?:\s|$)"#
+    ))
+});
 static INTERPRETER: LazyLock<Regex> = LazyLock::new(|| {
     let names = INTERPRETERS.replace(' ', "|");
     text::pattern(&format!(r"\b(?:{names})"))
