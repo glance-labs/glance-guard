@@ -181,6 +181,9 @@ fn facts(row: &Value) -> Vec<String> {
     if let Value::Number(elapsed) = &row["elapsed_ms"] {
         facts.push(format!("{elapsed}ms"));
     }
+    if !field(row, "judge_skipped").is_empty() {
+        facts.push("judge skipped".to_owned());
+    }
     facts
 }
 
