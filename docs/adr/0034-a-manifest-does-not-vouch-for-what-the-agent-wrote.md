@@ -67,8 +67,9 @@ manifest: asking after every program that is given one would stop ordinary check
   session. It holds each manifest's path and names. A URL or a repository in one is
   kept only as a hash, because it can hold a token.
 - D5 follows a limited number of directories and manifests in one command, and the files
-  it reads have a size limit ([Limits table](../SPEC.md#limits)). Past them a package is
-  missed. A hook that runs too long gives no verdict at all, and that would be worse.
+  it reads have a size limit ([Limits table](../SPEC.md#limits)). Past most of
+  them a package is missed, and past the others D5 asks. A hook that runs too long gives
+  no verdict at all, and that would be worse.
 - Known gaps. D5 does not notice:
   - a name the agent writes into a lockfile
   - a write that does not name the manifest, as when a script builds the file's name,
