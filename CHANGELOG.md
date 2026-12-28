@@ -146,6 +146,12 @@ the directory, such as after `cd "$X"`.
 **A hook script deleted after a `cd` asks.** The guard looked for it only in the
 call's own directory, so `cd src/hooks && rm a.ts` was not raised.
 
+**A write to a `hooks.json` directly in a dot folder is denied.** Such a file,
+for example `.codex/hooks.json`, names what an agent runs as hooks, so D2 treats
+it as a hook script: denied in the cwd, and an ask outside it. Before, an agent
+could register a hook of its own there: the write got no D2 verdict, or only an
+ask under `.windsurf/`.
+
 ## 0.3.0
 
 The hook, every detector, the judge and the command line work. Each recorded
