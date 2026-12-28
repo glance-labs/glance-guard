@@ -11,6 +11,7 @@ use serde_json::Value;
 use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
+use std::iter;
 use std::sync::LazyLock;
 use walk::{Moment, Part, Walk, any_of, leading, runs_code};
 
@@ -98,9 +99,14 @@ impl<'a> ShellCall<'a> {
             for (at, part) in parts(command) {
                 // The end of `bash -c "cd app && npm i"`.
                 let inner = part.trim().trim_matches(['"', '\'']);
-                for text in [part, inner] {
-                    for install in shell::scan(text).installs(None) {
-                        installs.entry(install).or_default().push(at);
+                let inner = (inner != part.trim()).then_some(inner);
+                for text in iter::once(part).chain(inner) {
+                    for install in shell::scan(text).installs(Some(limit(self.case))) {
+                        let places = installs.entry(install).or_default();
+                        // `npx npx npx a` has the same install many times.
+                        if places.last() != Some(&at) {
+                            places.push(at);
+                        }
                     }
                 }
             }

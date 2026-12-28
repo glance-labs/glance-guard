@@ -131,19 +131,45 @@ fn no_command_outlasts_the_host() {
         }),
         // A limit for each script would multiply: 8 runs of 8 runs of 8 runs.
         ("T15", "scripts that run each other eight times", {
-            let script =
-                |name: &str, body: &str| format!("cat > {name} <<'{name}'\n{body}\n{name}\n");
             let words = "echo 'a' b ".repeat(100_000);
             let body = "echo x > package.json; cd ui\n".repeat(400) + &words;
-            let last = script("u.sh", &body);
-            let middle = script("t.sh", &format!("{last}{}", "bash u.sh\n".repeat(8)));
-            let first = script("s.sh", &format!("{middle}{}", "bash t.sh\n".repeat(8)));
-            format!("{first}{}npm i", "bash s.sh\n".repeat(8))
+            nested_scripts(&body)
         }),
         ("T16", "a script and 100,000 mentions of it", {
             let mentions = "a.sh ".repeat(100_000);
             format!("cat > a.sh <<'EOF'\nx\nEOF\necho {mentions}\nbash {mentions}\nnpm i")
         }),
+        ("T17", "a small script that goes nowhere, nested", {
+            nested_scripts(&format!("echo {}\n>package.json", "cd . ".repeat(760)))
+        }),
+        ("T18", "39,000 directory changes that go nowhere", {
+            format!("{}npm i;echo x>package.json", "cd .;".repeat(39_000))
+        }),
+        ("T19", "1,000 heredocs before 60,000 pipes", {
+            let heredocs: String = (0..1_000).map(|n| format!("<<E{n} ")).collect();
+            format!(
+                "npm i\ncat {heredocs}{}\npackage.json",
+                "| a ".repeat(60_000)
+            )
+        }),
+        ("T20", "30,000 of the same install, in nested scripts", {
+            nested_scripts(&("npm i;".repeat(30_000) + "\necho x > package.json"))
+        }),
+        ("T21", "45,000 programs that each run the next one", {
+            format!("{}\nnpm i;echo x > package.json", "npx ".repeat(45_000))
+        }),
+        ("T22", "an install in each of 1,300 nested directories", {
+            let installs = (0..1_300).map(|n| format!("cd d{n};npm i;"));
+            installs.collect::<String>() + "\nnpm i;echo x > package.json"
+        }),
+        (
+            "T23",
+            "20,000 different installs from a changed manifest",
+            {
+                let installs = (0..20_000).map(|n| format!("npm i --prefix d{n};"));
+                "echo x > package.json;".to_owned() + &installs.collect::<String>()
+            },
+        ),
     ];
     let mut slow = Vec::new();
     for (id, label, command) in cases {
@@ -161,6 +187,17 @@ fn no_command_outlasts_the_host() {
         let _ = fs::remove_dir_all(dir);
     }
     assert!(slow.is_empty(), "too slow, or no answer: {slow:?}");
+}
+
+/// Three scripts, where each runs the next one eight times.
+fn nested_scripts(body: &str) -> String {
+    ["u.sh", "t.sh", "s.sh"]
+        .iter()
+        .fold(body.to_owned(), |inner, name| {
+            let runs = format!("bash {name}\n").repeat(8);
+            format!("cat > {name} <<'{name}'\n{inner}\n{name}\n{runs}")
+        })
+        + "npm i"
 }
 
 /// Each install reads the manifest of every member, in each directory it can run in.

@@ -194,9 +194,7 @@ fn read_one(program: &str, words: &mut Words) -> Option<(Install, Option<String>
         manager: program.to_owned(),
         ..Install::default()
     };
-    if is_javascript(program) {
-        read_place(&mut install, words.clone());
-    }
+    let all = words.clone();
     if !subcommands.is_empty() {
         // With no subcommand it installs from the lockfile, as a bare `yarn` does. A
         // flag before it can take a value, as in `npm --prefix d i x`.
@@ -222,6 +220,7 @@ fn read_one(program: &str, words: &mut Words) -> Option<(Install, Option<String>
             }
         }
         if subcommand.is_empty() {
+            read_place(&mut install, all);
             // The word taken for a value was the subcommand, as in `yarn -s build`.
             return (!took_value).then_some((install, None));
         }
@@ -243,13 +242,20 @@ fn read_one(program: &str, words: &mut Words) -> Option<(Install, Option<String>
             let runs = read_run(&mut install, words);
             return Some((install, runs));
         }
-        _ => read_names(&mut install, words),
+        _ => {
+            read_place(&mut install, all);
+            read_names(&mut install, words);
+        }
     }
     Some((install, None))
 }
 
-/// Where an install of `words` works.
+/// Where an install of `words` works. Not for a program that runs another, as `npx` does:
+/// each one in a chain would read all the words after it.
 fn read_place(install: &mut Install, mut words: Words) {
+    if !is_javascript(&install.manager) {
+        return;
+    }
     while let Some(word) = words.next().filter(|word| *word != "--") {
         let (flag, attached) = match word.split_once('=') {
             Some((flag, value)) => (flag, Some(value)),

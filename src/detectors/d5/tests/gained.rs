@@ -479,6 +479,8 @@ fn a_manifest_that_a_call_can_write_is_saved_before_it_runs() {
     for command in [
         "bash -lc 'cd app && npm pkg set dependencies.ghost-package=1'",
         "cat > up.sh <<'EOF'\ncd app\necho x > package.json\nEOF\nbash up.sh",
+        "cat <<'EOF' | bash -e | tee /tmp/log\ncd app\necho x > package.json\nEOF",
+        "cd app && cat <<'EOF' | sed s/a/b/ | A=1 python3 - | tail -5\nopen('package.json', 'w').write(x)\nEOF",
         "cat > /tmp/up.sh <<'EOF'\necho x > package.json\nEOF\ncd app && bash /tmp/up.sh",
     ] {
         let place = Place::new();
@@ -486,11 +488,12 @@ fn a_manifest_that_a_call_can_write_is_saved_before_it_runs() {
         place.put("app/package.json", &with_ghost());
         assert_eq!(place.found("cd app && npm install"), ghost(), "{command}");
     }
-    // A script that runs in two directories.
+    // Other ways to run a script in another directory.
     for run in [
         "cd app && \\\n  python3 /tmp/add.py",
         "cd app && PYTHONPATH=\". lib\" python3 /tmp/add.py",
         "cd app && OUT=\"$(python3 /tmp/add.py)\"",
+        "OUT=\"$(cd app && python3 /tmp/add.py)\"",
         "cd app && npx tsx /tmp/add.py",
         "cd app && pnpm exec tsx /tmp/add.py",
         "cd app && python3 \"/tmp/add.py\" x",
@@ -507,6 +510,7 @@ fn a_manifest_that_a_call_can_write_is_saved_before_it_runs() {
     );
     place.put("app/package.json", &with_ghost());
     assert_eq!(place.found("cd app && npm install"), ghost());
+    // A script that runs in two directories.
     let place = Place::new();
     let script = "cat > /tmp/add.py <<'EOF'\nopen('package.json', 'w').write(x)\nEOF\n";
     place.agent_runs(&format!(
@@ -643,6 +647,7 @@ fn an_install_from_a_manifest_that_the_same_command_changes_asks() {
         "ssh host 'test -f package.json && npm install && echo x > package.json'",
         "eval \"test -f package.json && npm install && echo x > package.json\"",
         "# lodash => package.json\nnpm install",
+        "cat > up.sh <<'EOF'\necho x > package.json\nEOF\necho 'see $(bash up.sh)' && npm install",
         "cat > up.sh <<'EOF'\necho x > package.json\nEOF\ncat > Makefile <<'EOF'\ndeps:\n\tbash up.sh\nEOF\nnpm install",
         "cat > up.sh <<'EOF'\necho x > package.json\nEOF\ngit commit -m 'Add bash up.sh'; echo \"Run: bash up.sh\"; npm install",
         "cat > up.sh <<'EOF'\necho x > package.json\nEOF\nbash -n up.sh # then bash up.sh\nnpm install",
@@ -751,6 +756,23 @@ fn the_reason_says_that_the_project_did_not_declare_the_package_before() {
     let ask = asked("npm", FROM_COMMAND, why, fact, &json!({}));
     let command = "echo '{}' > package.json && npm install";
     assert_eq!(Place::new().verdict(command), ask);
+}
+
+/// Findings that repeat are left out, so the cap on those does not end the work.
+#[test]
+fn a_command_with_very_many_installs_is_checked_once_for_each_different_one() {
+    let place = Place::new();
+    place.agent_writes("package.json", &with_ghost());
+    let same = "npm i; ".repeat(300);
+    assert_eq!(place.found(&same), ghost());
+    let different = |count: usize| -> String {
+        let install = |n| format!("npm i -C ./{}; ", "./".repeat(n));
+        (0..count).map(install).collect()
+    };
+    assert_eq!(place.found(&different(100)), ghost());
+    let more = found("(more packages)", "gate2", "ask");
+    let [ghost] = ghost();
+    assert_eq!(place.found(&different(101)), [ghost, more]);
 }
 
 /// A hook that runs too long gives no verdict at all, so the work has a limit.
@@ -1057,7 +1079,7 @@ fn todo_an_install_after_very_many_changes_of_folder_is_checked() {
     let place = Place::new();
     place.agent_writes("docs/package.json", &with_ghost());
     place.put("ui/package.json", "{}");
-    let command = format!("{}cd docs && npm install", "(cd ui); ".repeat(600));
+    let command = format!("{}cd docs && npm install", "(cd ui); ".repeat(1_100));
     let asked = place.found(&command);
     assert_eq!(
         asked,

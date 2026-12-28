@@ -210,6 +210,11 @@ pub(super) struct Disk {
     /// Real paths. Each costs a file system call for every part of it.
     real: HashMap<String, String>,
     members: HashMap<String, Rc<Vec<String>>>,
+    /// What [`Disk::nearest`] found for each file it looked for. A command can go down
+    /// a thousand directories, and each would look in all the ones above it.
+    nearest: HashMap<String, Option<String>>,
+    /// What npm reads for the package in each directory.
+    npm_reads: HashMap<String, Vec<String>>,
 }
 
 impl Disk {
@@ -278,6 +283,9 @@ impl Disk {
         let Some(own) = self.nearest(dir, "package.json") else {
             return Vec::new();
         };
+        if let Some(files) = self.npm_reads.get(&own) {
+            return files.clone();
+        }
         let mut files = vec![join(&own, "package.json")];
         for root in self.roots(&own) {
             if self.is_workspace_root(&root) {
@@ -288,6 +296,7 @@ impl Disk {
                 }
             }
         }
+        self.npm_reads.insert(own, files.clone());
         files
     }
 
@@ -342,10 +351,25 @@ impl Disk {
 
     /// The first of `dir` and its parents that has `file`.
     fn nearest(&mut self, dir: &str, file: &str) -> Option<String> {
-        let mut dirs = Path::new(dir)
-            .ancestors()
-            .map(|dir| dir.to_string_lossy().into_owned());
-        dirs.find(|dir| self.exists(&join(dir, file)))
+        let mut passed = Vec::new();
+        let mut found = None;
+        for dir in Path::new(dir).ancestors() {
+            let dir = dir.to_string_lossy();
+            let path = join(&dir, file);
+            if let Some(known) = self.nearest.get(&path) {
+                found = known.clone();
+                break;
+            }
+            let is_here = self.exists(&path);
+            passed.push(path);
+            if is_here {
+                found = Some(dir.into_owned());
+                break;
+            }
+        }
+        let passed = passed.into_iter().map(|path| (path, found.clone()));
+        self.nearest.extend(passed);
+        found
     }
 
     fn package(&mut self, dir: &str) -> Value {

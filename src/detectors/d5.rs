@@ -19,7 +19,7 @@ use crate::{reason, text};
 use manifests::ShellCall;
 use regex::Regex;
 use serde_json::{Map, Value, json};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 const RULE: &str = "D5 unowned-install";
@@ -33,8 +33,11 @@ const REMOTE_SOURCE: &str = "(URL or repository)";
 const FROM_XARGS: &str = "(from xargs)";
 /// Stands for what a manifest will have once the command has changed it.
 const FROM_COMMAND: &str = "(manifest the command changes)";
+/// Stands for what is past [`MAX_CHECKED`].
+const MORE_PACKAGES: &str = "(more packages)";
 
-/// How many packages of one command are checked and written to the trace.
+/// How many packages of one command are checked and written to the trace, and how many
+/// different installs are checked against the manifests.
 const MAX_CHECKED: usize = 100;
 
 const DAY_MS: i64 = 86_400_000;
@@ -87,6 +90,7 @@ struct Decided {
 }
 
 /// One package, or one install that names none.
+#[derive(Clone)]
 struct Finding {
     manager: String,
     package: String,
@@ -134,6 +138,7 @@ impl Finding {
                 fact: "this project did not declare it before this session",
                 ask: match self.package.as_str() {
                     FROM_COMMAND => "The guard reads a manifest before the command changes it",
+                    MORE_PACKAGES => "The command has more installs than are checked at once",
                     _ => {
                         "This project did not declare it before this session, and the owner did \
                          not name it"
@@ -229,9 +234,16 @@ fn check_installs(
         return None;
     }
     let fetched = has_fetched(case.call);
+    // The scan gives an install as many times as the command has it.
+    let mut checked: HashMap<&Install, Vec<Finding>> = HashMap::new();
     let findings = installs.iter().flat_map(|install| {
-        let gained = check_gained(case, install, command, history);
-        check_offline(case, install, history, gained)
+        let is_over = checked.len() >= MAX_CHECKED;
+        let gained = checked.entry(install).or_insert_with(|| match is_over {
+            // Each costs reads, and findings that repeat never reach the cap on those.
+            true if !history.is_empty() => vec![more_installs(install)],
+            _ => check_gained(case, install, command, history),
+        });
+        check_offline(case, install, history, gained.clone())
     });
     // Two installs can read one manifest.
     let mut seen = HashSet::new();
@@ -241,7 +253,7 @@ fn check_installs(
     let more = findings.split_off(findings.len().min(MAX_CHECKED));
     check_registry(case, network, fetched, &mut findings);
     findings.extend(more.into_iter().map(|finding| Finding {
-        package: "(more packages)".to_owned(),
+        package: MORE_PACKAGES.to_owned(),
         gate: GATE_2,
         decision: Decision::Ask,
         fact: format!("the command names more than the {MAX_CHECKED} packages checked at once"),
@@ -403,6 +415,15 @@ fn check_gained(
     findings
 }
 
+/// The ask for the installs past the ones checked against the manifests.
+fn more_installs(install: &Install) -> Finding {
+    let fact = format!("the command has more than the {MAX_CHECKED} installs checked at once");
+    Finding {
+        gained: true,
+        ..Finding::new(&install.manager, MORE_PACKAGES, GATE_2, Decision::Ask, fact)
+    }
+}
+
 /// The ask for an install that xargs runs, with or without a subcommand: the names
 /// in the command are not all it installs.
 fn xargs_ask(install: &Install) -> Finding {
@@ -419,7 +440,7 @@ fn xargs_ask(install: &Install) -> Finding {
 fn check_registry(case: &Case, network: &dyn Network, fetched: bool, findings: &mut [Finding]) {
     let mut asked = Vec::new();
     let mut packages = Vec::new();
-    const UNNAMED: [&str; 3] = [REMOTE_LIST, REMOTE_SOURCE, FROM_COMMAND];
+    const UNNAMED: [&str; 4] = [REMOTE_LIST, REMOTE_SOURCE, FROM_COMMAND, MORE_PACKAGES];
     let is_unnamed = |finding: &Finding| UNNAMED.contains(&&*finding.package);
     for finding in findings
         .iter_mut()

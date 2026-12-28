@@ -170,6 +170,7 @@ impl<'a> Walker<'a> {
     /// The walk of the script that stands at `script`, and runs in `dir`.
     fn walk(&self, script: Range<usize>, dir: String, depth: usize) -> Walk {
         let mut walk = Walk::default();
+        take(&self.steps);
         self.step(&mut walk, script.start, &dir);
         let mut bodies = Vec::new();
         self.follow(script, dir, depth, &mut walk, &mut bodies);
@@ -180,7 +181,6 @@ impl<'a> Walker<'a> {
     }
 
     fn step(&self, walk: &mut Walk, at: usize, dir: &str) {
-        take(&self.steps);
         let dir = dir.to_owned();
         walk.steps.push(Step { at, dir });
     }
@@ -227,6 +227,7 @@ impl<'a> Walker<'a> {
                     Reader::Shell => self.walk(body.text.clone(), dir, depth),
                     Reader::Interpreter => {
                         let mut code = Walk::default();
+                        take(&self.steps);
                         self.step(&mut code, body.text.start, &dir);
                         self.part(&mut code, body.text.clone(), true);
                         code
@@ -250,7 +251,9 @@ impl<'a> Walker<'a> {
             let mut words = words(&command[start..]).peekable();
             let mut program = words.next();
             // `npx tsx x.ts` and `pnpm exec tsx x.ts`.
-            if program.is_some_and(|(_, word)| matches!(word, "npx" | "bunx" | "pnpm" | "yarn")) {
+            if program
+                .is_some_and(|(_, word)| matches!(word, "npx" | "bunx" | "npm" | "pnpm" | "yarn"))
+            {
                 let skipped = |word: &str| {
                     word.starts_with('-') || matches!(word, "exec" | "dlx" | "x" | "run")
                 };
@@ -349,12 +352,12 @@ impl<'a> Walker<'a> {
                     }
                     continue;
                 }
-                let before = text[..all.start()].rsplit('\n').next().unwrap_or_default();
+                let (reader, file) = receiver(&text[part..all.start()], rest);
                 heredocs.push(Heredoc {
                     delimiter,
                     at: start + all.start(),
-                    reader: Reader::of(before, rest.trim_end()),
-                    file: written_file(before, rest),
+                    reader,
+                    file,
                 });
                 continue;
             }
@@ -371,6 +374,7 @@ impl<'a> Walker<'a> {
                     part = all.end();
                 }
                 let (steps, parts) = (walk.steps.len(), walk.parts.len());
+                let left = self.parts.get();
                 if depth > 0 {
                     let mut inner_bodies = Vec::new();
                     let inner = start + inner.start..start + inner.end;
@@ -379,10 +383,16 @@ impl<'a> Walker<'a> {
                         bodies.append(&mut inner_bodies);
                     } else {
                         // Only what `"$(python3 x.py)"` runs is a command.
+                        let is_read = quoted.as_str().starts_with('"');
+                        let mut is_run = false;
                         let mut inner = walk.parts.split_off(parts);
-                        self.parts.set(self.parts.get() + inner.len());
-                        inner.retain(|part| self.command[..part.text.start].ends_with("$("));
-                        self.parts.set(self.parts.get().saturating_sub(inner.len()));
+                        inner.retain(|part| {
+                            let before = &self.command[..part.text.start];
+                            is_run |= is_read && before.ends_with("$(");
+                            is_run &= !before.ends_with(')');
+                            is_run
+                        });
+                        self.parts.set(left.saturating_sub(inner.len()));
                         walk.parts.append(&mut inner);
                     }
                 }
@@ -400,6 +410,8 @@ impl<'a> Walker<'a> {
                 part = all.end();
             }
             let next = if let Some(to) = found.name("dir") {
+                // Each one costs file system calls, also when it leads nowhere new.
+                take(&self.steps);
                 let to = (self.resolve)(to.as_str().trim_matches(['"', '\'']), &dir);
                 left.extend(to.is_some().then(|| dir.clone()));
                 to
@@ -453,32 +465,12 @@ impl<'a> Walker<'a> {
 }
 
 impl Reader {
-    /// What gets a heredoc, from the line before it and after it.
-    fn of(before: &str, rest: &str) -> Option<Self> {
-        static QUOTED: LazyLock<Regex> =
-            LazyLock::new(|| text::pattern(r#""(?:[^"\\]|\\.)*"|'[^']*'"#));
-        /// `cat <<EOF | sudo bash`.
-        static PIPED: LazyLock<Regex> =
-            LazyLock::new(|| text::pattern(r"^[^;&\n]*\|[ \t]*(?:sudo[ \t]+)?([^\s;&|]+)"));
-        /// A line that ends in the arguments of a shell.
-        static SHELL: LazyLock<Regex> = LazyLock::new(|| {
-            let names = any_of(SHELLS);
-            text::pattern(&format!(r"(?:^|[\s;&|(/])(?:{names})(?:[ \t][^|;&\n]*)?$"))
-        });
-        let before = QUOTED.replace_all(before, "");
-        if SHELL.is_match(&before) {
-            return Some(Self::Shell);
-        }
-        let piped = PIPED.captures(rest).and_then(|found| found.get(1));
-        piped
-            .and_then(|program| Self::named(program.as_str()))
-            .or_else(|| runs_code(&before).then_some(Self::Interpreter))
-    }
-
     /// What a program does with a file that it is given.
     fn named(program: &str) -> Option<Self> {
         let is_in = |list: &str, name: &str| list.split_ascii_whitespace().any(|one| one == name);
         let name = file_name(program).trim_end_matches(".exe");
+        // `npx tsx@latest`.
+        let name = name.split('@').next().unwrap_or(name);
         if is_in(SHELLS, name) || matches!(name, "source" | ".") {
             return Some(Self::Shell);
         }
@@ -545,15 +537,51 @@ fn runs_quoted(text: &str, at: usize) -> bool {
     SCRIPT.is_match(&text[from..at])
 }
 
-/// The file that a line with a heredoc sends the body to.
-fn written_file<'t>(before: &'t str, rest: &'t str) -> Option<&'t str> {
+/// What gets a heredoc, or the file it goes to, from the command before it and the line
+/// after it.
+fn receiver<'t>(before: &'t str, rest: &'t str) -> (Option<Reader>, Option<&'t str>) {
+    static QUOTED: LazyLock<Regex> =
+        LazyLock::new(|| text::pattern(r#""(?:[^"\\]|\\.)*"|'[^']*'"#));
+    static SHELL: LazyLock<Regex> = LazyLock::new(|| {
+        let names = any_of(SHELLS);
+        text::pattern(&format!(r"(?:^|[\s/])(?:{names})(?:\s|$)"))
+    });
     static TARGET: LazyLock<Regex> = LazyLock::new(|| {
         text::pattern(r#"(?:>>?|\btee(?:[ \t]+-a)?[ \t])[ \t]*["']?([^\s;&|<>"']+)"#)
     });
-    let after = TARGET.captures_iter(rest);
-    let targets = after.chain(TARGET.captures_iter(before));
-    let mut targets = targets.filter_map(|target| Some(target.get(1)?.as_str()));
-    targets.find(|file| !file.starts_with("/dev/"))
+    let target = |command: &'t str| {
+        let targets = TARGET.captures_iter(command);
+        let mut targets = targets.filter_map(|target| Some(target.get(1)?.as_str()));
+        targets.find(|file| !file.starts_with("/dev/"))
+    };
+    let own = QUOTED.replace_all(before, "");
+    if SHELL.is_match(&own) {
+        return (Some(Reader::Shell), None);
+    }
+    if runs_code(&own) {
+        return (Some(Reader::Interpreter), None);
+    }
+    let mut file = target(before);
+    // `cat <<EOF | sudo bash | tee log`.
+    for (at, command) in rest.split('|').take(MAX_PLACES).enumerate() {
+        let end = command
+            .find(';')
+            .into_iter()
+            .chain(command.find("&&"))
+            .min();
+        let command = &command[..end.unwrap_or(command.len())];
+        let program = command.trim_start_matches(['&', '(', ' ']);
+        let program = words(&program[leading(program)..]).next();
+        let reader = program.and_then(|(_, program)| Reader::named(program));
+        if at > 0 && reader.is_some() {
+            return (reader, None);
+        }
+        file = file.or_else(|| target(command));
+        if end.is_some() {
+            break;
+        }
+    }
+    (None, file)
 }
 
 /// The body of a heredoc that starts at `from`, and where the line after it starts.
