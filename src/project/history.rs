@@ -9,6 +9,7 @@
 use super::dependencies::{self, Dependency};
 use super::manifests::{Manifests, Written, names_in, normalized};
 use super::{Project, open_private};
+use crate::config::D5_MANIFESTS_MS;
 use crate::machine;
 use serde_json::{Value, json};
 use std::cell::{OnceCell, RefCell};
@@ -17,6 +18,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::Path;
 use std::rc::Rc;
+use std::time::Duration;
 
 const DIR: &str = "manifests";
 /// Past it no more manifests are saved: a hook that runs too long to read them gives no
@@ -50,6 +52,8 @@ pub(crate) enum Reads {
 
 impl<'a> Project<'a> {
     pub(crate) fn manifest_history(&'a self, session: &str) -> ManifestHistory<'a> {
+        let until = self.machine.until(Duration::from_millis(D5_MANIFESTS_MS));
+        self.disk.borrow_mut().until = Some(until);
         let id = super::short_hash(session);
         let dir = machine::resolve(&self.machine.glance_home, DIR);
         let file = machine::resolve(&dir, &format!("{id}.jsonl"));
@@ -92,7 +96,8 @@ impl ManifestHistory<'_> {
             if self.written.contains_key(&path) {
                 continue;
             }
-            let names = match self.project.disk.borrow_mut().text(path.clone()) {
+            let text = self.project.disk.borrow_mut().text(path.clone());
+            let names = match text {
                 Some(text) => {
                     let mut names = names_in(&path, &text);
                     names.extend(dependencies::broken_keys(&path, &text));
@@ -100,8 +105,9 @@ impl ManifestHistory<'_> {
                     names.extend(declared.iter().map(Dependency::key));
                     names
                 }
-                // Unread, so what it gains cannot be told from what it had.
-                None if fs::metadata(&path).is_ok() => continue,
+                // Unread, so what it gains cannot be told from what it had. With no time
+                // left all it has counts as gained.
+                None if fs::metadata(&path).is_ok() && !self.is_late() => continue,
                 None => HashSet::new(),
             };
             lines += &format!("{}\n", json!({ "file": path, "names": names }));
@@ -114,6 +120,11 @@ impl ManifestHistory<'_> {
         let dir = machine::resolve(&self.project.machine.glance_home, DIR);
         // One write, so that hooks running at once do not mix their lines.
         open_private(&dir, &self.file, OpenOptions::new().append(true))?.write_all(lines.as_bytes())
+    }
+
+    /// The time for reading is over, so what was read last is not all there is.
+    pub(crate) fn is_late(&self) -> bool {
+        self.project.disk.borrow().is_late()
     }
 
     /// The agent has written no manifest in this session.
@@ -159,6 +170,7 @@ impl ManifestHistory<'_> {
 
     fn find_gained(&self, reads: &Reads) -> Vec<Dependency> {
         let mut gained = Vec::new();
+        let mut seen = HashSet::new();
         if self.is_empty() {
             return gained;
         }
@@ -179,14 +191,14 @@ impl ManifestHistory<'_> {
             for new in dependencies::declared(&file, &text.unwrap_or_default(), extras) {
                 let known = matches!(&new, Dependency::Package(name)
                     if self.had(name) || self.known_around(&dir).contains(name));
-                if !known && !before.contains(&new.key()) && !gained.contains(&new) {
+                if !known && !before.contains(&new.key()) && seen.insert(new.key()) {
                     gained.push(new);
                 }
             }
         }
         for project in self.local_projects(reads) {
             for new in self.gained(&project).iter() {
-                if !gained.contains(new) {
+                if seen.insert(new.key()) {
                     gained.push(new.clone());
                 }
             }

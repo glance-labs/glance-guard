@@ -5,7 +5,7 @@
 //! dependency sections and lockfile entries.
 
 use super::Project;
-use super::dependencies::{local_project, own_name};
+use super::dependencies::{self, Dependency, local_project, own_name};
 use crate::config::D5_ONLINE_MS;
 use crate::machine;
 use crate::text::{self, is_space};
@@ -203,6 +203,8 @@ impl Manifests {
 /// [`MAX_LOOKUPS`], and each file against [`MAX_BYTES`].
 #[derive(Default)]
 pub(super) struct Disk {
+    /// Past it nothing more is found.
+    pub(super) until: Option<Instant>,
     lookups: usize,
     bytes: u64,
     /// The files that describe a workspace, which several questions read.
@@ -220,7 +222,12 @@ pub(super) struct Disk {
 impl Disk {
     fn may_look(&mut self) -> bool {
         self.lookups += 1;
-        self.lookups <= MAX_LOOKUPS
+        self.lookups <= MAX_LOOKUPS && !self.is_late()
+    }
+
+    pub(super) fn is_late(&self) -> bool {
+        self.until
+            .is_some_and(|until| machine::left(until).is_zero())
     }
 
     /// The names in a directory, sorted as Node sorts them, because [`MAX_FILES`] cuts the list.
@@ -254,6 +261,10 @@ impl Disk {
     }
 
     pub(super) fn text(&mut self, path: String) -> Option<Rc<str>> {
+        // Also for one it has, because each reader parses it again.
+        if self.is_late() {
+            return None;
+        }
         if let Some(read) = self.texts.get(&path) {
             return read.clone();
         }
@@ -263,6 +274,9 @@ impl Disk {
     }
 
     fn read(&mut self, path: &str) -> Option<Rc<str>> {
+        if self.is_late() {
+            return None;
+        }
         let found = fs::metadata(path).ok()?;
         let limit = match LOCKFILES.contains(&file_name(path)) {
             true => MAX_LOCKFILE_BYTES,
@@ -496,8 +510,8 @@ impl Disk {
     fn manifests_in(&mut self, dir: &str) -> Vec<String> {
         let names = self.entries(dir).into_iter();
         names
-            .filter(|name| is_manifest(name))
             .map(|name| join(dir, &name))
+            .filter(|path| is_manifest(path))
             .collect()
     }
 
@@ -505,7 +519,7 @@ impl Disk {
         let mut out = Vec::new();
         for name in self.entries(dir) {
             let path = join(dir, &name);
-            if is_manifest(&name) {
+            if is_manifest(&path) {
                 out.push(path);
             } else if depth > 0 && !is_skipped(&name) && self.is_dir(&path) {
                 out.extend(self.walk(&path, depth - 1));
@@ -522,8 +536,9 @@ fn join(dir: &str, name: &str) -> String {
     machine::resolve(dir, name)
 }
 
-fn is_manifest(name: &str) -> bool {
-    MANIFESTS.contains(&name) || LOCKFILES.contains(&name) || is_requirements(name)
+fn is_manifest(path: &str) -> bool {
+    let name = file_name(path);
+    MANIFESTS.contains(&name) || LOCKFILES.contains(&name) || is_requirements_file(path)
 }
 
 /// `path` names a manifest that people write, and not a lockfile. Windows and macOS find
@@ -697,11 +712,17 @@ impl Harvest {
             "pyproject.toml" | "Pipfile" | "poetry.lock" | "uv.lock" | "pdm.lock"
             | "Cargo.toml" | "Cargo.lock" => {
                 self.toml(text);
+                // It does not read a list on one line, as in `dev = ["pytest"]`.
+                for one in dependencies::declared(path, text, None) {
+                    if let Dependency::Package(name) = one {
+                        self.names.insert(name);
+                    }
+                }
             }
             "bun.lock" => all(&BUN_ENTRY, text).for_each(|name| self.add(name)),
             "go.mod" | "go.sum" => self.go(text),
             "Gemfile" | "Gemfile.lock" => self.gemfile(text),
-            name if is_requirements(name) => self.requirements(path, text),
+            _ if is_requirements_file(path) => self.requirements(path, text),
             name if name.ends_with(".json") => {
                 self.json(&serde_json::from_str(text).unwrap_or_default(), false, 0);
             }

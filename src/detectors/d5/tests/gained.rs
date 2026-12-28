@@ -764,21 +764,71 @@ fn the_reason_says_that_the_project_did_not_declare_the_package_before() {
     assert_eq!(Place::new().verdict(command), ask);
 }
 
-/// Findings that repeat are left out, so the cap on those does not end the work.
+/// Findings that repeat are left out, so their cap does not end the work.
 #[test]
-fn a_command_with_very_many_installs_is_checked_once_for_each_different_one() {
+fn an_install_that_a_command_repeats_is_reported_once() {
     let place = Place::new();
     place.agent_writes("package.json", &with_ghost());
     let same = "npm i; ".repeat(300);
     assert_eq!(place.found(&same), ghost());
-    let different = |count: usize| -> String {
-        let install = |n| format!("npm i -C ./{}; ", "./".repeat(n));
-        (0..count).map(install).collect()
-    };
-    assert_eq!(place.found(&different(200)), ghost());
-    let more = found("(more packages)", "gate2", "ask");
-    let [ghost] = ghost();
-    assert_eq!(place.found(&different(600)), [ghost, more]);
+    let install = |n| format!("npm i -C ./{}; ", "./".repeat(n));
+    let different: String = (0..200).map(install).collect();
+    assert_eq!(place.found(&different), ghost());
+}
+
+#[test]
+fn an_install_whose_manifests_cannot_be_read_in_time_asks() {
+    let mut place = Place::new();
+    place.put("package.json", &package_json(""));
+    place.put("app/package.json", &package_json(""));
+    place.agent_writes("other/package.json", "{}");
+    place.machine.answer_by = Some(std::time::Instant::now());
+    let late = found(UNREAD, "gate2", "ask");
+    assert_eq!(place.found("npm install"), [late]);
+    // What it does not read in time counts as having had nothing.
+    place.agent_writes("app/package.json", &with_ghost());
+    place.machine.answer_by = None;
+    let stopped = place.found("cd app && npm install");
+    assert!(stopped.contains(&ghost()[0]), "{stopped:?}");
+}
+
+#[test]
+fn a_package_that_another_manifest_of_the_project_declares_is_allowed() {
+    const DEV: &str = "dev = [\"pytest>=8\", \"ruff\"]\n";
+    for (declares, body) in [
+        (
+            "pyproject.toml",
+            format!("[project.optional-dependencies]\n{DEV}"),
+        ),
+        ("pyproject.toml", format!("[dependency-groups]\n{DEV}")),
+        (
+            "pyproject.toml",
+            "[tool.uv]\ndev-dependencies = [\"pytest\", \"ruff\"]\n".to_owned(),
+        ),
+        ("requirements/base.txt", "pytest\nruff\n".to_owned()),
+        ("requirements/base.in", "pytest\nruff\n".to_owned()),
+    ] {
+        for file in ["requirements/dev.txt", "requirements-dev.txt"] {
+            let place = Place::new();
+            place.put(declares, &body);
+            place.agent_writes(file, "pytest>=8\nruff\n");
+            let install = format!("pip install -r {file}");
+            assert_eq!(
+                place.found(&install),
+                [found("(none)", "gate0", "allow")],
+                "{body}"
+            );
+            // The agent moves them.
+            place.agent_writes(declares, "");
+            assert_eq!(
+                place.found(&install),
+                [found("(none)", "gate0", "allow")],
+                "{body}"
+            );
+            place.agent_writes(file, "pytest>=8\nghost-package\n");
+            assert_eq!(place.found(&install)[0][0], "ghost-package", "{body}");
+        }
+    }
 }
 
 /// A hook that runs too long gives no verdict at all, so the work has a limit.

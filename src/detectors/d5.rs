@@ -16,7 +16,7 @@ use crate::network::{Lookup, Network, Package, Registry};
 use crate::project::{Dependency, ManifestHistory, named_by_owner, normalized};
 use crate::shell::{self, Install, Scan, Size};
 use crate::{reason, text};
-use manifests::{MAX_READS, ShellCall};
+use manifests::ShellCall;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
@@ -33,8 +33,8 @@ const REMOTE_SOURCE: &str = "(URL or repository)";
 const FROM_XARGS: &str = "(from xargs)";
 /// Stands for what a manifest will have once the command has changed it.
 const FROM_COMMAND: &str = "(manifest the command changes)";
-/// Stands for what is past [`MAX_CHECKED`] or [`MAX_READS`].
-const MORE_PACKAGES: &str = "(more packages)";
+/// Stands for what the manifests have that D5 had no time to read.
+const UNREAD: &str = "(manifests not read)";
 
 /// How many packages of one command are checked and written to the trace.
 const MAX_CHECKED: usize = 100;
@@ -137,7 +137,7 @@ impl Finding {
                 fact: "this project did not declare it before this session",
                 ask: match self.package.as_str() {
                     FROM_COMMAND => "The guard reads a manifest before the command changes it",
-                    MORE_PACKAGES => "The command has more installs than the guard can check",
+                    UNREAD => "The guard has a limited time to read them",
                     _ => {
                         "This project did not declare it before this session, and the owner did \
                          not name it"
@@ -249,7 +249,7 @@ fn check_installs(
     let more = findings.split_off(findings.len().min(MAX_CHECKED));
     check_registry(case, network, fetched, &mut findings);
     findings.extend(more.into_iter().map(|finding| Finding {
-        package: MORE_PACKAGES.to_owned(),
+        package: "(more packages)".to_owned(),
         gate: GATE_2,
         decision: Decision::Ask,
         fact: format!("the command names more than the {MAX_CHECKED} packages checked at once"),
@@ -384,12 +384,14 @@ fn check_gained(
         gained: true,
         ..Finding::new(&install.manager, package, gate, decision, fact.to_owned())
     };
-    let Some(reads) = command.reads(install) else {
-        let fact = format!(
-            "the installs of the command read more than the {MAX_READS} manifests checked at once"
-        );
-        return vec![finding(MORE_PACKAGES, GATE_2, Decision::Ask, &fact)];
+    let late = || {
+        let fact = "reading the manifests that the command installs from took too long";
+        finding(UNREAD, GATE_2, Decision::Ask, fact)
     };
+    if history.is_late() {
+        return vec![late()];
+    }
+    let reads = command.reads(install);
     let gained: Vec<_> = reads.iter().map(|one| history.gained(one)).collect();
     let mut findings: Vec<Finding> = gained
         .iter()
@@ -413,6 +415,10 @@ fn check_gained(
                     cannot be checked";
         findings.push(finding(FROM_COMMAND, GATE_2, Decision::Ask, fact));
     }
+    // What was read after that is not all there is.
+    if history.is_late() {
+        findings.push(late());
+    }
     findings
 }
 
@@ -432,7 +438,7 @@ fn xargs_ask(install: &Install) -> Finding {
 fn check_registry(case: &Case, network: &dyn Network, fetched: bool, findings: &mut [Finding]) {
     let mut asked = Vec::new();
     let mut packages = Vec::new();
-    const UNNAMED: [&str; 4] = [REMOTE_LIST, REMOTE_SOURCE, FROM_COMMAND, MORE_PACKAGES];
+    const UNNAMED: [&str; 4] = [REMOTE_LIST, REMOTE_SOURCE, FROM_COMMAND, UNREAD];
     let is_unnamed = |finding: &Finding| UNNAMED.contains(&&*finding.package);
     for finding in findings
         .iter_mut()
