@@ -83,9 +83,16 @@ fn only_the_last_extension_counts() {
 }
 
 #[test]
-fn git_is_no_dot_folder() {
-    assert!(is_dot_folder(".agents") && is_dot_folder(".cache") && is_dot_folder("..."));
-    for name in [".git", ".", "..", "", "src"] {
-        assert!(!is_dot_folder(name), "{name}");
+fn an_agents_folder_is_known_by_its_name_in_any_case() {
+    // The lookup lowers the name it is given, so the table has to be lower case.
+    let lower = |name: &&str| name.starts_with('.') && **name == name.to_lowercase();
+    assert!(AGENT_DIRS.is_sorted() && AGENT_DIRS.iter().all(lower));
+    for name in [".agents", ".AGENTS", ".claude", ".pi", ".Windsurf"] {
+        assert!(is_agent_dir(name), "{name}");
+    }
+    for name in [
+        ".git", ".cache", ".venv", ".agents2", "agents", "...", ".", "..", "", "src",
+    ] {
+        assert!(!is_agent_dir(name), "{name}");
     }
 }

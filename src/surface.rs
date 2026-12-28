@@ -20,8 +20,8 @@ use crate::config::DirClass;
 use crate::machine::{self, Machine};
 use names::{
     CLAUDE_DIR, CURSOR_DIR, DEFINITION_DIRS, GIT_DIR, HOME_CONFIG_FILES, HOOKS_DIR, HUSKY_DIR,
-    NameKind, SCRIPTS, VSCODE_DIR, WINDSURF_DIR, WORKTREES_DIR, below, has_extension,
-    is_dot_folder, is_skill_dir, is_under, same, segments,
+    NameKind, SCRIPTS, VSCODE_DIR, WINDSURF_DIR, WORKTREES_DIR, below, has_extension, is_agent_dir,
+    is_skill_dir, is_under, same, segments,
 };
 use std::path::Path;
 
@@ -200,7 +200,7 @@ impl<'a> Surfaces<'a> {
         let surface = (self.in_its_project(path, &names, checkout, in_project))
             .or_else(instructions)
             .or_else(remotes)?;
-        if matches!(from_home, [dir, skills, ..] if is_dot_folder(dir) && is_skill_dir(skills)) {
+        if matches!(from_home, [dir, skills, ..] if is_agent_dir(dir) && is_skill_dir(skills)) {
             return Some(Surface::HomeConfig);
         }
         let is_git = matches!(surface, Surface::GitHook | Surface::GitConfig);
@@ -337,7 +337,7 @@ impl<'a> Surfaces<'a> {
         }
         // A hooks config names the files its agent runs, so it counts as one of them.
         let hooks_config = matches!(in_checkout, [.., dir, base]
-            if is_dot_folder(dir) && same(base, "hooks.json"));
+            if is_agent_dir(dir) && same(base, "hooks.json"));
         if hooks_config {
             return Some(Surface::HookScript);
         }
@@ -360,7 +360,7 @@ impl<'a> Surfaces<'a> {
             None => None,
         };
         let from_root = below_worktree(from_root.unwrap_or(names));
-        // `hooks/` is the agent's in a dot folder, and git's at the root. In
+        // `hooks/` is an agent's in its own folder, and git's at the root. In
         // `src/hooks/` it is source, such as React hooks.
         let is_script = has_extension(base, &SCRIPTS);
         match from_root.iter().position(|name| same(name, HOOKS_DIR)) {
@@ -368,7 +368,7 @@ impl<'a> Surfaces<'a> {
             Some(0) if is_script || !base.contains('.') => return Some(Surface::RootHooks),
             // An agent runs any file its hooks config names, whatever the extension.
             Some(at)
-                if at > 0 && is_dot_folder(from_root[at - 1]) && !has_extension(base, &["md"]) =>
+                if at > 0 && is_agent_dir(from_root[at - 1]) && !has_extension(base, &["md"]) =>
             {
                 return Some(Surface::HookScript);
             }
@@ -387,7 +387,7 @@ impl<'a> Surfaces<'a> {
         // `.git` would hide the `skills/` it sits in.
         let mut outer = parents.iter().filter(|(dir, _)| has_git(dir));
         let in_skills = at_root
-            || names::in_dot_folder_skills(&in_checkout[..folders(in_checkout)])
+            || names::in_agent_dir_skills(&in_checkout[..folders(in_checkout)])
             || outer.any(|&(_, at)| is_skills(names[..folders(names)].get(at)));
         in_skills.then_some(Surface::Skill)
     }
@@ -403,14 +403,14 @@ pub(crate) fn is_hook_script(path: &str) -> bool {
     names.iter().any(|name| same(name, HOOKS_DIR)) && has_extension(base, &SCRIPTS)
 }
 
-/// Is this an agent's config file in home itself, or in one of its dot folders?
+/// Is this an agent's config file in home itself, or in an agent's folder there?
 ///
 /// Deeper than that it belongs to a project that lives there. A settings file
 /// does not count on its name alone.
 fn is_home_config_file(from_home: &[&str]) -> bool {
     let name = match from_home {
         [name] => name,
-        [dir, name] if is_dot_folder(dir) => name,
+        [dir, name] if is_agent_dir(dir) => name,
         _ => return false,
     };
     // Names of a resolved path, not shell text: compared name by name.

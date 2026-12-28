@@ -674,8 +674,8 @@ fn a_git_folder_inside_an_agents_folder_keeps_that_folders_verdict() {
             "deny interpreter_eval skills/foo/.git/config",
         ),
         (
-            "rm -rf .foo/hooks/.git",
-            "deny shell_delete .foo/hooks/.git",
+            "rm -rf .codex/hooks/.git",
+            "deny shell_delete .codex/hooks/.git",
         ),
         (
             "rm hooks/.git/config",

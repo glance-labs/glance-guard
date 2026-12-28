@@ -45,7 +45,7 @@ pub(crate) fn name_risk(raw: &str) -> Option<String> {
     if let Some(why) = under_surface_dir(&folders) {
         return Some(why);
     }
-    if names::in_project_skills(&folders) {
+    if names::in_project_skills(&or_agent_dir(&folders)) {
         return Some(under_skills());
     }
     // Only as the first folder, where an agent reads it: `src/hooks/` is source.
@@ -107,8 +107,9 @@ impl Surfaces<'_> {
             return Some(IS_GIT_CONFIG.to_owned());
         }
         // `$X/skills/` does not count, because `$X` may be `src`. `skills/$X/` does.
+        let names = or_agent_dir(&names);
         let in_skills = match names::is_absolute(path) {
-            true => names::in_dot_folder_skills(&names),
+            true => names::in_agent_dir_skills(&names),
             false => names::in_project_skills(&names),
         };
         if in_skills {
@@ -147,6 +148,17 @@ impl Surfaces<'_> {
 /// Does this name hold an expansion, such as `$X`, `$(…)`, `$3` or a backtick?
 fn is_open(name: &str) -> bool {
     name.contains(['$', '`'])
+}
+
+/// The folders, with an agent's folder for each unknown name that opens with `.`:
+/// `.$X` may be `.agents`.
+fn or_agent_dir<'a>(folders: &[&'a str]) -> Vec<&'a str> {
+    let may_be = |name: &str| name.starts_with('.') && is_open(name);
+    let known = folders.iter().map(|&name| match may_be(name) {
+        true => CLAUDE_DIR,
+        false => name,
+    });
+    known.collect()
 }
 
 fn under_surface_dir(names: &[&str]) -> Option<String> {

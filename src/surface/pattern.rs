@@ -94,14 +94,15 @@ fn components(pieces: &[Option<Part>]) -> impl Iterator<Item = Vec<&Part>> {
         .filter(|component| !matches!(component[..], [Part::Literal(name) | Part::Glob(name)] if name == "."))
 }
 
-/// Can `skills/` sit here: at the root, or directly in a dot folder?
+/// Can `skills/` sit here: at the root, or directly in an agent's folder?
 fn holds_skills(parent: Option<&[&Part]>) -> bool {
     let Some(parent) = parent else {
         return true;
     };
     let known: Option<String> = parent.iter().map(|part| literal(part)).collect();
     match (known, parent.first()) {
-        (Some(name), _) => names::is_dot_folder(&name),
+        (Some(name), _) => names::is_agent_dir(&name),
+        // A name with a glob or an unknown part may be any agent's folder.
         (None, Some(Part::Literal(text) | Part::Glob(text))) => text.starts_with('.'),
         _ => false,
     }

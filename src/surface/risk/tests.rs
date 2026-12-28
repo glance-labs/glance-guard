@@ -41,6 +41,9 @@ fn an_unresolved_path_says_why_it_could_be_a_surface() {
         ("skills//$X/a.md", skills),
         ("skills/$X/a.md", skills),
         ("$X/.agents/skills/a.md", skills),
+        ("$X/.OpenCode/skills/a.md", skills),
+        // An unknown name that opens with `.` may be an agent's folder.
+        (".$X/skills/a/b.md", skills),
         ("~/.glance/$X/a.md", home),
         (
             "~/.cursor/$X/a.md",
@@ -57,6 +60,7 @@ fn an_unknown_folder_alone_is_no_risk() {
         "$X/a.md",
         "$X/skills/a.md",
         "$X/hooks/a.md",
+        "$X/.cache/skills/a.md",
         "/skills/$X/a.md",
         "src/$X/a.txt",
     ] {
@@ -114,6 +118,7 @@ fn a_name_is_a_surface_wherever_it_lands() {
         ("a/.cursor/b", "it is under .cursor/, a control surface"),
         ("./Skills/a", skills),
         ("docs/.agents/skills/a", skills),
+        (".$X/skills/a", skills),
         (
             "hooks/a.md",
             "it is under hooks/, which the agent loads as behaviour",
@@ -141,6 +146,7 @@ fn a_name_is_a_surface_wherever_it_lands() {
         "src/hooks/useAuth.ts",
         "app/commands/build.py",
         "docs/skills/a.md",
+        "docs/.cache/skills/a",
         "skills",
         "claude.md",
     ] {

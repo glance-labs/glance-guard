@@ -10,7 +10,7 @@ A folder named `skills` is not always a skill directory. Its location decides:
 
 | Location | Examples | Control surface? |
 |---|---|---|
-| The project root, or directly inside a dot folder | `skills/`, `.agents/skills/`, `~/.grok/skills/` | Yes, every file in it at any depth |
+| The project root, or directly inside an agent's folder ([ADR-0035](0035-d2-knows-an-agents-folder-by-name.md)) | `skills/`, `.agents/skills/`, `~/.grok/skills/` | Yes, every file in it at any depth |
 | Anywhere else | `src/skills/`, `docs/skills/` | No, except a file named `SKILL.md` |
 
 Agents load skills from the first kind of location. A `skills` folder anywhere
