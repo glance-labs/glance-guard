@@ -25,7 +25,7 @@ use std::io::{self, Read, Write};
 use std::time::Instant;
 
 pub(crate) use baseline::Baseline;
-pub(crate) use dependencies::Dependency;
+pub(crate) use dependencies::{Dependency, with_extras};
 pub(crate) use history::{ManifestHistory, Reads};
 pub(crate) use log::TracedSend;
 pub(crate) use manifests::{MANIFESTS, file_name, is_declaring, named_by_owner, normalized};

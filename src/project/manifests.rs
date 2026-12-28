@@ -312,7 +312,10 @@ impl Disk {
                 }
                 // To pip the path starts where it runs, which can be a parent of the file's
                 // directory, as with `requirements/dev.txt`.
-                let own = self.nearest(&machine::resolve(&dir, &path), "pyproject.toml");
+                let own = Path::new(&*dir).ancestors().find_map(|dir| {
+                    let own = machine::resolve(&dir.to_string_lossy(), &path);
+                    self.exists(&join(&own, "pyproject.toml")).then_some(own)
+                });
                 projects.extend(own.map(|dir| (dir, extras)));
             }
         }

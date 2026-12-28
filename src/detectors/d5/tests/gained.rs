@@ -383,6 +383,8 @@ fn a_project_that_a_requirements_file_names_is_read_with_its_extras() {
             "-e .[docs]  # all of it",
             "left-pad",
         ),
+        ("requirements/dev.txt", "-e ./app", "ghost-package"),
+        ("requirements.txt", "-e app", "ghost-package"),
     ] {
         let place = Place::new();
         place.put(file, line);
@@ -475,6 +477,7 @@ fn a_manifest_that_a_call_can_write_is_saved_before_it_runs() {
     for command in [
         "bash -lc 'cd app && npm pkg set dependencies.ghost-package=1'",
         "cat > up.sh <<'EOF'\ncd app\necho x > package.json\nEOF\nbash up.sh",
+        "cat > /tmp/up.sh <<'EOF'\necho x > package.json\nEOF\ncd app && bash /tmp/up.sh",
     ] {
         let place = Place::new();
         place.agent_runs(command);
@@ -545,6 +548,10 @@ fn an_install_from_a_manifest_that_the_same_command_changes_asks() {
         "cat > up.sh <<'EOF'\n#!/bin/sh\necho x >> requirements.txt\nEOF\nchmod +x up.sh && ./up.sh && pip install -r requirements.txt",
         "bash -lc 'cd ui && npm pkg set dependencies.x=1 && npm install'",
         "echo x > package.json && sudo bash -c 'npm install'",
+        "cat > late.sh <<'EOF'\necho x > package.json\nEOF\necho x > package.json; npm install; bash late.sh",
+        "mkdir ui; cat > /tmp/up.sh <<'EOF'\nnpm pkg set dependencies.x=1\nEOF\ncd ui && bash /tmp/up.sh && npm install",
+        "tee gen.py <<'EOF' >/dev/null\nopen('package.json', 'w').write(x)\nEOF\npython3 gen.py && npm install",
+        "if true; then echo x > package.json; fi; npm install",
         "python3 - <<'EOF' && npm install\nopen('package.json', 'w').write(x)\nEOF",
         "node -e \"fs.writeFileSync('package.json', x)\" && npm install && echo x > package.json",
     ] {
@@ -552,7 +559,10 @@ fn an_install_from_a_manifest_that_the_same_command_changes_asks() {
     }
     let [allowed, asks] = [nothing(), from_command()].map(|[one]| one);
     let twice = "npm ci; echo x > package.json; npm install";
-    assert_eq!(Place::new().found(twice), [allowed, asks]);
+    assert_eq!(Place::new().found(twice), [allowed.clone(), asks.clone()]);
+    // `uv run` is an install as well.
+    let script = "cat > gen.py <<'EOF'\nopen('package.json', 'w').write(x)\nEOF\nuv run gen.py && npm install";
+    assert_eq!(Place::new().found(script), [allowed, asks]);
     for command in [
         "echo x >> requirements.txt && npm install",
         "npm install && echo x > package.json",
@@ -582,6 +592,14 @@ fn an_install_from_a_manifest_that_the_same_command_changes_asks() {
         "bash -c \"test -f requirements.txt && pip install -r requirements.txt && pip freeze > requirements.txt\"",
         "docker exec app bash -c 'cat requirements.txt; pip install -r requirements.txt; pip freeze | tee requirements.txt'",
         "cat > gen.py <<'EOF'\nopen('package.json', 'w').write(x)\nEOF\ncat gen.py; npm install",
+        "cat > fz.sh <<'EOF'\n#!/bin/bash\npip freeze > requirements.txt\nEOF\npip install -r requirements.txt && bash fz.sh",
+        "cat > fz.sh <<'EOF'\n#!/bin/bash\necho x > package.json\nEOF\nchmod +x fz.sh; npm install && ./fz.sh",
+        "mkdir ui; cat > /tmp/up.sh <<'EOF'\nnpm pkg set dependencies.x=1\nEOF\n(cd ui && bash /tmp/up.sh) && npm install",
+        "bash -euo pipefail -c 'cat package.json && npm install && npm pkg set devDependencies.x=1'",
+        "bash.exe -lc 'test -f package.json && npm install && echo x > package.json'",
+        "ssh host 'test -f package.json && npm install && echo x > package.json'",
+        "eval \"test -f package.json && npm install && echo x > package.json\"",
+        "# lodash => package.json\nnpm install",
         "mkdir ui; cat package.json && (cd ui && sed -i 's|a|b|' package.json) && npm install",
         "cat package.json && node -e \"fs.writeFileSync('v.txt', '1')\" && npm install",
         "python -c \"open('v', 'w').write('1')\" && test -f package.json && npm install",

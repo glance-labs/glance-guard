@@ -26,8 +26,9 @@ that reads the manifest. So `npm i a` also checks what `package.json` gained.
 - **Which installs read it:** `npm install` reads the nearest `package.json`, and those
   of the whole workspace if that one is part of one, within the limits below. pip reads
   the files that `-r` names, and the dependencies and the named extras of a local
-  project that the command or such a file names, as in `pip install -e '.[dev]'`. `npm i -g` reads none. `npm ci` checks
-  nothing more, because it fails when the lockfile lacks a dependency.
+  project that the command or such a file names, as in `pip install -e '.[dev]'`. `npm i
+  -g` reads none. `npm ci` checks nothing more, because it fails when the lockfile lacks
+  a dependency.
 
 These do not count as gained:
 

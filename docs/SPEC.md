@@ -213,7 +213,7 @@ Each limit is a key in `config.json`, unless the table says otherwise.
 | Registry response size (fixed) | 5 MB | D5 asks |
 | Packages of one command that D5 checks (fixed) | 100 | D5 asks |
 | Manifests that D5 takes one call to write (fixed) | 200, and 8 places for each name | D5 misses what the others gained |
-| Changes of directory, and heredocs, in one command that D5 follows (fixed) | 1,000 of each, and 3 levels of quotes | D5 checks a later install in the wrong directory |
+| Changes of directory, heredocs and separate commands in one call that D5 follows (fixed) | 1,000 of each, 3 levels of quotes, and 8 mentions of a script that the call writes | D5 checks a later install in the wrong directory, and can misplace a later write |
 | Commands in one call among which D5 looks for an install (fixed) | The last 1,000 | D5 can check an earlier one in the wrong directory |
 | Directories in which D5 looks for an install that it cannot place in the command's text (fixed) | 8 | D5 misses what the manifests of the others gained |
 | Requirements files that one install names, the files that each includes, and local Python projects that it names (fixed) | 200 of each | D5 misses what the others gained |

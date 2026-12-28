@@ -145,14 +145,22 @@ fn without_editable(line: &str) -> &str {
 pub(super) fn local_project(line: &str) -> Option<(String, Vec<String>)> {
     let spec = without_editable(without_comment(line));
     let spec = spec.split(';').next().unwrap_or_default().trim();
-    let (path, extras) = spec.split_once('[').unwrap_or((spec, ""));
-    let is_path = path.starts_with('.') || path.contains('/');
+    let (path, extras) = with_extras(spec);
+    // `-e app` takes a path too.
+    let is_editable = spec.len() < without_comment(line).split(';').next()?.trim().len();
+    let is_path = is_editable || path.starts_with('.') || path.contains('/');
     if !is_path || path.starts_with('-') || path.contains([':', '@', ' ']) || path.ends_with(".whl")
     {
         return None;
     }
+    Some((path.to_owned(), extras))
+}
+
+/// `./app[dev,docs]` as the path and the extras.
+pub(crate) fn with_extras(project: &str) -> (&str, Vec<String>) {
+    let (path, extras) = project.split_once('[').unwrap_or((project, ""));
     let extras = extras.trim_end_matches(']').split(',').map(str::trim);
-    Some((path.to_owned(), extras.map(str::to_owned).collect()))
+    (path, extras.map(str::to_owned).collect())
 }
 
 /// The dependencies of a `pyproject.toml`, read line by line.
