@@ -135,7 +135,7 @@ fn an_answer_is_one_line_of_json_and_an_allow_is_no_opinion() {
         Some(line("deny"))
     );
     assert_eq!(
-        answer(Verdict::ask(Source::D3, reason())),
+        answer(Verdict::ask_text(Source::D3, reason())),
         Some(line("ask"))
     );
 }

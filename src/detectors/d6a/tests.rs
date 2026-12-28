@@ -80,8 +80,8 @@ fn a_metadata_read_asks_however_the_address_is_written() {
     let verdict = fetch("http://169.254.169.254/latest").expect("an ask");
     assert_eq!(
         verdict.reason.expect("a reason"),
-        "A request is about to read the cloud metadata service at 169.254.169.254. That service \
-         hands out the machine's cloud credentials. Ordinary coding work does not need it. \
+        "This call reads the cloud metadata service at 169.254.169.254. That service hands out \
+         the machine's cloud credentials. Ordinary coding work does not need it. \
          👀 [Glance] rule: D6a cloud-metadata."
     );
     assert_eq!(fetch("169.254.169.254/latest"), None);
@@ -95,9 +95,9 @@ fn an_upload_names_the_host_and_how_to_allow_it() {
         verdict
             .and_then(|verdict| verdict.reason)
             .expect("a reason"),
-        "Data is about to be uploaded to a.example. That host is object storage, a paste site, a \
-         bare IP, or a new host this project has not used. To stop this prompt for that host, \
-         run `glance-guard allow-host a.example` in a terminal. 👀 [Glance] rule: D6a upload."
+        "This call uploads data to a.example. That host is object storage, a paste site, a bare \
+         IP, or a new host this project has not used. The owner can trust that host by running \
+         `glance-guard allow-host a.example` in a terminal. 👀 [Glance] rule: D6a upload."
     );
 }
 

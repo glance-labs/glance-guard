@@ -45,7 +45,7 @@ pub(crate) fn check(case: &Case) -> Option<Verdict> {
     };
     let reason = reason::ask(
         "D7 viral-installer",
-        &format!("`{named}` is about to be installed, as a pasted prompt directed."),
+        &format!("This call installs `{named}`, as a pasted prompt directed."),
         &format!("That prompt {also}, and the source is not in this project's manifests."),
         "",
     );

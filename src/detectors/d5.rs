@@ -98,7 +98,7 @@ impl Finding {
         let Self {
             manager, package, ..
         } = self;
-        format!("`{manager}` is about to install `{package}`.")
+        format!("This call has `{manager}` install `{package}`.")
     }
 
     fn to_json(&self) -> Value {
@@ -475,7 +475,7 @@ fn run_download(case: &Case, hosts: &[String], is_piped: bool) -> Decided {
     } else {
         let reason = reason::ask(
             RULE_DOWNLOAD,
-            &format!("A script from {host} is about to be downloaded and run immediately."),
+            &format!("This call downloads a script from {host} and runs it immediately."),
             match is_piped {
                 _ if hosts.is_empty() => {
                     "The command does not name that host, and nobody has read the code it sends."

@@ -29,11 +29,11 @@ rejected two alternatives:
   ([ADR-0013](0013-a-git-hook-write-asks.md)) and an argument too large to scan
   ([ADR-0018](0018-an-argument-too-large-to-scan-asks.md)). The owner can make
   the change themselves, or grant it with `allow-write`.
-- The agent reads the deny's reason, so it opens as a deny, says that the
-  harness could not ask, and gives what the ask would have said without its
-  quote, as under `dontAsk`. The owner does not see that reason: Cursor folds
-  the blocked call into a line that does not open, so the owner learns of the
-  block only from the agent's reply.
+- The agent reads the deny's reason, so it is built as under `dontAsk`: it
+  opens as a deny, gives what the call does and why that is a risk, and says
+  that the harness could not ask. The owner does not see that reason: Cursor
+  folds the blocked call into a line that does not open, so the owner learns of
+  the block only from the agent's reply.
 - A shell ask shows in Cursor's own approval card as plain text on one line,
   after "Hook requested approval:". The card renders no Markdown and drops line
   breaks.

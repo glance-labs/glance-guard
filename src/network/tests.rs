@@ -572,9 +572,9 @@ fn a_judge_with_no_time_left_in_the_hook_asks_without_sending() {
     };
     let online = Online::new(&machine, &config);
     let verdict = judge(&call, &config.judge, &machine, &online, &evidence);
-    let why = "This call was raised for confirmation. The judge could not be reached. \
+    let why = "The judge could not be reached. This call was raised for confirmation. \
                👀 [Glance] rule: judge unavailable.";
-    let want = Verdict::ask(Source::Judge, why.to_owned())
+    let want = Verdict::ask_text(Source::Judge, why.to_owned())
         .with("error", "The operation was aborted due to timeout")
         .with("failed_closed", true);
     assert_eq!(verdict, want);
