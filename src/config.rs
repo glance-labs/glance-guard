@@ -187,7 +187,8 @@ const HOOK_OFFLINE_MS: u64 = 1000;
 pub(crate) const ANSWER_RESERVE_MS: u64 = 500;
 
 /// For D5 to read the manifests of a call. It takes milliseconds in an ordinary project,
-/// so it is part of [`HOOK_OFFLINE_MS`].
+/// so the hook's limit has no time of its own for it. Longer reading takes from the
+/// steps after it.
 pub(crate) const D5_MANIFESTS_MS: u64 = 3000;
 
 /// For all of D5's registry lookups in a call.

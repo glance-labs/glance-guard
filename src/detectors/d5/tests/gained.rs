@@ -421,6 +421,39 @@ fn a_requirements_folder_holds_manifests_too() {
     assert_eq!(place.found(command), ghost());
 }
 
+#[test]
+fn a_write_from_inside_a_requirements_folder_is_noticed() {
+    let changed = "flask\nghost-package\n";
+    for write in [
+        "echo ghost-package >> dev.txt",
+        "cat >> ./dev.txt <<'EOF'\nghost-package\nEOF",
+        "sed -i 's/a/b/' dev.txt",
+        "python3 -c \"open('dev.txt', 'a').write(x)\"",
+        "cp ../x.txt dev.txt",
+        "pip-compile dev.in -o dev.txt",
+        "python3 bump.py dev.txt",
+    ] {
+        let place = Place::new();
+        place.put("requirements/dev.txt", "flask\n");
+        place.agent_runs(&format!("cd requirements && {write}"));
+        place.put("requirements/dev.txt", changed);
+        for install in [
+            "pip install -r requirements/dev.txt",
+            "cd requirements && pip install -r dev.txt",
+            "pip install ghost-package",
+        ] {
+            assert_eq!(place.found(install), ghost(), "{write}: {install}");
+        }
+    }
+    let place = Place::new();
+    place.put("requirements/dev.txt", "flask\n");
+    let same = "cd requirements && echo x >> dev.txt && pip install -r dev.txt";
+    assert_eq!(place.found(same), from_command());
+    // Another text file is no manifest.
+    let same = "echo x >> dev.txt && pip install -r requirements/dev.txt";
+    assert_eq!(place.found(same), nothing());
+}
+
 /// Whether the install after `write` is stopped, once the manifest has the package.
 fn is_stopped_after(write: impl FnOnce(&Place)) -> bool {
     let place = Place::new();

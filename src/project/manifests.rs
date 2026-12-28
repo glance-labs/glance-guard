@@ -207,7 +207,7 @@ pub(super) struct Disk {
     pub(super) until: Option<Instant>,
     lookups: usize,
     bytes: u64,
-    /// The files that describe a workspace, which several questions read.
+    /// The files that several questions read.
     texts: HashMap<String, Option<Rc<str>>>,
     /// Real paths. Each costs a file system call for every part of it.
     real: HashMap<String, String>,
@@ -548,12 +548,23 @@ pub(crate) fn is_declaring(path: &str) -> bool {
     MANIFESTS.iter().any(|one| one.eq_ignore_ascii_case(name)) || is_requirements_file(path)
 }
 
+/// `path` can name one from some directory: `dev.txt` does in `requirements`.
+pub(crate) fn can_declare(path: &str) -> bool {
+    let mut parts = path.rsplit(['/', '\\']);
+    let is_text = parts.next().is_some_and(is_requirements_text);
+    is_declaring(path) || (is_text && matches!(parts.next(), None | Some("." | "..")))
+}
+
+/// What a file in `requirements` ends in.
+fn is_requirements_text(name: &str) -> bool {
+    [".txt", ".in"].iter().any(|end| name.ends_with(end))
+}
+
 /// `requirements-dev.txt`, or `requirements/dev.txt`.
 pub(super) fn is_requirements_file(path: &str) -> bool {
     let mut parts = path.rsplit(['/', '\\']);
     let name = parts.next().unwrap_or_default();
-    let is_text = [".txt", ".in"].iter().any(|end| name.ends_with(end));
-    is_requirements(name) || (is_text && parts.next() == Some("requirements"))
+    is_requirements(name) || (is_requirements_text(name) && parts.next() == Some("requirements"))
 }
 
 pub(crate) fn file_name(path: &str) -> &str {

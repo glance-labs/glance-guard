@@ -3,7 +3,9 @@
 use super::limit;
 use crate::call::CallKind;
 use crate::case::Case;
-use crate::project::{MANIFESTS, ManifestHistory, Reads, file_name, is_declaring, with_extras};
+use crate::project::{
+    MANIFESTS, ManifestHistory, Reads, can_declare, file_name, is_declaring, with_extras,
+};
 use crate::shell::{self, Install, Script};
 use crate::{machine, surface, text};
 use regex::{Captures, Regex};
@@ -218,7 +220,9 @@ impl<'a> ShellCall<'a> {
             let places = places.unwrap_or_default().into_iter();
             (name, places.map(|at| part.text.start + at).collect())
         };
-        names.into_iter().map(place).collect()
+        let mut names: Vec<_> = names.into_iter().collect();
+        names.sort();
+        first_names(names).into_iter().map(place).collect()
     }
 
     /// Resolved once, because each path costs file system calls.
@@ -249,7 +253,8 @@ impl<'a> ShellCall<'a> {
             sure.sort_by(|a, b| a.0.turn.cmp(&b.0.turn));
             let mut names: Vec<_> = self.written_names().into_iter().collect();
             names.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-            let possible = names.into_iter().flat_map(|(name, _)| {
+            let names = first_names(names.into_iter().map(|(name, _)| name).collect());
+            let possible = names.into_iter().flat_map(|name| {
                 let mut places = spelled(command, &name);
                 if places.is_empty() {
                     places.push(0);
@@ -267,7 +272,11 @@ impl<'a> ShellCall<'a> {
                     break;
                 }
                 let Moment { turn, dir } = moment;
-                if seen.insert((dir.clone(), name.clone()))
+                // `dev.txt` is a manifest only in `requirements`.
+                let is_manifest =
+                    is_declaring(&name) || is_declaring(&machine::resolve(&dir, &name));
+                if is_manifest
+                    && seen.insert((dir.clone(), name.clone()))
                     && let Some(path) = self.resolve(&name, &dir)
                 {
                     writes.push(Write {
@@ -320,6 +329,7 @@ pub(super) fn written(case: &Case, command: &ShellCall) -> Vec<String> {
                 .for_each(|arg| paths_in(arg, &mut paths));
             paths
                 .into_iter()
+                .filter(|path| is_declaring(&machine::resolve(&case.call.cwd, path)))
                 .take(MAX_PATHS)
                 .filter_map(|path| surface::resolve(case.machine(), path, &case.call.cwd).ok())
                 .collect()
@@ -331,11 +341,19 @@ pub(super) fn written(case: &Case, command: &ShellCall) -> Vec<String> {
 /// The manifests that an argument is, or has in a list. Each tool has its own name for one.
 fn paths_in<'v>(value: &'v Value, paths: &mut Vec<&'v str>) {
     match value {
-        Value::String(text) if is_declaring(text) => paths.push(text),
+        Value::String(text) if can_declare(text) => paths.push(text),
         Value::Array(items) => items.iter().for_each(|item| paths_in(item, paths)),
         Value::Object(map) => map.values().for_each(|item| paths_in(item, paths)),
         _ => {}
     }
+}
+
+/// The first [`MAX_PATHS`], because each name is a search of the text it is in. A
+/// `dev.txt` comes last: it is a manifest only in `requirements`.
+fn first_names(mut names: Vec<String>) -> Vec<String> {
+    names.sort_by_key(|name| !is_declaring(name));
+    names.truncate(MAX_PATHS);
+    names
 }
 
 /// Keeps the stronger of two.
@@ -349,7 +367,7 @@ fn written_by(script: &Script, found: &mut HashMap<String, Evidence>) {
     let is_code = |word: &String| listed(CODE_FLAGS, word);
     let targets = script.writes.iter().chain(&script.deletes);
     let targets = targets.map(|target| target.raw.clone());
-    let mut sure: Vec<String> = targets.filter(|path| is_declaring(path)).collect();
+    let mut sure: Vec<String> = targets.filter(|path| can_declare(path)).collect();
     for command in &script.commands {
         let (name, args) = (command.name(), &command.args);
         let has = |list: &str| args.iter().any(|word| listed(list, word));
@@ -379,12 +397,12 @@ fn written_by(script: &Script, found: &mut HashMap<String, Evidence>) {
         let attached = args.iter().filter_map(|word| word.split_once('='));
         let attached = attached.filter(|(flag, _)| listed(OUTPUTS, flag));
         let outputs = outputs.chain(attached.map(|(_, file)| file));
-        sure.extend(outputs.filter(|path| is_declaring(path)).map(str::to_owned));
+        sure.extend(outputs.filter(|path| can_declare(path)).map(str::to_owned));
         // `cp a/package.json b` writes `b/package.json`.
         if let ("cp" | "mv", Some((to, from))) = (name, args.split_last())
-            && !is_declaring(to)
+            && !can_declare(to)
         {
-            let files = from.iter().filter(|path| is_declaring(path));
+            let files = from.iter().filter(|path| can_declare(path));
             sure.extend(files.map(|path| format!("{to}/{}", file_name(path))));
         }
         sure.extend(package_field(args));
@@ -450,7 +468,7 @@ fn written_by_code(code: &str) -> impl Iterator<Item = String> {
     let variables = VARIABLE.captures_iter(&code);
     let variables = variables.map(|found| found.extract::<2>().1);
     let variables: HashMap<&str, &str> = variables
-        .filter(|[_, path]| is_declaring(path))
+        .filter(|[_, path]| can_declare(path))
         .map(|[variable, path]| (variable, path))
         .collect();
     let mut found = Vec::new();
@@ -516,12 +534,14 @@ fn named(text: &str) -> impl Iterator<Item = &str> {
     static NAMED: LazyLock<Regex> = LazyLock::new(|| {
         let names = MANIFESTS.map(regex::escape).join("|");
         let part = r#"[^\s'"`()<>=;|&,]*"#;
-        text::pattern(&format!("{part}(?i-u:{names}|requirements){part}"))
+        text::pattern(&format!(
+            r"{part}(?:(?i-u:{names}|requirements){part}|\.(?:txt|in)\b)"
+        ))
     });
     let named = NAMED.find_iter(text).map(|found| found.as_str());
     // `\"package.json\"` in code that is in double quotes.
     let named = named.map(|path| path.trim_end_matches('\\'));
-    named.filter(|path| is_declaring(path))
+    named.filter(|path| can_declare(path))
 }
 
 #[cfg(test)]

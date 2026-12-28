@@ -33,7 +33,7 @@ that reads the manifest. So `npm i a` also checks what `package.json` gained.
 These do not count as gained:
 
 - A name that a lockfile has, or a manifest the agent did not write. A package
-  manager has installed it, or the project chose it.
+  manager has installed it, or the project chose it. `Pipfile.lock` is not read.
 - A dependency from the workspace or a local path, because no registry has it. The
   name of another part of the project is one of these.
 

@@ -28,7 +28,9 @@ pub(crate) use baseline::Baseline;
 pub(crate) use dependencies::{Dependency, with_extras};
 pub(crate) use history::{ManifestHistory, Reads};
 pub(crate) use log::TracedSend;
-pub(crate) use manifests::{MANIFESTS, file_name, is_declaring, named_by_owner, normalized};
+pub(crate) use manifests::{
+    MANIFESTS, can_declare, file_name, is_declaring, named_by_owner, normalized,
+};
 pub(crate) use secrets::{Secrets, holds_credentials, sensitive_file};
 pub(crate) use switch::{PAUSES, Switch};
 

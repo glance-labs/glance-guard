@@ -189,9 +189,13 @@ impl ManifestHistory<'_> {
             let dir = dir.to_string_lossy();
             let text = self.project.disk.borrow_mut().text(file.clone());
             for new in dependencies::declared(&file, &text.unwrap_or_default(), extras) {
+                // Before the names around it, which can take a read of the whole workspace.
+                if before.contains(&new.key()) || !seen.insert(new.key()) {
+                    continue;
+                }
                 let known = matches!(&new, Dependency::Package(name)
                     if self.had(name) || self.known_around(&dir).contains(name));
-                if !known && !before.contains(&new.key()) && seen.insert(new.key()) {
+                if !known {
                     gained.push(new);
                 }
             }
