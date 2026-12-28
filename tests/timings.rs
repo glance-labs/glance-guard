@@ -170,6 +170,20 @@ fn no_command_outlasts_the_host() {
                 "echo x > package.json;".to_owned() + &installs.collect::<String>()
             },
         ),
+        // Each has its own limit, and those would multiply.
+        ("T24", "100 installs of 400 files each", {
+            let files = |n| (0..200).map(move |i| format!("-r {n}/{i} -e ./{n}/{i} "));
+            let install = |n| format!("pip install {};", files(n).collect::<String>());
+            "echo x > package.json;".to_owned() + &(0..100).map(install).collect::<String>()
+        }),
+        ("T25", "100 installs, each in 500 directories", {
+            let install = |n| format!("pip install -r {n} -e ./{n};");
+            let installs: String = (0..100).map(install).collect();
+            let runs: String = (0..8).map(|n| format!("cd {n};bash u.sh;")).collect();
+            let script = format!("# {installs}\nu.sh\n{runs}");
+            let script = nested_scripts(&format!("cat > u.sh <<'u.sh'\n{script}"));
+            format!("echo x > package.json;{script};{installs}")
+        }),
     ];
     let mut slow = Vec::new();
     for (id, label, command) in cases {

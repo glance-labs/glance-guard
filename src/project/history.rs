@@ -30,6 +30,7 @@ pub(crate) struct ManifestHistory<'a> {
     /// The names around each directory, without what they gained.
     known: RefCell<HashMap<String, Rc<HashSet<String>>>>,
     gained: RefCell<HashMap<Reads, Rc<Vec<Dependency>>>>,
+    reached: RefCell<HashMap<Reads, Rc<HashSet<String>>>>,
     /// The names in the manifests the agent wrote, as they are now.
     now: OnceCell<HashSet<String>>,
 }
@@ -58,6 +59,7 @@ impl<'a> Project<'a> {
             file,
             known: RefCell::default(),
             gained: RefCell::default(),
+            reached: RefCell::default(),
             now: OnceCell::new(),
         }
     }
@@ -207,21 +209,27 @@ impl ManifestHistory<'_> {
 
     /// The install reads one of `paths`, which are real paths, or would once it is there.
     pub(crate) fn reads_any(&self, reads: &Reads, paths: &[&str]) -> bool {
+        let reached = self.reached(reads);
+        paths.iter().any(|path| reached.contains(*path))
+    }
+
+    /// Each file of an install, with its own manifest also when that is not there yet.
+    /// Worked out once for each, as in [`gained`](Self::gained).
+    fn reached(&self, reads: &Reads) -> Rc<HashSet<String>> {
+        if let Some(reached) = self.reached.borrow().get(reads) {
+            return reached.clone();
+        }
         let (dir, name) = reads.place();
-        let own = self
-            .project
-            .disk
-            .borrow_mut()
-            .real(&machine::resolve(&dir, &name));
-        paths.contains(&own.as_str())
-            || self
-                .files(reads)
-                .iter()
-                .any(|file| paths.contains(&file.as_str()))
-            || self
-                .local_projects(reads)
-                .iter()
-                .any(|project| self.reads_any(project, paths))
+        let own = machine::resolve(&dir, &name);
+        let own = self.project.disk.borrow_mut().real(&own);
+        let mut files: HashSet<String> = self.files(reads).into_iter().chain([own]).collect();
+        for project in self.local_projects(reads) {
+            files.extend(self.reached(&project).iter().cloned());
+        }
+        let files = Rc::new(files);
+        let mut cache = self.reached.borrow_mut();
+        cache.insert(reads.clone(), files.clone());
+        files
     }
 
     /// By their real paths.

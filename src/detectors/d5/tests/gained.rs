@@ -543,6 +543,7 @@ fn a_call_that_only_reads_a_manifest_does_not_save_it() {
         "bash -c 'cat package.json'",
         "V=$(node -p \"require('./package.json').version\"); echo $V",
         "python3 -c \"import json; print(json.load(open('package.json'))['name'])\"",
+        "cat > docs/bash <<'EOF'\nsed -i s/a/b/ package.json\nEOF",
     ] {
         assert!(
             !is_stopped_after(|place| place.agent_runs(command)),
@@ -551,6 +552,11 @@ fn a_call_that_only_reads_a_manifest_does_not_save_it() {
     }
     let read = json!({ "file_path": "package.json" });
     assert!(!is_stopped_after(|place| place.see("file_read", read)));
+    // No pipe, so `bash` does not get the text.
+    let place = Place::new();
+    place.agent_runs("cat <<'EOF' || bash\ncd app\necho x > package.json\nEOF");
+    place.put("app/package.json", &with_ghost());
+    assert_eq!(place.found("cd app && npm install"), nothing());
 }
 
 #[test]
@@ -769,10 +775,10 @@ fn a_command_with_very_many_installs_is_checked_once_for_each_different_one() {
         let install = |n| format!("npm i -C ./{}; ", "./".repeat(n));
         (0..count).map(install).collect()
     };
-    assert_eq!(place.found(&different(100)), ghost());
+    assert_eq!(place.found(&different(200)), ghost());
     let more = found("(more packages)", "gate2", "ask");
     let [ghost] = ghost();
-    assert_eq!(place.found(&different(101)), [ghost, more]);
+    assert_eq!(place.found(&different(600)), [ghost, more]);
 }
 
 /// A hook that runs too long gives no verdict at all, so the work has a limit.

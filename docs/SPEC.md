@@ -211,10 +211,12 @@ Each limit is a key in `config.json`, unless the table says otherwise.
 | All of D5's registry lookups for one call (fixed) | 2 s | D5 asks |
 | The repository's config file, read for the project's remotes (fixed) | 1 MB | The project's remotes are not known hosts |
 | Registry response size (fixed) | 5 MB | D5 asks |
-| Packages of one command that D5 checks, and different installs in one command that it checks against the manifests (fixed) | 100 of each | D5 asks |
+| Packages of one command that D5 checks (fixed) | 100 | D5 asks |
+| Manifests that the installs in one command are checked against (fixed) | 1,000 | D5 asks |
 | Manifests that D5 takes one call to write (fixed) | 200, and 8 places for each name | D5 misses what the others gained |
-| Changes of directory, heredocs and separate commands in one call that D5 follows (fixed) | 1,000 of each, and 3 levels of quotes | D5 checks a later install in the wrong directory, and can misplace a later write |
+| Changes of directory, heredocs and separate commands in one call that D5 follows, those in the scripts it writes included (fixed) | 1,000 of each, and 3 levels of quotes | D5 checks a later install in the wrong directory, and can misplace a later write |
 | Runs of the scripts that one call writes (fixed) | 8 runs of each, and 2 MB of text in all | D5 can miss what a later run writes |
+| Commands in one pipe among which D5 looks for what runs a heredoc (fixed) | 8 | D5 misses what the heredoc writes |
 | Commands in one call among which D5 looks for an install (fixed) | The last 1,000 | D5 can check an earlier one in the wrong directory |
 | Directories in which D5 looks for an install that it cannot place in the command's text (fixed) | 8 | D5 misses what the manifests of the others gained |
 | Requirements files that one install names, the files that each includes, and local Python projects that it names (fixed) | 200 of each | D5 misses what the others gained |

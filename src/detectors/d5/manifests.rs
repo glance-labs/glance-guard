@@ -9,7 +9,7 @@ use crate::{machine, surface, text};
 use regex::{Captures, Regex};
 use serde_json::Value;
 use std::borrow::Cow;
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 use std::collections::{HashMap, HashSet};
 use std::iter;
 use std::sync::LazyLock;
@@ -26,6 +26,8 @@ const MAX_PATHS: usize = 200;
 /// Changes of directory, heredocs and parts of a command that are told apart.
 /// Past them an install is checked in the wrong directory.
 const MAX_STEPS: usize = 1_000;
+/// Manifests that all the installs of a command are checked against. Past them D5 asks.
+pub(super) const MAX_READS: usize = 1_000;
 /// Programs that only read the files they are given, or whose writes the shell reader finds.
 const READERS: &str = "cat bat head tail less more grep egrep fgrep rg ag jq ls stat file wc diff \
     cmp find test [ [[ echo printf cd pushd code md5sum sha256sum sort uniq cut tr nl tar zip \
@@ -47,6 +49,8 @@ pub(super) struct ShellCall<'a> {
     walk: OnceCell<Walk>,
     installs: OnceCell<HashMap<Install, Vec<usize>>>,
     writes: OnceCell<Vec<Write>>,
+    /// How many of [`MAX_READS`] are left. A limit for each install would multiply.
+    reads_left: Cell<usize>,
 }
 
 /// How sure it is that a command writes a manifest it names.
@@ -74,6 +78,7 @@ impl<'a> ShellCall<'a> {
             walk: OnceCell::new(),
             installs: OnceCell::new(),
             writes: OnceCell::new(),
+            reads_left: Cell::new(MAX_READS),
         }
     }
 
@@ -162,8 +167,17 @@ impl<'a> ShellCall<'a> {
         found
     }
 
-    /// What `install` takes packages from. `npm ci` takes only what the lockfile has.
-    pub(super) fn reads(&self, install: &Install) -> Vec<Reads> {
+    /// What `install` takes packages from. `None` when the installs before it used up
+    /// [`MAX_READS`].
+    pub(super) fn reads(&self, install: &Install) -> Option<Vec<Reads>> {
+        let left = self.reads_left.get().checked_sub(1)?;
+        let reads = self.find_reads(install);
+        self.reads_left.set(left.saturating_sub(reads.len()));
+        Some(reads)
+    }
+
+    /// `npm ci` takes only what the lockfile has.
+    fn find_reads(&self, install: &Install) -> Vec<Reads> {
         if install.global {
             return Vec::new();
         }

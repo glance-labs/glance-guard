@@ -16,7 +16,7 @@ use crate::network::{Lookup, Network, Package, Registry};
 use crate::project::{Dependency, ManifestHistory, named_by_owner, normalized};
 use crate::shell::{self, Install, Scan, Size};
 use crate::{reason, text};
-use manifests::ShellCall;
+use manifests::{MAX_READS, ShellCall};
 use regex::Regex;
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
@@ -33,11 +33,10 @@ const REMOTE_SOURCE: &str = "(URL or repository)";
 const FROM_XARGS: &str = "(from xargs)";
 /// Stands for what a manifest will have once the command has changed it.
 const FROM_COMMAND: &str = "(manifest the command changes)";
-/// Stands for what is past [`MAX_CHECKED`].
+/// Stands for what is past [`MAX_CHECKED`] or [`MAX_READS`].
 const MORE_PACKAGES: &str = "(more packages)";
 
-/// How many packages of one command are checked and written to the trace, and how many
-/// different installs are checked against the manifests.
+/// How many packages of one command are checked and written to the trace.
 const MAX_CHECKED: usize = 100;
 
 const DAY_MS: i64 = 86_400_000;
@@ -138,7 +137,7 @@ impl Finding {
                 fact: "this project did not declare it before this session",
                 ask: match self.package.as_str() {
                     FROM_COMMAND => "The guard reads a manifest before the command changes it",
-                    MORE_PACKAGES => "The command has more installs than are checked at once",
+                    MORE_PACKAGES => "The command has more installs than the guard can check",
                     _ => {
                         "This project did not declare it before this session, and the owner did \
                          not name it"
@@ -237,12 +236,9 @@ fn check_installs(
     // The scan gives an install as many times as the command has it.
     let mut checked: HashMap<&Install, Vec<Finding>> = HashMap::new();
     let findings = installs.iter().flat_map(|install| {
-        let is_over = checked.len() >= MAX_CHECKED;
-        let gained = checked.entry(install).or_insert_with(|| match is_over {
-            // Each costs reads, and findings that repeat never reach the cap on those.
-            true if !history.is_empty() => vec![more_installs(install)],
-            _ => check_gained(case, install, command, history),
-        });
+        let gained = checked
+            .entry(install)
+            .or_insert_with(|| check_gained(case, install, command, history));
         check_offline(case, install, history, gained.clone())
     });
     // Two installs can read one manifest.
@@ -388,7 +384,12 @@ fn check_gained(
         gained: true,
         ..Finding::new(&install.manager, package, gate, decision, fact.to_owned())
     };
-    let reads = command.reads(install);
+    let Some(reads) = command.reads(install) else {
+        let fact = format!(
+            "the installs of the command read more than the {MAX_READS} manifests checked at once"
+        );
+        return vec![finding(MORE_PACKAGES, GATE_2, Decision::Ask, &fact)];
+    };
     let gained: Vec<_> = reads.iter().map(|one| history.gained(one)).collect();
     let mut findings: Vec<Finding> = gained
         .iter()
@@ -413,15 +414,6 @@ fn check_gained(
         findings.push(finding(FROM_COMMAND, GATE_2, Decision::Ask, fact));
     }
     findings
-}
-
-/// The ask for the installs past the ones checked against the manifests.
-fn more_installs(install: &Install) -> Finding {
-    let fact = format!("the command has more than the {MAX_CHECKED} installs checked at once");
-    Finding {
-        gained: true,
-        ..Finding::new(&install.manager, MORE_PACKAGES, GATE_2, Decision::Ask, fact)
-    }
 }
 
 /// The ask for an install that xargs runs, with or without a subcommand: the names

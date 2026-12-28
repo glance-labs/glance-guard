@@ -555,6 +555,8 @@ fn receiver<'t>(before: &'t str, rest: &'t str) -> (Option<Reader>, Option<&'t s
         targets.find(|file| !file.starts_with("/dev/"))
     };
     let own = QUOTED.replace_all(before, "");
+    // `cat > docs/bash <<EOF` runs nothing.
+    let own = TARGET.replace_all(&own, "");
     if SHELL.is_match(&own) {
         return (Some(Reader::Shell), None);
     }
@@ -563,12 +565,13 @@ fn receiver<'t>(before: &'t str, rest: &'t str) -> (Option<Reader>, Option<&'t s
     }
     let mut file = target(before);
     // `cat <<EOF | sudo bash | tee log`.
-    for (at, command) in rest.split('|').take(MAX_PLACES).enumerate() {
-        let end = command
-            .find(';')
-            .into_iter()
-            .chain(command.find("&&"))
-            .min();
+    for (at, command) in rest.split('|').enumerate().take(MAX_PLACES) {
+        // The `||` of `cat <<EOF || exit 1` is no pipe.
+        if at > 0 && command.is_empty() {
+            break;
+        }
+        let ends = [";", "&&"].iter().filter_map(|end| command.find(end));
+        let end = ends.min();
         let command = &command[..end.unwrap_or(command.len())];
         let program = command.trim_start_matches(['&', '(', ' ']);
         let program = words(&program[leading(program)..]).next();
