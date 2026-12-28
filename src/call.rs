@@ -1,6 +1,6 @@
 //! A tool call and the guard's answer to it.
 //!
-//! Nothing here knows the host. An adapter turns a host's payload into a
+//! Nothing here knows the harness. An adapter turns a harness's payload into a
 //! [`Call`], and the core answers with a [`Verdict`].
 
 use crate::text;
@@ -51,7 +51,7 @@ impl CallKind {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Decision {
-    /// No objection. The host's own permission flow still runs.
+    /// No objection. The harness's own permission flow still runs.
     Allow,
     Deny,
     Ask,
@@ -148,7 +148,7 @@ pub(crate) struct Call {
     pub(crate) history: Vec<ActionRecord>,
     pub(crate) origin: Origin,
     pub(crate) permission_mode: String,
-    /// The host can ask the owner about this call. Where it cannot, an ask is a deny.
+    /// The harness can ask the owner about this call. Where it cannot, an ask is a deny.
     pub(crate) can_ask: bool,
     /// The key that ties a log line to this call.
     pub(crate) tool_use_id: String,

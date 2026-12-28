@@ -10,8 +10,8 @@ fn read(event: &str, fields: Value) -> Option<Call> {
         payload[key] = value.clone();
     }
     let config = Config::from_owner(&Value::Null);
-    let (call, host) = call(payload.to_string().as_bytes(), &config)?;
-    assert_eq!(host, Host::Cursor);
+    let (call, sender) = call(payload.to_string().as_bytes(), &config)?;
+    assert_eq!(sender, Harness::Cursor);
     call
 }
 
@@ -33,6 +33,16 @@ fn a_shell_command_comes_through_its_own_hook_where_cursor_can_ask() {
     );
     assert!(call.can_ask);
     assert_eq!(call.origin, Origin::Parent);
+}
+
+#[test]
+fn a_shell_command_with_an_empty_cwd_runs_in_the_workspace() {
+    // Cursor 3.36.4 sends `"cwd": ""` on its shell hook.
+    let call = read(
+        "beforeShellExecution",
+        json!({ "command": "ls", "cwd": "" }),
+    );
+    assert_eq!(call.expect("a call").cwd, "/repo");
 }
 
 #[test]
@@ -114,7 +124,7 @@ fn an_answer_is_one_line_of_json_and_an_allow_is_no_opinion() {
     let line = |decision: &str| {
         format!(r#"{{"permission":"{decision}","user_message":"r","agent_message":"r"}}"#) + "\n"
     };
-    let answer = |verdict| answer(&verdict, Host::Cursor);
+    let answer = |verdict| answer(&verdict, Harness::Cursor);
     assert_eq!(
         answer(Verdict::allow(Source::Prefilter)),
         Some("{}\n".to_owned())

@@ -1,8 +1,9 @@
-//! The hosts the guard runs in: each one's payload, answer, install and status.
+//! The harnesses the guard runs in: each one's payload, answer, install and status.
 //!
-//! Everything that is true of one host lives in that host's module. A new host is
-//! a module and an entry in [`HOSTS`]. `guard status` reads Claude Code alone
-//! until a second host has a status of its own. Nothing here judges a call.
+//! Everything that is true of one harness lives in that harness's module. A new
+//! harness is a module and an entry in [`HARNESSES`]. `guard status` reads Claude
+//! Code alone until a second harness has a status of its own. Nothing here judges
+//! a call.
 
 mod claude_code;
 mod cursor;
@@ -17,22 +18,22 @@ use crate::machine::Machine;
 use crate::text;
 use serde_json::{Map, Value};
 
-/// The host that sent a payload, which is the one its answer goes back to.
+/// The harness that sent a payload, which is the one its answer goes back to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Host {
+pub(crate) enum Harness {
     ClaudeCode,
     Cursor,
 }
 
-/// Every host the guard installs into, in the order `guard install` and `status`
+/// Every harness the guard installs into, in the order `guard install` and `status`
 /// take them. Cursor joins when the guard writes its hooks.
-pub(crate) const HOSTS: [Host; 1] = [Host::ClaudeCode];
+pub(crate) const HARNESSES: [Harness; 1] = [Harness::ClaudeCode];
 
-/// Why a host that is not in [`HOSTS`] has no install.
+/// Why a harness that is not in [`HARNESSES`] has no install.
 const NOT_INSTALLED: &str = "glance-guard: this version does not install into Cursor";
 
-impl Host {
-    /// Registers this binary as the host's hook. With `managed`, for every user of
+impl Harness {
+    /// Registers this binary as the harness's hook. With `managed`, for every user of
     /// the machine.
     pub(crate) fn install(self, machine: &Machine, managed: bool) -> Result<Installed, String> {
         match self {
@@ -41,7 +42,7 @@ impl Host {
         }
     }
 
-    /// Removes the guard's own hook from the host's settings, and nothing else.
+    /// Removes the guard's own hook from the harness's settings, and nothing else.
     pub(crate) fn uninstall(self, machine: &Machine, managed: bool) -> Result<Uninstalled, String> {
         match self {
             Self::ClaudeCode => claude_code::uninstall(machine, managed),
@@ -49,7 +50,7 @@ impl Host {
         }
     }
 
-    /// Whether this process runs inside one of the host's sessions: the host sets
+    /// Whether this process runs inside one of the harness's sessions: the harness sets
     /// these in the tools it starts.
     pub(crate) fn in_session(self, machine: &Machine) -> bool {
         match self {
@@ -62,7 +63,7 @@ impl Host {
         }
     }
 
-    /// The guard's hooks in the host's settings that `install` writes, the one that
+    /// The guard's hooks in the harness's settings that `install` writes, the one that
     /// counts first: each one's program, and what its command passes besides `hook`.
     fn installed_hooks(self, machine: &Machine) -> Vec<(String, Vec<String>)> {
         match self {
@@ -72,27 +73,27 @@ impl Host {
     }
 }
 
-/// The host that sent a hook's payload, and the call in it when there is one to
-/// check. `None` when no host the guard knows sent it.
-pub(crate) fn call(payload: &[u8], config: &Config) -> Option<(Option<Call>, Host)> {
+/// The harness that sent a hook's payload, and the call in it when there is one to
+/// check. `None` when no harness the guard knows sent it.
+pub(crate) fn call(payload: &[u8], config: &Config) -> Option<(Option<Call>, Harness)> {
     let Value::Object(input) = json::parse(&String::from_utf8_lossy(payload))? else {
         return None;
     };
     if claude_code::sent(&input) {
-        return Some((claude_code::call(input, config), Host::ClaudeCode));
+        return Some((claude_code::call(input, config), Harness::ClaudeCode));
     }
-    cursor::sent(&input).then(|| (cursor::call(input), Host::Cursor))
+    cursor::sent(&input).then(|| (cursor::call(input), Harness::Cursor))
 }
 
-/// What the hook prints for a verdict. An allow is the host's "no opinion", so
+/// What the hook prints for a verdict. An allow is the harness's "no opinion", so
 /// that its own permission flow runs (ADR-0001).
-pub(crate) fn answer(verdict: &Verdict, host: Host) -> Option<String> {
+pub(crate) fn answer(verdict: &Verdict, sender: Harness) -> Option<String> {
     if verdict.decision == Decision::Allow {
-        return no_opinion(host);
+        return no_opinion(sender);
     }
-    let answer = match host {
-        Host::ClaudeCode => claude_code::answer(verdict),
-        Host::Cursor => cursor::answer(verdict),
+    let answer = match sender {
+        Harness::ClaudeCode => claude_code::answer(verdict),
+        Harness::Cursor => cursor::answer(verdict),
     };
     Some(format!("{answer}\n"))
 }
@@ -100,18 +101,18 @@ pub(crate) fn answer(verdict: &Verdict, host: Host) -> Option<String> {
 /// What the hook prints when it has nothing to say: nothing for Claude Code,
 /// which reads a printed allow as an approval, and `{}` for Cursor, which logs
 /// no output as a hook that failed.
-pub(crate) fn no_opinion(host: Host) -> Option<String> {
-    match host {
-        Host::ClaudeCode => None,
-        Host::Cursor => Some("{}\n".to_owned()),
+pub(crate) fn no_opinion(sender: Harness) -> Option<String> {
+    match sender {
+        Harness::ClaudeCode => None,
+        Harness::Cursor => Some("{}\n".to_owned()),
     }
 }
 
-/// The guard's hooks in every host's settings, the hook that counts first.
+/// The guard's hooks in every harness's settings, the hook that counts first.
 pub(crate) fn installed_hooks(machine: &Machine) -> Vec<(String, Vec<String>)> {
-    HOSTS
+    HARNESSES
         .iter()
-        .flat_map(|host| host.installed_hooks(machine))
+        .flat_map(|harness| harness.installed_hooks(machine))
         .collect()
 }
 

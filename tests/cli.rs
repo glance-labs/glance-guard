@@ -21,7 +21,7 @@ fn version_is_the_crate_version() {
 }
 
 #[test]
-fn an_unknown_argument_fails_without_blocking_the_host() {
+fn an_unknown_argument_fails_without_blocking_the_harness() {
     let out = run(&["no-such-command"]);
     assert_eq!(out.status.code(), Some(1));
     assert!(out.stdout.is_empty());

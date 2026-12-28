@@ -2,7 +2,7 @@
 
 D2 parses a shell command to find the files it writes. The parse is
 synchronous, so the hook's timeout cannot fire during it. A command built to
-make the parser slow would run the hook out of time, and the host would then
+make the parser slow would run the hook out of time, and the harness would then
 run the call unguarded. Unclosed `$(` that pile up are one way to slow a parser
 sharply. We decided that the arg bound asks,
 without parsing, on a shell command over `max_parsed_shell_bytes`

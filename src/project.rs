@@ -32,7 +32,7 @@ const GUARD: &str = "glance-guard";
 
 pub(crate) struct Project<'a> {
     pub(crate) machine: &'a Machine,
-    /// The call's working directory, as the host wrote it.
+    /// The call's working directory, as the harness wrote it.
     pub(crate) cwd: String,
     state_dir: OnceCell<String>,
     baselines: RefCell<Option<Value>>,
@@ -60,7 +60,7 @@ impl<'a> Project<'a> {
 
     /// Where this project's state lives.
     ///
-    /// Named by the real path, because the hook gets the host's spelling of it
+    /// Named by the real path, because the hook gets the harness's spelling of it
     /// and the CLI gets the system's, and both have to find the same directory.
     pub(crate) fn state_dir(&self) -> &str {
         self.state_dir.get_or_init(|| {

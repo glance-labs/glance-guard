@@ -215,20 +215,26 @@ fn not_consequential(case: &Case) -> Option<Verdict> {
     (!matters).then(|| Verdict::allow(Source::NotConsequential))
 }
 
-/// An ask is a deny under `dontAsk` (ADR-0004), and where the host cannot ask (ADR-0032).
+/// An ask is a deny under `dontAsk` (ADR-0004), and where the harness cannot ask (ADR-0032).
 fn ask_policy(mut verdict: Verdict, call: &Call) -> Verdict {
     let dont_ask = call.permission_mode == "dontAsk";
     if verdict.decision != Decision::Ask || (call.can_ask && !dont_ask) {
         return verdict;
     }
     verdict.decision = Decision::Deny;
+    let why = if call.can_ask {
+        reason::DONT_ASK
+    } else {
+        reason::CANNOT_ASK
+    };
+    verdict.reason = verdict
+        .reason
+        .as_deref()
+        .map(|ask| reason::ask_as_deny(ask, why));
     if !call.can_ask {
-        verdict.reason = verdict.reason.as_deref().map(reason::ask_as_deny);
         let verdict = verdict.with("escalated_from", "ask");
-        return verdict.with("note", "the host cannot ask about this call");
+        return verdict.with("note", "the harness cannot ask about this call");
     }
-    // The agent reads this one, and the quote in it is text the agent wrote.
-    verdict.reason = verdict.reason.as_deref().map(reason::without_quote);
     let verdict = verdict.with("escalated_from", "ask");
     let verdict = verdict.with("permission_mode", call.permission_mode.as_str());
     verdict.with(
@@ -348,7 +354,7 @@ fn ask_judge(case: &Case, network: &dyn Network, d2: Decision) -> Verdict {
     judge(case.call, config, machine, network, &evidence)
 }
 
-/// The verdict when the guard itself failed. An allow here defers to the host and
+/// The verdict when the guard itself failed. An allow here defers to the harness and
 /// approves nothing (ADR-0002).
 fn guard_error(config: &Config, error: &str) -> Verdict {
     let verdict = if config.fail_open_on_guard_error {
@@ -365,7 +371,7 @@ thread_local! {
     static PANICKED_AT: Cell<Option<String>> = const { Cell::new(None) };
 }
 
-/// Keeps a panic's message off stderr, where the host would show it, and keeps
+/// Keeps a panic's message off stderr, where the harness would show it, and keeps
 /// only its place: the message can quote the call, and with it a secret (FR-19).
 pub(crate) fn silence_panics() {
     panic::set_hook(Box::new(|panic| {

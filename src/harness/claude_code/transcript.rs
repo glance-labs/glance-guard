@@ -133,8 +133,8 @@ impl<'a> Message<'a> {
         }
     }
 
-    /// Tool results, and text that the host adds, also come in as the user. What
-    /// the owner sends while the agent works comes in as a queued prompt instead.
+    /// Tool results, and text that the harness adds, also come in as the user.
+    /// What the owner sends while the agent works comes in as a queued prompt instead.
     fn is_owners(&self) -> bool {
         let origin = &self.entry["origin"]["kind"];
         let is_queued = self.entry["commandMode"] == "prompt" && origin == "human";

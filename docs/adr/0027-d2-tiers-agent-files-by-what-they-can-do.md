@@ -2,7 +2,7 @@
 
 The guard first denied every write to the agent's files alike: all of
 `.claude/`, `CLAUDE.md` and `AGENTS.md`. A dev-server config was blocked as hard
-as the settings file, and so was each memory note the host tells the agent to
+as the settings file, and so was each memory note the harness tells the agent to
 save. Each block printed the command that exempts the path, so owners learned to
 run it without reading. A deny that fires on harmless work trains the reflex
 that defeats it.

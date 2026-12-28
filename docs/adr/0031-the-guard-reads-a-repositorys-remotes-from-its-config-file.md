@@ -36,7 +36,7 @@ Each of these can only add a host.
 - **A library that reads git config:** `gix-config` 0.63 with its default
   features off brings 56 crates, 43 of them new to the build, where the guard
   has 52 in all. It has a procedural macro, and it applies the includes the
-  guard leaves out. The host starts the guard on every call, so each crate
+  guard leaves out. The harness starts the guard on every call, so each crate
   costs start-up time, size and audit. The reader the guard needs is about a
   hundred lines.
 

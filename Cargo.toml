@@ -33,7 +33,7 @@ strip = true
 # The patterns the detectors look for. It never backtracks, so no input can make a
 # match hang the guard.
 regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-perl"] }
-# The host's payload, the config and the state files are JSON. `preserve_order`
+# The harness's payload, the config and the state files are JSON. `preserve_order`
 # keeps an object's keys as written, which the text D3 scans depends on.
 # `float_roundtrip` reads a number's last digit as JavaScript does, for the same text.
 # `raw_value` reads one field of a registry's 5 MB answer and skips the rest.

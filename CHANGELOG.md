@@ -86,7 +86,7 @@ do. `guard install` does not write Cursor's hooks yet.
 
 ### Changed
 
-**The help of `guard install` and `guard status` speaks of hosts, not only
+**The help of `guard install` and `guard status` speaks of harnesses, not only
 Claude Code.** So does the note on a lowered time limit. The guard still
 installs into Claude Code only.
 
@@ -138,6 +138,11 @@ relative path climbs above its own drive, and as the admin share `c$` of any
 host. `E:name` is read both under the working directory and under `E:`'s root.
 
 ### Fixed
+
+**Under `dontAsk`, an ask that becomes a deny is worded as a deny.** Before, the
+agent got the ask's own text, such as "It is not blocked because…", which reads
+as an allow. Now it opens as a block, says the session never asks, and gives
+what the ask would have said.
 
 **On Windows, a Git Bash path such as `/c/Users/me/.glance` is read as the drive
 it names.** So are `/cygdrive/c/…` and this machine's admin share,

@@ -19,7 +19,7 @@ guard's test suite:
 | `$(…)` contents | parsed tree | string, needs a second parse | parsed tree |
 
 Nesting decided it. A stack overflow ends the process, and a guard that crashes
-hands the call back to the host
+hands the call back to the harness
 ([ADR-0002](0002-failure-policy.md)), so an input that crashes the parser is a
 way past every detector.
 

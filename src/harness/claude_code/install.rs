@@ -8,7 +8,7 @@ mod hooks_off;
 
 pub(crate) use hooks_off::{EnvValue, HooksOff, MOST_NAMES, NOT_CHECKED, Unreadable};
 
-use crate::config::HOST_HOOK_TIMEOUT_S;
+use crate::config::HARNESS_HOOK_TIMEOUT_S;
 use crate::install::{
     Binary, Installed, Start, Uninstalled, durable_program, for_shell, identify, make_state_dir,
     needs_admin, read_settings, readable_by_all, registered_program, start, this_program,
@@ -284,7 +284,7 @@ fn hook_entry(program: &str, state_dir: Option<&str>) -> Value {
     let mut args = vec!["hook"];
     args.extend(state_dir.iter().flat_map(|dir| ["--state-dir", dir]));
     let command = for_shell(program);
-    json!({ "type": "command", "command": command, "args": args, "timeout": HOST_HOOK_TIMEOUT_S })
+    json!({ "type": "command", "command": command, "args": args, "timeout": HARNESS_HOOK_TIMEOUT_S })
 }
 
 /// Takes the guard's hooks out of `entries`, and says how many there were.

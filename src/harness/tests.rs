@@ -6,8 +6,8 @@ mod cursor;
 
 /// The call in a payload that Claude Code sent.
 fn read(payload: Value) -> Option<Call> {
-    let (call, host) = call(payload.to_string().as_bytes(), &config())?;
-    assert_eq!(host, Host::ClaudeCode);
+    let (call, sender) = call(payload.to_string().as_bytes(), &config())?;
+    assert_eq!(sender, Harness::ClaudeCode);
     call
 }
 
@@ -45,15 +45,15 @@ fn an_answer_is_one_line_of_json_and_an_allow_is_silent() {
     };
     let reason = || "r".to_owned();
     assert_eq!(
-        answer(&Verdict::allow(Source::Prefilter), Host::ClaudeCode),
+        answer(&Verdict::allow(Source::Prefilter), Harness::ClaudeCode),
         None
     );
     assert_eq!(
-        answer(&Verdict::deny(Source::D3, reason()), Host::ClaudeCode),
+        answer(&Verdict::deny(Source::D3, reason()), Harness::ClaudeCode),
         Some(line("deny"))
     );
     assert_eq!(
-        answer(&Verdict::ask(Source::D3, reason()), Host::ClaudeCode),
+        answer(&Verdict::ask(Source::D3, reason()), Harness::ClaudeCode),
         Some(line("ask"))
     );
 }
@@ -131,7 +131,7 @@ fn arguments_that_are_not_an_object_are_still_there_to_scan() {
 #[test]
 fn a_byte_that_is_not_utf8_does_not_hide_the_call() {
     let payload = b"{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls \xff\"}}";
-    let (call, _) = call(payload, &config()).expect("a host");
+    let (call, _) = call(payload, &config()).expect("a harness");
     assert_eq!(call.expect("a call").command(), "ls \u{fffd}");
 }
 

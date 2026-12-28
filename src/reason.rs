@@ -59,32 +59,44 @@ pub(crate) fn ask(rule: &str, what: &str, why: &str, quote: &str) -> String {
     if !quote.is_empty() {
         out.push_str(&format!("{}{quote}\" ", QUOTE_OPEN.trim_start()));
     }
-    out.push_str(&format!("{MARK} {TOKEN} rule: {rule}."));
+    out.push_str(&format!("{}{rule}.", rule_tail()));
     out
 }
 
-/// What the owner can do about an ask that became a deny.
-const NOT_ASKED: &str = "The owner can run this themselves, or grant it from their own \
-     terminal with glance-guard allow-write, allow-host or approve-tool, where one fits.";
+/// What comes before the rule's name at the end of an ask.
+fn rule_tail() -> String {
+    format!("{MARK} {TOKEN} rule: ")
+}
 
-/// An ask the host cannot show, as the deny it becomes. Both the owner and the agent
-/// read it, so it opens as a deny, says why there was no ask, and leaves out the quote.
-pub(crate) fn ask_as_deny(ask: &str) -> String {
+/// What the owner can do about an ask that became a deny. A grant command, where one
+/// fits, is already in the ask's own text.
+const NOT_ASKED: &str = "The owner can run this call themselves.";
+
+/// Why an ask is a deny under `dontAsk`.
+pub(crate) const DONT_ASK: &str =
+    "This session runs in dontAsk mode, where the owner is never asked.";
+
+/// Why an ask is a deny where the harness cannot ask about the call (ADR-0032).
+pub(crate) const CANNOT_ASK: &str = "This harness cannot ask the owner about this call.";
+
+/// An ask that nobody will be asked, as the deny it becomes. `why` says why nobody is
+/// asked. The agent reads it, so it opens as a deny and leaves out the quote.
+pub(crate) fn ask_as_deny(ask: &str, why: &str) -> String {
     let ask = without_quote(ask);
-    let tail = format!("{MARK} {TOKEN} rule: ");
-    let (what, rule) = match ask.rsplit_once(&tail) {
+    let (what, rule) = match ask.rsplit_once(&rule_tail()) {
         Some((what, rule)) => (what.trim_end(), rule.trim_end_matches('.')),
         None => (ask.as_str(), "ask"),
     };
     let explanation = format!(
-        "This host cannot ask the owner about this call, so the guard blocks it. Where a \
-         host can ask, the guard would have asked, and said: {what}"
+        "{} The guard blocks this call instead of asking. Had it asked, it would have \
+         said: {what}",
+        text::trim(why)
     );
     deny(rule, &explanation, NOT_ASKED)
 }
 
 /// An ask reason without its quote, for when it goes to the agent instead of a person.
-pub(crate) fn without_quote(reason: &str) -> String {
+fn without_quote(reason: &str) -> String {
     // The quote holds no double quote, so the first one after the opening ends it.
     if let Some((before, rest)) = reason.split_once(QUOTE_OPEN)
         && let Some((_, after)) = rest.split_once('"')
