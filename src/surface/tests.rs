@@ -234,6 +234,7 @@ fn a_file_in_a_project_is_judged_by_where_it_sits() {
         (".praisonai/hooks/run.md", None),
         (".praisonai/hooks.json", Some(Surface::HookScript)),
         (".codex/hooks.json", Some(Surface::HookScript)),
+        (".windsurf/hooks.json", Some(Surface::HookScript)),
         ("src/hooks.json", None),
         (".git/hooks.json", None),
         ("hooks/pre-commit", Some(Surface::RootHooks)),
