@@ -335,6 +335,12 @@ impl<'a> Surfaces<'a> {
         if names::under_git_hooks(names) || holds(HUSKY_DIR) {
             return Some(Surface::GitHook);
         }
+        // A hooks config names the files its agent runs, so it counts as one of them.
+        let hooks_config = matches!(in_checkout, [.., dir, base]
+            if is_dot_folder(dir) && same(base, "hooks.json"));
+        if hooks_config {
+            return Some(Surface::HookScript);
+        }
 
         let has_skills = names.iter().any(|name| is_skill_dir(name));
         if !has_skills && !names.iter().any(|name| same(name, HOOKS_DIR)) {

@@ -143,6 +143,12 @@ that names a file it writes or deletes now gives the whole real path, such as
 reach more than one. The path stays as written only where the guard cannot tell
 the directory, such as after `cd "$X"`.
 
+**A `hooks.json` directly in a dot folder is guarded as a hook script.** Such a
+file, for example `.codex/hooks.json`, names what an agent runs as hooks. A
+write to it or a delete of it is denied in the working directory and asked
+about outside it. Before, an agent could register a hook of its own there: the
+write got no D2 verdict, or only an ask under `.windsurf/`.
+
 **A hook script deleted after a `cd` asks.** The guard looked for it only in the
 call's own directory, so `cd src/hooks && rm a.ts` was not raised.
 
