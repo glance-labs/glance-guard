@@ -8,6 +8,7 @@ mod own_commands;
 mod target;
 mod verdict;
 
+pub(crate) use interpreter::writes as code_writes;
 pub(crate) use own_commands::{OWNER_ONLY_COMMANDS, SWITCHES_OFF};
 
 use crate::call::{CallKind, Verdict};

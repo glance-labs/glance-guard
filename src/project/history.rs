@@ -1,0 +1,201 @@
+//! What each manifest had before the agent first wrote it in a session (ADR-0034).
+//!
+//! One file for a session and not for a project, because an agent can write a manifest
+//! from one directory and install from another.
+//!
+//! ponytail: nothing deletes the file of an old session. Each holds a line for each
+//! manifest the session wrote. Delete by age if they add up.
+
+use super::dependencies::{self, Dependency};
+use super::manifests::{Disk, Manifests, Written, names_in, normalized};
+use super::{Project, open_private};
+use crate::machine;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+use std::rc::Rc;
+
+const DIR: &str = "manifests";
+/// A longer file is not read, and then nothing counts as gained: a hook that runs
+/// too long gives no verdict at all.
+const MAX_BYTES: u64 = 8 * 1024 * 1024;
+
+pub(crate) struct ManifestHistory<'a> {
+    project: &'a Project<'a>,
+    file: String,
+    written: Written,
+    /// One for the whole call, so that its limits hold for all it reads.
+    disk: RefCell<Disk>,
+    /// The names around each directory, without what the agent added.
+    known: RefCell<HashMap<String, Rc<HashSet<String>>>>,
+}
+
+/// The manifests an install takes packages from.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Reads {
+    /// What npm reads in this directory.
+    Npm(String),
+    /// The `pyproject.toml` around this directory.
+    Python(String),
+    /// This requirements file.
+    Requirements(String),
+}
+
+impl<'a> Project<'a> {
+    pub(crate) fn manifest_history(&'a self, session: &str) -> ManifestHistory<'a> {
+        let id = Sha256::digest(session);
+        let id: String = id.iter().take(8).map(|b| format!("{b:02x}")).collect();
+        let dir = machine::resolve(&self.machine.glance_home, DIR);
+        let file = machine::resolve(&dir, &format!("{id}.jsonl"));
+        ManifestHistory {
+            project: self,
+            written: saved(&file),
+            file,
+            disk: RefCell::default(),
+            known: RefCell::default(),
+        }
+    }
+}
+
+/// Two hooks at once can both save a manifest. The first line is from before either write.
+fn saved(file: &str) -> Written {
+    let mut written = Written::new();
+    if fs::metadata(file).map_or(true, |found| found.len() > MAX_BYTES) {
+        return written;
+    }
+    for line in super::read(file).unwrap_or_default().lines() {
+        let line: Value = serde_json::from_str(line).unwrap_or_default();
+        let Some(path) = line["file"].as_str() else {
+            continue;
+        };
+        let names = line["names"].as_array().into_iter().flatten();
+        let names = names.filter_map(|name| Some(name.as_str()?.to_owned()));
+        written
+            .entry(path.to_owned())
+            .or_insert_with(|| names.collect());
+    }
+    written
+}
+
+impl ManifestHistory<'_> {
+    /// Saves each manifest in `paths`, which are real paths, unless this session has saved
+    /// it before.
+    pub(crate) fn save(&mut self, paths: &[String]) -> io::Result<()> {
+        let mut lines = String::new();
+        for path in paths {
+            let path = path.clone();
+            if self.written.contains_key(&path) {
+                continue;
+            }
+            let names = match self.disk.get_mut().text(path.clone()) {
+                Some(text) => {
+                    let mut names = names_in(&path, &text);
+                    names.extend(dependencies::broken_keys(&path, &text));
+                    let declared = dependencies::declared(&path, &text);
+                    names.extend(declared.iter().map(Dependency::key));
+                    names
+                }
+                // Unread, so what it gains cannot be told from what it had.
+                None if fs::metadata(&path).is_ok() => continue,
+                None => HashSet::new(),
+            };
+            lines += &format!("{}\n", json!({ "file": path, "names": names }));
+            self.written.insert(path, names);
+        }
+        if lines.is_empty() {
+            return Ok(());
+        }
+        let dir = machine::resolve(&self.project.machine.glance_home, DIR);
+        // One write, so that hooks running at once do not mix their lines.
+        open_private(&dir, &self.file, OpenOptions::new().append(true))?.write_all(lines.as_bytes())
+    }
+
+    /// The agent has written no manifest in this session.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.written.is_empty()
+    }
+
+    /// The project had this package before the agent wrote its manifests.
+    pub(crate) fn had(&self, name: &str) -> bool {
+        match self.is_empty() {
+            true => self.project.pins_package(name),
+            false => self
+                .known_around(&self.project.dir())
+                .contains(&normalized(name)),
+        }
+    }
+
+    /// What the manifests of an install declare now, and the project did not have before.
+    pub(crate) fn gained(&self, reads: &Reads) -> Vec<Dependency> {
+        let mut gained = Vec::new();
+        if self.is_empty() {
+            return gained;
+        }
+        let (dir, _) = reads.place();
+        for file in self.files(reads) {
+            let Some(before) = self.written.get(&file) else {
+                continue;
+            };
+            let text = self.disk.borrow_mut().text(file.clone());
+            for new in dependencies::declared(&file, &text.unwrap_or_default()) {
+                let known = matches!(&new, Dependency::Package(name)
+                    if self.had(name) || self.known_around(&dir).contains(name));
+                if !known && !before.contains(&new.key()) && !gained.contains(&new) {
+                    gained.push(new);
+                }
+            }
+        }
+        gained
+    }
+
+    /// The install reads one of `paths`, which are real paths, or would once it is there.
+    pub(crate) fn reads_any(&self, reads: &Reads, paths: &[&str]) -> bool {
+        let (dir, name) = reads.place();
+        let own = machine::canonical(&machine::resolve(&dir, &name));
+        let files = self.files(reads);
+        let mut paths = paths.iter();
+        paths.any(|path| *path == own || files.iter().any(|file| file == path))
+    }
+
+    fn files(&self, reads: &Reads) -> Vec<String> {
+        let mut disk = self.disk.borrow_mut();
+        let files = match reads {
+            Reads::Npm(dir) => disk.npm_reads(dir),
+            Reads::Python(dir) => disk.python_reads(dir),
+            Reads::Requirements(file) => disk.requirements_reads(file),
+        };
+        files.iter().map(|file| machine::canonical(file)).collect()
+    }
+
+    fn known_around(&self, dir: &str) -> Rc<HashSet<String>> {
+        if let Some(known) = self.known.borrow().get(dir) {
+            return known.clone();
+        }
+        let read = Manifests::read(&mut self.disk.borrow_mut(), dir, &self.written);
+        let known = Rc::new(read.names);
+        self.known
+            .borrow_mut()
+            .insert(dir.to_owned(), known.clone());
+        known
+    }
+}
+
+impl Reads {
+    /// The directory of the install's own manifest, and the manifest's name.
+    fn place(&self) -> (String, String) {
+        match self {
+            Self::Npm(dir) => (dir.clone(), "package.json".to_owned()),
+            Self::Python(dir) => (dir.clone(), "pyproject.toml".to_owned()),
+            Self::Requirements(file) => {
+                let (dir, name) = file.rsplit_once(['/', '\\']).unwrap_or(("", file));
+                (dir.to_owned(), name.to_owned())
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

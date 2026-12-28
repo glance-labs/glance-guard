@@ -160,6 +160,13 @@ the egress allowlist. It never denies.
 The detector that stops the agent installing or running a package whose name it
 learned from something it read rather than from the owner. It ships in shadow.
 
+**Gained**:
+Said of a dependency that a manifest declares and that the project did not have
+before the agent first wrote that manifest in the session. D5 checks one as if the
+command named it
+([ADR-0034](docs/adr/0034-a-manifest-does-not-vouch-for-what-the-agent-wrote.md)).
+_Avoid_: added, new, which D5 uses for a package published recently
+
 **D6a, off-project reach**:
 The detector that asks before a read of a cloud metadata service, or an upload
 to object storage, a paste site, a bare public IP or a public host the project

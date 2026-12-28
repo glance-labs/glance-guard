@@ -5,34 +5,41 @@
 //! dependency sections and lockfile entries.
 
 use super::Project;
-use super::dependencies::{self, Dependency, Ecosystem};
+use super::dependencies::own_name;
 use crate::config::D5_ONLINE_MS;
 use crate::machine;
 use crate::text::{self, is_space};
 use regex::Regex;
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
-const MANIFESTS: [&str; 15] = [
+const MANIFESTS: [&str; 6] = [
     "package.json",
-    "package-lock.json",
-    "yarn.lock",
-    "pnpm-lock.yaml",
-    "npm-shrinkwrap.json",
     "pyproject.toml",
     "Pipfile",
+    "go.mod",
+    "Cargo.toml",
+    "Gemfile",
+];
+
+/// What a package manager writes once it has chosen the versions.
+const LOCKFILES: [&str; 12] = [
+    "package-lock.json",
+    "npm-shrinkwrap.json",
+    "yarn.lock",
+    "pnpm-lock.yaml",
+    "bun.lock",
     "Pipfile.lock",
     "poetry.lock",
-    "go.mod",
+    "uv.lock",
+    "pdm.lock",
     "go.sum",
-    "Cargo.toml",
     "Cargo.lock",
-    "Gemfile",
     "Gemfile.lock",
 ];
 
@@ -57,6 +64,10 @@ const SKIPPED_DIRS: [&str; 15] = [
 
 const MAX_FILES: usize = 200;
 const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
+/// A large project's lockfile is bigger than any manifest.
+const MAX_LOCKFILE_BYTES: u64 = 16 * 1024 * 1024;
+/// All the files one [`Disk`] reads. Past it a file counts as unread.
+const MAX_BYTES: u64 = 48 * 1024 * 1024;
 const WALK_DEPTH: usize = 3;
 const PARENT_LEVELS: usize = 6;
 
@@ -68,12 +79,8 @@ const MAX_LOOKUPS: usize = 50_000;
 /// What the project's manifests and lockfiles say.
 pub(super) struct Manifests {
     /// In the form [`normalized`] gives.
-    names: HashSet<String>,
+    pub(super) names: HashSet<String>,
     binaries: HashSet<String>,
-    /// The names from lockfiles, in the same form.
-    pub(super) locked: HashSet<(Ecosystem, String)>,
-    /// Each file read, with the dependencies it declares.
-    pub(super) declared: Vec<(String, Vec<Dependency>)>,
 }
 
 impl Project<'_> {
@@ -96,7 +103,8 @@ impl Project<'_> {
     }
 
     pub(super) fn manifests(&self) -> &Manifests {
-        self.manifests.get_or_init(|| Manifests::read(&self.dir()))
+        self.manifests
+            .get_or_init(|| Manifests::read(&mut Disk::default(), &self.dir(), &HashMap::new()))
     }
 }
 
@@ -125,13 +133,16 @@ pub(crate) fn named_by_owner(name: &str, user_turns: &[String]) -> bool {
 }
 
 /// npm names are lower case, and PyPI reads `-` and `_` as the same.
-pub(super) fn normalized(name: &str) -> String {
+pub(crate) fn normalized(name: &str) -> String {
     name.to_lowercase().replace('_', "-")
 }
 
+/// The names a manifest had before the agent first wrote it, by the manifest's real path.
+pub(super) type Written = HashMap<String, HashSet<String>>;
+
 impl Manifests {
-    fn read(cwd: &str) -> Self {
-        let mut disk = Disk::default();
+    /// A file in `written` counts with the names it had then, and with its own name.
+    pub(super) fn read(disk: &mut Disk, cwd: &str, written: &Written) -> Self {
         let mut binaries = HashSet::new();
         let mut files = Vec::new();
         for root in disk.roots(cwd) {
@@ -148,36 +159,51 @@ impl Manifests {
         files.extend(disk.walk(cwd, WALK_DEPTH));
 
         let mut harvest = Harvest::default();
-        for file in files {
-            if harvest.declared.len() >= MAX_FILES {
+        let (mut seen, mut read) = (HashSet::new(), 0);
+        let mut files: VecDeque<_> = files.into_iter().map(|file| (file, true)).collect();
+        while let Some((file, follow)) = files.pop_front() {
+            if read >= MAX_FILES {
                 break;
             }
-            if !harvest.seen.insert(file.clone()) {
+            if !seen.insert(file.clone()) {
                 continue;
             }
             // Out of the cache, so that 200 large files are not all held at once.
-            let text = disk
-                .texts
-                .remove(&file)
-                .unwrap_or_else(|| read_capped(&file));
-            if let Some(text) = text {
-                harvest.take(&file, &text);
-                harvest.file(&file, &text);
+            let text = disk.texts.remove(&file);
+            let Some(text) = text.unwrap_or_else(|| disk.read(&file)) else {
+                continue;
+            };
+            read += 1;
+            // A real path costs a file system call for each part, so not without need.
+            let real = (!written.is_empty()).then(|| machine::canonical(&file));
+            if let Some(before) = real.and_then(|real| written.get(&real)) {
+                harvest.names.extend(before.iter().cloned());
+                harvest.add(&own_name(&file, &text));
+                continue;
+            }
+            // `-r` can name a file that has any name.
+            match follow {
+                true => harvest.file(&file, &text),
+                false => harvest.requirements(&file, &text),
+            }
+            // One level of `-r`. A deeper chain is rare, and could be a loop.
+            for included in harvest.included.drain(..).rev().filter(|_| follow) {
+                files.push_front((included, false));
             }
         }
         Self {
             names: harvest.names,
             binaries,
-            locked: harvest.locked,
-            declared: harvest.declared,
         }
     }
 }
 
-/// The directories around the project, each question counted against [`MAX_LOOKUPS`].
+/// The directories around the project. Each question counts against [`MAX_LOOKUPS`], and
+/// each file against [`MAX_BYTES`].
 #[derive(Default)]
-struct Disk {
+pub(super) struct Disk {
     lookups: usize,
+    bytes: u64,
     /// The files that describe a workspace, which several questions read.
     texts: HashMap<String, Option<Rc<str>>>,
 }
@@ -205,9 +231,75 @@ impl Disk {
         self.may_look() && Path::new(path).is_dir()
     }
 
-    fn text(&mut self, path: String) -> Option<Rc<str>> {
-        let read = self.texts.entry(path);
-        read.or_insert_with_key(|path| read_capped(path)).clone()
+    fn exists(&mut self, path: &str) -> bool {
+        self.may_look() && Path::new(path).exists()
+    }
+
+    pub(super) fn text(&mut self, path: String) -> Option<Rc<str>> {
+        if let Some(read) = self.texts.get(&path) {
+            return read.clone();
+        }
+        let text = self.read(&path);
+        self.texts.insert(path, text.clone());
+        text
+    }
+
+    fn read(&mut self, path: &str) -> Option<Rc<str>> {
+        let found = fs::metadata(path).ok()?;
+        let limit = match LOCKFILES.contains(&file_name(path)) {
+            true => MAX_LOCKFILE_BYTES,
+            false => MAX_FILE_BYTES,
+        };
+        let bytes = self.bytes + found.len();
+        // Checked before it is opened: opening a pipe waits for someone to write to it.
+        if !found.is_file() || found.len() > limit || bytes > MAX_BYTES {
+            return None;
+        }
+        self.bytes = bytes;
+        super::read(path).map(Rc::from)
+    }
+
+    /// The manifests npm reads for an install in `dir`: the nearest one, and those of the
+    /// whole workspace when it is part of one.
+    pub(super) fn npm_reads(&mut self, dir: &str) -> Vec<String> {
+        let Some(own) = self.nearest(dir, "package.json") else {
+            return Vec::new();
+        };
+        let mut files = vec![join(&own, "package.json")];
+        for root in self.roots(&own) {
+            if self.is_workspace_root(&root) {
+                let members = self.workspace_members(&root);
+                if own == root || members.contains(&own) {
+                    let dirs = members.iter().chain([&root]);
+                    files.extend(dirs.map(|dir| join(dir, "package.json")));
+                }
+            }
+        }
+        files
+    }
+
+    /// The `pyproject.toml` that an install in `dir` reads.
+    pub(super) fn python_reads(&mut self, dir: &str) -> Vec<String> {
+        let own = self.nearest(dir, "pyproject.toml");
+        own.map(|dir| join(&dir, "pyproject.toml"))
+            .into_iter()
+            .collect()
+    }
+
+    /// `file` and the requirements files it includes.
+    pub(super) fn requirements_reads(&mut self, file: &str) -> Vec<String> {
+        let mut harvest = Harvest::default();
+        let text = self.text(file.to_owned()).unwrap_or_default();
+        harvest.requirements(file, &text);
+        harvest.included.push(file.to_owned());
+        harvest.included
+    }
+
+    /// The first of `dir` and its parents that has `file`.
+    fn nearest(&mut self, dir: &str, file: &str) -> Option<String> {
+        let dirs = Path::new(dir).ancestors().take(PARENT_LEVELS + 1);
+        let mut dirs = dirs.map(|dir| dir.to_string_lossy().into_owned());
+        dirs.find(|dir| self.exists(&join(dir, file)))
     }
 
     fn package(&mut self, dir: &str) -> Value {
@@ -352,7 +444,30 @@ fn join(dir: &str, name: &str) -> String {
 }
 
 fn is_manifest(name: &str) -> bool {
+    declares(name) || LOCKFILES.contains(&name)
+}
+
+/// A manifest that people write, and not a lockfile.
+fn declares(name: &str) -> bool {
     MANIFESTS.contains(&name) || is_requirements(name)
+}
+
+/// `path` ends in the name of a manifest that people write. Windows and macOS find
+/// `PACKAGE.JSON` too.
+pub(crate) fn is_declaring(path: &str) -> bool {
+    let name = file_name(path);
+    MANIFESTS.iter().any(|one| one.eq_ignore_ascii_case(name)) || is_requirements(name)
+}
+
+pub(crate) fn file_name(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or_default()
+}
+
+/// Every name that a reader finds in this one file.
+pub(super) fn names_in(path: &str, text: &str) -> HashSet<String> {
+    let mut harvest = Harvest::default();
+    harvest.file(path, text);
+    harvest.names
 }
 
 /// `requirements.txt` and its variants, such as `requirements-dev.txt`.
@@ -385,13 +500,6 @@ fn fits(name: &str, pattern: &str) -> bool {
             })
             .is_some()
     })
-}
-
-pub(super) fn read_capped(path: &str) -> Option<Rc<str>> {
-    let found = fs::metadata(path).ok()?;
-    // Checked before it is opened: opening a pipe waits for someone to write to it.
-    let fits = found.is_file() && found.len() <= MAX_FILE_BYTES;
-    fits.then(|| super::read(path))?.map(Rc::from)
 }
 
 /// What JavaScript's `if` takes as true.
@@ -464,6 +572,8 @@ static PNPM_ENTRY: Pattern = LazyLock::new(|| {
         r#"(?:^|\n)\s{0,6}['"]?/?(@?[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)?)[@/][[\S]&&[^:'"]]*['"]?\s*:"#,
     )
 });
+/// `"name": ["name@1.0.0", …`, where the key can hold the path to a nested copy.
+static BUN_ENTRY: Pattern = LazyLock::new(|| js(r#":\s*\[\s*"(@?[^"@]+)@"#));
 static REQUIREMENT_FILE: Pattern = LazyLock::new(|| js(r"^-{1,2}r(?:equirement)?[=\s]+(\S+)"));
 static URL: Pattern = LazyLock::new(|| js(r"^([A-Za-z][A-Za-z0-9+.-]*)://"));
 static TOML_SECTION: Pattern = LazyLock::new(|| js(r"^\[+([^\]]+)\]+$"));
@@ -485,48 +595,31 @@ static LOCKED_GEM: Pattern = LazyLock::new(|| js(r"^\s{4,6}([A-Za-z0-9._-]+)\s*(
 #[derive(Default)]
 struct Harvest {
     names: HashSet<String>,
-    /// Files found, whether or not they could be read.
-    seen: HashSet<String>,
-    locked: HashSet<(Ecosystem, String)>,
-    declared: Vec<(String, Vec<Dependency>)>,
-    /// Set while a lockfile is read.
-    lockfile: Option<Ecosystem>,
+    /// The files that the `-r` lines of a requirements file name.
+    included: Vec<String>,
 }
 
 impl Harvest {
     fn add(&mut self, name: &str) {
-        if name.is_empty() {
-            return;
+        if !name.is_empty() {
+            self.names.insert(normalized(name));
         }
-        let name = normalized(name);
-        if let Some(ecosystem) = self.lockfile {
-            self.locked.insert((ecosystem, name.clone()));
-        }
-        self.names.insert(name);
-    }
-
-    fn take(&mut self, path: &str, text: &str) {
-        let declared = dependencies::declared(path, text);
-        self.declared.push((path.to_owned(), declared));
     }
 
     fn file(&mut self, path: &str, text: &str) {
-        let name = Path::new(path)
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy();
-        self.lockfile = Ecosystem::of_lockfile(&name);
-        match name.as_ref() {
+        match file_name(path) {
             "yarn.lock" => self.yarn_lock(text),
             "pnpm-lock.yaml" => all(&PNPM_ENTRY, text)
                 .take(50_001)
                 .for_each(|name| self.add(name)),
-            "pyproject.toml" | "Pipfile" | "poetry.lock" | "Cargo.toml" | "Cargo.lock" => {
+            "pyproject.toml" | "Pipfile" | "poetry.lock" | "uv.lock" | "pdm.lock"
+            | "Cargo.toml" | "Cargo.lock" => {
                 self.toml(text);
             }
+            "bun.lock" => all(&BUN_ENTRY, text).for_each(|name| self.add(name)),
             "go.mod" | "go.sum" => self.go(text),
             "Gemfile" | "Gemfile.lock" => self.gemfile(text),
-            name if is_requirements(name) => self.requirements(path, text, true),
+            name if is_requirements(name) => self.requirements(path, text),
             name if name.ends_with(".json") => {
                 self.json(&serde_json::from_str(text).unwrap_or_default(), false, 0);
             }
@@ -586,8 +679,7 @@ impl Harvest {
         }
     }
 
-    /// Follows one level of `-r`. A deeper chain is rare, and could be a loop.
-    fn requirements(&mut self, path: &str, text: &str, follow: bool) {
+    fn requirements(&mut self, path: &str, text: &str) {
         let dir = Path::new(path)
             .parent()
             .unwrap_or(Path::new(""))
@@ -595,15 +687,8 @@ impl Harvest {
         for line in text.split('\n') {
             let line = text::trim(line.split('#').next().unwrap_or_default());
             if let Some(named) = first(&REQUIREMENT_FILE, line) {
-                if !follow || first(&URL, named).is_some() || self.declared.len() >= MAX_FILES {
-                    continue;
-                }
-                let file = join(&dir, named);
-                if self.seen.insert(file.clone())
-                    && let Some(text) = read_capped(&file)
-                {
-                    self.take(&file, &text);
-                    self.requirements(&file, &text, false);
+                if first(&URL, named).is_none() {
+                    self.included.push(join(&dir, named));
                 }
             } else if !line.starts_with('-') {
                 self.python_requirement(line);

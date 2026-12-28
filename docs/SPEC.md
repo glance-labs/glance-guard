@@ -69,8 +69,10 @@ already known are in [Known gaps](#known-gaps).
   asked about. A package install whose name did not come from the owner or the
   project is looked up on npm or PyPI, and asked about if it comes from another
   package manager, a URL or a repository. A manifest does not vouch for a package it
-  gained since the agent first wrote it in the session. For installs, `d5_mode` decides whether the
-  result is enforced ([ADR-0011](adr/0011-d5-gates-and-shadow-rollout.md)).
+  gained since the agent first wrote it in the session
+  ([ADR-0034](adr/0034-a-manifest-does-not-vouch-for-what-the-agent-wrote.md)). For
+  installs, `d5_mode` decides whether the result is enforced
+  ([ADR-0011](adr/0011-d5-gates-and-shadow-rollout.md)).
 - **FR-16, off-project reach:** A read of a cloud metadata service asks. So
   does a `curl` or `wget` upload to object storage, a paste site, a bare public
   IP or a public host the project has not used, unless the host is on the egress
@@ -148,7 +150,7 @@ with `--state-dir <path>`:
 |---|---|
 | `config.json` | The owner's settings. Every key is optional. |
 | `registry-cache.json` | D5's registry answers |
-| `manifests.jsonl` | The dependencies each manifest had before the agent first wrote it in a session, for D5 |
+| `manifests/<session>.jsonl` | The names each manifest had before the agent first wrote it in the session, for D5 |
 | `<project>/tools.lock.json` | D1's baselines |
 | `<project>/egress-allow.json` | Hosts added with `allow-host` |
 | `<project>/session-allow.json` | Paths and tools the owner exempted |
@@ -290,9 +292,14 @@ Where the guard falls short of a requirement.
   branch of a `case`, or one whose name changes in a function call or through
   `xargs -I %`.
 - **FR-15:** a package that the agent wrote into a manifest is missed when the write
-  names no manifest, when the agent also writes it into a lockfile, when a later
-  session installs it, and in `Cargo.toml`, `go.mod` and a `Gemfile`
-  ([ADR-0011](adr/0011-d5-gates-and-shadow-rollout.md)).
+  does not name the manifest or names it through a variable, when the agent also
+  writes it into a lockfile, and when a later session installs it. It is also missed
+  in a requirements file under another name, as in `pip install -r deps.txt`, in npm
+  `overrides`, in a local project beside a named package, as in
+  `pip install -e . pytest`, at an install D5 does not know, such as `uv sync`,
+  `poetry install` or `cargo build`, and past the limits on what one command can make
+  the guard read
+  ([ADR-0034](adr/0034-a-manifest-does-not-vouch-for-what-the-agent-wrote.md)).
 - **FR-16:** recon and tunnel tools are not covered.
 - **FR-19:** the logs hide a secret written as FR-7 matches it. One that the
   command spells in pieces, as in `"first-half""second-half"`, is logged as it is.

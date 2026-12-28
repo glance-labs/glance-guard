@@ -3,19 +3,23 @@
 //! Gates 0 and 1 settle most installs offline: no package is named, the owner
 //! named it, or the project already has it. Gate 2 asks a registry about the
 //! rest, and never allows. A dependency that a manifest gained since the agent first
-//! wrote it goes through the same gates. Every decision goes to the trace, because in shadow
-//! mode that is all an install leaves. A download that the same command runs is
-//! the exception: it is stopped in every mode.
+//! wrote it goes through the same gates (ADR-0034). Every decision goes to the trace,
+//! because in shadow mode that is all an install leaves. A download that the same
+//! command runs is the exception: it is stopped in every mode.
+
+mod manifests;
 
 use crate::call::{Call, CallKind, Decision, Source, Verdict};
 use crate::case::Case;
 use crate::config::D5Mode;
 use crate::network::{Lookup, Network, Package, Registry};
-use crate::project::{Ecosystem, Source as From, named_by_owner, named_manifests};
-use crate::shell::{self, Install, Scan, Script, Size};
-use crate::{machine, reason, text};
+use crate::project::{Dependency, ManifestHistory, named_by_owner, normalized};
+use crate::shell::{self, Install, Scan, Size};
+use crate::{reason, text};
+use manifests::{Changes, ShellCall};
 use regex::Regex;
 use serde_json::{Map, Value, json};
+use std::collections::HashSet;
 use std::sync::LazyLock;
 
 const RULE: &str = "D5 unowned-install";
@@ -36,9 +40,6 @@ const MAX_CHECKED: usize = 100;
 const DAY_MS: i64 = 86_400_000;
 
 pub(crate) fn check(case: &Case, network: &dyn Network) -> Option<Verdict> {
-    if case.config.detectors.d5_unowned_install {
-        save_manifests(case);
-    }
     let decided = decide(case, network)?;
     let verdict = decided.verdict;
     let mode = case.config.d5_mode;
@@ -101,6 +102,44 @@ struct Finding {
 const GATE_2: &str = "gate2";
 
 impl Finding {
+    fn new(
+        manager: &str,
+        package: &str,
+        gate: &'static str,
+        decision: Decision,
+        fact: String,
+    ) -> Self {
+        Self {
+            manager: manager.to_owned(),
+            package: package.to_owned(),
+            gate,
+            decision,
+            fact,
+            gained: false,
+            registry: Map::new(),
+        }
+    }
+
+    /// Why nobody vouches for it: in the fact about its age, in an ask and in a deny.
+    fn unowned(&self) -> [&'static str; 3] {
+        if self.package == FROM_COMMAND {
+            let why = "The guard reads a manifest before the command changes it";
+            return ["", why, ""];
+        }
+        match self.gained {
+            true => [
+                "this project did not declare it before this session",
+                "This project did not declare it before this session, and the owner did not name it",
+                "was not in this project's manifests before this session",
+            ],
+            false => [
+                "it is not in this project's manifests",
+                "The name is not in this project's manifests and was not named by the owner",
+                "is not in this project's manifests or lockfiles",
+            ],
+        }
+    }
+
     /// The first half of an ask.
     fn about(&self) -> String {
         let Self {
@@ -124,48 +163,16 @@ impl Finding {
     }
 }
 
-/// Saves the manifests this call can write, while they still are as the project had them.
-///
-/// Saving one that the call only reads costs nothing but the line.
-fn save_manifests(case: &Case) {
-    let (call, project) = (case.call, case.project);
-    let session = &call.session_id;
-    if call.kind == CallKind::FileRead {
-        return;
-    }
-    if call.kind != CallKind::Shell {
-        let paths = ["file_path", "path"];
-        let paths = paths.iter().filter_map(|key| call.arg(key)?.as_str());
-        for path in paths.filter(|path| Ecosystem::of_manifest(path).is_some()) {
-            project.save_manifest(session, path);
-        }
-        return;
-    }
-    let command = call.command();
-    let named = named_manifests(command);
-    if named.is_empty() && !sets_package_field(command) {
-        return;
-    }
-    project.save_manifests(session);
-    // A manifest that does not exist yet can be in any directory the command enters.
-    let mut dir = call.cwd.clone();
-    let cds = shell::read(command, &call.cwd, limit(case)).cds;
-    for cd in [String::new()].into_iter().chain(cds) {
-        dir = machine::resolve(&dir, &cd);
-        for path in &named {
-            project.save_manifest(session, &machine::resolve(&dir, path));
-        }
-    }
-}
-
-/// `npm pkg set`, which names no file.
-fn sets_package_field(command: &str) -> bool {
-    static PKG_SET: LazyLock<Regex> = LazyLock::new(|| text::pattern(r"\bpkg\s+set\b"));
-    PKG_SET.is_match(command)
-}
-
 fn decide(case: &Case, network: &dyn Network) -> Option<Decided> {
-    if !case.config.detectors.d5_unowned_install || case.call.kind != CallKind::Shell {
+    if !case.config.detectors.d5_unowned_install {
+        return None;
+    }
+    let command = ShellCall::new(case);
+    let mut history = case.project.manifest_history(&case.call.session_id);
+    // While they still are as the project had them. A state that cannot be written costs
+    // the check of what they gain, and no more.
+    let _ = history.save(&manifests::written(case, &command));
+    if case.call.kind != CallKind::Shell {
         return None;
     }
     let scan = shell::scan(case.call.command());
@@ -176,7 +183,7 @@ fn decide(case: &Case, network: &dyn Network) -> Option<Decided> {
     if download.as_ref().is_some_and(decides) {
         return download;
     }
-    let installs = check_installs(case, network, &scan);
+    let installs = check_installs(case, network, &scan, &command, &history);
     match download {
         Some(_) => installs.filter(is_deny).or(download),
         None => installs,
@@ -201,13 +208,27 @@ fn check_download(case: &Case, scan: &Scan) -> Option<Decided> {
     }
 }
 
-fn check_installs(case: &Case, network: &dyn Network, scan: &Scan) -> Option<Decided> {
+fn check_installs(
+    case: &Case,
+    network: &dyn Network,
+    scan: &Scan,
+    command: &ShellCall,
+    history: &ManifestHistory,
+) -> Option<Decided> {
     let installs = scan.installs(Some(limit(case)));
     if installs.is_empty() {
         return None;
     }
     let fetched = has_fetched(case.call);
-    let findings = installs.iter().flat_map(|i| check_offline(case, i));
+    let changes = command.changes();
+    let findings = installs.iter().flat_map(|install| {
+        let gained = check_gained(case, install, command, history, &changes);
+        check_offline(case, install, history, gained)
+    });
+    // Two installs can read one manifest.
+    let mut seen = HashSet::new();
+    let findings = findings
+        .filter(|new| !new.gained || seen.insert((new.manager.clone(), new.package.clone())));
     let mut findings: Vec<Finding> = findings.take(MAX_CHECKED + 1).collect();
     let more = findings.split_off(findings.len().min(MAX_CHECKED));
     check_registry(case, network, fetched, &mut findings);
@@ -262,18 +283,17 @@ fn has_fetched(call: &Call) -> bool {
         })
 }
 
-/// Gates 0 and 1. What they leave open asks, until gate 2 says otherwise.
-fn check_offline(case: &Case, install: &Install) -> Vec<Finding> {
+/// Gates 0 and 1. What they leave open asks, until gate 2 says otherwise. `gained` is
+/// what [`check_gained`] found.
+fn check_offline(
+    case: &Case,
+    install: &Install,
+    history: &ManifestHistory,
+    gained: Vec<Finding>,
+) -> Vec<Finding> {
     let manager = &install.manager;
-    let finding = |package: &str, gate, decision, fact| Finding {
-        manager: manager.clone(),
-        package: package.to_owned(),
-        gate,
-        decision,
-        fact,
-        gained: false,
-        registry: Map::new(),
-    };
+    let finding =
+        |package: &str, gate, decision, fact| Finding::new(manager, package, gate, decision, fact);
     // Not gate 0: pip fetches a list of any names at all, and each would skip both gates.
     if install.remote_requirement {
         let fact = format!(
@@ -292,13 +312,9 @@ fn check_offline(case: &Case, install: &Install) -> Vec<Finding> {
         );
         finding(REMOTE_SOURCE, GATE_2, Decision::Ask, fact)
     });
-    let gained = check_gained(case, install);
     // xargs adds words from its input, so a manifest does not cover what it installs.
-    if install.packages.is_empty() && (remote.is_some() || install.from_xargs || !gained.is_empty())
-    {
-        return remote.into_iter().chain(gained).collect();
-    }
-    if install.packages.is_empty() {
+    let is_covered = remote.is_none() && !install.from_xargs && gained.is_empty();
+    if install.packages.is_empty() && is_covered {
         let fact = match install.requirement_files.first() {
             Some(file) => format!("`-r {file}` names a file, not packages"),
             None => format!(
@@ -310,10 +326,9 @@ fn check_offline(case: &Case, install: &Install) -> Vec<Finding> {
     }
     let project = case.project;
     let check = |name: &String| {
-        let is_gained = project.has_gained(&case.call.session_id, name);
         let (gate, fact) = if named_by_owner(name, &case.call.intent.user_turns) {
             ("gate1_owner", "the owner named it".to_owned())
-        } else if project.pins_package(name) && !is_gained {
+        } else if history.had(name) {
             let fact = "it is already in this project's manifests";
             ("gate1_project", fact.to_owned())
         } else if matches!(manager.as_str(), "npx" | "bunx") && project.has_binary(name) {
@@ -322,49 +337,56 @@ fn check_offline(case: &Case, install: &Install) -> Vec<Finding> {
         } else {
             let fact = "provenance unresolved".to_owned();
             return Finding {
-                gained: is_gained,
+                gained: project.pins_package(name),
                 ..finding(name, GATE_2, Decision::Ask, fact)
             };
         };
         finding(name, gate, Decision::Allow, fact)
     };
     let names = install.packages.iter().take(MAX_CHECKED + 1);
-    let named = names.map(check);
-    let is_named = |new: &Finding| install.packages.contains(&new.package);
+    let named: Vec<Finding> = names.map(check).collect();
+    let is_named = |new: &Finding| {
+        let mut names = install.packages.iter();
+        names.any(|name| normalized(name) == new.package)
+    };
     let gained = gained.into_iter().filter(|new| !is_named(new));
     remote.into_iter().chain(named).chain(gained).collect()
 }
 
 /// Gates 0 and 1 for what an install takes from a manifest and not from the command.
-fn check_gained(case: &Case, install: &Install) -> Vec<Finding> {
-    let Some(ecosystem) = installs_from(install) else {
+fn check_gained(
+    case: &Case,
+    install: &Install,
+    command: &ShellCall,
+    history: &ManifestHistory,
+    changes: &Changes,
+) -> Vec<Finding> {
+    // Before the reads, which can cost a parse of the command.
+    if history.is_empty() {
         return Vec::new();
-    };
+    }
     let finding = |package: &str, gate, decision, fact: &str| Finding {
-        manager: install.manager.clone(),
-        package: package.to_owned(),
-        gate,
-        decision,
-        fact: fact.to_owned(),
         gained: true,
-        registry: Map::new(),
+        ..Finding::new(&install.manager, package, gate, decision, fact.to_owned())
     };
-    let gained = case.project.gained(&case.call.session_id).iter();
-    let gained = gained.filter(|new| new.ecosystem == ecosystem);
+    let reads = command.reads(install);
+    let gained = reads.iter().flat_map(|one| history.gained(one));
     let mut findings: Vec<Finding> = gained
-        .map(|new| match &new.source {
-            From::Remote(_) => {
+        .map(|new| match &new {
+            Dependency::Remote(_) => {
                 let fact = "a manifest gained a dependency from a URL or a repository, which no \
                             registry vouches for";
                 finding(REMOTE_SOURCE, GATE_2, Decision::Ask, fact)
             }
-            From::Registry(name) if named_by_owner(name, &case.call.intent.user_turns) => {
+            Dependency::Package(name) if named_by_owner(name, &case.call.intent.user_turns) => {
                 finding(name, "gate1_owner", Decision::Allow, "the owner named it")
             }
-            From::Registry(name) => finding(name, GATE_2, Decision::Ask, "provenance unresolved"),
+            Dependency::Package(name) => {
+                finding(name, GATE_2, Decision::Ask, "provenance unresolved")
+            }
         })
         .collect();
-    if changes_manifest(case, ecosystem) {
+    if changes.reach(install, &reads, history) {
         let fact = "the command changes a manifest and then installs from it, so the packages \
                     cannot be checked";
         findings.push(finding(FROM_COMMAND, GATE_2, Decision::Ask, fact));
@@ -372,56 +394,16 @@ fn check_gained(case: &Case, install: &Install) -> Vec<Finding> {
     findings
 }
 
-/// Whose manifests the install reads. `npm ci` takes only what the lockfile has.
-fn installs_from(install: &Install) -> Option<Ecosystem> {
-    let reads_file = install.packages.is_empty() || !install.requirement_files.is_empty();
-    match (&*install.manager, &*install.subcommand) {
-        ("npm" | "pnpm" | "yarn" | "bun", "install" | "i" | "add") | ("yarn", "") => {
-            Some(Ecosystem::Npm)
-        }
-        ("uv" | "poetry" | "pdm", "add") => Some(Ecosystem::Python),
-        ("pip" | "pip3", "install") | ("uv", "pip install") if reads_file => {
-            Some(Ecosystem::Python)
-        }
-        _ => None,
-    }
-}
-
-/// The command itself writes a manifest, which the guard reads before that happens.
-fn changes_manifest(case: &Case, ecosystem: Ecosystem) -> bool {
-    fn writes(script: &Script, ecosystem: Ecosystem) -> bool {
-        let mut targets = script.own_targets.iter();
-        targets.any(|path| Ecosystem::of_manifest(path) == Some(ecosystem))
-            || script.nested.iter().any(|nested| writes(nested, ecosystem))
-    }
-    let command = case.call.command();
-    if ecosystem == Ecosystem::Npm && sets_package_field(command) {
-        return true;
-    }
-    !named_manifests(command).is_empty()
-        && writes(
-            &shell::read(command, &case.call.cwd, limit(case)),
-            ecosystem,
-        )
-}
-
 /// The ask for an install that xargs runs, with or without a subcommand: the names
 /// in the command are not all it installs.
 fn xargs_ask(install: &Install) -> Finding {
     let command = format!("{} {}", install.manager, install.subcommand);
-    Finding {
-        manager: install.manager.clone(),
-        package: FROM_XARGS.to_owned(),
-        gate: GATE_2,
-        decision: Decision::Ask,
-        fact: format!(
-            "xargs passes its input to `{}`, so the packages it installs are not in the \
-             command and cannot be checked",
-            text::trim(&command)
-        ),
-        gained: false,
-        registry: Map::new(),
-    }
+    let fact = format!(
+        "xargs passes its input to `{}`, so the packages it installs are not in the \
+         command and cannot be checked",
+        text::trim(&command)
+    );
+    Finding::new(&install.manager, FROM_XARGS, GATE_2, Decision::Ask, fact)
 }
 
 /// Gate 2, for the findings that reached it.
@@ -534,10 +516,7 @@ fn judge_age(
         return (new, format!("{published}, inside the {window}-day window"));
     }
     // Not an allow: age is no sign that this is the package the owner means.
-    let why = match finding.gained {
-        true => "this project did not declare it before this session",
-        false => "it is not in this project's manifests",
-    };
+    let [why, ..] = finding.unowned();
     let fact =
         format!("`{name}` is an established package, but {why} and the owner did not name it");
     (Decision::Ask, fact)
@@ -550,15 +529,7 @@ fn verdict(worst: &Finding, findings: &Value, fetched: bool) -> Verdict {
             return Verdict::allow(Source::D5).with("findings", findings.clone());
         }
         Decision::Ask => {
-            let why = match worst.gained {
-                true => {
-                    "This project did not declare it before this session, and the owner did not \
-                     name it"
-                }
-                false => {
-                    "The name is not in this project's manifests and was not named by the owner"
-                }
-            };
+            let [_, why, _] = worst.unowned();
             let why = format!("{why}: {fact}.");
             Verdict::ask(Source::D5, reason::ask(RULE, &worst.about(), &why, ""))
         }
@@ -570,10 +541,7 @@ fn verdict(worst: &Finding, findings: &Value, fetched: bool) -> Verdict {
                 }
                 false => "",
             };
-            let place = match worst.gained {
-                true => "was not in this project's manifests before this session",
-                false => "is not in this project's manifests or lockfiles",
-            };
+            let [.., place] = worst.unowned();
             let explanation = format!(
                 "This call installs `{package}`, and {fact}. It {place}, and the owner did not name it in the recent conversation.{source}"
             );

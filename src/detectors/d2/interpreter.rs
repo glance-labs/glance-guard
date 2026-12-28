@@ -15,7 +15,7 @@ const FOLDER_CALLS: [&str; 6] = [
     "rmtree",
 ];
 
-pub(super) fn writes(code: &str) -> bool {
+pub(crate) fn writes(code: &str) -> bool {
     static WRITES: LazyLock<Regex> = LazyLock::new(|| {
         pattern(concat!(
             r"\b(?:open|writeFile|writeFileSync|write_text|File\.write|puts|dump|truncate|unlink|",

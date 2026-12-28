@@ -123,6 +123,12 @@ fn no_command_outlasts_the_host() {
         ("T12", "50,000 heredocs before 100,000 substitutions", {
             format!("rm a\n: {}{}", "<<x ".repeat(50_000), "``".repeat(100_000))
         }),
+        // Each name can be a manifest in each directory, and saving one reads the disk.
+        ("T13", "2,000 manifests in 2,000 directories", {
+            let cds = "cd x;cd ..;".repeat(1_000);
+            let names: String = (0..2_000).map(|n| format!(">d{n}/package.json;")).collect();
+            format!("{cds}{names}npm i")
+        }),
     ];
     let mut slow = Vec::new();
     for (id, label, command) in cases {

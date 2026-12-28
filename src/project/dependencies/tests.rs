@@ -1,13 +1,11 @@
 use super::*;
-use crate::project::tests::{machine, write};
-use crate::tests::Scratch;
 
 /// The key of each dependency, `#` for one from a URL or a repository.
 fn keys(file: &str, body: &str) -> Vec<String> {
     let found = declared(file, body);
-    let key = |found: &Dependency| match &found.source {
-        Source::Registry(name) => name.clone(),
-        Source::Remote(_) => "#".to_owned(),
+    let key = |found: &Dependency| match found {
+        Dependency::Package(name) => name.clone(),
+        Dependency::Remote(_) => "#".to_owned(),
     };
     found.iter().map(key).collect()
 }
@@ -58,66 +56,32 @@ fn a_python_toml_declares_the_items_of_its_dependency_lists_and_tables() {
         rich = "^13"
         httpx = { version = "1", extras = ["http2"] }
         there = { path = "../there" }
+        fork = { git = "https://h.invalid/f.git" }
         [tool.poetry.group.test.dependencies]
         nox = "*"
+        [dependency-groups]
+        all = [{include-group = "test"}, "ruff"]
+        test = [
+            {include-group = 'lint'},
+            "coverage",
+        ]
         [tool.uv.sources]
         near = { workspace = true }
+        pytest = { git = "https://h.invalid/p.git" }
         [tool.setuptools.packages.find]
         where = ["src"]
     "#;
-    let want = ["hatchling", "flask", "pytest", "#", "rich", "httpx", "nox"];
+    let want = [
+        "hatchling",
+        "flask",
+        "#",
+        "rich",
+        "httpx",
+        "#",
+        "nox",
+        "ruff",
+        "coverage",
+        "#",
+    ];
     assert_eq!(keys("pyproject.toml", body), want);
-    let pipfile = "[packages]\nrequests = \"*\"\n[dev-packages]\npytest = \"*\"\n[requires]\npython_version = \"3\"\n";
-    assert_eq!(keys("Pipfile", pipfile), ["requests", "pytest"]);
-}
-
-#[test]
-fn a_command_names_the_manifests_in_its_text() {
-    for (command, want) in [
-        ("cat > a/package.json <<EOF", &["a/package.json"][..]),
-        ("x>package.json;y", &["package.json"]),
-        (
-            "python -c \"open('p/Pipfile')\" Requirements-Dev.TXT",
-            &["p/Pipfile", "Requirements-Dev.TXT"],
-        ),
-        ("cat package-lock.json tsconfig.json my-package.json", &[]),
-        ("npm install", &[]),
-    ] {
-        assert_eq!(named_manifests(command), want, "{command}");
-    }
-}
-
-#[test]
-fn a_manifest_is_found_again_from_another_directory_and_spelling() {
-    let scratch = Scratch::new();
-    let machine = machine(&scratch);
-    write(&scratch, "p/package.json", "{}");
-    write(&scratch, "p/sub/x", "");
-    let at = |dir: &str| Project::new(&machine, &machine::resolve(scratch.path(), dir));
-    at("p/sub").save_manifest("s", "../package.json");
-    write(
-        &scratch,
-        "p/package.json",
-        r#"{"dependencies": {"new": "1"}}"#,
-    );
-    assert!(at("p").has_gained("s", "New"));
-    assert!(!at("p").has_gained("t", "new"), "another session");
-}
-
-#[cfg(unix)]
-#[test]
-fn a_manifest_behind_a_link_is_the_same_manifest() {
-    let scratch = Scratch::new();
-    let machine = machine(&scratch);
-    write(&scratch, "real/package.json", "{}");
-    let at = |dir: &str| machine::resolve(scratch.path(), dir);
-    std::os::unix::fs::symlink(at("real"), at("link")).expect("a link");
-    let link = Project::new(&machine, &at("link"));
-    link.save_manifest("s", "package.json");
-    write(
-        &scratch,
-        "real/package.json",
-        r#"{"dependencies": {"new": "1"}}"#,
-    );
-    assert!(Project::new(&machine, &at("real")).has_gained("s", "new"));
 }

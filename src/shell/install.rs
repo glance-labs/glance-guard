@@ -27,6 +27,14 @@ pub(crate) struct Install {
     pub(crate) remote_source: bool,
     /// `xargs` runs it, so the packages can come from the input and not from the text.
     pub(crate) from_xargs: bool,
+    /// `--prefix app` and the like: a JavaScript package manager works there.
+    pub(crate) dir: Option<String>,
+    /// `npm i -g`, which reads no manifest.
+    pub(crate) global: bool,
+}
+
+pub(crate) fn is_installer(program: &str) -> bool {
+    install_subcommands(program).is_some()
 }
 
 /// The subcommands that install by name. `None` for any other program, so
@@ -184,6 +192,9 @@ fn read_one(program: &str, words: &mut Words) -> Option<(Install, Option<String>
         manager: program.to_owned(),
         ..Install::default()
     };
+    if is_javascript(program) {
+        read_place(&mut install, words.clone());
+    }
     if !subcommands.is_empty() {
         // With no subcommand it installs from the lockfile, as a bare `yarn` does. A
         // flag before it can take a value, as in `npm --prefix d i x`.
@@ -233,6 +244,25 @@ fn read_one(program: &str, words: &mut Words) -> Option<(Install, Option<String>
         _ => read_names(&mut install, words),
     }
     Some((install, None))
+}
+
+/// Where an install of `words` works.
+fn read_place(install: &mut Install, mut words: Words) {
+    while let Some(word) = words.next().filter(|word| *word != "--") {
+        let (flag, attached) = match word.split_once('=') {
+            Some((flag, value)) => (flag, Some(value)),
+            None => (word.as_str(), None),
+        };
+        match flag {
+            // To pnpm, `-C` and `--dir` are one flag. bun and yarn have `--cwd`.
+            "--prefix" | "-C" | "--dir" | "--cwd" => {
+                let value = attached.or_else(|| words.next().map(String::as_str));
+                install.dir = value.map(str::to_owned);
+            }
+            "-g" | "--global" => install.global = attached != Some("false"),
+            _ => {}
+        }
+    }
 }
 
 /// The packages of `npm i a b`.

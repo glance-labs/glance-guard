@@ -9,6 +9,7 @@ mod dependencies;
 mod egress;
 mod git;
 mod grants;
+mod history;
 mod log;
 mod manifests;
 mod secrets;
@@ -24,9 +25,10 @@ use std::io::{self, Read, Write};
 use std::time::Instant;
 
 pub(crate) use baseline::Baseline;
-pub(crate) use dependencies::{Ecosystem, Source, named_manifests};
+pub(crate) use dependencies::Dependency;
+pub(crate) use history::{ManifestHistory, Reads};
 pub(crate) use log::TracedSend;
-pub(crate) use manifests::named_by_owner;
+pub(crate) use manifests::{file_name, is_declaring, named_by_owner, normalized};
 pub(crate) use secrets::{Secrets, holds_credentials, sensitive_file};
 pub(crate) use switch::{PAUSES, Switch};
 
@@ -41,7 +43,6 @@ pub(crate) struct Project<'a> {
     hosts: OnceCell<HashSet<String>>,
     grants: OnceCell<grants::Grants>,
     manifests: OnceCell<manifests::Manifests>,
-    gained: OnceCell<Vec<dependencies::Dependency>>,
     secrets: OnceCell<Secrets>,
     online_until: OnceCell<Instant>,
 }
@@ -56,7 +57,6 @@ impl<'a> Project<'a> {
             hosts: OnceCell::new(),
             grants: OnceCell::new(),
             manifests: OnceCell::new(),
-            gained: OnceCell::new(),
             secrets: OnceCell::new(),
             online_until: OnceCell::new(),
         }
