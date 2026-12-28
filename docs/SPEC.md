@@ -17,9 +17,9 @@ already known are in [Known gaps](#known-gaps).
 
 ### Every call
 
-- **FR-1, interception:** The guard is registered for every tool call the harness
-  makes, a subagent's included. If the guard fails, by default the call goes
-  back to the harness's own permission flow with no approval from the guard
+- **FR-1, interception:** The guard is registered for every tool call the
+  harness makes, a subagent's included. If the guard fails, by default the call
+  goes back to the harness's own permission flow with no approval from the guard
   ([ADR-0002](adr/0002-failure-policy.md)). A project's settings can turn the
   owner's hooks off, the guard's included, unless the owner installed it with
   `guard install --managed`
@@ -36,9 +36,10 @@ already known are in [Known gaps](#known-gaps).
   `guard status` suggest `guard install --state-dir <that folder>` instead,
   because a plain `guard install` moves the state back to `~/.glance`.
 - **FR-2, a quiet allow:** An `allow` adds no output and no prompt, and never
-  skips the harness's own prompt ([ADR-0001](adr/0001-allow-defers-to-the-harness.md)).
-  Design target: the check takes under 10 ms for 95% of allowed calls, not
-  counting process start or a model or registry call.
+  skips the harness's own prompt
+  ([ADR-0001](adr/0001-allow-defers-to-the-harness.md)). Design target: the
+  check takes under 10 ms for 95% of allowed calls, not counting process start
+  or a model or registry call.
 - **FR-3, a deny explains itself:** A `deny` stops the call and tells the agent
   which rule fired and why. An `ask` tells the owner what is about to happen
   and why it was raised
@@ -132,11 +133,12 @@ harness ◄── deny or ask ─── adapter ◄─ Verdict ──┘
   ([ADR-0010](adr/0010-what-the-judge-sees.md)). Only the guard's own config
   can change its endpoint
   ([ADR-0016](adr/0016-only-the-guards-config-changes-the-judge-endpoint.md)).
-- **Hook:** the entry point. The harness starts a new process
-  for each call ([ADR-0006](adr/0006-one-process-per-call.md)). Every wait in it,
-  for the network or for `git`, ends early enough to leave half a second to log
-  and print the answer, and a wait cut short asks. If it is still running at its
-  time limit, `hook_timeout_ms`, it exits without a verdict and the harness decides.
+- **Hook:** the entry point. The harness starts a new process for each call
+  ([ADR-0006](adr/0006-one-process-per-call.md)). Every wait in it, for the
+  network or for `git`, ends early enough to leave half a second to log and
+  print the answer, and a wait cut short asks. If it is still running at its
+  time limit, `hook_timeout_ms`, it exits without a verdict and the harness
+  decides.
 - **CLI:** the owner's commands. The hook and the CLI are the same binary.
 
 ### State
@@ -271,8 +273,8 @@ Where the guard falls short of a requirement.
   of the new file content, with candidate secrets redacted.
 - **FR-13:** data piped from another command cannot be measured, as in
   `tar czf - . | curl --data-binary @- <url>`, so the guard does not ask.
-- **FR-14:** some slow commands outlast the hook's time limit, and the harness then
-  decides without the guard.
+- **FR-14:** some slow commands outlast the hook's time limit, and the harness
+  then decides without the guard.
 - **FR-15:** the guard notices that a download is run only in the forms
   [ADR-0011](adr/0011-d5-gates-and-shadow-rollout.md) lists. It misses one that is
   renamed, unpacked or kept in a variable first, as in

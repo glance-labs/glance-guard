@@ -59,11 +59,11 @@ decided D2 errs toward too long, using two readers:
   shape as `x=$(echo rm); $x -rf /`: one predicate cannot ask on one and allow the
   other, and the guard cannot read either program.
 - Where bash and zsh read the same text differently, D2 escalates rather than
-  modelling the difference. The guard parses commands as bash, and the harness may
-  run the command in the owner's login shell, which is zsh on a default macOS
-  install. A divergence leaves the tree free of errors but wrong, so each known
-  one is listed with what zsh does instead, and asks. Two divergences are not
-  escalated, because the model already covers both shells. zsh's multios
+  modelling the difference. The guard parses commands as bash, and the harness
+  may run the command in the owner's login shell, which is zsh on a default
+  macOS install. A divergence leaves the tree free of errors but wrong, so each
+  known one is listed with what zsh does instead, and asks. Two divergences are
+  not escalated, because the model already covers both shells. zsh's multios
   (`echo x > a > b` writes both files, where bash writes only `b`) is covered
   because every redirect is a target either way and bash still truncates `a`.
   zsh's lack of word splitting and globbing on an unquoted `$x` is covered

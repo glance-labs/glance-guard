@@ -28,7 +28,7 @@ long text is `{"$text": […]}`: plain parts, and `[text, times]` for a repeat.
 | `env` | Environment variables to add |
 | `config` | Keys to set in `config.json`. The judge and the registry lookup are always off. |
 | `owner_turns`, `turns_since` | The owner's messages, and how many messages came after the last one |
-| `call` | The host's payload |
+| `call` | The harness's payload |
 | `expect` | The whole verdict: the decision, its source, and the reason unless it is an `allow` |
 | `todo` | Optional. A known gap in SPEC, such as `FR-15`: `expect` holds the right answer, the replay skips the case while it differs, and fails once it matches |
 

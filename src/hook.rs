@@ -67,7 +67,7 @@ fn respond(
     config: &Config,
     network: &dyn Network,
 ) -> Option<String> {
-    let (call, from) = harness::call(&payload, config)?;
+    let (call, sender) = harness::call(&payload, config)?;
     drop(payload);
     let project = Project::new(machine, &call.cwd);
     let case = Case::new(&call, config, &project);
@@ -85,7 +85,7 @@ fn respond(
     if verdict.decision != Decision::Allow || judged {
         project.log_near_miss(&call, &verdict, elapsed_ms, project.secrets(config));
     }
-    harness::answer(&verdict, from)
+    harness::answer(&verdict, sender)
 }
 
 #[cfg(test)]

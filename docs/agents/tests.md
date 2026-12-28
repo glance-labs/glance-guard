@@ -19,7 +19,8 @@ passes a scratch home to `Machine::new` instead.
 
 `cargo test` skips these, and each file's header has its command:
 
-- **`tests/timings.rs`:** commands that must not outlast the harness. CI runs it.
+- **`tests/timings.rs`:** commands that must not outlast the harness. CI runs
+  it.
 - **`tests/fuzz.rs`:** generated input for the hook. CI runs it.
 - **`src/judge/tests/live.rs`:** asks a real model. Run it by hand before a
   release and after any change to the judge's prompt.

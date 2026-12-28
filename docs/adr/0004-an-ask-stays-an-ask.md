@@ -22,8 +22,9 @@ is only recorded in the logs.
   ([ADR-0002](0002-failure-policy.md)).
 - Under `dontAsk`, every one of those asks becomes a hard block, an oversized
   argument included ([ADR-0018](0018-an-argument-too-large-to-scan-asks.md)).
-- If `dontAsk` turns out to prompt as well, this conversion can be deleted. If a future harness mode does answer asks silently, the ask-only
-  detectors stop protecting that mode.
+- If `dontAsk` turns out to prompt as well, this conversion can be deleted. If a
+  future harness mode does answer asks silently, the ask-only detectors stop
+  protecting that mode.
 - D3 asks when it cannot tell whether a channel reaches the network
   ([ADR-0019](0019-an-uncertain-channel-asks.md)).
 
