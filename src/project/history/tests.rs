@@ -15,7 +15,7 @@ fn gained(scratch: &Scratch, saved_as: &str, dir: &str, session: &str) -> Vec<De
     history.save(&[real(saved_as)]).expect("it is saved");
     write(scratch, "real/package.json", NEW);
     let history = project.manifest_history(session);
-    history.gained(&Reads::Npm(at(dir)))
+    history.gained(&Reads::Npm(at(dir))).to_vec()
 }
 
 #[test]

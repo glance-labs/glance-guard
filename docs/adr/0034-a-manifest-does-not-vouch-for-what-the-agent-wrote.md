@@ -21,10 +21,12 @@ that reads the manifest. So `npm i a` also checks what `package.json` gained.
 - **When:** at an edit of the file, or at a shell command that can write it. A
   command that only reads it, such as `cat` or `git diff`, saves nothing, because
   the owner can still change the file afterwards. The guard cannot tell what an MCP
-  tool does with a path, so a call that is given a manifest counts as a write.
+  tool or a program it does not know does with a path, so a call that gives one a
+  manifest saves it.
 - **Which installs read it:** `npm install` reads the nearest `package.json`, and
-  those of the whole workspace if that one is part of one. `pip install -r` reads
-  the files it names. `npm i -g` reads none. `npm ci` checks nothing more, because it
+  those of the whole workspace if that one is part of one. pip reads the files that
+  `-r` names, and the dependencies and the named extras of a local project, as in
+  `pip install -e '.[dev]'`. `npm i -g` reads none. `npm ci` checks nothing more, because it
   fails when the lockfile lacks a dependency.
 
 These do not count as gained:
@@ -37,7 +39,8 @@ These do not count as gained:
 A dependency from a URL or a repository asks, as it does in a command. If the command
 that installs also changes the manifest first, as in
 `echo x >> requirements.txt && pip install -r requirements.txt`, D5 asks. It reads
-the file before the command runs.
+the file before the command runs. Here it has to be plain that the command writes the
+manifest: asking after every program that is given one would stop ordinary checks.
 
 ## Considered and rejected
 
@@ -58,9 +61,13 @@ the file before the command runs.
 - pip has no lockfile. So a gained package in a requirements file asks at every
   install in that session, unless the owner named it in the recent conversation.
 - An edit with no other effect now writes a file in the guard's state, one for each
-  session. It holds names and hashes, and no address, because that can hold a token.
+  session. It holds each manifest's path and names. A URL or a repository in one is
+  kept only as a hash, because it can hold a token.
+- After several `cd`s, an install counts in each directory the command enters. So it
+  can ask about a package that another of them gained.
 - A command has a limited number of directories and manifests that are looked at, and
-  the files read have a size limit. Past them a package is missed. A hook that runs
+  the files read have a size limit ([Limits table](../SPEC.md#limits)). Past them a
+  package is missed. A hook that runs
   too long gives no verdict at all, and that would be worse.
 - Known gaps. D5 does not notice:
   - a name the agent writes into a lockfile
@@ -69,7 +76,9 @@ the file before the command runs.
   - an install in a later session, since each one trusts the manifests it finds
   - a requirements file under another name, as in `pip install -r deps.txt`
   - an npm `overrides` entry
-  - a local project beside a named package, as in `pip install -e . pytest`
+  - a write by a program that is given the manifest, if the same command then
+    installs, as in `node bump.js package.json && npm install`. The next command that
+    installs is checked.
   - `uv sync`, `poetry install`, `cargo build` and the like, which are no installs to
     D5
 
@@ -80,5 +89,5 @@ the file before the command runs.
 - Which manifests a command writes, and which an install reads:
   `src/detectors/d5/manifests.rs`.
 - The gates: `check_offline()` and `check_gained()` in `src/detectors/d5.rs`.
-- Its tests, with one for each gap: `src/detectors/d5/tests/gained.rs`. The time limit
-  is T13 in `tests/timings.rs`.
+- Its tests, with one for each gap: `src/detectors/d5/tests/gained.rs`. The time limits
+  are T13 and T14 in `tests/timings.rs`.

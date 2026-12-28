@@ -3,7 +3,7 @@
 //! Stricter than the readers in [`super::manifests`]: a name too many here costs a
 //! question about a package that nobody installs.
 
-use super::manifests::{file_name, is_requirements, normalized, python_name};
+use super::manifests::{file_name, is_requirements_file, normalized, python_name};
 use crate::text;
 use regex::Regex;
 use serde_json::Value;
@@ -41,13 +41,15 @@ impl Dependency {
 
 /// The dependencies that the manifest at `path` declares and a registry or a remote
 /// host has. One from the workspace or a local path is not among them.
-pub(super) fn declared(path: &str, text: &str) -> Vec<Dependency> {
+///
+/// `extras`: only what pip takes from a `pyproject.toml` when it is given these extras.
+pub(super) fn declared(path: &str, text: &str, extras: Option<&[String]>) -> Vec<Dependency> {
     let name = file_name(path);
     if name.eq_ignore_ascii_case("package.json") {
         package_json(text)
     } else if name.eq_ignore_ascii_case("pyproject.toml") {
-        pyproject(text)
-    } else if is_requirements(name) {
+        pyproject(text, extras)
+    } else if is_requirements_file(path) {
         text.lines().filter_map(requirement).collect()
     } else {
         Vec::new()
@@ -141,7 +143,7 @@ fn requirement(line: &str) -> Option<Dependency> {
 }
 
 /// The dependencies of a `pyproject.toml`, read line by line.
-fn pyproject(text: &str) -> Vec<Dependency> {
+fn pyproject(text: &str, extras: Option<&[String]>) -> Vec<Dependency> {
     static QUOTED: LazyLock<Regex> = LazyLock::new(|| text::pattern(r#""([^"]*)"|'([^']*)'"#));
     /// In a dependency group it names another group: `{include-group = "test"}`.
     static INLINE_TABLE: LazyLock<Regex> = LazyLock::new(|| text::pattern(r"\{[^}]*\}"));
@@ -151,18 +153,35 @@ fn pyproject(text: &str) -> Vec<Dependency> {
     let mut found = Vec::new();
     // `[tool.uv.sources]` says where a package that a list names comes from.
     let mut elsewhere = HashSet::new();
-    let (mut section, mut in_list) = (String::new(), false);
+    let (mut section, mut table) = (String::new(), None);
+    let (mut in_list, mut is_installed) = (false, true);
     for line in text.lines().map(without_comment) {
         let mut items = line;
         if !in_list {
             if line.starts_with('[') {
                 section = line.trim_matches(['[', ']']).trim().to_owned();
+                table = section.rsplit_once('.').and_then(|(parent, name)| {
+                    is_dependency_table(parent).then(|| name.trim_matches(['"', '\'']).to_owned())
+                });
+                if let Some(name) = table.as_ref().filter(|_| installs(&section, "", extras)) {
+                    found.push(Dependency::package(name));
+                }
                 continue;
             }
             let Some((key, value)) = line.split_once('=') else {
                 continue;
             };
             let (key, value) = (key.trim().trim_matches(['"', '\'']), value.trim());
+            // `[tool.poetry.dependencies.x]`, whose keys say where `x` comes from.
+            if let Some(name) = &table {
+                if matches!(key, "git" | "url") {
+                    found.push(Dependency::remote(&format!("{name} {value}")));
+                }
+                if matches!(key, "git" | "url" | "path") {
+                    elsewhere.insert(normalized(name));
+                }
+                continue;
+            }
             let is_table = is_dependency_table(&section);
             if is_table || section == "tool.uv.sources" {
                 let is_remote = REMOTE.is_match(value);
@@ -171,23 +190,38 @@ fn pyproject(text: &str) -> Vec<Dependency> {
                 }
                 if is_remote || LOCAL.is_match(value) {
                     elsewhere.insert(normalized(key));
-                } else if is_table && key != "python" {
+                } else if is_table && key != "python" && installs(&section, key, extras) {
                     found.push(Dependency::package(key));
                 }
             }
             if !value.starts_with('[') || !is_dependency_list(&section, key) {
                 continue;
             }
+            is_installed = installs(&section, key, extras);
             items = value;
         }
         let items = INLINE_TABLE.replace_all(items, "");
         let quoted = QUOTED.captures_iter(&items);
         let quoted = quoted.filter_map(|item| item.get(1).or(item.get(2)));
-        found.extend(quoted.filter_map(|item| requirement(item.as_str())));
+        if is_installed {
+            found.extend(quoted.filter_map(|item| requirement(item.as_str())));
+        }
         in_list = !QUOTED.replace_all(&items, "").contains(']');
     }
     found.retain(|new| !matches!(new, Dependency::Package(name) if elsewhere.contains(name)));
     found
+}
+
+/// pip installs a project's own dependencies and the extras it is given, and no groups.
+fn installs(section: &str, key: &str, extras: Option<&[String]>) -> bool {
+    let Some(extras) = extras else {
+        return true;
+    };
+    match section {
+        "project.optional-dependencies" => extras.iter().any(|extra| extra == key),
+        "project" | "build-system" => true,
+        section => section.starts_with("tool.poetry.dependencies"),
+    }
 }
 
 /// Its keys are packages, as Poetry writes them.

@@ -128,8 +128,8 @@ host. `E:name` is read both under the working directory and under `E:`'s root.
 **D5 checks a package that the agent wrote into a manifest itself.** `npm install`
 or `pip install -r requirements.txt` now checks what the manifest gained since the
 agent first wrote it in the session, unless a lockfile has it or you named it. A
-manifest that the installing command also changes asks. By default D5 only records
-installs.
+manifest that the installing command also changes asks. D5 also reads `uv.lock`,
+`pdm.lock` and `bun.lock`. By default it only records installs.
 
 **On Windows, a Git Bash path such as `/c/Users/me/.glance` is read as the drive
 it names.** So are `/cygdrive/c/…` and this machine's admin share,

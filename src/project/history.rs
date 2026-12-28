@@ -12,7 +12,7 @@ use super::{Project, open_private};
 use crate::machine;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
@@ -31,6 +31,9 @@ pub(crate) struct ManifestHistory<'a> {
     disk: RefCell<Disk>,
     /// The names around each directory, without what the agent added.
     known: RefCell<HashMap<String, Rc<HashSet<String>>>>,
+    gained: RefCell<HashMap<Reads, Rc<Vec<Dependency>>>>,
+    /// The names in the manifests the agent wrote, as they are now.
+    now: OnceCell<HashSet<String>>,
 }
 
 /// The manifests an install takes packages from.
@@ -38,8 +41,10 @@ pub(crate) struct ManifestHistory<'a> {
 pub(crate) enum Reads {
     /// What npm reads in this directory.
     Npm(String),
-    /// The `pyproject.toml` around this directory.
+    /// The `pyproject.toml` around this directory, all of it.
     Python(String),
+    /// The project in this directory with these extras, which is what pip installs.
+    Local(String, Vec<String>),
     /// This requirements file.
     Requirements(String),
 }
@@ -56,6 +61,8 @@ impl<'a> Project<'a> {
             file,
             disk: RefCell::default(),
             known: RefCell::default(),
+            gained: RefCell::default(),
+            now: OnceCell::new(),
         }
     }
 }
@@ -94,7 +101,7 @@ impl ManifestHistory<'_> {
                 Some(text) => {
                     let mut names = names_in(&path, &text);
                     names.extend(dependencies::broken_keys(&path, &text));
-                    let declared = dependencies::declared(&path, &text);
+                    let declared = dependencies::declared(&path, &text, None);
                     names.extend(declared.iter().map(Dependency::key));
                     names
                 }
@@ -128,19 +135,48 @@ impl ManifestHistory<'_> {
         }
     }
 
+    /// A manifest that the agent wrote names this package now.
+    pub(crate) fn wrote(&self, name: &str) -> bool {
+        let now = self.now.get_or_init(|| {
+            let mut disk = self.disk.borrow_mut();
+            let mut names = HashSet::new();
+            for file in self.written.keys() {
+                let text = disk.text(file.clone()).unwrap_or_default();
+                names.extend(names_in(file, &text));
+            }
+            names
+        });
+        now.contains(&normalized(name))
+    }
+
     /// What the manifests of an install declare now, and the project did not have before.
-    pub(crate) fn gained(&self, reads: &Reads) -> Vec<Dependency> {
+    /// Worked out once for each, because one command can hold many installs.
+    pub(crate) fn gained(&self, reads: &Reads) -> Rc<Vec<Dependency>> {
+        if let Some(gained) = self.gained.borrow().get(reads) {
+            return gained.clone();
+        }
+        let gained = Rc::new(self.find_gained(reads));
+        let mut cache = self.gained.borrow_mut();
+        cache.insert(reads.clone(), gained.clone());
+        gained
+    }
+
+    fn find_gained(&self, reads: &Reads) -> Vec<Dependency> {
         let mut gained = Vec::new();
         if self.is_empty() {
             return gained;
         }
         let (dir, _) = reads.place();
+        let extras = match reads {
+            Reads::Local(_, extras) => Some(extras.as_slice()),
+            _ => None,
+        };
         for file in self.files(reads) {
             let Some(before) = self.written.get(&file) else {
                 continue;
             };
             let text = self.disk.borrow_mut().text(file.clone());
-            for new in dependencies::declared(&file, &text.unwrap_or_default()) {
+            for new in dependencies::declared(&file, &text.unwrap_or_default(), extras) {
                 let known = matches!(&new, Dependency::Package(name)
                     if self.had(name) || self.known_around(&dir).contains(name));
                 if !known && !before.contains(&new.key()) && !gained.contains(&new) {
@@ -154,20 +190,24 @@ impl ManifestHistory<'_> {
     /// The install reads one of `paths`, which are real paths, or would once it is there.
     pub(crate) fn reads_any(&self, reads: &Reads, paths: &[&str]) -> bool {
         let (dir, name) = reads.place();
-        let own = machine::canonical(&machine::resolve(&dir, &name));
-        let files = self.files(reads);
-        let mut paths = paths.iter();
-        paths.any(|path| *path == own || files.iter().any(|file| file == path))
+        let own = self.disk.borrow_mut().real(&machine::resolve(&dir, &name));
+        paths.contains(&own.as_str())
+            || self
+                .files(reads)
+                .iter()
+                .any(|file| paths.contains(&file.as_str()))
     }
 
+    /// By their real paths.
     fn files(&self, reads: &Reads) -> Vec<String> {
         let mut disk = self.disk.borrow_mut();
         let files = match reads {
             Reads::Npm(dir) => disk.npm_reads(dir),
             Reads::Python(dir) => disk.python_reads(dir),
+            Reads::Local(dir, _) => vec![machine::resolve(dir, "pyproject.toml")],
             Reads::Requirements(file) => disk.requirements_reads(file),
         };
-        files.iter().map(|file| machine::canonical(file)).collect()
+        files.iter().map(|file| disk.real(file)).collect()
     }
 
     fn known_around(&self, dir: &str) -> Rc<HashSet<String>> {
@@ -188,7 +228,7 @@ impl Reads {
     fn place(&self) -> (String, String) {
         match self {
             Self::Npm(dir) => (dir.clone(), "package.json".to_owned()),
-            Self::Python(dir) => (dir.clone(), "pyproject.toml".to_owned()),
+            Self::Python(dir) | Self::Local(dir, _) => (dir.clone(), "pyproject.toml".to_owned()),
             Self::Requirements(file) => {
                 let (dir, name) = file.rsplit_once(['/', '\\']).unwrap_or(("", file));
                 (dir.to_owned(), name.to_owned())

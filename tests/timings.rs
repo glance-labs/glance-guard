@@ -148,6 +148,34 @@ fn no_command_outlasts_the_host() {
     assert!(slow.is_empty(), "too slow, or no answer: {slow:?}");
 }
 
+/// Each install reads the manifest of every member, in each directory it can run in.
+#[test]
+#[ignore = "needs a release build; set HOOK_COMMAND to time another build"]
+fn installs_in_a_large_workspace_do_not_outlast_the_host() {
+    let dir = scratch("T14");
+    let put = |name: &str, body: &str| {
+        let path = dir.join(name);
+        fs::create_dir_all(path.parent().expect("a folder")).expect("a folder");
+        fs::write(path, body).expect("a file");
+    };
+    let offline = r#"{"d5_registry_check": false}"#;
+    put("home/.glance/config.json", offline);
+    put("package.json", r#"{"workspaces": ["packages/*"]}"#);
+    for n in 0..250 {
+        put(&format!("packages/m{n}/package.json"), "{}");
+    }
+    let edit = json!({"file_path": "packages/m3/package.json", "old_string": "x"});
+    time_hook(&dir, "Edit", edit).expect("it ends in time");
+    let gained = r#"{"dependencies": {"new": "1"}}"#;
+    put("packages/m3/package.json", gained);
+    let install = |n| format!("cd packages/m{n} && npm install && cd ../.. && ");
+    let command: String = (0..200).map(install).collect();
+    let took = time_hook(&dir, "Bash", json!({ "command": command + "true" }));
+    println!("T14 200 installs in a workspace of 250: {took:?}");
+    assert_eq!(traced(&dir), ["allow"; 2]);
+    let _ = fs::remove_dir_all(dir);
+}
+
 /// FR-2: what an allowed call costs the owner. The median, because one slow run
 /// says more about the machine than about the guard.
 /// The median of `HOOK_RUNS` times of `run`.

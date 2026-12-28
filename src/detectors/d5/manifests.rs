@@ -3,8 +3,7 @@
 use super::limit;
 use crate::call::CallKind;
 use crate::case::Case;
-use crate::detectors::d2::code_writes;
-use crate::project::{ManifestHistory, Reads, file_name, is_declaring};
+use crate::project::{MANIFESTS, ManifestHistory, Reads, file_name, is_declaring};
 use crate::shell::{self, Install, Script};
 use crate::{machine, surface, text};
 use regex::Regex;
@@ -21,18 +20,30 @@ const MAX_PARTS: usize = 1_000;
 
 /// Programs that only read the files they are given, or whose writes the shell reader finds.
 const READERS: &str = "cat bat head tail less more grep egrep fgrep rg ag jq ls stat file wc diff \
-    cmp find test [ echo printf cd code md5sum sha256sum sed awk cp mv rm tee touch";
+    cmp find test [ [[ echo printf cd pushd code md5sum sha256sum sort uniq cut tr nl tar zip \
+    prettier eslint sed awk cp mv rm tee touch bash sh zsh dash eval export";
 const GIT_READS: &str = "diff log show status blame add commit grep ls-files";
 /// What gives an interpreter its code on the command line.
 const CODE_FLAGS: &str = "-c -e -p -r -E --eval --print eval";
 const INTERPRETERS: &str = "python python2 python3 py node deno bun ruby perl php";
+/// Subcommands that run another program, which can do anything with a file.
+const RUNS: &str = "run exec dlx x tool";
+/// Flags whose value a program writes to.
+const OUTPUTS: &str = "-o --output --output-file --out-file";
 
 /// The shell command of a call, parsed once and only when a manifest is at stake.
 pub(super) struct ShellCall<'a> {
     case: &'a Case<'a>,
     script: OnceCell<Script>,
-    dirs: OnceCell<Vec<String>>,
+    dirs: OnceCell<Dirs>,
     writes: OnceCell<Vec<Write>>,
+}
+
+struct Dirs {
+    /// Where the command starts, and then each directory it enters.
+    all: Vec<String>,
+    /// It comes back to where it started.
+    returns: bool,
 }
 
 /// A manifest the command can write.
@@ -41,6 +52,8 @@ struct Write {
     at: usize,
     /// Its real path.
     path: String,
+    /// It does write it, and is not only a program that could.
+    is_sure: bool,
 }
 
 impl<'a> ShellCall<'a> {
@@ -59,8 +72,7 @@ impl<'a> ShellCall<'a> {
             .get_or_init(|| shell::read(call.command(), &call.cwd, limit(self.case)))
     }
 
-    /// Each directory the command can be in when it installs or writes.
-    fn dirs(&self) -> &[String] {
+    fn dirs(&self) -> &Dirs {
         self.dirs.get_or_init(|| {
             fn cds<'s>(script: &'s Script, out: &mut Vec<&'s str>) {
                 out.extend(script.cds.iter().map(String::as_str));
@@ -70,19 +82,17 @@ impl<'a> ShellCall<'a> {
             let start = machine::resolve(&self.case.machine().process_dir, &call.cwd);
             let mut visited = Vec::new();
             cds(self.script(), &mut visited);
-            // `cd app && npm i` does nothing where it starts.
-            let mut dirs = match call.command().trim_start().starts_with("cd ") {
-                true if !visited.is_empty() => Vec::new(),
-                _ => vec![start.clone()],
-            };
+            let mut dirs = vec![start.clone()];
+            let mut returns = false;
             let mut dir = start;
             for cd in visited {
                 dir = self.resolve(cd, &dir).unwrap_or(dir);
+                returns |= dir == dirs[0];
                 if dirs.len() < MAX_DIRS && !dirs.contains(&dir) {
                     dirs.push(dir.clone());
                 }
             }
-            dirs
+            Dirs { all: dirs, returns }
         })
     }
 
@@ -90,79 +100,109 @@ impl<'a> ShellCall<'a> {
         surface::resolve(self.case.machine(), path, dir).ok()
     }
 
-    /// Each path that `names` can mean, in every directory of the command.
-    fn places(&self, names: &[String]) -> Vec<String> {
-        let dirs = self.dirs().iter();
+    /// Each path that `names` can mean in `dirs`.
+    fn places(&self, dirs: &[String], names: &[String]) -> Vec<String> {
+        let dirs = dirs.iter();
         let paths = dirs.flat_map(|dir| names.iter().filter_map(|name| self.resolve(name, dir)));
         let mut seen = HashSet::new();
         let paths = paths.take(MAX_PATHS);
         paths.filter(|path| seen.insert(path.clone())).collect()
     }
 
-    /// The manifests the command can write, as it spells them.
-    fn written_names(&self) -> Vec<String> {
+    /// Where an install of the command can work. Where the command starts is not one of
+    /// them if it installs only after a `cd`.
+    fn install_dirs(&self) -> &[String] {
+        static CD: LazyLock<Regex> =
+            LazyLock::new(|| text::pattern(r"(?:^|[;&|({\n])\s*(?:cd|pushd)\s"));
+        static BACK: LazyLock<Regex> = LazyLock::new(|| text::pattern(r"\bcd\s+-|\bpopd\b"));
+        let (command, dirs) = (self.case.call.command(), self.dirs());
+        let is_there = dirs.returns || dirs.all.len() == 1;
+        let Some(cd) = CD.find(command).filter(|_| !is_there) else {
+            return &dirs.all;
+        };
+        // A `cd` in a subshell ends with it.
+        let after = match cd.as_str().starts_with('(') {
+            true => command.rsplit_once(')').map_or("", |(_, after)| after),
+            false => "",
+        };
+        let installs = |text| !shell::scan(text).installs(None).is_empty();
+        let starts = BACK.is_match(command) || installs(&command[..cd.start()]) || installs(after);
+        if starts { &dirs.all } else { &dirs.all[1..] }
+    }
+
+    /// The manifests the command can write, as it spells them, and whether it surely does.
+    fn written_names(&self) -> HashMap<String, bool> {
         let command = self.case.call.command();
-        let mut found = Vec::new();
-        if sets_dependency(command) {
-            found.push("package.json".to_owned());
+        let mut found = HashMap::new();
+        let sets_package = command.contains("pkg");
+        if !sets_package && named(command).next().is_none() {
+            return found;
         }
-        if named(command).next().is_some() {
-            let script = self.script();
-            // A script in a heredoc is in no argument.
-            let by_code = runs_interpreter(script) && code_writes(command);
-            match script.parsed && !by_code {
-                true => written_by(script, &mut found),
-                false => found.extend(named(command).map(str::to_owned)),
+        let script = self.script();
+        written_by(script, &mut found);
+        // Code in a heredoc is in no argument, and `uv run` can hide the interpreter.
+        if CODE_WRITES.is_match(command) && INTERPRETER.is_match(command) {
+            found.extend(named(command).map(|name| (name.to_owned(), true)));
+        } else if !script.parsed {
+            for name in named(command) {
+                found.entry(name.to_owned()).or_insert(false);
             }
         }
-        let mut seen = HashSet::new();
-        found.retain(|name| seen.insert(name.clone()));
-        found.truncate(MAX_PATHS);
         found
     }
 
     /// What `install` takes packages from. `npm ci` takes only what the lockfile has.
     pub(super) fn reads(&self, install: &Install) -> Vec<Reads> {
-        let kind = match (&*install.manager, &*install.subcommand) {
-            _ if install.global => return Vec::new(),
-            ("npm" | "pnpm" | "yarn" | "bun", "install" | "i" | "add") | ("yarn", "") => Reads::Npm,
-            ("uv" | "poetry" | "pdm", "add") => Reads::Python,
-            ("pip" | "pip3", "install") | ("uv", "pip install") => {
-                if !install.requirement_files.is_empty() {
-                    let files = self.places(&install.requirement_files).into_iter();
-                    return files.map(Reads::Requirements).collect();
-                }
-                if !install.packages.is_empty() {
-                    return Vec::new();
-                }
-                Reads::Python
+        if install.global {
+            return Vec::new();
+        }
+        let dirs = match &install.dir {
+            Some(dir) => &self.places(self.install_dirs(), std::slice::from_ref(dir)),
+            None => self.install_dirs(),
+        };
+        let every = |kind: fn(String) -> Reads| dirs.iter().cloned().map(kind).collect();
+        let mut reads: Vec<Reads> = match (&*install.manager, &*install.subcommand) {
+            ("npm" | "pnpm" | "yarn" | "bun", "install" | "i" | "add") | ("yarn", "") => {
+                every(Reads::Npm)
             }
+            ("uv" | "poetry" | "pdm", "add") => every(Reads::Python),
+            ("pip" | "pip3", "install") | ("uv", "pip install") => Vec::new(),
             _ => return Vec::new(),
         };
-        let dirs = match &install.dir {
-            Some(dir) => self.places(std::slice::from_ref(dir)),
-            None => self.dirs().to_vec(),
-        };
-        dirs.into_iter().map(kind).collect()
+        let files = self.places(dirs, &install.requirement_files);
+        reads.extend(files.into_iter().map(Reads::Requirements));
+        for project in &install.projects {
+            let (path, extras) = project.split_once('[').unwrap_or((project, ""));
+            let extras = extras.trim_end_matches(']').split(',').map(str::trim);
+            let extras: Vec<String> = extras.map(str::to_owned).collect();
+            let paths = self.places(dirs, &[path.to_owned()]).into_iter();
+            reads.extend(paths.map(|path| Reads::Local(path, extras.clone())));
+        }
+        reads
     }
 
     /// Resolved once, because each path costs file system calls.
     fn writes(&self) -> &[Write] {
         self.writes.get_or_init(|| {
             let command = self.case.call.command();
-            let set = PKG_SET.find(command).map(|found| found.start());
+            let mut names: Vec<_> = self.written_names().into_iter().collect();
+            // The sure ones first, because the list has a limit.
+            names.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
             let mut writes: Vec<Write> = Vec::new();
-            for name in self.written_names() {
-                // `cp a/package.json b` writes a path that the command does not spell.
-                let spelled = command.find(&name);
-                let spelled = spelled.or_else(|| command.find(file_name(&name)));
-                let set = set.filter(|_| name == "package.json");
-                let at = spelled.into_iter().chain(set).min().unwrap_or(0);
-                for path in self.places(&[name]) {
+            for (name, is_sure) in names {
+                // `cp a/package.json b` writes a path that the command does not spell, and
+                // `npm pkg set` spells none.
+                let spelled = [&name, file_name(&name), "pkg"];
+                let at = spelled.iter().find_map(|text| command.find(text));
+                for path in self.places(&self.dirs().all, std::slice::from_ref(&name)) {
                     if writes.len() >= MAX_PATHS {
                         return writes;
                     }
-                    writes.push(Write { at, path });
+                    writes.push(Write {
+                        at: at.unwrap_or(0),
+                        path,
+                        is_sure,
+                    });
                 }
             }
             writes
@@ -194,7 +234,8 @@ pub(super) struct Changes<'a> {
 }
 
 impl Changes<'_> {
-    /// An install that was not found by itself counts as the last thing the command does.
+    /// The command surely writes a manifest before `install` reads it. An install that was
+    /// not found by itself counts as the last thing the command does.
     pub(super) fn reach(
         &self,
         install: &Install,
@@ -202,7 +243,10 @@ impl Changes<'_> {
         history: &ManifestHistory,
     ) -> bool {
         let last = self.installs.get(install).copied().unwrap_or(usize::MAX);
-        let before = self.writes.iter().filter(|write| write.at < last);
+        let before = self
+            .writes
+            .iter()
+            .filter(|write| write.is_sure && write.at < last);
         let before: Vec<&str> = before.map(|write| write.path.as_str()).collect();
         !before.is_empty() && reads.iter().any(|one| history.reads_any(one, &before))
     }
@@ -227,59 +271,80 @@ pub(super) fn written(case: &Case, command: &ShellCall) -> Vec<String> {
     }
 }
 
-fn written_by(script: &Script, found: &mut Vec<String>) {
+fn written_by(script: &Script, found: &mut HashMap<String, bool>) {
     let listed = |list: &str, word: &str| list.split_ascii_whitespace().any(|one| one == word);
     let targets = script.writes.iter().chain(&script.deletes);
-    let targets = targets.map(|target| &target.raw);
-    found.extend(targets.filter(|path| is_declaring(path)).cloned());
+    let targets = targets.map(|target| target.raw.clone());
+    let mut sure: Vec<String> = targets.filter(|path| is_declaring(path)).collect();
     for command in &script.commands {
         let (name, args) = (command.name(), &command.args);
         let has = |list: &str| args.iter().any(|word| listed(list, word));
-        // An installer that is given a manifest reads it.
+        // The scan splits `V=$(node -p x)` here. The nested script has it whole.
+        let in_substitution = command.before.iter().any(|word| word.contains(['$', '`']));
+        let runs = matches!(name, "npx" | "bunx" | "uvx" | "pipx") || has(RUNS);
+        // An installer that is given a manifest reads it, unless it runs another program.
         let reads = listed(READERS, name)
+            || in_substitution
             || (listed(INTERPRETERS, name) && has(CODE_FLAGS))
             || (name == "git" && has(GIT_READS))
-            || shell::is_installer(name);
-        if !reads {
-            let names = args.iter().flat_map(|word| named(word));
-            found.extend(names.map(str::to_owned));
+            || (shell::is_installer(name) && !runs);
+        let named = args.iter().flat_map(|word| named(word));
+        if args.iter().any(|word| word == "inplace") {
+            sure.extend(named.map(str::to_owned));
+        } else if !reads {
+            for name in named {
+                found.entry(name.to_owned()).or_insert(false);
+            }
         }
+        let outputs = args.windows(2).filter(|pair| listed(OUTPUTS, &pair[0]));
+        let outputs = outputs.map(|pair| pair[1].as_str());
+        let attached = args.iter().filter_map(|word| word.split_once('='));
+        let attached = attached.filter(|(flag, _)| listed(OUTPUTS, flag));
+        let outputs = outputs.chain(attached.map(|(_, file)| file));
+        sure.extend(outputs.filter(|path| is_declaring(path)).map(str::to_owned));
         // `cp a/package.json b` writes `b/package.json`.
         if let ("cp" | "mv", Some((to, from))) = (name, args.split_last())
             && !is_declaring(to)
         {
             let files = from.iter().filter(|path| is_declaring(path));
-            let files = files.map(|path| file_name(path));
-            found.extend(files.map(|file| format!("{to}/{file}")));
+            sure.extend(files.map(|path| format!("{to}/{}", file_name(path))));
         }
+        sure.extend(package_field(args));
     }
+    found.extend(sure.into_iter().map(|name| (name, true)));
     for nested in &script.nested {
         written_by(nested, found);
     }
 }
 
-fn runs_interpreter(script: &Script) -> bool {
-    let mut commands = script.commands.iter();
-    commands.any(|command| {
-        let mut names = INTERPRETERS.split_ascii_whitespace();
-        names.any(|name| command.name().starts_with(name))
-    }) || script.nested.iter().any(runs_interpreter)
+/// The manifest that `npm pkg set dependencies.x=1` writes, which it does not name.
+fn package_field(args: &[String]) -> Option<String> {
+    let at = args.windows(2).position(|pair| pair == ["pkg", "set"])?;
+    let sets = args[at..].iter().any(|word| word.contains("ependencies"));
+    let prefix = args
+        .windows(2)
+        .find(|pair| pair[0] == "--prefix" || pair[0] == "-C");
+    let dir = prefix.map_or(".", |pair| &pair[1]);
+    sets.then(|| format!("{dir}/package.json"))
 }
 
-/// `npm pkg set dependencies.x=1`, which names no file.
-static PKG_SET: LazyLock<Regex> =
-    LazyLock::new(|| text::pattern(r"\bpkg\s+set\b[^\n;&|]*?(?i-u:dependencies)\b"));
-
-fn sets_dependency(command: &str) -> bool {
-    PKG_SET.is_match(command)
-}
+/// Code that opens a file to write it. Read as text, because the code can be in a heredoc.
+static CODE_WRITES: LazyLock<Regex> = LazyLock::new(|| {
+    text::pattern(concat!(
+        r"\b(?:writeFile|appendFile|createWriteStream|write_text|write_bytes|file_put_contents|",
+        r"(?:File|Bun)\.write)|",
+        r#",\s*(?:mode\s*=\s*)?['"](?:[wax][bt]?\+?|r[bt]?\+|\+?>{1,2})['"]"#,
+    ))
+});
+static INTERPRETER: LazyLock<Regex> =
+    LazyLock::new(|| text::pattern(r"\b(?:python|py|node|deno|bun|ruby|perl|php)"));
 
 /// The manifests that `text` names, as it spells them.
 fn named(text: &str) -> impl Iterator<Item = &str> {
     static NAMED: LazyLock<Regex> = LazyLock::new(|| {
-        text::pattern(
-            r#"[^\s'"`()<>=;|&,]*(?i-u:package\.json|pyproject\.toml|Pipfile|go\.mod|Cargo\.toml|Gemfile|requirements)[^\s'"`()<>=;|&,]*"#,
-        )
+        let names = MANIFESTS.map(regex::escape).join("|");
+        let part = r#"[^\s'"`()<>=;|&,]*"#;
+        text::pattern(&format!("{part}(?i-u:{names}|requirements){part}"))
     });
     let named = NAMED.find_iter(text).map(|found| found.as_str());
     named.filter(|path| is_declaring(path))

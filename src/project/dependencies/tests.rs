@@ -2,7 +2,7 @@ use super::*;
 
 /// The key of each dependency, `#` for one from a URL or a repository.
 fn keys(file: &str, body: &str) -> Vec<String> {
-    let found = declared(file, body);
+    let found = declared(file, body, None);
     let key = |found: &Dependency| match found {
         Dependency::Package(name) => name.clone(),
         Dependency::Remote(_) => "#".to_owned(),
@@ -57,6 +57,10 @@ fn a_python_toml_declares_the_items_of_its_dependency_lists_and_tables() {
         httpx = { version = "1", extras = ["http2"] }
         there = { path = "../there" }
         fork = { git = "https://h.invalid/f.git" }
+        [tool.poetry.dependencies.long]
+        version = "1"
+        [tool.poetry.dependencies.near-long]
+        path = "../near"
         [tool.poetry.group.test.dependencies]
         nox = "*"
         [dependency-groups]
@@ -78,6 +82,7 @@ fn a_python_toml_declares_the_items_of_its_dependency_lists_and_tables() {
         "rich",
         "httpx",
         "#",
+        "long",
         "nox",
         "ruff",
         "coverage",

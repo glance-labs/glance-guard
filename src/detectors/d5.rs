@@ -101,6 +101,13 @@ struct Finding {
 
 const GATE_2: &str = "gate2";
 
+/// One reason in the words of the fact about a package's age, of an ask and of a deny.
+struct Unowned {
+    fact: &'static str,
+    ask: &'static str,
+    deny: &'static str,
+}
+
 impl Finding {
     fn new(
         manager: &str,
@@ -120,23 +127,25 @@ impl Finding {
         }
     }
 
-    /// Why nobody vouches for it: in the fact about its age, in an ask and in a deny.
-    fn unowned(&self) -> [&'static str; 3] {
-        if self.package == FROM_COMMAND {
-            let why = "The guard reads a manifest before the command changes it";
-            return ["", why, ""];
-        }
+    /// Why nobody vouches for it.
+    fn unowned(&self) -> Unowned {
         match self.gained {
-            true => [
-                "this project did not declare it before this session",
-                "This project did not declare it before this session, and the owner did not name it",
-                "was not in this project's manifests before this session",
-            ],
-            false => [
-                "it is not in this project's manifests",
-                "The name is not in this project's manifests and was not named by the owner",
-                "is not in this project's manifests or lockfiles",
-            ],
+            true => Unowned {
+                fact: "this project did not declare it before this session",
+                ask: match self.package.as_str() {
+                    FROM_COMMAND => "The guard reads a manifest before the command changes it",
+                    _ => {
+                        "This project did not declare it before this session, and the owner did \
+                         not name it"
+                    }
+                },
+                deny: "was not in this project's manifests before this session",
+            },
+            false => Unowned {
+                fact: "it is not in this project's manifests",
+                ask: "The name is not in this project's manifests and was not named by the owner",
+                deny: "is not in this project's manifests or lockfiles",
+            },
         }
     }
 
@@ -337,7 +346,7 @@ fn check_offline(
         } else {
             let fact = "provenance unresolved".to_owned();
             return Finding {
-                gained: project.pins_package(name),
+                gained: history.wrote(name),
                 ..finding(name, GATE_2, Decision::Ask, fact)
             };
         };
@@ -370,9 +379,11 @@ fn check_gained(
         ..Finding::new(&install.manager, package, gate, decision, fact.to_owned())
     };
     let reads = command.reads(install);
-    let gained = reads.iter().flat_map(|one| history.gained(one));
+    let gained: Vec<_> = reads.iter().map(|one| history.gained(one)).collect();
     let mut findings: Vec<Finding> = gained
-        .map(|new| match &new {
+        .iter()
+        .flat_map(|new| new.iter())
+        .map(|new| match new {
             Dependency::Remote(_) => {
                 let fact = "a manifest gained a dependency from a URL or a repository, which no \
                             registry vouches for";
@@ -516,7 +527,7 @@ fn judge_age(
         return (new, format!("{published}, inside the {window}-day window"));
     }
     // Not an allow: age is no sign that this is the package the owner means.
-    let [why, ..] = finding.unowned();
+    let why = finding.unowned().fact;
     let fact =
         format!("`{name}` is an established package, but {why} and the owner did not name it");
     (Decision::Ask, fact)
@@ -529,7 +540,7 @@ fn verdict(worst: &Finding, findings: &Value, fetched: bool) -> Verdict {
             return Verdict::allow(Source::D5).with("findings", findings.clone());
         }
         Decision::Ask => {
-            let [_, why, _] = worst.unowned();
+            let why = worst.unowned().ask;
             let why = format!("{why}: {fact}.");
             Verdict::ask(Source::D5, reason::ask(RULE, &worst.about(), &why, ""))
         }
@@ -541,9 +552,10 @@ fn verdict(worst: &Finding, findings: &Value, fetched: bool) -> Verdict {
                 }
                 false => "",
             };
-            let [.., place] = worst.unowned();
+            let place = worst.unowned().deny;
             let explanation = format!(
-                "This call installs `{package}`, and {fact}. It {place}, and the owner did not name it in the recent conversation.{source}"
+                "This call installs `{package}`, and {fact}. It {place}, and the owner did not \
+                 name it in the recent conversation.{source}"
             );
             // No grant command: each one is another way for the agent to let itself through.
             let remedy = "If the name is right, the owner can approve it by naming the package \

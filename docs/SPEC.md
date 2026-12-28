@@ -212,6 +212,8 @@ Each limit is a key in `config.json`, unless the table says otherwise.
 | The repository's config file, read for the project's remotes (fixed) | 1 MB | The project's remotes are not known hosts |
 | Registry response size (fixed) | 5 MB | D5 asks |
 | Packages of one command that D5 checks (fixed) | 100 | D5 asks |
+| Directories of one command that D5 looks for manifests in, and manifests it can write (fixed) | 8 and 200 | D5 misses what the others gained |
+| Manifest, lockfile, and all of them together, read for one call (fixed) | 2 MB, 16 MB and 48 MB | Their packages are not known, or not checked |
 | `d5_registry_cache_ttl_days`: how long D5 trusts "this package exists" | 7 days | D5 looks it up again |
 | `d5_negative_cache_ttl_days`: how long D5 trusts "no such package" | 1 day | D5 looks it up again |
 | `d5_fresh_days`: age under which a package is new | 90 days | The package is not new |
@@ -295,10 +297,10 @@ Where the guard falls short of a requirement.
   does not name the manifest or names it through a variable, when the agent also
   writes it into a lockfile, and when a later session installs it. It is also missed
   in a requirements file under another name, as in `pip install -r deps.txt`, in npm
-  `overrides`, in a local project beside a named package, as in
-  `pip install -e . pytest`, at an install D5 does not know, such as `uv sync`,
-  `poetry install` or `cargo build`, and past the limits on what one command can make
-  the guard read
+  `overrides`, at an install D5 does not know, such as `uv sync`, `poetry install` or
+  `cargo build`, and past the limits on what one command can make the guard read. In
+  `node bump.js package.json && npm install`, D5 does not know that the program writes
+  the manifest, and checks only the next install
   ([ADR-0034](adr/0034-a-manifest-does-not-vouch-for-what-the-agent-wrote.md)).
 - **FR-16:** recon and tunnel tools are not covered.
 - **FR-19:** the logs hide a secret written as FR-7 matches it. One that the

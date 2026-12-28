@@ -18,3 +18,11 @@ fn a_command_names_the_manifests_in_its_text() {
         assert_eq!(named(command).collect::<Vec<_>>(), want, "{command}");
     }
 }
+
+/// A manifest that the pattern misses would be saved at an edit and not at a command.
+#[test]
+fn a_command_can_name_every_manifest() {
+    for name in MANIFESTS {
+        assert_eq!(named(name).collect::<Vec<_>>(), [name]);
+    }
+}

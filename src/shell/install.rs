@@ -31,6 +31,8 @@ pub(crate) struct Install {
     pub(crate) dir: Option<String>,
     /// `npm i -g`, which reads no manifest.
     pub(crate) global: bool,
+    /// The Python projects on this machine it installs, as in `pip install -e ./app[dev]`.
+    pub(crate) projects: Vec<String>,
 }
 
 pub(crate) fn is_installer(program: &str) -> bool {
@@ -274,6 +276,10 @@ fn read_names(install: &mut Install, words: &mut Words) {
                 Some(file) => Some(file.as_str()),
                 None => break,
             },
+            // `-rdev.txt`.
+            None if is_python(&install.manager) && !word.starts_with("--") => {
+                word.strip_prefix("-r")
+            }
             None => None,
         };
         if let Some(file) = requirement {
@@ -474,6 +480,8 @@ impl Install {
     fn add(&mut self, word: &str) {
         if is_remote(word, &self.manager) {
             self.remote_source = true;
+        } else if is_python(&self.manager) && is_directory(word) {
+            self.projects.push(without_quotes(word).to_owned());
         } else {
             self.packages.extend(package_name(word, &self.manager));
         }
@@ -488,6 +496,15 @@ impl Install {
             self.requirement_files.push(file.to_owned());
         }
     }
+}
+
+/// pip takes a word with a `/` for a path, and `.` for the current directory.
+fn is_directory(word: &str) -> bool {
+    let word = without_quotes(word);
+    let is_file = [".whl", ".zip", ".gz"]
+        .iter()
+        .any(|end| word.ends_with(end));
+    !is_file && (word.starts_with(['.', '~']) || word.contains('/'))
 }
 
 /// `>`, `2>&1` and the like, with or without a file.

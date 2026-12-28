@@ -18,7 +18,7 @@ use std::rc::Rc;
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
-const MANIFESTS: [&str; 6] = [
+pub(crate) const MANIFESTS: [&str; 6] = [
     "package.json",
     "pyproject.toml",
     "Pipfile",
@@ -174,8 +174,7 @@ impl Manifests {
                 continue;
             };
             read += 1;
-            // A real path costs a file system call for each part, so not without need.
-            let real = (!written.is_empty()).then(|| machine::canonical(&file));
+            let real = (!written.is_empty()).then(|| disk.real(&file));
             if let Some(before) = real.and_then(|real| written.get(&real)) {
                 harvest.names.extend(before.iter().cloned());
                 harvest.add(&own_name(&file, &text));
@@ -206,6 +205,8 @@ pub(super) struct Disk {
     bytes: u64,
     /// The files that describe a workspace, which several questions read.
     texts: HashMap<String, Option<Rc<str>>>,
+    /// Real paths. Each costs a file system call for every part of it.
+    real: HashMap<String, String>,
 }
 
 impl Disk {
@@ -229,6 +230,15 @@ impl Disk {
 
     fn is_dir(&mut self, path: &str) -> bool {
         self.may_look() && Path::new(path).is_dir()
+    }
+
+    pub(super) fn real(&mut self, path: &str) -> String {
+        if let Some(real) = self.real.get(path) {
+            return real.clone();
+        }
+        let real = machine::canonical(path);
+        self.real.insert(path.to_owned(), real.clone());
+        real
     }
 
     fn exists(&mut self, path: &str) -> bool {
@@ -444,19 +454,22 @@ fn join(dir: &str, name: &str) -> String {
 }
 
 fn is_manifest(name: &str) -> bool {
-    declares(name) || LOCKFILES.contains(&name)
+    MANIFESTS.contains(&name) || LOCKFILES.contains(&name) || is_requirements(name)
 }
 
-/// A manifest that people write, and not a lockfile.
-fn declares(name: &str) -> bool {
-    MANIFESTS.contains(&name) || is_requirements(name)
-}
-
-/// `path` ends in the name of a manifest that people write. Windows and macOS find
+/// `path` names a manifest that people write, and not a lockfile. Windows and macOS find
 /// `PACKAGE.JSON` too.
 pub(crate) fn is_declaring(path: &str) -> bool {
     let name = file_name(path);
-    MANIFESTS.iter().any(|one| one.eq_ignore_ascii_case(name)) || is_requirements(name)
+    MANIFESTS.iter().any(|one| one.eq_ignore_ascii_case(name)) || is_requirements_file(path)
+}
+
+/// `requirements-dev.txt`, or `requirements/dev.txt`.
+pub(super) fn is_requirements_file(path: &str) -> bool {
+    let mut parts = path.rsplit(['/', '\\']);
+    let name = parts.next().unwrap_or_default();
+    let is_text = [".txt", ".in"].iter().any(|end| name.ends_with(end));
+    is_requirements(name) || (is_text && parts.next() == Some("requirements"))
 }
 
 pub(crate) fn file_name(path: &str) -> &str {
@@ -471,7 +484,7 @@ pub(super) fn names_in(path: &str, text: &str) -> HashSet<String> {
 }
 
 /// `requirements.txt` and its variants, such as `requirements-dev.txt`.
-pub(super) fn is_requirements(name: &str) -> bool {
+fn is_requirements(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     let middle = name
         .strip_prefix("requirements")
