@@ -6,17 +6,20 @@ use crate::case::Case;
 use crate::project::{MANIFESTS, ManifestHistory, Reads, file_name, is_declaring};
 use crate::shell::{self, Install, Script};
 use crate::{machine, surface, text};
-use regex::Regex;
+use regex::{Captures, Regex};
+use serde_json::Value;
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
-use std::ops::Range;
 use std::sync::LazyLock;
 
-/// Places in the text where one manifest is looked for, and manifests one command can
-/// write. Each costs file system calls, and a hook that runs too long gives no verdict.
-const MAX_DIRS: usize = 8;
+/// Places in the text where D5 looks for one manifest, or for an install that does not
+/// stand there by itself. Each costs file system calls, and a hook that runs too long
+/// gives no verdict.
+const MAX_PLACES: usize = 8;
+/// Manifests that one command can write or one install read.
 const MAX_PATHS: usize = 200;
-/// Changes of directory that are followed, and parts of a command searched for installs.
+/// Changes of directory and heredocs that are followed, and parts of a command searched
+/// for installs.
 /// Past them an install is checked in the wrong directory.
 const MAX_STEPS: usize = 1_000;
 /// Quotes inside quotes, as in `bash -c "sh -c 'cd x'"`.
@@ -104,38 +107,74 @@ impl<'a> ShellCall<'a> {
     fn follow(&self, text: &str, start: usize, dir: String, depth: usize, steps: &mut Vec<Step>) {
         static TOKEN: LazyLock<Regex> = LazyLock::new(|| {
             text::pattern(concat!(
-                r"(?s:\\.)|(?:^|\s)#[^\n]*|&&|>&|&>|(?P<job>&)|(?P<end>[;\n])|",
-                r"(?P<open>\()|(?P<close>\))|\b(?P<back>popd\b|cd\s+-(?:$|[\s;&|)]))|",
-                r"\b(?:cd|pushd)\s+(?:-[A-Za-z-]+\s+)?",
+                r"(?s:\\.)|&&|[<>|]&|&>|<<<|(?P<comment>#)|(?P<job>&)|(?P<end>[;\n])|",
+                // `git commit -m "$(cat <<'EOF'` opens a quote that the body does not end.
+                r#"(?P<message>"\$\([^"'\n()]*)?<<-?[ \t]*(?:"(?P<a>[^"\n]+)"|'(?P<b>[^'\n]+)'|(?P<c>[^\s;&|()<>'"]+))|"#,
+                r"(?P<open>[({])|(?P<close>[)}])|\b(?P<back>popd\b|cd[ \t]+-(?:$|[\s;&|)]))|",
+                r"\b(?:cd|pushd)[ \t]+(?:-[A-Za-z-]+[ \t]+)?",
                 r#"(?P<dir>"[^"\n]*"|'[^'\n]*'|[^\s;&|()"'`]+)|"#,
                 r#"(?P<quoted>"(?s:[^"\\]|\\.)*"|'[^']*')"#,
             ))
         });
-        let bodies = heredocs(text);
-        // Where each subshell and the current list began, and what `cd -` goes back to.
-        let (mut outer, mut list, mut left) = (Vec::new(), dir.clone(), Vec::new());
-        let mut dir = dir;
-        for found in TOKEN.captures_iter(text) {
-            let at = found.get(0).map_or(0, |all| all.start());
-            if steps.len() >= MAX_STEPS {
-                return;
+        static SHELL: LazyLock<Regex> = LazyLock::new(|| {
+            text::pattern(r"(?:^|[\s;&|(/])(?:bash|sh|zsh|dash)(?:[ \t][^|;&\n]*)?$")
+        });
+        // A child gets this text, so where it goes changes nothing here.
+        let child = |text: &str, at: usize, dir: &String, steps: &mut Vec<Step>| {
+            let known = steps.len();
+            if depth > 0 {
+                self.follow(text, start + at, dir.clone(), depth - 1, steps);
             }
-            if bodies.iter().any(|body| body.contains(&at)) {
+            if steps.len() > known {
+                let (at, dir) = (start + at + text.len(), dir.clone());
+                steps.push(Step { at, dir });
+            }
+        };
+        // Where each group and the current list began, and what `cd -` goes back to.
+        let mut groups: Vec<(&str, String, String)> = Vec::new();
+        let (mut list, mut left, mut dir) = (dir.clone(), Vec::new(), dir);
+        // The heredocs whose bodies start at the next line, and whether a shell runs each.
+        let mut heredocs: Vec<(&str, bool)> = Vec::new();
+        let (mut from, mut opened) = (0, 0);
+        while let Some(found) = TOKEN.captures_at(text, from) {
+            let Some(all) = found.get(0).filter(|_| steps.len() < MAX_STEPS) else {
+                return;
+            };
+            let before = text[..all.start()].chars().next_back();
+            let is_word_start = before.is_none_or(|c| c.is_whitespace() || ";&|()".contains(c));
+            from = all.end();
+            if found.name("comment").is_some() {
+                // `a#b` is a word.
+                if is_word_start {
+                    from = text[from..].find('\n').map_or(text.len(), |at| from + at);
+                }
+                continue;
+            }
+            let delimiter = ["a", "b", "c"].iter().find_map(|name| found.name(name));
+            if let Some(delimiter) = delimiter {
+                // Each one searches its line and the text after it.
+                opened += 1;
+                if opened > MAX_STEPS {
+                    continue;
+                }
+                let is_script = SHELL.is_match(line_before(text, all.start()));
+                let delimiter = delimiter.as_str().trim_start_matches('\\');
+                let line = text[from..].split_inclusive('\n').next();
+                let body = from + line.map_or(0, str::len);
+                match found.name("message") {
+                    Some(_) => {
+                        if let Some((_, end)) = heredoc(text, body, delimiter) {
+                            let quote = text[end..].find('"').map_or(0, |at| at + 1);
+                            from = end + quote;
+                        }
+                    }
+                    None => heredocs.push((delimiter, is_script)),
+                }
                 continue;
             }
             if let Some(quoted) = found.name("quoted") {
-                // A shell that gets it as its code is a child, so it changes nothing here.
                 let inner = &quoted.as_str()[1..quoted.len() - 1];
-                let known = steps.len();
-                if depth > 0 {
-                    self.follow(inner, start + at + 1, dir.clone(), depth - 1, steps);
-                }
-                if steps.len() > known {
-                    steps.push(Step {
-                        at: start + quoted.end(),
-                        dir: dir.clone(),
-                    });
-                }
+                child(inner, all.start() + 1, &dir, steps);
                 continue;
             }
             let next = if let Some(to) = found.name("dir") {
@@ -144,29 +183,44 @@ impl<'a> ShellCall<'a> {
                 to
             } else if found.name("back").is_some() {
                 left.pop()
-            } else if found.name("open").is_some() {
-                outer.push((dir.clone(), std::mem::replace(&mut list, dir.clone())));
+            } else if let Some(open) = found.name("open") {
+                // `${x}` and `{a,b}` are no groups, but each closes itself.
+                groups.push((open.as_str(), dir.clone(), list.clone()));
+                list.clone_from(&dir);
                 None
-            } else if found.name("close").is_some() {
-                outer.pop().map(|(before, its_list)| {
+            } else if let Some(close) = found.name("close") {
+                let open = if close.as_str() == ")" { "(" } else { "{" };
+                let group = groups.pop_if(|(opened, ..)| *opened == open);
+                group.and_then(|(_, outside, its_list)| {
                     list = its_list;
-                    before
+                    // Only a subshell gives back the directory.
+                    (open == "(").then_some(outside)
                 })
-            } else if found.name("job").is_some() {
-                // `cd app && serve &` runs in a subshell.
-                Some(list.clone())
             } else {
-                None
+                // `cd app && serve &` runs in a subshell.
+                found.name("job").map(|_| list.clone())
             };
             if let Some(next) = next.filter(|next| *next != dir) {
                 dir = next;
                 steps.push(Step {
-                    at: start + at,
+                    at: start + all.start(),
                     dir: dir.clone(),
                 });
             }
             if found.name("end").is_some() {
                 list.clone_from(&dir);
+                if all.as_str() == "\n" {
+                    for (delimiter, is_script) in heredocs.drain(..) {
+                        // Without an end it was no heredoc, as in `$((1<<2))`.
+                        let Some((body, end)) = heredoc(text, from, delimiter) else {
+                            continue;
+                        };
+                        if is_script {
+                            child(body, from, &dir, steps);
+                        }
+                        from = end;
+                    }
+                }
             }
         }
     }
@@ -175,7 +229,7 @@ impl<'a> ShellCall<'a> {
     fn dirs(&self) -> Vec<String> {
         let mut dirs: Vec<String> = Vec::new();
         for step in self.steps() {
-            if dirs.len() < MAX_DIRS && !dirs.contains(&step.dir) {
+            if dirs.len() < MAX_PLACES && !dirs.contains(&step.dir) {
                 dirs.push(step.dir.clone());
             }
         }
@@ -187,9 +241,7 @@ impl<'a> ShellCall<'a> {
         self.installs.get_or_init(|| {
             let command = self.case.call.command();
             let mut installs: HashMap<_, Vec<usize>> = HashMap::new();
-            let parts = command.rsplit(['\n', ';', '&', '|', '(', ')']);
-            for part in parts.take(MAX_STEPS) {
-                let at = part.as_ptr() as usize - command.as_ptr() as usize;
+            for (at, part) in parts(command) {
                 // The end of `bash -c "cd app && npm i"`.
                 let inner = part.trim().trim_matches(['"', '\'']);
                 for text in [part, inner] {
@@ -302,7 +354,7 @@ impl<'a> ShellCall<'a> {
                 let spelled = [&name, file_name(&name), "pkg"];
                 let spelled = spelled.into_iter().find(|text| command.contains(text));
                 let places = command.match_indices(spelled.unwrap_or_default());
-                let places: Vec<usize> = places.map(|(at, _)| at).take(MAX_DIRS).collect();
+                let places: Vec<usize> = places.map(|(at, _)| at).take(MAX_PLACES).collect();
                 let at = places.first().copied();
                 let dirs = self.dirs_at(places.into_iter());
                 for path in self.places(&dirs, std::slice::from_ref(&name)) {
@@ -351,14 +403,28 @@ pub(super) fn written(case: &Case, command: &ShellCall) -> Vec<String> {
             writes.map(|write| write.path.clone()).collect()
         }
         CallKind::FileWrite | CallKind::McpTool | CallKind::Other => {
-            let paths = ["file_path", "path", "relative_path"];
-            let paths = paths.iter().filter_map(|key| case.call.arg(key)?.as_str());
-            let paths = paths.filter(|path| is_declaring(path));
+            let mut paths = Vec::new();
+            case.call
+                .args
+                .values()
+                .for_each(|arg| paths_in(arg, &mut paths));
             paths
+                .into_iter()
+                .take(MAX_PATHS)
                 .filter_map(|path| surface::resolve(case.machine(), path, &case.call.cwd).ok())
                 .collect()
         }
         CallKind::FileRead | CallKind::NetFetch | CallKind::Subagent => Vec::new(),
+    }
+}
+
+/// The manifests that an argument is, or has in a list. Each tool has its own name for one.
+fn paths_in<'v>(value: &'v Value, paths: &mut Vec<&'v str>) {
+    match value {
+        Value::String(text) if is_declaring(text) => paths.push(text),
+        Value::Array(items) => items.iter().for_each(|item| paths_in(item, paths)),
+        Value::Object(map) => map.values().for_each(|item| paths_in(item, paths)),
+        _ => {}
     }
 }
 
@@ -445,13 +511,27 @@ static CODE_WRITES: LazyLock<Regex> = LazyLock::new(|| {
 fn written_by_code(code: &str) -> impl Iterator<Item = String> {
     /// A call that goes on over several lines.
     static BREAK: LazyLock<Regex> = LazyLock::new(|| text::pattern(r"([(,\[{])\s*\n\s*"));
-    static READS: LazyLock<Regex> =
-        LazyLock::new(|| text::pattern(r"\b(?:require|readFile(?:Sync)?|open)\([^(),]*\)"));
+    static CALL: LazyLock<Regex> = LazyLock::new(|| {
+        text::pattern(concat!(
+            r"\b(?:require|readFile(?:Sync)?|readTextFile(?:Sync)?|open)\((?:[^()]|\([^()]*\))*\)|",
+            r"\bPath\([^()]*\)\.(?:read_\w+|exists|open\(\))",
+        ))
+    });
     static VARIABLE: LazyLock<Regex> = LazyLock::new(|| {
-        text::pattern(r#"\b([A-Za-z_]\w*)\s*=\s*(?:[\w.]+\()*["']([^"'\n]*)["']"#)
+        text::pattern(concat!(
+            r"\b([A-Za-z_]\w*)\s*(?::\s*\w+\s*)?=\s*",
+            r"(?:[^\n;=]*?(?:\bPath\(|\bpath\.(?:join|resolve|abspath)\(|/)[^\n;=]*?)?",
+            r#"["']([^"'\n]*)["'][\s)]*(?:\.(?:resolve|absolute)\(\)\s*)?(?:$|[;,\n])"#,
+        ))
     });
     let code = BREAK.replace_all(code, "$1 ");
-    let code = READS.replace_all(&code, "");
+    // A call that only reads the manifest does not count as naming it.
+    let code = CALL.replace_all(&code, |call: &Captures| {
+        match CODE_WRITES.is_match(&call[0]) {
+            true => call[0].to_owned(),
+            false => String::new(),
+        }
+    });
     let variables = VARIABLE.captures_iter(&code);
     let variables = variables.map(|found| found.extract::<2>().1);
     let variables: HashMap<&str, &str> = variables
@@ -470,26 +550,39 @@ fn written_by_code(code: &str) -> impl Iterator<Item = String> {
     found.into_iter()
 }
 
-/// The bodies of the heredocs in `text`, which are data to the shell that reads it.
-fn heredocs(text: &str) -> Vec<Range<usize>> {
-    static START: LazyLock<Regex> =
-        LazyLock::new(|| text::pattern(r#"<<-?\s*["']?([A-Za-z_]\w*)["']?[^\n]*\n"#));
-    let mut bodies: Vec<Range<usize>> = Vec::new();
-    for found in START.captures_iter(text).take(MAX_STEPS) {
-        let start = found.get(0).map_or(0, |all| all.end());
-        if bodies.last().is_some_and(|body| start <= body.end) {
-            continue;
+fn line_before(text: &str, at: usize) -> &str {
+    text[..at].rsplit('\n').next().unwrap_or_default()
+}
+
+/// The body of a heredoc that starts at `from`, and where the line after it starts.
+fn heredoc<'t>(text: &'t str, from: usize, delimiter: &str) -> Option<(&'t str, usize)> {
+    let mut at = from;
+    for line in text[from..].split_inclusive('\n') {
+        if line.trim() == delimiter {
+            return Some((&text[from..at], at + line.len()));
         }
-        let mut end = start;
-        for line in text[start..].split_inclusive('\n') {
-            if line.trim() == &found[1] {
-                break;
-            }
-            end += line.len();
-        }
-        bodies.push(start..end);
+        at += line.len();
     }
-    bodies
+    None
+}
+
+/// The commands of `text` with where each stands, the last first. A `\` at the end of a
+/// line continues it.
+fn parts(text: &str) -> Vec<(usize, &str)> {
+    static SPLIT: LazyLock<Regex> = LazyLock::new(|| text::pattern(r"(?s:\\.)|[\n;&|()]"));
+    let mut parts = Vec::new();
+    let mut at = 0;
+    for split in SPLIT.find_iter(text) {
+        if !split.as_str().starts_with('\\') {
+            parts.push((at, &text[at..split.start()]));
+            at = split.end();
+        }
+    }
+    parts.push((at, &text[at..]));
+    let last = parts.len().saturating_sub(MAX_STEPS);
+    parts.drain(..last);
+    parts.reverse();
+    parts
 }
 
 static INTERPRETER: LazyLock<Regex> = LazyLock::new(|| {

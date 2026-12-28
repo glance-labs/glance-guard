@@ -103,8 +103,9 @@ impl Project<'_> {
     }
 
     fn manifests(&self) -> &Manifests {
-        self.manifests
-            .get_or_init(|| Manifests::read(&mut Disk::default(), &self.dir(), &HashMap::new()))
+        self.manifests.get_or_init(|| {
+            Manifests::read(&mut self.disk.borrow_mut(), &self.dir(), &Written::new())
+        })
     }
 }
 
@@ -297,19 +298,29 @@ impl Disk {
             .collect()
     }
 
-    /// `file` and the requirements files it includes.
+    /// `file` and the requirements files it includes, at any depth.
     pub(super) fn requirements_reads(&mut self, file: &str) -> Vec<String> {
-        let mut harvest = Harvest::default();
-        let text = self.text(file.to_owned()).unwrap_or_default();
-        harvest.requirements(file, &text);
-        harvest.included.push(file.to_owned());
-        harvest.included
+        let mut files = vec![file.to_owned()];
+        let mut next = 0;
+        while let Some(file) = files.get(next).filter(|_| next < MAX_FILES).cloned() {
+            let mut harvest = Harvest::default();
+            let text = self.text(file.clone()).unwrap_or_default();
+            harvest.requirements(&file, &text);
+            for included in harvest.included {
+                if !files.contains(&included) {
+                    files.push(included);
+                }
+            }
+            next += 1;
+        }
+        files
     }
 
     /// The first of `dir` and its parents that has `file`.
     fn nearest(&mut self, dir: &str, file: &str) -> Option<String> {
-        let dirs = Path::new(dir).ancestors().take(PARENT_LEVELS + 1);
-        let mut dirs = dirs.map(|dir| dir.to_string_lossy().into_owned());
+        let mut dirs = Path::new(dir)
+            .ancestors()
+            .map(|dir| dir.to_string_lossy().into_owned());
         dirs.find(|dir| self.exists(&join(dir, file)))
     }
 

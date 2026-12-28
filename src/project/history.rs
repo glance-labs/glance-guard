@@ -7,7 +7,7 @@
 //! manifest the session wrote. Delete by age if they add up.
 
 use super::dependencies::{self, Dependency};
-use super::manifests::{Disk, Manifests, Written, names_in, normalized};
+use super::manifests::{Manifests, Written, names_in, normalized};
 use super::{Project, open_private};
 use crate::machine;
 use serde_json::{Value, json};
@@ -28,8 +28,6 @@ pub(crate) struct ManifestHistory<'a> {
     project: &'a Project<'a>,
     file: String,
     written: Written,
-    /// One for the whole call, so that its limits hold for all it reads.
-    disk: RefCell<Disk>,
     /// The names around each directory, without what the agent added.
     known: RefCell<HashMap<String, Rc<HashSet<String>>>>,
     gained: RefCell<HashMap<Reads, Rc<Vec<Dependency>>>>,
@@ -60,7 +58,6 @@ impl<'a> Project<'a> {
             project: self,
             written: saved(&file),
             file,
-            disk: RefCell::default(),
             known: RefCell::default(),
             gained: RefCell::default(),
             now: OnceCell::new(),
@@ -95,7 +92,7 @@ impl ManifestHistory<'_> {
             if self.written.contains_key(&path) {
                 continue;
             }
-            let names = match self.disk.get_mut().text(path.clone()) {
+            let names = match self.project.disk.borrow_mut().text(path.clone()) {
                 Some(text) => {
                     let mut names = names_in(&path, &text);
                     names.extend(dependencies::broken_keys(&path, &text));
@@ -137,7 +134,7 @@ impl ManifestHistory<'_> {
     /// A manifest that the agent wrote names this package now.
     pub(crate) fn wrote(&self, name: &str) -> bool {
         let now = self.now.get_or_init(|| {
-            let mut disk = self.disk.borrow_mut();
+            let mut disk = self.project.disk.borrow_mut();
             let mut names = HashSet::new();
             for file in self.written.keys() {
                 let text = disk.text(file.clone()).unwrap_or_default();
@@ -178,7 +175,7 @@ impl ManifestHistory<'_> {
             // Around the manifest, which many installs can share.
             let dir = Path::new(&file).parent().unwrap_or(Path::new(""));
             let dir = dir.to_string_lossy();
-            let text = self.disk.borrow_mut().text(file.clone());
+            let text = self.project.disk.borrow_mut().text(file.clone());
             for new in dependencies::declared(&file, &text.unwrap_or_default(), extras) {
                 let known = matches!(&new, Dependency::Package(name)
                     if self.had(name) || self.known_around(&dir).contains(name));
@@ -193,7 +190,11 @@ impl ManifestHistory<'_> {
     /// The install reads one of `paths`, which are real paths, or would once it is there.
     pub(crate) fn reads_any(&self, reads: &Reads, paths: &[&str]) -> bool {
         let (dir, name) = reads.place();
-        let own = self.disk.borrow_mut().real(&machine::resolve(&dir, &name));
+        let own = self
+            .project
+            .disk
+            .borrow_mut()
+            .real(&machine::resolve(&dir, &name));
         paths.contains(&own.as_str())
             || self
                 .files(reads)
@@ -203,7 +204,7 @@ impl ManifestHistory<'_> {
 
     /// By their real paths.
     fn files(&self, reads: &Reads) -> Vec<String> {
-        let mut disk = self.disk.borrow_mut();
+        let mut disk = self.project.disk.borrow_mut();
         let files = match reads {
             Reads::Npm(dir) => disk.npm_reads(dir),
             Reads::Python(dir) => disk.python_reads(dir),
@@ -217,7 +218,7 @@ impl ManifestHistory<'_> {
         if let Some(known) = self.known.borrow().get(dir) {
             return known.clone();
         }
-        let read = Manifests::read(&mut self.disk.borrow_mut(), dir, &self.written);
+        let read = Manifests::read(&mut self.project.disk.borrow_mut(), dir, &self.written);
         let known = Rc::new(read.names);
         self.known
             .borrow_mut()

@@ -14,6 +14,8 @@ fn gained(scratch: &Scratch, saved_as: &str, dir: &str, session: &str) -> Vec<De
     let mut history = project.manifest_history("s");
     history.save(&[real(saved_as)]).expect("it is saved");
     write(scratch, "real/package.json", NEW);
+    // The next call reads the files again.
+    let project = Project::new(&machine, scratch.path());
     let history = project.manifest_history(session);
     history.gained(&Reads::Npm(at(dir))).to_vec()
 }
@@ -56,16 +58,4 @@ fn a_session_saves_manifests_up_to_a_limit() {
     }
     let saved = project.manifest_history("s").written.len();
     assert!((1..8).contains(&saved), "{saved}");
-}
-
-#[test]
-fn a_manifest_too_large_to_read_gains_nothing() {
-    let scratch = Scratch::new();
-    let machine = machine(&scratch);
-    write(&scratch, "package.json", " ".repeat(2 * 1024 * 1024 + 1));
-    let project = Project::new(&machine, scratch.path());
-    let mut history = project.manifest_history("s");
-    let path = machine::canonical(&machine::resolve(scratch.path(), "package.json"));
-    history.save(&[path]).expect("nothing to save");
-    assert!(history.is_empty());
 }

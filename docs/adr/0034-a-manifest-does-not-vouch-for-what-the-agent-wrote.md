@@ -70,7 +70,7 @@ manifest: asking after every program that is given one would stop ordinary check
 - Known gaps. D5 does not notice:
   - a name the agent writes into a lockfile
   - a write that does not name the manifest, as when a script builds the file's name,
-    a patch has it, or a variable holds the path
+    a patch has it, or a shell variable holds the path
   - an install in a directory that a variable names
   - an install in a later session, since each one trusts the manifests it finds
   - a requirements file under another name, as in `pip install -r deps.txt`

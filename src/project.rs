@@ -42,6 +42,8 @@ pub(crate) struct Project<'a> {
     baselines: RefCell<Option<Value>>,
     hosts: OnceCell<HashSet<String>>,
     grants: OnceCell<grants::Grants>,
+    /// One for the whole call, so that its limits hold for all it reads.
+    disk: RefCell<manifests::Disk>,
     manifests: OnceCell<manifests::Manifests>,
     secrets: OnceCell<Secrets>,
     online_until: OnceCell<Instant>,
@@ -56,6 +58,7 @@ impl<'a> Project<'a> {
             baselines: RefCell::new(None),
             hosts: OnceCell::new(),
             grants: OnceCell::new(),
+            disk: RefCell::default(),
             manifests: OnceCell::new(),
             secrets: OnceCell::new(),
             online_until: OnceCell::new(),

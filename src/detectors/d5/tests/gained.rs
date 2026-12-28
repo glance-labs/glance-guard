@@ -233,6 +233,15 @@ fn an_install_reads_the_manifest_of_the_folder_it_runs_in() {
         "cd ui && npm install && cd ../docs && npm install",
         "(cd ui && npm install)\nnpm install\n(cd ui && npm install)",
         "(cd ui && npm install) && npm install && echo \"done (ok)\"",
+        "cat > README.md <<'EOF'\nDon't panic\nEOF\ncd docs && npm install && git commit -am 'x'",
+        "git commit -m \"$(cat <<'EOF'\nDon't say \"don't\"\nEOF\n)\" && cd docs && npm install",
+        "bash <<'EOF'\ncd docs\nnpm install\nEOF",
+        "bash -s <<EOF\ncd docs\nnpm install\nEOF",
+        "cat <<< x; cd docs && npm install",
+        "cat <<'END-X' > n.md\nit's\nEND-X\ncd docs && npm install",
+        "cd docs && { npm run dev & npm install; }",
+        "cd docs && npm run lint |& tee log; npm install",
+        "cd docs && npm \\\n  install",
     ] {
         assert_eq!(place.found(command), ghost(), "{command}");
     }
@@ -248,6 +257,8 @@ fn a_cd_that_does_not_move_the_command_is_not_followed() {
         "docker run x sh -c 'cd ui && make'; npm install",
         "cat > notes.md <<'EOF'\nit's\ncd ui\nEOF\nnpm install",
         "cd ui && npm run dev &\nnpm install",
+        "bash <<'EOF'\ncd ui\nEOF\nnpm install",
+        "cat > run.sh <<'EOF'\ncd ui\nEOF\nnpm install",
         "echo it\\'s; (cd ui && echo '1) go' && ls); npm install",
     ];
     // Stopped when the first folder gained the package, and not when only `ui` did.
@@ -343,6 +354,17 @@ fn pip_reads_the_manifest_of_a_project_it_is_given_and_not_another_one() {
 }
 
 #[test]
+fn a_requirements_file_is_read_with_all_that_it_includes() {
+    let place = Place::new();
+    place.put("requirements.txt", "-r requirements/base.txt\n");
+    place.put("requirements/base.txt", "-r common.txt\n");
+    place.put("requirements/common.txt", "express\n");
+    place.agent_writes("requirements/common.txt", "express\nghost-package\n");
+    let asked = place.found("pip install -r requirements.txt");
+    assert_eq!(asked, ghost());
+}
+
+#[test]
 fn a_requirements_folder_holds_manifests_too() {
     let place = Place::new();
     place.agent_writes("requirements/base.txt", "ghost-package\n");
@@ -394,6 +416,9 @@ fn a_manifest_that_a_call_can_write_is_saved_before_it_runs() {
     for args in [
         json!({ "path": "package.json" }),
         json!({ "relative_path": "./package.json" }),
+        json!({ "source": "x", "destination": "package.json" }),
+        json!({ "paths": ["README.md", "package.json"] }),
+        json!({ "files": [{ "path": "package.json", "content": "x" }] }),
     ] {
         let shown = args.to_string();
         assert!(
@@ -449,6 +474,8 @@ fn an_install_from_a_manifest_that_the_same_command_changes_asks() {
         "python3 - <<'EOF'\nimport json\np = 'package.json'\nd = json.load(open(p))\njson.dump(d, open(p, 'w'))\nEOF\nnpm install",
         "python3 - <<'EOF'\np = Path('package.json')\np.write_text(x)\nEOF\nnpm install",
         "node -e \"fs.writeFileSync(\n  'package.json',\n  x)\"; npm install",
+        "python3 - <<'EOF'\np = Path(__file__).parent / 'package.json'\np.write_text(x)\nEOF\nnpm install",
+        "node -e \"const p = path.join(process.cwd(), 'package.json'); fs.writeFileSync(p, x)\"; npm install",
     ] {
         assert_eq!(Place::new().found(command), from_command(), "{command}");
     }
@@ -471,6 +498,11 @@ fn an_install_from_a_manifest_that_the_same_command_changes_asks() {
         "node_modules/.bin/prettier --check package.json && npm install",
         "node -e \"fs.writeFileSync('v.txt', require('./package.json').version)\" && npm install",
         "mkdir ui; (cd ui && echo '{}' > package.json) && npm install",
+        "node -e \"const p = JSON.parse(fs.readFileSync('package.json','utf8')); fs.writeFileSync('v.js', p.version)\"; npm install",
+        "node -e \"fs.writeFileSync('v.txt', JSON.parse(fs.readFileSync('package.json', 'utf8')).version)\"; npm install",
+        "python3 -c \"p = json.loads(Path('package.json').read_text()); open('v', 'w').write(p['version'])\"; npm install",
+        "python3 -c \"p = open('package.json', encoding='utf-8').read(); open('v', 'w').write(p)\"; npm install",
+        "python3 -c \"p = json.load(open('package.json', 'rb')); open('v', 'w').write(p['version'])\"; npm install",
         "echo x > package.json && npm ci",
     ] {
         assert_eq!(Place::new().found(command), nothing(), "{command}");
@@ -618,6 +650,51 @@ fn todo_a_manifest_after_very_many_others_is_saved() {
     let command = format!("{others}echo x > package.json");
     let stopped = is_stopped_after(|place| place.agent_runs(&command));
     assert!(stopped, "known gap (FR-15): only the first are saved");
+}
+
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_very_large_manifest_is_checked() {
+    let place = Place::new();
+    let body = format!("{}{}", with_ghost(), " ".repeat(2 * 1024 * 1024));
+    place.agent_writes("package.json", &body);
+    let asked = place.found("npm install");
+    assert_eq!(asked, ghost(), "known gap (FR-15): it is too large to read");
+}
+
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_manifest_after_very_many_saved_names_is_saved() {
+    let place = Place::new();
+    let names: String = (0..150_000).map(|n| format!(", \"p{n}\": \"1\"")).collect();
+    for n in 0..8 {
+        place.put(&format!("d{n}/package.json"), &package_json(&names));
+        place.agent_writes(&format!("d{n}/package.json"), "{}");
+    }
+    place.put("package.json", &package_json(&names));
+    place.agent_writes("package.json", &with_ghost());
+    let asked = place.found("npm install");
+    assert_eq!(
+        asked,
+        ghost(),
+        "known gap (FR-15): the session saved enough"
+    );
+}
+
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_an_install_that_the_text_hides_is_checked_in_every_folder() {
+    let place = Place::new();
+    place.agent_writes("docs/package.json", &with_ghost());
+    let folders: String = (0..9).map(|n| format!("(cd d{n}); ")).collect();
+    let asked = place.found(&format!(
+        "{folders}cd docs && npm --loglevel \"$(echo x)\" install"
+    ));
+    assert_eq!(
+        asked,
+        ghost(),
+        "known gap (FR-15): only 8 folders are tried"
+    );
 }
 
 #[test]
