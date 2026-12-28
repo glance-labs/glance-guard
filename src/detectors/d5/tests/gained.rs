@@ -189,6 +189,7 @@ fn only_an_install_that_reads_the_changed_manifest_is_asked_about() {
         "cd other && npm install && cd ..",
         "if [ -d other ]; then cd other && npm install; fi",
         "bash -c \"cd other && npm install\"",
+        "cd other && npm run dev & cd other && npm install",
     ] {
         assert_eq!(place.found(command), nothing(), "{command}");
     }
@@ -234,6 +235,31 @@ fn an_install_reads_the_manifest_of_the_folder_it_runs_in() {
         "(cd ui && npm install) && npm install && echo \"done (ok)\"",
     ] {
         assert_eq!(place.found(command), ghost(), "{command}");
+    }
+}
+
+/// A folder that text only mentions, or that a child enters, is not where the command is.
+#[test]
+fn a_cd_that_does_not_move_the_command_is_not_followed() {
+    let commands = [
+        "bash -c \"cd ui && npm ci\" && npm install",
+        "# cd ui is not needed\nnpm install",
+        "git commit -m 'cd ui' && npm install",
+        "docker run x sh -c 'cd ui && make'; npm install",
+        "cat > notes.md <<'EOF'\nit's\ncd ui\nEOF\nnpm install",
+        "cd ui && npm run dev &\nnpm install",
+        "echo it\\'s; (cd ui && echo '1) go' && ls); npm install",
+    ];
+    // Stopped when the first folder gained the package, and not when only `ui` did.
+    for (folder, is_stopped) in [("", true), ("ui/", false)] {
+        let place = Place::new();
+        place.put("ui/package.json", "{}");
+        place.agent_writes(&format!("{folder}package.json"), &with_ghost());
+        for command in commands {
+            let asked = place.found(command);
+            let last = asked.last().expect("a finding");
+            assert_eq!(*last == ghost()[0], is_stopped, "{folder}: {command}");
+        }
     }
 }
 
@@ -352,6 +378,8 @@ fn a_manifest_that_a_call_can_write_is_saved_before_it_runs() {
         "bash -c 'echo x > package.json'",
         "bash bump.sh package.json",
         "node bump.js -p package.json",
+        "python3 -c \"Path('t.json').replace('package.json')\"",
+        "deno eval \"Deno.writeTextFileSync('package.json', x)\"",
         "sed --in-place 's/a/b/' package.json",
         "python3 -c \"from pathlib import Path; Path('package.json').open('w').write(x)\"",
         "python3 -c \"import os; os.replace('t.json', 'package.json')\"",
@@ -418,6 +446,9 @@ fn an_install_from_a_manifest_that_the_same_command_changes_asks() {
         "mkdir app && cd app && echo '{}' > package.json && npm install",
         "echo x >> requirements.txt && pip install -r requirements.txt",
         "echo x > requirements-new.txt && pip install -r requirements-new.txt",
+        "python3 - <<'EOF'\nimport json\np = 'package.json'\nd = json.load(open(p))\njson.dump(d, open(p, 'w'))\nEOF\nnpm install",
+        "python3 - <<'EOF'\np = Path('package.json')\np.write_text(x)\nEOF\nnpm install",
+        "node -e \"fs.writeFileSync(\n  'package.json',\n  x)\"; npm install",
     ] {
         assert_eq!(Place::new().found(command), from_command(), "{command}");
     }
@@ -438,6 +469,8 @@ fn an_install_from_a_manifest_that_the_same_command_changes_asks() {
         "python3 -m json.tool package.json && npm install",
         "node -e \"const p = require('./package.json'); fs.writeFileSync('v.txt', p.version)\"; npm install",
         "node_modules/.bin/prettier --check package.json && npm install",
+        "node -e \"fs.writeFileSync('v.txt', require('./package.json').version)\" && npm install",
+        "mkdir ui; (cd ui && echo '{}' > package.json) && npm install",
         "echo x > package.json && npm ci",
     ] {
         assert_eq!(Place::new().found(command), nothing(), "{command}");
@@ -604,6 +637,32 @@ fn todo_a_dependency_group_that_pip_installs_is_checked() {
     let asked = place.found("pip install --group dev .");
     let is_seen = asked.iter().any(|one| one[0] == "acme-sdk");
     assert!(is_seen, "known gap (FR-15): pip's groups are not read");
+}
+
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_an_extra_that_another_extra_names_is_checked() {
+    let place = Place::new();
+    let body = "[project]\nname = \"app\"\n[project.optional-dependencies]\n\
+        all = [\"app[docs]\"]\ndocs = [\"ghost-package\"]\n";
+    place.agent_writes("pyproject.toml", body);
+    let asked = place.found("pip install '.[all]'");
+    assert_eq!(asked, ghost(), "known gap (FR-15): only `all` is read");
+}
+
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_an_install_after_very_many_changes_of_folder_is_checked() {
+    let place = Place::new();
+    place.agent_writes("docs/package.json", &with_ghost());
+    place.put("ui/package.json", "{}");
+    let command = format!("{}cd docs && npm install", "(cd ui); ".repeat(600));
+    let asked = place.found(&command);
+    assert_eq!(
+        asked,
+        ghost(),
+        "known gap (FR-15): only the first are followed"
+    );
 }
 
 #[test]

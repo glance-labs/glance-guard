@@ -9,15 +9,18 @@ use crate::{machine, surface, text};
 use regex::Regex;
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::sync::LazyLock;
 
-/// Directories in which a write is looked for, and manifests it can be. Each path costs
-/// file system calls, and a hook that runs too long gives no verdict.
+/// Places in the text where one manifest is looked for, and manifests one command can
+/// write. Each costs file system calls, and a hook that runs too long gives no verdict.
 const MAX_DIRS: usize = 8;
 const MAX_PATHS: usize = 200;
-/// Steps of a command followed from one directory to the next, and parts of it searched
-/// for installs.
+/// Changes of directory that are followed, and parts of a command searched for installs.
+/// Past them an install is checked in the wrong directory.
 const MAX_STEPS: usize = 1_000;
+/// Quotes inside quotes, as in `bash -c "sh -c 'cd x'"`.
+const MAX_QUOTES: usize = 3;
 
 /// Programs that only read the files they are given, or whose writes the shell reader finds.
 const READERS: &str = "cat bat head tail less more grep egrep fgrep rg ag jq ls stat file wc diff \
@@ -82,49 +85,90 @@ impl<'a> ShellCall<'a> {
             .get_or_init(|| shell::read(call.command(), &call.cwd, limit(self.case)))
     }
 
-    /// Follows each `cd`, `pushd` and subshell in the text. A `cd` to a path the text does
-    /// not say counts as none.
+    /// Follows each `cd`, `pushd` and subshell. A `cd` to a path the text does not say
+    /// counts as none.
     fn steps(&self) -> &[Step] {
-        static STEP: LazyLock<Regex> = LazyLock::new(|| {
-            text::pattern(concat!(
-                r"(?P<open>\()|(?P<close>\))|\b(?P<back>popd\b|cd\s+-(?:$|[\s;&|)]))|",
-                r"\b(?P<go>cd|pushd)\s+(?:-[A-Za-z-]+\s+)?",
-                r#"(?P<dir>"[^"\n]*"|'[^'\n]*'|[^\s;&|()"'`]+)"#,
-            ))
-        });
         self.steps.get_or_init(|| {
             let call = self.case.call;
-            let mut dir = machine::resolve(&self.case.machine().process_dir, &call.cwd);
-            // Where a subshell began, and where the last `cd` or `pushd` left.
-            let (mut outer, mut left) = (Vec::new(), Vec::new());
+            let dir = machine::resolve(&self.case.machine().process_dir, &call.cwd);
             let mut steps = vec![Step {
                 at: 0,
                 dir: dir.clone(),
             }];
-            for found in STEP.captures_iter(call.command()).take(MAX_STEPS) {
-                if found.name("open").is_some() {
-                    outer.push(dir.clone());
-                    continue;
+            self.follow(call.command(), 0, dir, MAX_QUOTES, &mut steps);
+            steps
+        })
+    }
+
+    /// Adds the steps of `text`, which stands at `start` in the command and begins in `dir`.
+    fn follow(&self, text: &str, start: usize, dir: String, depth: usize, steps: &mut Vec<Step>) {
+        static TOKEN: LazyLock<Regex> = LazyLock::new(|| {
+            text::pattern(concat!(
+                r"(?s:\\.)|(?:^|\s)#[^\n]*|&&|>&|&>|(?P<job>&)|(?P<end>[;\n])|",
+                r"(?P<open>\()|(?P<close>\))|\b(?P<back>popd\b|cd\s+-(?:$|[\s;&|)]))|",
+                r"\b(?:cd|pushd)\s+(?:-[A-Za-z-]+\s+)?",
+                r#"(?P<dir>"[^"\n]*"|'[^'\n]*'|[^\s;&|()"'`]+)|"#,
+                r#"(?P<quoted>"(?s:[^"\\]|\\.)*"|'[^']*')"#,
+            ))
+        });
+        let bodies = heredocs(text);
+        // Where each subshell and the current list began, and what `cd -` goes back to.
+        let (mut outer, mut list, mut left) = (Vec::new(), dir.clone(), Vec::new());
+        let mut dir = dir;
+        for found in TOKEN.captures_iter(text) {
+            let at = found.get(0).map_or(0, |all| all.start());
+            if steps.len() >= MAX_STEPS {
+                return;
+            }
+            if bodies.iter().any(|body| body.contains(&at)) {
+                continue;
+            }
+            if let Some(quoted) = found.name("quoted") {
+                // A shell that gets it as its code is a child, so it changes nothing here.
+                let inner = &quoted.as_str()[1..quoted.len() - 1];
+                let known = steps.len();
+                if depth > 0 {
+                    self.follow(inner, start + at + 1, dir.clone(), depth - 1, steps);
                 }
-                let next = if let Some(to) = found.name("dir") {
-                    let to = self.resolve(to.as_str().trim_matches(['"', '\'']), &dir);
-                    left.extend(to.is_some().then(|| dir.clone()));
-                    to
-                } else if found.name("back").is_some() {
-                    left.pop()
-                } else {
-                    outer.pop()
-                };
-                if let Some(next) = next.filter(|next| *next != dir) {
-                    dir = next;
+                if steps.len() > known {
                     steps.push(Step {
-                        at: found.get(0).map_or(0, |all| all.start()),
+                        at: start + quoted.end(),
                         dir: dir.clone(),
                     });
                 }
+                continue;
             }
-            steps
-        })
+            let next = if let Some(to) = found.name("dir") {
+                let to = self.resolve(to.as_str().trim_matches(['"', '\'']), &dir);
+                left.extend(to.is_some().then(|| dir.clone()));
+                to
+            } else if found.name("back").is_some() {
+                left.pop()
+            } else if found.name("open").is_some() {
+                outer.push((dir.clone(), std::mem::replace(&mut list, dir.clone())));
+                None
+            } else if found.name("close").is_some() {
+                outer.pop().map(|(before, its_list)| {
+                    list = its_list;
+                    before
+                })
+            } else if found.name("job").is_some() {
+                // `cd app && serve &` runs in a subshell.
+                Some(list.clone())
+            } else {
+                None
+            };
+            if let Some(next) = next.filter(|next| *next != dir) {
+                dir = next;
+                steps.push(Step {
+                    at: start + at,
+                    dir: dir.clone(),
+                });
+            }
+            if found.name("end").is_some() {
+                list.clone_from(&dir);
+            }
+        }
     }
 
     /// The first directories the command is in.
@@ -161,12 +205,16 @@ impl<'a> ShellCall<'a> {
     /// Where `install` works. One that does not stand in the text by itself can be in any
     /// directory of the command.
     fn install_dirs(&self, install: &Install) -> Vec<String> {
-        let Some(places) = self.installs().get(install) else {
-            return self.dirs();
-        };
+        match self.installs().get(install) {
+            Some(places) => self.dirs_at(places.iter().copied()),
+            None => self.dirs(),
+        }
+    }
+
+    fn dirs_at(&self, places: impl Iterator<Item = usize>) -> Vec<String> {
         let mut dirs: Vec<String> = Vec::new();
         for at in places {
-            let step = self.steps().iter().rev().find(|step| step.at <= *at);
+            let step = self.steps().iter().rev().find(|step| step.at <= at);
             let dir = step.map_or_else(String::new, |step| step.dir.clone());
             if !dirs.contains(&dir) {
                 dirs.push(dir);
@@ -203,10 +251,9 @@ impl<'a> ShellCall<'a> {
         if writes || !script.parsed {
             named(command).for_each(|name| note(&mut found, name, Evidence::Possible));
         }
-        for statement in command.split(['\n', ';']).filter(|_| writes) {
-            if CODE_WRITES.is_match(statement) {
-                named(statement).for_each(|name| note(&mut found, name, Evidence::Sure));
-            }
+        if writes {
+            let sure = written_by_code(command);
+            sure.for_each(|name| note(&mut found, &name, Evidence::Sure));
         }
         found
     }
@@ -249,12 +296,15 @@ impl<'a> ShellCall<'a> {
             // The sure ones first, because the list has a limit.
             names.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
             let mut writes: Vec<Write> = Vec::new();
-            let dirs = self.dirs();
             for (name, evidence) in names {
                 // `cp a/package.json b` writes a path that the command does not spell, and
                 // `npm pkg set` spells none.
                 let spelled = [&name, file_name(&name), "pkg"];
-                let at = spelled.iter().find_map(|text| command.find(text));
+                let spelled = spelled.into_iter().find(|text| command.contains(text));
+                let places = command.match_indices(spelled.unwrap_or_default());
+                let places: Vec<usize> = places.map(|(at, _)| at).take(MAX_DIRS).collect();
+                let at = places.first().copied();
+                let dirs = self.dirs_at(places.into_iter());
                 for path in self.places(&dirs, std::slice::from_ref(&name)) {
                     if writes.len() >= MAX_PATHS {
                         return writes;
@@ -385,11 +435,63 @@ fn package_field(args: &[String]) -> Option<String> {
 static CODE_WRITES: LazyLock<Regex> = LazyLock::new(|| {
     text::pattern(concat!(
         r"\b(?:writeFile|appendFile|createWriteStream|copyFile|write_text|write_bytes|",
-        r"file_put_contents|(?:File|Bun)\.write|(?:os|fs)\.(?:replace|rename)|renameSync|",
-        r"shutil\.(?:copy|move))|",
+        r"writeTextFile|file_put_contents|(?:File|Bun)\.write|(?:os|fs)\.(?:replace|rename)|renameSync|",
+        r"shutil\.(?:copy|move)|Path\([^()]*\)\.(?:replace|rename))|",
         r#"[,(]\s*(?:mode\s*=\s*)?['"](?:[wax][bt]?\+?|r[bt]?\+|\+?>{1,2})['"]"#,
     ))
 });
+/// The manifests that a statement with one of those calls names, itself or through a
+/// variable.
+fn written_by_code(code: &str) -> impl Iterator<Item = String> {
+    /// A call that goes on over several lines.
+    static BREAK: LazyLock<Regex> = LazyLock::new(|| text::pattern(r"([(,\[{])\s*\n\s*"));
+    static READS: LazyLock<Regex> =
+        LazyLock::new(|| text::pattern(r"\b(?:require|readFile(?:Sync)?|open)\([^(),]*\)"));
+    static VARIABLE: LazyLock<Regex> = LazyLock::new(|| {
+        text::pattern(r#"\b([A-Za-z_]\w*)\s*=\s*(?:[\w.]+\()*["']([^"'\n]*)["']"#)
+    });
+    let code = BREAK.replace_all(code, "$1 ");
+    let code = READS.replace_all(&code, "");
+    let variables = VARIABLE.captures_iter(&code);
+    let variables = variables.map(|found| found.extract::<2>().1);
+    let variables: HashMap<&str, &str> = variables
+        .filter(|[_, path]| is_declaring(path))
+        .map(|[variable, path]| (variable, path))
+        .collect();
+    let mut found = Vec::new();
+    for statement in code.split(['\n', ';']) {
+        if CODE_WRITES.is_match(statement) {
+            found.extend(named(statement).map(str::to_owned));
+            let words = statement.split(|c: char| !c.is_ascii_alphanumeric() && c != '_');
+            let used = words.filter_map(|word| variables.get(word));
+            found.extend(used.map(|path| (*path).to_owned()));
+        }
+    }
+    found.into_iter()
+}
+
+/// The bodies of the heredocs in `text`, which are data to the shell that reads it.
+fn heredocs(text: &str) -> Vec<Range<usize>> {
+    static START: LazyLock<Regex> =
+        LazyLock::new(|| text::pattern(r#"<<-?\s*["']?([A-Za-z_]\w*)["']?[^\n]*\n"#));
+    let mut bodies: Vec<Range<usize>> = Vec::new();
+    for found in START.captures_iter(text).take(MAX_STEPS) {
+        let start = found.get(0).map_or(0, |all| all.end());
+        if bodies.last().is_some_and(|body| start <= body.end) {
+            continue;
+        }
+        let mut end = start;
+        for line in text[start..].split_inclusive('\n') {
+            if line.trim() == &found[1] {
+                break;
+            }
+            end += line.len();
+        }
+        bodies.push(start..end);
+    }
+    bodies
+}
+
 static INTERPRETER: LazyLock<Regex> = LazyLock::new(|| {
     let names = INTERPRETERS.replace(' ', "|");
     text::pattern(&format!(r"\b(?:{names})"))
