@@ -8,7 +8,7 @@ use super::{Project, read};
 use crate::config::Config;
 use crate::text::{self, is_space};
 use regex::Regex;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 use std::path::Path;
 use std::sync::LazyLock;
@@ -73,11 +73,12 @@ impl Project<'_> {
     fn gather(&self, config: &Config) -> Vec<Secret> {
         let shapes = Regex::new(KEY_SHAPES).ok();
         let mut found: Vec<(String, String)> = Vec::new();
+        let mut seen: HashSet<(String, String)> = HashSet::new();
         let mut add = |name: &str, value: &str| {
             // Every value of a name stays: a placeholder read later must not hide the real one.
-            let known = found.iter().any(|(n, v)| n == name && v == value);
-            if !known && is_secret(name, value, config, shapes.as_ref()) {
-                found.push((name.to_owned(), value.to_owned()));
+            let pair = (name.to_owned(), value.to_owned());
+            if is_secret(name, value, config, shapes.as_ref()) && seen.insert(pair.clone()) {
+                found.push(pair);
             }
         };
         for (name, value) in &self.machine.env {
