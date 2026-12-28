@@ -185,6 +185,10 @@ fn only_an_install_that_reads_the_changed_manifest_is_asked_about() {
         "(cd other && npm install)",
         "export A=1; cd other && npm install",
         "pushd other && npm install",
+        "pushd other && npm install && popd",
+        "cd other && npm install && cd ..",
+        "if [ -d other ]; then cd other && npm install; fi",
+        "bash -c \"cd other && npm install\"",
     ] {
         assert_eq!(place.found(command), nothing(), "{command}");
     }
@@ -209,6 +213,27 @@ fn only_an_install_that_reads_the_changed_manifest_is_asked_about() {
             std::slice::from_ref(&ghost),
             "{command}"
         );
+    }
+}
+
+/// The manifests of the folder it starts in and of `docs` gained a package.
+#[test]
+fn an_install_reads_the_manifest_of_the_folder_it_runs_in() {
+    let place = Place::new();
+    place.put("ui/package.json", "{}");
+    for folder in ["", "docs/"] {
+        place.agent_writes(&format!("{folder}package.json"), &with_ghost());
+    }
+    for command in [
+        "(cd ui && npm install) && (cd docs && npm install)",
+        "pushd ui && npm install && popd && pushd docs && npm install && popd",
+        "cd ui && npm install && cd - && cd docs && npm install",
+        "(cd ui && npm run build); cd docs && npm install",
+        "cd ui && npm install && cd ../docs && npm install",
+        "(cd ui && npm install)\nnpm install\n(cd ui && npm install)",
+        "(cd ui && npm install) && npm install && echo \"done (ok)\"",
+    ] {
+        assert_eq!(place.found(command), ghost(), "{command}");
     }
 }
 
@@ -281,6 +306,8 @@ fn pip_reads_the_manifest_of_a_project_it_is_given_and_not_another_one() {
         ("pip install ./other", nothing().to_vec()),
         ("pip install .", vec![ghost.clone()]),
         ("uv pip install -e '.[docs]'", vec![ghost.clone(), docs]),
+        ("pip install --editable=.", vec![ghost.clone()]),
+        ("uv pip install -r pyproject.toml", vec![ghost.clone()]),
         ("pip install -e . flask", vec![flask, ghost.clone()]),
         ("cd other && pip install -e ..", vec![ghost]),
     ];
@@ -323,6 +350,13 @@ fn a_manifest_that_a_call_can_write_is_saved_before_it_runs() {
         "jq . package.json > x && mv x package.json",
         "git checkout main -- package.json",
         "bash -c 'echo x > package.json'",
+        "bash bump.sh package.json",
+        "node bump.js -p package.json",
+        "sed --in-place 's/a/b/' package.json",
+        "python3 -c \"from pathlib import Path; Path('package.json').open('w').write(x)\"",
+        "python3 -c \"import os; os.replace('t.json', 'package.json')\"",
+        "node -e \"fs.renameSync('t.json', 'package.json')\"",
+        "node -e \"const p = 'package.json'; fs.writeFileSync(p, x)\"",
     ] {
         assert!(
             is_stopped_after(|place| place.agent_runs(command)),
@@ -402,6 +436,7 @@ fn an_install_from_a_manifest_that_the_same_command_changes_asks() {
         "V=$(node -p \"require('./package.json').version\"); npm install",
         "bash -c \"cat package.json\"; npm install",
         "python3 -m json.tool package.json && npm install",
+        "node -e \"const p = require('./package.json'); fs.writeFileSync('v.txt', p.version)\"; npm install",
         "node_modules/.bin/prettier --check package.json && npm install",
         "echo x > package.json && npm ci",
     ] {
@@ -550,6 +585,25 @@ fn todo_a_manifest_after_very_many_others_is_saved() {
     let command = format!("{others}echo x > package.json");
     let stopped = is_stopped_after(|place| place.agent_runs(&command));
     assert!(stopped, "known gap (FR-15): only the first are saved");
+}
+
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_an_install_in_a_folder_that_a_variable_names_is_checked() {
+    let place = Place::new();
+    place.agent_writes("docs/package.json", &with_ghost());
+    let asked = place.found("cd \"$PWD/docs\" && npm install");
+    assert_eq!(asked, ghost(), "known gap (FR-15): the folder is not known");
+}
+
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_dependency_group_that_pip_installs_is_checked() {
+    let place = Place::new();
+    place.agent_writes("pyproject.toml", GHOST_PROJECT);
+    let asked = place.found("pip install --group dev .");
+    let is_seen = asked.iter().any(|one| one[0] == "acme-sdk");
+    assert!(is_seen, "known gap (FR-15): pip's groups are not read");
 }
 
 #[test]

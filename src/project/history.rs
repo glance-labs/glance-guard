@@ -16,11 +16,12 @@ use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
+use std::path::Path;
 use std::rc::Rc;
 
 const DIR: &str = "manifests";
-/// A longer file is not read, and then nothing counts as gained: a hook that runs
-/// too long gives no verdict at all.
+/// Past it no more manifests are saved: a hook that runs too long to read them gives no
+/// verdict at all.
 const MAX_BYTES: u64 = 8 * 1024 * 1024;
 
 pub(crate) struct ManifestHistory<'a> {
@@ -70,9 +71,6 @@ impl<'a> Project<'a> {
 /// Two hooks at once can both save a manifest. The first line is from before either write.
 fn saved(file: &str) -> Written {
     let mut written = Written::new();
-    if fs::metadata(file).map_or(true, |found| found.len() > MAX_BYTES) {
-        return written;
-    }
     for line in super::read(file).unwrap_or_default().lines() {
         let line: Value = serde_json::from_str(line).unwrap_or_default();
         let Some(path) = line["file"].as_str() else {
@@ -112,7 +110,8 @@ impl ManifestHistory<'_> {
             lines += &format!("{}\n", json!({ "file": path, "names": names }));
             self.written.insert(path, names);
         }
-        if lines.is_empty() {
+        let size = fs::metadata(&self.file).map_or(0, |found| found.len());
+        if lines.is_empty() || size + lines.len() as u64 > MAX_BYTES {
             return Ok(());
         }
         let dir = machine::resolve(&self.project.machine.glance_home, DIR);
@@ -166,15 +165,19 @@ impl ManifestHistory<'_> {
         if self.is_empty() {
             return gained;
         }
-        let (dir, _) = reads.place();
-        let extras = match reads {
-            Reads::Local(_, extras) => Some(extras.as_slice()),
-            _ => None,
+        // uv takes a `pyproject.toml` after `-r` too.
+        let extras: Option<&[String]> = match reads {
+            Reads::Local(_, extras) => Some(extras),
+            Reads::Requirements(_) => Some(&[]),
+            Reads::Npm(_) | Reads::Python(_) => None,
         };
         for file in self.files(reads) {
             let Some(before) = self.written.get(&file) else {
                 continue;
             };
+            // Around the manifest, which many installs can share.
+            let dir = Path::new(&file).parent().unwrap_or(Path::new(""));
+            let dir = dir.to_string_lossy();
             let text = self.disk.borrow_mut().text(file.clone());
             for new in dependencies::declared(&file, &text.unwrap_or_default(), extras) {
                 let known = matches!(&new, Dependency::Package(name)

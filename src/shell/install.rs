@@ -287,11 +287,12 @@ fn read_names(install: &mut Install, words: &mut Words) {
         } else if word.starts_with('-') {
             // `--git=https://…`, `--editable=git+https://…` and uv's `--with=git+…`.
             let names_source = |flag: &str| match flag {
-                "--git" | "--editable" => true,
+                "--git" => true,
                 "--with" | "-w" | "--from" => is_python(&install.manager),
                 _ => false,
             };
             match word.split_once('=') {
+                Some(("--editable", value)) => install.add(value),
                 Some((flag, value)) if names_source(flag) && is_remote(value, &install.manager) => {
                     install.remote_source = true;
                 }

@@ -102,7 +102,7 @@ impl Project<'_> {
             .get_or_init(|| self.machine.until(Duration::from_millis(D5_ONLINE_MS)))
     }
 
-    pub(super) fn manifests(&self) -> &Manifests {
+    fn manifests(&self) -> &Manifests {
         self.manifests
             .get_or_init(|| Manifests::read(&mut Disk::default(), &self.dir(), &HashMap::new()))
     }
@@ -151,7 +151,7 @@ impl Manifests {
             for dir in members.iter().chain([&root]) {
                 binaries.extend(disk.entries(&join(&join(dir, "node_modules"), ".bin")));
             }
-            for member in &members {
+            for member in members.iter() {
                 files.extend(disk.manifests_in(member));
             }
         }
@@ -207,6 +207,7 @@ pub(super) struct Disk {
     texts: HashMap<String, Option<Rc<str>>>,
     /// Real paths. Each costs a file system call for every part of it.
     real: HashMap<String, String>,
+    members: HashMap<String, Rc<Vec<String>>>,
 }
 
 impl Disk {
@@ -346,7 +347,16 @@ impl Disk {
     }
 
     /// The directories a workspace file lists: npm, yarn, bun, pnpm and Cargo.
-    fn workspace_members(&mut self, root: &str) -> Vec<String> {
+    fn workspace_members(&mut self, root: &str) -> Rc<Vec<String>> {
+        if let Some(members) = self.members.get(root) {
+            return members.clone();
+        }
+        let members = Rc::new(self.find_members(root));
+        self.members.insert(root.to_owned(), members.clone());
+        members
+    }
+
+    fn find_members(&mut self, root: &str) -> Vec<String> {
         let mut patterns = Vec::new();
         let package = self.package(root);
         let workspaces = &package["workspaces"];

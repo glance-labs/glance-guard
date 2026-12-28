@@ -39,6 +39,25 @@ fn a_manifest_behind_a_link_is_the_same_manifest() {
     assert_eq!(gained(&scratch, "link/package.json", "real", "s"), new);
 }
 
+/// What was saved before the limit still counts.
+#[test]
+fn a_session_saves_manifests_up_to_a_limit() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch);
+    let names: Vec<String> = (0..150_000).map(|n| format!("\"p{n}\":\"1\"")).collect();
+    let body = format!("{{\"dependencies\":{{{}}}}}", names.join(","));
+    let project = Project::new(&machine, scratch.path());
+    for n in 0..8 {
+        let name = format!("d{n}/package.json");
+        write(&scratch, &name, &body);
+        let path = machine::canonical(&machine::resolve(scratch.path(), &name));
+        let mut history = project.manifest_history("s");
+        history.save(&[path]).expect("saved, or over the limit");
+    }
+    let saved = project.manifest_history("s").written.len();
+    assert!((1..8).contains(&saved), "{saved}");
+}
+
 #[test]
 fn a_manifest_too_large_to_read_gains_nothing() {
     let scratch = Scratch::new();

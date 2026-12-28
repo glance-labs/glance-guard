@@ -16,7 +16,7 @@ use crate::network::{Lookup, Network, Package, Registry};
 use crate::project::{Dependency, ManifestHistory, named_by_owner, normalized};
 use crate::shell::{self, Install, Scan, Size};
 use crate::{reason, text};
-use manifests::{Changes, ShellCall};
+use manifests::ShellCall;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
@@ -229,9 +229,8 @@ fn check_installs(
         return None;
     }
     let fetched = has_fetched(case.call);
-    let changes = command.changes();
     let findings = installs.iter().flat_map(|install| {
-        let gained = check_gained(case, install, command, history, &changes);
+        let gained = check_gained(case, install, command, history);
         check_offline(case, install, history, gained)
     });
     // Two installs can read one manifest.
@@ -368,7 +367,6 @@ fn check_gained(
     install: &Install,
     command: &ShellCall,
     history: &ManifestHistory,
-    changes: &Changes,
 ) -> Vec<Finding> {
     // Before the reads, which can cost a parse of the command.
     if history.is_empty() {
@@ -397,7 +395,7 @@ fn check_gained(
             }
         })
         .collect();
-    if changes.reach(install, &reads, history) {
+    if command.changes(install, &reads, history) {
         let fact = "the command changes a manifest and then installs from it, so the packages \
                     cannot be checked";
         findings.push(finding(FROM_COMMAND, GATE_2, Decision::Ask, fact));

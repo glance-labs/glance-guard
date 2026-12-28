@@ -11,21 +11,23 @@ use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
-/// Directories a command enters, and paths it writes. Each path costs file system calls,
-/// and a hook that runs too long gives no verdict.
+/// Directories in which a write is looked for, and manifests it can be. Each path costs
+/// file system calls, and a hook that runs too long gives no verdict.
 const MAX_DIRS: usize = 8;
 const MAX_PATHS: usize = 200;
-/// Parts of a command searched for the install that comes after a write.
-const MAX_PARTS: usize = 1_000;
+/// Steps of a command followed from one directory to the next, and parts of it searched
+/// for installs.
+const MAX_STEPS: usize = 1_000;
 
 /// Programs that only read the files they are given, or whose writes the shell reader finds.
 const READERS: &str = "cat bat head tail less more grep egrep fgrep rg ag jq ls stat file wc diff \
     cmp find test [ [[ echo printf cd pushd code md5sum sha256sum sort uniq cut tr nl tar zip \
-    prettier eslint sed awk cp mv rm tee touch bash sh zsh dash eval export";
+    prettier eslint sed awk cp mv rm tee touch eval export";
 const GIT_READS: &str = "diff log show status blame add commit grep ls-files";
 /// What gives an interpreter its code on the command line.
-const CODE_FLAGS: &str = "-c -e -p -r -E --eval --print eval";
+const CODE_FLAGS: &str = "-c -lc -ic -e -p -pe -r -E --eval --print eval";
 const INTERPRETERS: &str = "python python2 python3 py node deno bun ruby perl php";
+const SHELLS: &str = "bash sh zsh dash";
 /// Subcommands that run another program, which can do anything with a file.
 const RUNS: &str = "run exec dlx x tool";
 /// Flags whose value a program writes to.
@@ -35,15 +37,23 @@ const OUTPUTS: &str = "-o --output --output-file --out-file";
 pub(super) struct ShellCall<'a> {
     case: &'a Case<'a>,
     script: OnceCell<Script>,
-    dirs: OnceCell<Dirs>,
+    steps: OnceCell<Vec<Step>>,
+    installs: OnceCell<HashMap<Install, Vec<usize>>>,
     writes: OnceCell<Vec<Write>>,
 }
 
-struct Dirs {
-    /// Where the command starts, and then each directory it enters.
-    all: Vec<String>,
-    /// It comes back to where it started.
-    returns: bool,
+/// From `at` in the command on, it is in `dir`.
+struct Step {
+    at: usize,
+    dir: String,
+}
+
+/// How sure it is that a command writes a manifest it names.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Evidence {
+    /// A program is given it, which can read it or write it.
+    Possible,
+    Sure,
 }
 
 /// A manifest the command can write.
@@ -52,8 +62,7 @@ struct Write {
     at: usize,
     /// Its real path.
     path: String,
-    /// It does write it, and is not only a program that could.
-    is_sure: bool,
+    evidence: Evidence,
 }
 
 impl<'a> ShellCall<'a> {
@@ -61,7 +70,8 @@ impl<'a> ShellCall<'a> {
         Self {
             case,
             script: OnceCell::new(),
-            dirs: OnceCell::new(),
+            steps: OnceCell::new(),
+            installs: OnceCell::new(),
             writes: OnceCell::new(),
         }
     }
@@ -72,28 +82,97 @@ impl<'a> ShellCall<'a> {
             .get_or_init(|| shell::read(call.command(), &call.cwd, limit(self.case)))
     }
 
-    fn dirs(&self) -> &Dirs {
-        self.dirs.get_or_init(|| {
-            fn cds<'s>(script: &'s Script, out: &mut Vec<&'s str>) {
-                out.extend(script.cds.iter().map(String::as_str));
-                script.nested.iter().for_each(|nested| cds(nested, out));
-            }
+    /// Follows each `cd`, `pushd` and subshell in the text. A `cd` to a path the text does
+    /// not say counts as none.
+    fn steps(&self) -> &[Step] {
+        static STEP: LazyLock<Regex> = LazyLock::new(|| {
+            text::pattern(concat!(
+                r"(?P<open>\()|(?P<close>\))|\b(?P<back>popd\b|cd\s+-(?:$|[\s;&|)]))|",
+                r"\b(?P<go>cd|pushd)\s+(?:-[A-Za-z-]+\s+)?",
+                r#"(?P<dir>"[^"\n]*"|'[^'\n]*'|[^\s;&|()"'`]+)"#,
+            ))
+        });
+        self.steps.get_or_init(|| {
             let call = self.case.call;
-            let start = machine::resolve(&self.case.machine().process_dir, &call.cwd);
-            let mut visited = Vec::new();
-            cds(self.script(), &mut visited);
-            let mut dirs = vec![start.clone()];
-            let mut returns = false;
-            let mut dir = start;
-            for cd in visited {
-                dir = self.resolve(cd, &dir).unwrap_or(dir);
-                returns |= dir == dirs[0];
-                if dirs.len() < MAX_DIRS && !dirs.contains(&dir) {
-                    dirs.push(dir.clone());
+            let mut dir = machine::resolve(&self.case.machine().process_dir, &call.cwd);
+            // Where a subshell began, and where the last `cd` or `pushd` left.
+            let (mut outer, mut left) = (Vec::new(), Vec::new());
+            let mut steps = vec![Step {
+                at: 0,
+                dir: dir.clone(),
+            }];
+            for found in STEP.captures_iter(call.command()).take(MAX_STEPS) {
+                if found.name("open").is_some() {
+                    outer.push(dir.clone());
+                    continue;
+                }
+                let next = if let Some(to) = found.name("dir") {
+                    let to = self.resolve(to.as_str().trim_matches(['"', '\'']), &dir);
+                    left.extend(to.is_some().then(|| dir.clone()));
+                    to
+                } else if found.name("back").is_some() {
+                    left.pop()
+                } else {
+                    outer.pop()
+                };
+                if let Some(next) = next.filter(|next| *next != dir) {
+                    dir = next;
+                    steps.push(Step {
+                        at: found.get(0).map_or(0, |all| all.start()),
+                        dir: dir.clone(),
+                    });
                 }
             }
-            Dirs { all: dirs, returns }
+            steps
         })
+    }
+
+    /// The first directories the command is in.
+    fn dirs(&self) -> Vec<String> {
+        let mut dirs: Vec<String> = Vec::new();
+        for step in self.steps() {
+            if dirs.len() < MAX_DIRS && !dirs.contains(&step.dir) {
+                dirs.push(step.dir.clone());
+            }
+        }
+        dirs
+    }
+
+    /// Where each install stands in the text.
+    fn installs(&self) -> &HashMap<Install, Vec<usize>> {
+        self.installs.get_or_init(|| {
+            let command = self.case.call.command();
+            let mut installs: HashMap<_, Vec<usize>> = HashMap::new();
+            let parts = command.rsplit(['\n', ';', '&', '|', '(', ')']);
+            for part in parts.take(MAX_STEPS) {
+                let at = part.as_ptr() as usize - command.as_ptr() as usize;
+                // The end of `bash -c "cd app && npm i"`.
+                let inner = part.trim().trim_matches(['"', '\'']);
+                for text in [part, inner] {
+                    for install in shell::scan(text).installs(None) {
+                        installs.entry(install).or_default().push(at);
+                    }
+                }
+            }
+            installs
+        })
+    }
+
+    /// Where `install` works. One that does not stand in the text by itself can be in any
+    /// directory of the command.
+    fn install_dirs(&self, install: &Install) -> Vec<String> {
+        let Some(places) = self.installs().get(install) else {
+            return self.dirs();
+        };
+        let mut dirs: Vec<String> = Vec::new();
+        for at in places {
+            let step = self.steps().iter().rev().find(|step| step.at <= *at);
+            let dir = step.map_or_else(String::new, |step| step.dir.clone());
+            if !dirs.contains(&dir) {
+                dirs.push(dir);
+            }
+        }
+        dirs
     }
 
     fn resolve(&self, path: &str, dir: &str) -> Option<String> {
@@ -109,29 +188,8 @@ impl<'a> ShellCall<'a> {
         paths.filter(|path| seen.insert(path.clone())).collect()
     }
 
-    /// Where an install of the command can work. Where the command starts is not one of
-    /// them if it installs only after a `cd`.
-    fn install_dirs(&self) -> &[String] {
-        static CD: LazyLock<Regex> =
-            LazyLock::new(|| text::pattern(r"(?:^|[;&|({\n])\s*(?:cd|pushd)\s"));
-        static BACK: LazyLock<Regex> = LazyLock::new(|| text::pattern(r"\bcd\s+-|\bpopd\b"));
-        let (command, dirs) = (self.case.call.command(), self.dirs());
-        let is_there = dirs.returns || dirs.all.len() == 1;
-        let Some(cd) = CD.find(command).filter(|_| !is_there) else {
-            return &dirs.all;
-        };
-        // A `cd` in a subshell ends with it.
-        let after = match cd.as_str().starts_with('(') {
-            true => command.rsplit_once(')').map_or("", |(_, after)| after),
-            false => "",
-        };
-        let installs = |text| !shell::scan(text).installs(None).is_empty();
-        let starts = BACK.is_match(command) || installs(&command[..cd.start()]) || installs(after);
-        if starts { &dirs.all } else { &dirs.all[1..] }
-    }
-
-    /// The manifests the command can write, as it spells them, and whether it surely does.
-    fn written_names(&self) -> HashMap<String, bool> {
+    /// The manifests the command can write, as it spells them.
+    fn written_names(&self) -> HashMap<String, Evidence> {
         let command = self.case.call.command();
         let mut found = HashMap::new();
         let sets_package = command.contains("pkg");
@@ -141,11 +199,13 @@ impl<'a> ShellCall<'a> {
         let script = self.script();
         written_by(script, &mut found);
         // Code in a heredoc is in no argument, and `uv run` can hide the interpreter.
-        if CODE_WRITES.is_match(command) && INTERPRETER.is_match(command) {
-            found.extend(named(command).map(|name| (name.to_owned(), true)));
-        } else if !script.parsed {
-            for name in named(command) {
-                found.entry(name.to_owned()).or_insert(false);
+        let writes = CODE_WRITES.is_match(command) && INTERPRETER.is_match(command);
+        if writes || !script.parsed {
+            named(command).for_each(|name| note(&mut found, name, Evidence::Possible));
+        }
+        for statement in command.split(['\n', ';']).filter(|_| writes) {
+            if CODE_WRITES.is_match(statement) {
+                named(statement).for_each(|name| note(&mut found, name, Evidence::Sure));
             }
         }
         found
@@ -156,10 +216,10 @@ impl<'a> ShellCall<'a> {
         if install.global {
             return Vec::new();
         }
-        let dirs = match &install.dir {
-            Some(dir) => &self.places(self.install_dirs(), std::slice::from_ref(dir)),
-            None => self.install_dirs(),
-        };
+        let mut dirs = self.install_dirs(install);
+        if let Some(dir) = &install.dir {
+            dirs = self.places(&dirs, std::slice::from_ref(dir));
+        }
         let every = |kind: fn(String) -> Reads| dirs.iter().cloned().map(kind).collect();
         let mut reads: Vec<Reads> = match (&*install.manager, &*install.subcommand) {
             ("npm" | "pnpm" | "yarn" | "bun", "install" | "i" | "add") | ("yarn", "") => {
@@ -169,13 +229,13 @@ impl<'a> ShellCall<'a> {
             ("pip" | "pip3", "install") | ("uv", "pip install") => Vec::new(),
             _ => return Vec::new(),
         };
-        let files = self.places(dirs, &install.requirement_files);
+        let files = self.places(&dirs, &install.requirement_files);
         reads.extend(files.into_iter().map(Reads::Requirements));
         for project in &install.projects {
             let (path, extras) = project.split_once('[').unwrap_or((project, ""));
             let extras = extras.trim_end_matches(']').split(',').map(str::trim);
             let extras: Vec<String> = extras.map(str::to_owned).collect();
-            let paths = self.places(dirs, &[path.to_owned()]).into_iter();
+            let paths = self.places(&dirs, &[path.to_owned()]).into_iter();
             reads.extend(paths.map(|path| Reads::Local(path, extras.clone())));
         }
         reads
@@ -189,19 +249,20 @@ impl<'a> ShellCall<'a> {
             // The sure ones first, because the list has a limit.
             names.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
             let mut writes: Vec<Write> = Vec::new();
-            for (name, is_sure) in names {
+            let dirs = self.dirs();
+            for (name, evidence) in names {
                 // `cp a/package.json b` writes a path that the command does not spell, and
                 // `npm pkg set` spells none.
                 let spelled = [&name, file_name(&name), "pkg"];
                 let at = spelled.iter().find_map(|text| command.find(text));
-                for path in self.places(&self.dirs().all, std::slice::from_ref(&name)) {
+                for path in self.places(&dirs, std::slice::from_ref(&name)) {
                     if writes.len() >= MAX_PATHS {
                         return writes;
                     }
                     writes.push(Write {
                         at: at.unwrap_or(0),
                         path,
-                        is_sure,
+                        evidence,
                     });
                 }
             }
@@ -209,44 +270,24 @@ impl<'a> ShellCall<'a> {
         })
     }
 
-    /// Finds the last place that runs each install, if the command writes a manifest.
-    pub(super) fn changes(&self) -> Changes<'_> {
-        let command = self.case.call.command();
-        let writes = self.writes();
-        let mut installs = HashMap::new();
-        if !writes.is_empty() {
-            let parts = command.rsplit(['\n', ';', '&', '|', '(', ')']);
-            for part in parts.take(MAX_PARTS) {
-                for install in shell::scan(part).installs(None) {
-                    let at = part.as_ptr() as usize - command.as_ptr() as usize;
-                    installs.entry(install).or_insert(at);
-                }
-            }
-        }
-        Changes { writes, installs }
-    }
-}
-
-/// Where a command writes manifests, and where it last runs each install.
-pub(super) struct Changes<'a> {
-    writes: &'a [Write],
-    installs: HashMap<Install, usize>,
-}
-
-impl Changes<'_> {
-    /// The command surely writes a manifest before `install` reads it. An install that was
-    /// not found by itself counts as the last thing the command does.
-    pub(super) fn reach(
+    /// The command surely writes a manifest before `install` reads it. An install that does
+    /// not stand in the text by itself counts as the last thing the command does.
+    pub(super) fn changes(
         &self,
         install: &Install,
         reads: &[Reads],
         history: &ManifestHistory,
     ) -> bool {
-        let last = self.installs.get(install).copied().unwrap_or(usize::MAX);
-        let before = self
-            .writes
-            .iter()
-            .filter(|write| write.is_sure && write.at < last);
+        let writes = self.writes().iter();
+        let mut sure = writes
+            .filter(|write| write.evidence == Evidence::Sure)
+            .peekable();
+        if sure.peek().is_none() {
+            return false;
+        }
+        let places = self.installs().get(install);
+        let last = places.and_then(|places| places.iter().max().copied());
+        let before = sure.filter(|write| last.is_none_or(|last| write.at < last));
         let before: Vec<&str> = before.map(|write| write.path.as_str()).collect();
         !before.is_empty() && reads.iter().any(|one| history.reads_any(one, &before))
     }
@@ -271,8 +312,15 @@ pub(super) fn written(case: &Case, command: &ShellCall) -> Vec<String> {
     }
 }
 
-fn written_by(script: &Script, found: &mut HashMap<String, bool>) {
+/// Keeps the stronger of two.
+fn note(found: &mut HashMap<String, Evidence>, name: &str, evidence: Evidence) {
+    let known = found.entry(name.to_owned()).or_insert(evidence);
+    *known = evidence.max(*known);
+}
+
+fn written_by(script: &Script, found: &mut HashMap<String, Evidence>) {
     let listed = |list: &str, word: &str| list.split_ascii_whitespace().any(|one| one == word);
+    let is_code = |word: &String| listed(CODE_FLAGS, word);
     let targets = script.writes.iter().chain(&script.deletes);
     let targets = targets.map(|target| target.raw.clone());
     let mut sure: Vec<String> = targets.filter(|path| is_declaring(path)).collect();
@@ -281,20 +329,24 @@ fn written_by(script: &Script, found: &mut HashMap<String, bool>) {
         let has = |list: &str| args.iter().any(|word| listed(list, word));
         // The scan splits `V=$(node -p x)` here. The nested script has it whole.
         let in_substitution = command.before.iter().any(|word| word.contains(['$', '`']));
+        let mut flags = args
+            .iter()
+            .take_while(|word| is_code(word) || word.starts_with('-'));
+        let has_code = flags.any(is_code);
         let runs = matches!(name, "npx" | "bunx" | "uvx" | "pipx") || has(RUNS);
         // An installer that is given a manifest reads it, unless it runs another program.
         let reads = listed(READERS, name)
             || in_substitution
-            || (listed(INTERPRETERS, name) && has(CODE_FLAGS))
+            || ((listed(INTERPRETERS, name) || listed(SHELLS, name)) && has_code)
             || (name == "git" && has(GIT_READS))
             || (shell::is_installer(name) && !runs);
         let named = args.iter().flat_map(|word| named(word));
-        if args.iter().any(|word| word == "inplace") {
+        // `awk -i inplace` and `sed --in-place`.
+        let in_place = |word: &String| word == "inplace" || word.starts_with("--in-place");
+        if args.iter().any(in_place) {
             sure.extend(named.map(str::to_owned));
         } else if !reads {
-            for name in named {
-                found.entry(name.to_owned()).or_insert(false);
-            }
+            named.for_each(|name| note(found, name, Evidence::Possible));
         }
         let outputs = args.windows(2).filter(|pair| listed(OUTPUTS, &pair[0]));
         let outputs = outputs.map(|pair| pair[1].as_str());
@@ -311,7 +363,8 @@ fn written_by(script: &Script, found: &mut HashMap<String, bool>) {
         }
         sure.extend(package_field(args));
     }
-    found.extend(sure.into_iter().map(|name| (name, true)));
+    sure.iter()
+        .for_each(|name| note(found, name, Evidence::Sure));
     for nested in &script.nested {
         written_by(nested, found);
     }
@@ -328,16 +381,19 @@ fn package_field(args: &[String]) -> Option<String> {
     sets.then(|| format!("{dir}/package.json"))
 }
 
-/// Code that opens a file to write it. Read as text, because the code can be in a heredoc.
+/// Code that writes a file. Read as text, because the code can be in a heredoc.
 static CODE_WRITES: LazyLock<Regex> = LazyLock::new(|| {
     text::pattern(concat!(
-        r"\b(?:writeFile|appendFile|createWriteStream|write_text|write_bytes|file_put_contents|",
-        r"(?:File|Bun)\.write)|",
-        r#",\s*(?:mode\s*=\s*)?['"](?:[wax][bt]?\+?|r[bt]?\+|\+?>{1,2})['"]"#,
+        r"\b(?:writeFile|appendFile|createWriteStream|copyFile|write_text|write_bytes|",
+        r"file_put_contents|(?:File|Bun)\.write|(?:os|fs)\.(?:replace|rename)|renameSync|",
+        r"shutil\.(?:copy|move))|",
+        r#"[,(]\s*(?:mode\s*=\s*)?['"](?:[wax][bt]?\+?|r[bt]?\+|\+?>{1,2})['"]"#,
     ))
 });
-static INTERPRETER: LazyLock<Regex> =
-    LazyLock::new(|| text::pattern(r"\b(?:python|py|node|deno|bun|ruby|perl|php)"));
+static INTERPRETER: LazyLock<Regex> = LazyLock::new(|| {
+    let names = INTERPRETERS.replace(' ', "|");
+    text::pattern(&format!(r"\b(?:{names})"))
+});
 
 /// The manifests that `text` names, as it spells them.
 fn named(text: &str) -> impl Iterator<Item = &str> {

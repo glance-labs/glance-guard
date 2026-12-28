@@ -63,8 +63,6 @@ manifest: asking after every program that is given one would stop ordinary check
 - An edit with no other effect now writes a file in the guard's state, one for each
   session. It holds each manifest's path and names. A URL or a repository in one is
   kept only as a hash, because it can hold a token.
-- After several `cd`s, an install counts in each directory the command enters. So it
-  can ask about a package that another of them gained.
 - A command has a limited number of directories and manifests that are looked at, and
   the files read have a size limit ([Limits table](../SPEC.md#limits)). Past them a
   package is missed. A hook that runs
@@ -73,9 +71,10 @@ manifest: asking after every program that is given one would stop ordinary check
   - a name the agent writes into a lockfile
   - a write that does not name the manifest, as when a script builds the file's name,
     a patch has it, or a variable holds the path
+  - an install in a directory that a variable names
   - an install in a later session, since each one trusts the manifests it finds
   - a requirements file under another name, as in `pip install -r deps.txt`
-  - an npm `overrides` entry
+  - an npm `overrides` entry, pip's `--group`, and an extra that another extra names
   - a write by a program that is given the manifest, if the same command then
     installs, as in `node bump.js package.json && npm install`. The next command that
     installs is checked.

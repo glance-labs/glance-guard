@@ -39,10 +39,8 @@ impl Dependency {
     }
 }
 
-/// The dependencies that the manifest at `path` declares and a registry or a remote
-/// host has. One from the workspace or a local path is not among them.
-///
-/// `extras`: only what pip takes from a `pyproject.toml` when it is given these extras.
+/// The dependencies the manifest at `path` declares, without those from the workspace or
+/// a local path. `extras`: only what pip takes from a project when it is given these.
 pub(super) fn declared(path: &str, text: &str, extras: Option<&[String]>) -> Vec<Dependency> {
     let name = file_name(path);
     if name.eq_ignore_ascii_case("package.json") {
