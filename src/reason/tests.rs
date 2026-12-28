@@ -73,10 +73,11 @@ const OPENING: &str = "👀🔴 [Glance] Blocked by local security policy (rule:
     can do about it, and stop.";
 
 /// The hosts and folders that a few cases name `you` or `your` on purpose.
-const NAMED_YOU: [&str; 5] = [
+const NAMED_YOU: [&str; 6] = [
     "you.invalid",
     "your.invalid",
     "KB to you.",
+    "allow-host you`",
     "/projects/you/",
     "/your/.git/",
 ];
