@@ -201,6 +201,12 @@ and the CLI. No variable moves it, so a repository cannot. D2 protects the one
 the hook was given.
 _Avoid_: glance home, and `GLANCE_HOME`, which no longer exists
 
+**Agent folder**:
+A dot folder an agent reads its own config from, such as `.claude`, `.codex` or
+`.agents`. D2 knows each one by name
+([ADR-0035](docs/adr/0035-d2-knows-an-agent-folder-by-name.md)).
+_Avoid_: dot folder, which is also a `.cache` or a `.venv`
+
 **Skill directory**:
 A `skills/` directory that an agent reads skills from, such as a project-root
 `skills/` or `.agents/skills`. Every file under it is part of the **Control

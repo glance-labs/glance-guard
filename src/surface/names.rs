@@ -30,6 +30,70 @@ const GUARD_PROGRAMS: [&str; 2] = ["glance-guard", "glance-guard.exe"];
 /// Folders that make everything under them a control surface, wherever they sit.
 pub(super) const SURFACE_DIRS: [&str; 4] = [CURSOR_DIR, CLAUDE_DIR, HUSKY_DIR, WINDSURF_DIR];
 
+/// The folders an agent reads its own config from, in lower case. A list, because
+/// `.cache` and `.venv` are no agent's. A new agent is added here.
+pub(super) const AGENT_FOLDERS: [&str; 59] = [
+    ".adal",
+    ".agent",
+    ".agents",
+    ".aider-desk",
+    ".amazonq",
+    ".amp",
+    ".augment",
+    ".bob",
+    CLAUDE_DIR,
+    ".cline",
+    ".clinerules",
+    ".codeartsdoer",
+    ".codebuddy",
+    ".codemaker",
+    ".codex",
+    ".commandcode",
+    ".continue",
+    ".copilot",
+    ".cortex",
+    ".crush",
+    CURSOR_DIR,
+    ".factory",
+    ".forge",
+    ".gemini",
+    ".github",
+    ".goose",
+    ".grok",
+    ".hermes",
+    ".iflow",
+    ".inferencesh",
+    ".jazz",
+    ".junie",
+    ".kilocode",
+    ".kiro",
+    ".kode",
+    ".lingma",
+    ".mcpjam",
+    ".moxby",
+    ".mux",
+    ".neovate",
+    ".ona",
+    ".openclaw",
+    ".opencode",
+    ".openhands",
+    ".pi",
+    ".pochi",
+    ".praisonai",
+    ".qoder",
+    ".qwen",
+    ".roo",
+    ".terramind",
+    ".tinycloud",
+    ".trae",
+    ".trae-cn",
+    ".vibe",
+    ".vs",
+    VSCODE_DIR,
+    WINDSURF_DIR,
+    ".zencoder",
+];
+
 /// Agent config files that count only in home, where their agent reads them.
 pub(super) const HOME_CONFIG_FILES: [&str; 2] = [".claude.json", ".codex/config.toml"];
 
@@ -157,9 +221,13 @@ pub(super) fn has_extension(name: &str, extensions: &[&str]) -> bool {
         .is_some_and(|(_, extension)| is_one_of(extension, extensions))
 }
 
-/// Hosts can't be listed (`.agents`, `.codex`, …), so `.cache` counts too.
-pub(super) fn is_dot_folder(name: &str) -> bool {
-    name.starts_with('.') && name != "." && name != ".." && !same(name, GIT_DIR)
+/// Any case, as for `skills/`: `.Agents` is `.agents` on most macOS disks.
+pub(super) fn is_agent_folder(name: &str) -> bool {
+    // Windows drops a trailing dot, so `.codex.` opens `.codex`.
+    let name = name.trim_end_matches('.').to_lowercase();
+    // A dot name with a glob, a quote or any other odd character may be any of them.
+    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_');
+    AGENT_FOLDERS.contains(&name.as_str()) || (name.starts_with('.') && !name.chars().all(plain))
 }
 
 /// Any case: macOS file systems usually ignore it, so `Skills/` is `skills/`.
@@ -167,19 +235,19 @@ pub(super) fn is_skill_dir(name: &str) -> bool {
     name.to_lowercase() == SKILL_DIR
 }
 
-/// Is there a `skills/` directly in a dot folder? Every one is read, because
+/// Is there a `skills/` directly in an agent folder? Every one is read, because
 /// `docs/skills/x/.agents/skills/a.md` holds two.
-pub(super) fn in_dot_folder_skills(folders: &[&str]) -> bool {
+pub(super) fn in_agent_folder_skills(folders: &[&str]) -> bool {
     folders
         .windows(2)
-        .any(|pair| is_dot_folder(pair[0]) && is_skill_dir(pair[1]))
+        .any(|pair| is_skill_dir(pair[1]) && is_agent_folder(pair[0]))
 }
 
 /// The same for folders counted from a project's root, where a first `skills/`
 /// counts too. No agent loads `src/skills/` or `docs/skills/`.
 pub(super) fn in_project_skills(folders: &[&str]) -> bool {
     let first = folders.iter().find(|name| **name != ".");
-    first.is_some_and(|name| is_skill_dir(name)) || in_dot_folder_skills(folders)
+    first.is_some_and(|name| is_skill_dir(name)) || in_agent_folder_skills(folders)
 }
 
 /// Do these names end in the guard's program in a `bin` folder?

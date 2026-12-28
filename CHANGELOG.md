@@ -143,11 +143,22 @@ that names a file it writes or deletes now gives the whole real path, such as
 reach more than one. The path stays as written only where the guard cannot tell
 the directory, such as after `cd "$X"`.
 
-**A `hooks.json` directly in a dot folder is guarded as a hook script.** Such a
-file, for example `.codex/hooks.json`, names what an agent runs as hooks. A
-write to it or a delete of it is denied in the working directory and asked
+**A `hooks.json` directly in an agent folder is guarded as a hook script.**
+Such a file, for example `.codex/hooks.json`, names what an agent runs as hooks.
+A write to it or a delete of it is denied in the working directory and asked
 about outside it. Before, an agent could register a hook of its own there: the
 write got no D2 verdict, or only an ask under `.windsurf/`.
+
+**D2 guards hooks and skills only in the folder of an agent it knows by name.**
+A write to `.cache/hooks/run.sh` or `.venv/skills/a.md` is no longer denied. An
+agent that keeps its config in a folder the guard does not list is not covered
+until that name is added. A dot name with a glob or a quote in it still counts
+as an agent folder. In home, `~/.foo/AGENTS.md` asks where it was denied.
+
+**A hooks file asks when the shell alone knows the folder it is in.** A command
+such as `echo x > .$X/hooks.json` or `echo x > $X/.codex/hooks.json` got no D2
+verdict, though the file may land in an agent folder. It asks now, as the same
+shape under `skills/` already did.
 
 **A hook script deleted after a `cd` asks.** The guard looked for it only in the
 call's own directory, so `cd src/hooks && rm a.ts` was not raised.

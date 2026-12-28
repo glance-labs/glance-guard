@@ -265,6 +265,58 @@ fn a_file_in_a_project_is_judged_by_where_it_sits() {
 }
 
 #[test]
+fn only_an_agent_folder_holds_hooks_and_skills() {
+    let place = Place::new();
+    let (script, skill) = (Some(Surface::HookScript), Some(Surface::Skill));
+    for (path, surface) in [
+        (".codex/hooks/x.sh", script),
+        (".goose/hooks/x.sh", script),
+        (".cache/hooks/x.sh", None),
+        (".codex/hooks.json", script),
+        (".venv/hooks.json", None),
+        (".agents/skills/a.md", skill),
+        (".opencode/skills/a.md", skill),
+        (".Gemini/Skills/a.md", skill),
+        (".foo/skills/a.md", None),
+        (".kiro/hooks/x.sh", script),
+        (".Roo/skills/a.md", skill),
+        // A dot name the guard cannot read as a plain name may be any agent folder.
+        (".cod*/hooks.json", script),
+        (".cod?x/hooks/x.cfg", script),
+        (".[c]odex/hooks.json", script),
+        (".cod\"\"*/hooks.json", script),
+        (".co'd'e?/hooks/x.cfg", script),
+        (".@(codex)/hooks.json", script),
+        (".!(x)/hooks.json", script),
+        (".a*/skills/a.md", skill),
+        (".agents /skills/a.md", skill),
+        (".agent\u{17f}/skills/a.md", skill),
+        (".cache?/hooks.json", script),
+        (".cache*/skills/a.md", skill),
+        ("?agents/hooks.json", None),
+        ("apps/*/hooks/x.cfg", None),
+        // Windows drops a trailing dot from a name.
+        (".codex./hooks.json", script),
+        (".claude./hooks/x.sh", script),
+        (".cache./hooks.json", None),
+    ] {
+        assert_eq!(place.in_repo(path), surface, "{path}");
+    }
+    let config = Some(Surface::HomeConfig);
+    for (path, surface) in [
+        ("home/.grok/skills/a.md", config),
+        ("home/.grok./skills/a.md", config),
+        ("home/.gro?/skills/a.md", config),
+        ("home/.foo/skills/a.md", None),
+        ("home/.pi/AGENTS.md", config),
+        // Still an instruction file by its name, as in any other project.
+        ("home/.foo/AGENTS.md", Some(Surface::OutsideCwd)),
+    ] {
+        assert_eq!(place.at("repo", path), surface, "{path}");
+    }
+}
+
+#[test]
 fn a_directory_without_a_repository_counts_from_the_working_directory() {
     let place = Place::new();
     place.dir("plain");

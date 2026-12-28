@@ -13,7 +13,7 @@ attack is.
 
 - Deleting a git hook, or a script under a project's `hooks/`, asks too. A
   delete grants the agent nothing, and a deny would block a developer removing
-  their own hook. Under a dot folder's `hooks/`, a write and a delete deny
+  their own hook. Under an agent folder's `hooks/`, a write and a delete deny
   (ADR-0027).
 - A project-root `hooks/` directory is not an agent control surface. Still,
   `core.hooksPath` can point git at it, so a file there gets the same ask if

@@ -10,6 +10,7 @@ use crate::machine;
 use crate::text;
 
 const UNDER_GIT_HOOKS: &str = "it is under a git hooks folder, a control surface";
+const IN_AGENT_HOOKS: &str = "it may be a hook script or a hooks config in an agent folder";
 pub(crate) const IS_GIT_CONFIG: &str = "it is a repository's git config, which names its remotes";
 
 /// Why a path that cannot be resolved could still be a control surface.
@@ -108,11 +109,14 @@ impl Surfaces<'_> {
         }
         // `$X/skills/` does not count, because `$X` may be `src`. `skills/$X/` does.
         let in_skills = match names::is_absolute(path) {
-            true => names::in_dot_folder_skills(&names),
+            true => names::in_agent_folder_skills(&names),
             false => names::in_project_skills(&names),
         };
         if in_skills {
             return Some(under_skills());
+        }
+        if in_agent_hooks(&names, base) {
+            return Some(IN_AGENT_HOOKS.to_owned());
         }
         self.opens_in_agent_home(path, dir)
             .then(|| "it is under the guard's or the agent's home config directory".to_owned())
@@ -147,6 +151,15 @@ impl Surfaces<'_> {
 /// Does this name hold an expansion, such as `$X`, `$(…)`, `$3` or a backtick?
 fn is_open(name: &str) -> bool {
     name.contains(['$', '`'])
+}
+
+/// Is this a file under an agent folder's `hooks/`, or a `hooks.json` directly in one?
+fn in_agent_hooks(folders: &[&str], base: &str) -> bool {
+    let is_agents = |dir: &&str| names::is_agent_folder(dir);
+    let config = names::same(base, "hooks.json") && folders.last().is_some_and(is_agents);
+    let mut pairs = folders.windows(2);
+    let script = pairs.any(|pair| names::same(pair[1], HOOKS_DIR) && is_agents(&pair[0]));
+    config || (script && !names::has_extension(base, &["md"]))
 }
 
 fn under_surface_dir(names: &[&str]) -> Option<String> {

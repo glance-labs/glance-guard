@@ -11,6 +11,7 @@ fn unresolved(home: &str, raw: &str) -> Option<String> {
 fn an_unresolved_path_says_why_it_could_be_a_surface() {
     let home = "it is under the guard's or the agent's home config directory";
     let hooks = "it is under a git hooks folder, a control surface";
+    let agent_hooks = "it may be a hook script or a hooks config in an agent folder";
     let skills = "it is under skills/, which the agent loads as a skill";
     for (raw, why) in [
         (
@@ -33,6 +34,10 @@ fn an_unresolved_path_says_why_it_could_be_a_surface() {
         ("$X/.claude/a.md", "it is under .claude/, a control surface"),
         ("$X/.husky/a", "it is under .husky/, a control surface"),
         ("$X/.git/modules/a/b/hooks/pre-commit", hooks),
+        ("$X/.codex/hooks.json", agent_hooks),
+        (".$X/hooks.json", agent_hooks),
+        (".$X/hooks/x.cfg", agent_hooks),
+        ("~/.$X/hooks.json", agent_hooks),
         ("$X/.git//hooks/pre-commit", hooks),
         (
             "$X/.git/config",
@@ -41,6 +46,9 @@ fn an_unresolved_path_says_why_it_could_be_a_surface() {
         ("skills//$X/a.md", skills),
         ("skills/$X/a.md", skills),
         ("$X/.agents/skills/a.md", skills),
+        ("$X/.OpenCode/skills/a.md", skills),
+        // An unknown name that opens with `.` may be an agent folder.
+        (".$X/skills/a/b.md", skills),
         ("~/.glance/$X/a.md", home),
         (
             "~/.cursor/$X/a.md",
@@ -57,6 +65,11 @@ fn an_unknown_folder_alone_is_no_risk() {
         "$X/a.md",
         "$X/skills/a.md",
         "$X/hooks/a.md",
+        "$X/hooks.json",
+        "$X/.cache/hooks.json",
+        "$X/.cache/hooks/x.cfg",
+        ".$X/hooks/a.md",
+        "$X/.cache/skills/a.md",
         "/skills/$X/a.md",
         "src/$X/a.txt",
     ] {
@@ -114,6 +127,7 @@ fn a_name_is_a_surface_wherever_it_lands() {
         ("a/.cursor/b", "it is under .cursor/, a control surface"),
         ("./Skills/a", skills),
         ("docs/.agents/skills/a", skills),
+        (".$X/skills/a", skills),
         (
             "hooks/a.md",
             "it is under hooks/, which the agent loads as behaviour",
@@ -141,6 +155,7 @@ fn a_name_is_a_surface_wherever_it_lands() {
         "src/hooks/useAuth.ts",
         "app/commands/build.py",
         "docs/skills/a.md",
+        "docs/.cache/skills/a",
         "skills",
         "claude.md",
     ] {
