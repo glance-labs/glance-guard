@@ -59,20 +59,28 @@ pub(crate) fn ask(rule: &str, what: &str, why: &str, quote: &str) -> String {
     if !quote.is_empty() {
         out.push_str(&format!("{}{quote}\" ", QUOTE_OPEN.trim_start()));
     }
-    out.push_str(&format!("{MARK} {TOKEN} rule: {rule}."));
+    out.push_str(&format!("{}{rule}.", rule_tail()));
     out
 }
 
-/// What the owner can do about an ask that became a deny.
-const NOT_ASKED: &str = "The owner can run this themselves, or grant it from their own \
-     terminal with glance-guard allow-write, allow-host or approve-tool, where one fits.";
+/// What comes before the rule's name at the end of an ask.
+fn rule_tail() -> String {
+    format!("{MARK} {TOKEN} rule: ")
+}
+
+/// What the owner can do about an ask that became a deny. A grant command, where one
+/// fits, is already in the ask's own text.
+const NOT_ASKED: &str = "The owner can run this call themselves.";
+
+/// Why an ask is a deny under `dontAsk`.
+pub(crate) const DONT_ASK: &str =
+    "This session runs in dontAsk mode, where the owner is never asked.";
 
 /// An ask that nobody will be asked, as the deny it becomes. `why` says why nobody is
 /// asked. The agent reads it, so it opens as a deny and leaves out the quote.
 pub(crate) fn ask_as_deny(ask: &str, why: &str) -> String {
     let ask = without_quote(ask);
-    let tail = format!("{MARK} {TOKEN} rule: ");
-    let (what, rule) = match ask.rsplit_once(&tail) {
+    let (what, rule) = match ask.rsplit_once(&rule_tail()) {
         Some((what, rule)) => (what.trim_end(), rule.trim_end_matches('.')),
         None => (ask.as_str(), "ask"),
     };

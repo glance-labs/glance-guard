@@ -233,8 +233,7 @@ fn an_ask_is_a_deny_worded_as_one_under_dont_ask() {
                 "r",
                 "This session runs in dontAsk mode, where the owner is never asked. The guard \
                  blocks this call instead of asking. Had it asked, it would have said: What. Why.",
-                "The owner can run this themselves, or grant it from their own terminal with \
-                 glance-guard allow-write, allow-host or approve-tool, where one fits.",
+                "The owner can run this call themselves.",
             ),
         })
     );
@@ -326,7 +325,7 @@ fn a_judge_that_stops_asks() {
             "permission_mode": "dontAsk",
             "note": "dontAsk is untested; escalating rather than assuming it prompts",
         },
-        "reason": reason::ask_as_deny(reason, DONT_ASK),
+        "reason": reason::ask_as_deny(reason, reason::DONT_ASK),
     });
     assert_eq!(judged("dontAsk"), denies);
 }

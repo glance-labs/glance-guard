@@ -51,8 +51,8 @@ selector.
   labeled as quoted, cut to one short line, and cannot close its own quotes.
 - Under `dontAsk` an ask becomes a deny, and the reason goes to the agent
   instead of a human. That reason is rebuilt as a deny: it says why nobody is
-  asked, gives the ask's text without its quote, and names the commands that
-  grant the call ([ADR-0004](0004-an-ask-stays-an-ask.md)).
+  asked and gives the ask's text without its quote
+  ([ADR-0004](0004-an-ask-stays-an-ask.md)).
 
 ## Evidence
 
