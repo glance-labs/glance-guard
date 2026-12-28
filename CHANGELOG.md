@@ -155,6 +155,11 @@ guard lists the agent folders by name, and an agent that keeps its config in
 another one is not covered until that name is added. In home, a config file in
 an unlisted folder, such as `~/.foo/AGENTS.md`, asks where it was denied.
 
+**A hooks file asks when the shell alone knows the folder it is in.** A command
+such as `echo x > .$X/hooks.json` or `echo x > $X/.codex/hooks/run.sh` got no D2
+verdict, though `$X` may name an agent folder. It asks now, as the same shape
+under `skills/` already did.
+
 **A hook script deleted after a `cd` asks.** The guard looked for it only in the
 call's own directory, so `cd src/hooks && rm a.ts` was not raised.
 

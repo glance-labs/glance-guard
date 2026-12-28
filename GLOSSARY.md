@@ -203,8 +203,8 @@ _Avoid_: glance home, and `GLANCE_HOME`, which no longer exists
 
 **Agent folder**:
 A folder an agent reads its own config from, such as `.claude`, `.codex` or
-`.agents`. It is usually a dot folder, and `_agents` is the one that is not. D2
-knows each one by name
+`.agents`. It is usually a dot folder. `_agent` and `_agents` are the two that
+are not. D2 knows each one by name
 ([ADR-0035](docs/adr/0035-d2-knows-an-agent-folder-by-name.md)).
 _Avoid_: dot folder, which is also a `.cache` or a `.venv`
 

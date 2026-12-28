@@ -1,8 +1,8 @@
 # D2 knows an agent folder by name
 
 An agent keeps its config in a folder of its own. Most agents use a dot folder,
-such as `.claude`, `.codex` or `.agents`, and one reads `_agents`. Three of the
-things D2 guards there have no name of their own to go by: a `skills/`
+such as `.claude`, `.codex` or `.agents`, and one also reads `_agents`. Three
+of the things D2 guards there have no name of their own to go by: a `skills/`
 directory, the files under `hooks/`, and a `hooks.json`
 ([ADR-0017](0017-a-skill-directory-is-a-control-surface.md),
 [ADR-0027](0027-d2-tiers-agent-files-by-what-they-can-do.md)). The same names
