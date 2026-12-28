@@ -9,8 +9,8 @@ account, and the decision to merge is the maintainer's.
 
 **Standards.** Does the code follow this repository's documented rules?
 A broken rule fails Standards: cite the file that states it. A code smell is a
-judgment call: name the smell and the hunk, and do not fail Standards on it
-alone. A documented rule beats a smell.
+judgment call: name the smell and the hunk, and fail Standards only for a
+broken documented rule. A documented rule beats a smell.
 
 **Spec (done-when).** Does the code do what the issue or the spec asked for?
 Missing requirements, scope creep and a wrong implementation fail Spec. So does
@@ -26,32 +26,24 @@ guard stopped before can now get through, on macOS, Linux and Windows.
 
 ## Verdict
 
-The first line is the verdict, and it is one of two signals:
+The first line is `## CLEARED` or `## Blocked`.
 
 - **CLEARED** when Standards and Blast radius pass and Spec does not fail.
-  The review is finished and the maintainer may merge. A non-blocking follow-up
-  may remain; list it under **Soft issues**.
-- **Blocked** when a named issue still stands and merge is not recommended
-  until it is addressed.
+  The review is finished and the maintainer may merge. A soft issue may remain.
+- **Blocked** when a hard blocker still stands. Merge is not recommended until
+  it is addressed.
 
-Say whether each open issue is a **hard blocker** or a **soft issue**. A
-superseded pull request, a regression, or a failed check that must be fixed
-before merge is a hard blocker. Do not call a hard blocker soft. A soft issue
-does not by itself block merge, and a review that is otherwise clear stays
-**CLEARED**.
+Label each open issue in the check that found it:
+
+- **Hard blocker:** an issue that must be fixed before merge, including a
+  superseded pull request, a regression, or a failed check.
+- **Soft issue:** a non-blocking follow-up. A review that is otherwise clear
+  stays **CLEARED**.
 
 ## Format
 
 ```
 ## [CLEARED | Blocked] — tip `<sha>`
-
-### Hard blockers
-
-[None | each issue that blocks merge, as a bullet]
-
-### Soft issues
-
-[None | each non-blocking follow-up, as a bullet]
 
 | Check | Verdict |
 |---|---|
@@ -80,7 +72,7 @@ Open each issue bullet with **Hard blocker** or **Soft issue**:
 - **Hard blocker:** `docs/agents/modules.md`: `detectors/d5.rs` reads the clock.
   Take the time as an argument.
 - **Soft issue:** The new helper's name does not say what it returns. Rename it
-  in a follow-up; this does not block merge.
+  in a follow-up.
 - **Hard blocker:** The new path check compares an unresolved target with a
   resolved working directory, so a symlinked project is let through on macOS.
   Unproven: no test covers a symlinked root.
