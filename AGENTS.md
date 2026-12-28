@@ -64,7 +64,7 @@ writes on GitHub. See [docs/agents/writing.md](docs/agents/writing.md).
 ## Reviewing a pull request
 
 Post the verdict as `## CLEARED` or `## Blocked`. Agents never merge. See
-[docs/agents/review-verdict.md](docs/agents/review-verdict.md).
+[docs/agents/code-review.md](docs/agents/code-review.md).
 
 ## Changing any of this
 
