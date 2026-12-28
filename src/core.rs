@@ -231,11 +231,10 @@ fn ask_policy(mut verdict: Verdict, call: &Call) -> Verdict {
         .reason
         .as_deref()
         .map(|ask| reason::ask_as_deny(ask, why));
+    let verdict = verdict.with("escalated_from", "ask");
     if !call.can_ask {
-        let verdict = verdict.with("escalated_from", "ask");
         return verdict.with("note", "the harness cannot ask about this call");
     }
-    let verdict = verdict.with("escalated_from", "ask");
     let verdict = verdict.with("permission_mode", call.permission_mode.as_str());
     verdict.with(
         "note",

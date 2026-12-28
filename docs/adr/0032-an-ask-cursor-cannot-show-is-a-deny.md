@@ -11,8 +11,8 @@ We decided that an ask the harness cannot show becomes a deny, with the guard's
 reason, as an ask under `dontAsk` does
 ([ADR-0004](0004-an-ask-stays-an-ask.md)). A shell command comes through its
 own hook, where an ask stays an ask. Cursor sends a shell command to
-`preToolUse` too, and there the guard answers that it has no opinion. We rejected two
-alternatives:
+`preToolUse` too, and there the guard answers that it has no opinion. We
+rejected two alternatives:
 
 - **Sending the ask anyway.** It ends in the same refusal, without the reason,
   so neither the owner nor the agent learns which rule stopped the call. A
