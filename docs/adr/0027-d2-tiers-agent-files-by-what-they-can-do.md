@@ -33,11 +33,11 @@ home, can take that rule instead. A judged ask is one the judge may clear.
 VS Code's `.vscode/settings.json` is `settings`, because it can auto-approve the
 tools and terminal commands of VS Code's agent.
 
-In any agent folder
+In an agent folder other than `.claude`, such as `.codex`
 ([ADR-0035](0035-d2-knows-an-agent-folder-by-name.md)), every file under
 `hooks/` but a Markdown one is a hook script. A write or a delete denies, as
 the `hooks` class does. An agent runs whatever file its hook config names, so
-the extension says nothing. A `hooks.json` directly in an agent folder is that
+the extension says nothing. A `hooks.json` directly in such a folder is that
 config, and counts as a hook script too.
 
 - **Deny where one write changes what the agent may do or run:** settings grant

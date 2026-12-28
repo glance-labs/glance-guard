@@ -10,7 +10,7 @@ use crate::machine;
 use crate::text;
 
 const UNDER_GIT_HOOKS: &str = "it is under a git hooks folder, a control surface";
-const IN_AGENT_HOOKS: &str = "it is a hook script or a hooks config in an agent folder";
+const IN_AGENT_HOOKS: &str = "it may be a hook script or a hooks config in an agent folder";
 pub(crate) const IS_GIT_CONFIG: &str = "it is a repository's git config, which names its remotes";
 
 /// Why a path that cannot be resolved could still be a control surface.
@@ -46,7 +46,7 @@ pub(crate) fn name_risk(raw: &str) -> Option<String> {
     if let Some(why) = under_surface_dir(&folders) {
         return Some(why);
     }
-    if names::in_project_skills(&or_agent_folder(&folders)) {
+    if names::in_project_skills(&folders) {
         return Some(under_skills());
     }
     // Only as the first folder, where an agent reads it: `src/hooks/` is source.
@@ -108,15 +108,14 @@ impl Surfaces<'_> {
             return Some(IS_GIT_CONFIG.to_owned());
         }
         // `$X/skills/` does not count, because `$X` may be `src`. `skills/$X/` does.
-        let folders = or_agent_folder(&names);
         let in_skills = match names::is_absolute(path) {
-            true => names::in_agent_folder_skills(&folders),
-            false => names::in_project_skills(&folders),
+            true => names::in_agent_folder_skills(&names),
+            false => names::in_project_skills(&names),
         };
         if in_skills {
             return Some(under_skills());
         }
-        if in_agent_hooks(&folders, base) {
+        if in_agent_hooks(&names, base) {
             return Some(IN_AGENT_HOOKS.to_owned());
         }
         self.opens_in_agent_home(path, dir)
@@ -152,17 +151,6 @@ impl Surfaces<'_> {
 /// Does this name hold an expansion, such as `$X`, `$(…)`, `$3` or a backtick?
 fn is_open(name: &str) -> bool {
     name.contains(['$', '`'])
-}
-
-/// The folders, with an agent folder for each unknown name that opens with `.`:
-/// `.$X` may be `.agents`.
-fn or_agent_folder<'a>(folders: &[&'a str]) -> Vec<&'a str> {
-    let may_be = |name: &str| name.starts_with('.') && is_open(name);
-    let known = folders.iter().map(|&name| match may_be(name) {
-        true => CLAUDE_DIR,
-        false => name,
-    });
-    known.collect()
 }
 
 /// Is this a file under an agent folder's `hooks/`, or a `hooks.json` directly in one?

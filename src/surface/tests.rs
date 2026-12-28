@@ -280,23 +280,24 @@ fn only_an_agent_folder_holds_hooks_and_skills() {
         (".foo/skills/a.md", None),
         (".kiro/hooks/x.sh", script),
         (".Roo/skills/a.md", skill),
-        ("_agents/skills/a.md", skill),
-        ("_agents/hooks/x.sh", script),
-        ("_agents/hooks.json", script),
-        // A glob that can match a listed name may be that folder.
+        // A dot name the guard cannot read as a plain name may be any agent folder.
         (".cod*/hooks.json", script),
         (".cod?x/hooks/x.cfg", script),
         (".[c]odex/hooks.json", script),
+        (".cod\"\"*/hooks.json", script),
+        (".co'd'e?/hooks/x.cfg", script),
+        (".@(codex)/hooks.json", script),
+        (".!(x)/hooks.json", script),
         (".a*/skills/a.md", skill),
-        ("_agent?/skills/a.md", skill),
-        (".cache?/hooks.json", None),
+        (".agents /skills/a.md", skill),
+        (".agent\u{17f}/skills/a.md", skill),
+        (".cache?/hooks.json", script),
+        (".cache*/skills/a.md", skill),
         ("?agents/hooks.json", None),
         ("apps/*/hooks/x.cfg", None),
-        (".cache*/skills/a.md", None),
-        // Windows drops a trailing dot or space from a name.
+        // Windows drops a trailing dot from a name.
         (".codex./hooks.json", script),
         (".claude./hooks/x.sh", script),
-        (".agents. /skills/a.md", skill),
         (".cache./hooks.json", None),
     ] {
         assert_eq!(place.in_repo(path), surface, "{path}");

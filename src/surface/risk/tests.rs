@@ -11,7 +11,7 @@ fn unresolved(home: &str, raw: &str) -> Option<String> {
 fn an_unresolved_path_says_why_it_could_be_a_surface() {
     let home = "it is under the guard's or the agent's home config directory";
     let hooks = "it is under a git hooks folder, a control surface";
-    let agent_hooks = "it is a hook script or a hooks config in an agent folder";
+    let agent_hooks = "it may be a hook script or a hooks config in an agent folder";
     let skills = "it is under skills/, which the agent loads as a skill";
     for (raw, why) in [
         (

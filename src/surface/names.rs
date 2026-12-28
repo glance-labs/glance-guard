@@ -3,8 +3,6 @@
 //! Every rule that knows such a name reads it from here: where a path sits, what
 //! an unresolved one could be, and what a glob can match.
 
-use super::pattern::glob_fits;
-
 pub(super) const CURSOR_DIR: &str = ".cursor";
 /// Where the settings an organization deploys are on this system. Claude Code
 /// reads them in every session, so they are a surface like the user's own.
@@ -34,7 +32,7 @@ pub(super) const SURFACE_DIRS: [&str; 4] = [CURSOR_DIR, CLAUDE_DIR, HUSKY_DIR, W
 
 /// The folders an agent reads its own config from, in lower case. A list, because
 /// `.cache` and `.venv` are no agent's. A new agent is added here.
-pub(super) const AGENT_FOLDERS: [&str; 61] = [
+pub(super) const AGENT_FOLDERS: [&str; 59] = [
     ".adal",
     ".agent",
     ".agents",
@@ -94,8 +92,6 @@ pub(super) const AGENT_FOLDERS: [&str; 61] = [
     VSCODE_DIR,
     WINDSURF_DIR,
     ".zencoder",
-    "_agent",
-    "_agents",
 ];
 
 /// Agent config files that count only in home, where their agent reads them.
@@ -227,14 +223,11 @@ pub(super) fn has_extension(name: &str, extensions: &[&str]) -> bool {
 
 /// Any case, as for `skills/`: `.Agents` is `.agents` on most macOS disks.
 pub(super) fn is_agent_folder(name: &str) -> bool {
-    // Windows drops a trailing dot or space, so `.codex.` opens `.codex`.
-    let name = name.trim_end_matches(['.', ' ']).to_lowercase();
-    // A glob that can match a listed name may be that folder. Not one that opens
-    // with a wildcard, or `apps/*/hooks/` would be an agent's.
-    let fits = |folder: &str| name.starts_with(&folder[..1]) && glob_fits(&name, folder);
-    AGENT_FOLDERS
-        .iter()
-        .any(|folder| *folder == name || fits(folder))
+    // Windows drops a trailing dot, so `.codex.` opens `.codex`.
+    let name = name.trim_end_matches('.').to_lowercase();
+    // A dot name with a glob, a quote or any other odd character may be any of them.
+    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_');
+    AGENT_FOLDERS.contains(&name.as_str()) || (name.starts_with('.') && !name.chars().all(plain))
 }
 
 /// Any case: macOS file systems usually ignore it, so `Skills/` is `skills/`.

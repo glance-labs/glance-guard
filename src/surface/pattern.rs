@@ -99,13 +99,10 @@ fn holds_skills(parent: Option<&[&Part]>) -> bool {
     let Some(parent) = parent else {
         return true;
     };
-    let read = parent.iter().map(|part| match part {
-        Part::Literal(text) | Part::Glob(text) => Some(text.as_str()),
-        Part::Unknown { .. } => None,
-    });
-    match (read.collect::<Option<String>>(), parent.first()) {
+    let known: Option<String> = parent.iter().map(|part| literal(part)).collect();
+    match (known, parent.first()) {
         (Some(name), _) => names::is_agent_folder(&name),
-        // A name with a part only the shell knows may be any agent folder.
+        // A name with a glob or an unknown part may be any agent folder.
         (None, Some(Part::Literal(text) | Part::Glob(text))) => text.starts_with('.'),
         _ => false,
     }
