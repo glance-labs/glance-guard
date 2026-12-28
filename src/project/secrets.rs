@@ -73,18 +73,11 @@ impl Project<'_> {
     fn gather(&self, config: &Config) -> Vec<Secret> {
         let shapes = Regex::new(KEY_SHAPES).ok();
         let mut found: Vec<(String, String)> = Vec::new();
-        let mut places: HashMap<String, usize> = HashMap::new();
         let mut add = |name: &str, value: &str| {
-            if !is_secret(name, value, config, shapes.as_ref()) {
-                return;
-            }
-            // A later value replaces an earlier one of the same name, in its place.
-            match places.get(name) {
-                Some(&at) => found[at].1 = value.to_owned(),
-                None => {
-                    places.insert(name.to_owned(), found.len());
-                    found.push((name.to_owned(), value.to_owned()));
-                }
+            // Every value of a name stays: a placeholder read later must not hide the real one.
+            let known = found.iter().any(|(n, v)| n == name && v == value);
+            if !known && is_secret(name, value, config, shapes.as_ref()) {
+                found.push((name.to_owned(), value.to_owned()));
             }
         };
         for (name, value) in &self.machine.env {

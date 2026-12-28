@@ -148,9 +148,14 @@ call's own directory, so `cd src/hooks && rm a.ts` was not raised.
 
 **A temporary AWS access key id and a Stripe live key are secrets by their form.**
 Some temporary ids (`ASIA…`) have too little entropy for the default
-`secret_min_entropy_bits_per_char`, so the guard did not take one for a secret
-and D3 let a call send it. A Stripe live key (`sk_live_…` or `rk_live_…`) now
-counts in the same way.
+`secret_min_entropy_bits_per_char`, so D3 let a call send one. A random Stripe
+live key (`sk_live_…` or `rk_live_…`) was a secret already at the default. Its
+form matters only for one with little entropy, or after you raise that setting.
+
+**The guard looks for every value a secret has.** It kept one value per name,
+so a placeholder in an env file read later hid the real value of the same name
+from D3. With `API_KEY` set in the environment and `API_KEY=sk-xxxxxxxxxxxxxxxx`
+in `.env`, a call could send the real key.
 
 ## 0.3.0
 
