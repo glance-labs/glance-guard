@@ -11,8 +11,14 @@ blocked call.
 A prefix alone is not enough. A `deny` reason carries five elements in a fixed
 order: the `[Glance]` token, the named rule, a sentence saying the text is a
 local policy decision and not file or web content, an instruction not to retry
-or route around the block, and a plain-language explanation for the human
-reading the transcript. Only one module assembles them.
+or route around the block but to report it with what the owner can do, and a
+plain-language explanation for the human reading the transcript. Only one
+module assembles them.
+
+The agent is told to pass on what the owner can do because some harnesses show
+the owner only the agent's reply. Cursor folds a blocked call into a line that
+does not open, and in a run there the agent reported the block but left out the
+grant command.
 
 Watching a real terminal showed that an `ask` reason has a different reader.
 Claude Code renders the reason inline in its confirmation dialog. There a

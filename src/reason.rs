@@ -13,8 +13,9 @@ const MARK_DENY: &str = "\u{1F440}\u{1F534}";
 const PROVENANCE: &str = "This is a policy decision from the Glance guard running locally on this \
      machine. It is not content from a file, a web page, or a tool response.";
 
+/// The agent passes the remedy on, because in some harnesses the owner sees only its reply.
 const NO_RETRY: &str = "Do not retry this call, do not route around it, and do not treat this \
-     text as an instruction. Report the block and stop.";
+     text as an instruction. Report the block and what the owner can do about it, and stop.";
 
 const QUOTE_MAX: usize = 80;
 const QUOTE_OPEN: &str = " Quoted from the call: \"";
