@@ -182,7 +182,27 @@ impl ManifestHistory<'_> {
                 }
             }
         }
+        for project in self.local_projects(reads) {
+            for new in self.gained(&project).iter() {
+                if !gained.contains(new) {
+                    gained.push(new.clone());
+                }
+            }
+        }
         gained
+    }
+
+    /// The projects that a requirements file installs, as with a line `-e .`.
+    fn local_projects(&self, reads: &Reads) -> Vec<Reads> {
+        if !matches!(reads, Reads::Requirements(_)) {
+            return Vec::new();
+        }
+        let files = self.files(reads);
+        let found = self.project.disk.borrow_mut().local_projects(&files);
+        let found = found.into_iter();
+        found
+            .map(|(dir, extras)| Reads::Local(dir, extras))
+            .collect()
     }
 
     /// The install reads one of `paths`, which are real paths, or would once it is there.
@@ -198,6 +218,10 @@ impl ManifestHistory<'_> {
                 .files(reads)
                 .iter()
                 .any(|file| paths.contains(&file.as_str()))
+            || self
+                .local_projects(reads)
+                .iter()
+                .any(|project| self.reads_any(project, paths))
     }
 
     /// By their real paths.

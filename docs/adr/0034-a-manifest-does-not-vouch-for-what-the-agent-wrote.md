@@ -26,7 +26,7 @@ that reads the manifest. So `npm i a` also checks what `package.json` gained.
 - **Which installs read it:** `npm install` reads the nearest `package.json`, and those
   of the whole workspace if that one is part of one, within the limits below. pip reads
   the files that `-r` names, and the dependencies and the named extras of a local
-  project, as in `pip install -e '.[dev]'`. `npm i -g` reads none. `npm ci` checks
+  project that the command or such a file names, as in `pip install -e '.[dev]'`. `npm i -g` reads none. `npm ci` checks
   nothing more, because it fails when the lockfile lacks a dependency.
 
 These do not count as gained:
@@ -67,24 +67,26 @@ manifest: asking after every program that is given one would stop ordinary check
   kept only as a hash, because it can hold a token.
 - D5 follows a limited number of directories and manifests in one command, and the files
   it reads have a size limit ([Limits table](../SPEC.md#limits)). Past them a package is
-  missed. A hook that runs
-  too long gives no verdict at all, and that would be worse.
+  missed. A hook that runs too long gives no verdict at all, and that would be worse.
 - Known gaps. D5 does not notice:
   - a name the agent writes into a lockfile
   - a write that does not name the manifest, as when a script builds the file's name,
     a patch has it, or a shell variable holds the path
-  - an install in a directory that a variable or a substitution names
+  - an install in a directory, or of a path, that a variable or a substitution names
   - an install in a later session, since each one trusts the manifests it finds
-  - a requirements file under another name, as in `pip install -r deps.txt`
-  - an npm `overrides` entry, pip's `--group`, and an extra that another extra or
-    a flag such as `uv pip install --all-extras` names
-  - a workspace member that a pattern with braces names, as in `packages/{a,b}`, or a
-    list on one line in `pnpm-workspace.yaml`
+  - a requirements file under another name, as in `pip install -r deps.txt`, and
+    `setup.py` or `setup.cfg`
+  - an npm `overrides` or yarn `resolutions` entry, and the manifest of a local package
+    that a `package.json` names with `file:`
+  - pip's `--group`, and an extra that another extra or a flag such as
+    `uv pip install --all-extras` names
+  - a workspace member that a pattern with braces, brackets or `?` names, as in
+    `packages/{a,b}`, or a list on one line in `pnpm-workspace.yaml`
   - a write by a program that is given the manifest, if the same command then
     installs, as in `node bump.js package.json && npm install`. The next command that
     installs is checked.
-  - `uv sync`, `poetry install`, `cargo build` and the like, which are no installs to
-    D5
+  - `uv sync`, `poetry install`, `cargo build`, `uvx --from .` and the like, which are no
+    installs to D5
 
 ## Evidence
 

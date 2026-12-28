@@ -5,7 +5,7 @@
 //! dependency sections and lockfile entries.
 
 use super::Project;
-use super::dependencies::own_name;
+use super::dependencies::{local_project, own_name};
 use crate::config::D5_ONLINE_MS;
 use crate::machine;
 use crate::text::{self, is_space};
@@ -299,6 +299,26 @@ impl Disk {
             .collect()
     }
 
+    /// The local projects in these requirements files, each with the extras it names.
+    pub(super) fn local_projects(&mut self, files: &[String]) -> Vec<(String, Vec<String>)> {
+        let mut projects = Vec::new();
+        for file in files {
+            let dir = Path::new(file).parent().unwrap_or(Path::new(""));
+            let dir = dir.to_string_lossy();
+            let text = self.text(file.clone()).unwrap_or_default();
+            for (path, extras) in text.lines().filter_map(local_project) {
+                if projects.len() >= MAX_FILES {
+                    return projects;
+                }
+                // To pip the path starts where it runs, which can be a parent of the file's
+                // directory, as with `requirements/dev.txt`.
+                let own = self.nearest(&machine::resolve(&dir, &path), "pyproject.toml");
+                projects.extend(own.map(|dir| (dir, extras)));
+            }
+        }
+        projects
+    }
+
     /// `file` and the requirements files it includes, at any depth.
     pub(super) fn requirements_reads(&mut self, file: &str) -> Vec<String> {
         let mut files = vec![file.to_owned()];
@@ -561,7 +581,7 @@ fn pnpm_packages(text: &str) -> Vec<String> {
         let key = line.trim_start_matches(is_space).strip_prefix("packages");
         if key.is_some_and(|rest| rest.trim_start_matches(is_space).starts_with(':')) {
             inside = true;
-        } else if inside {
+        } else if inside && !line.trim_start_matches(is_space).starts_with('#') {
             match first(&PNPM_ITEM, line) {
                 Some(item) => packages.push(text::trim(item).to_owned()),
                 None => inside = line.starts_with(is_space) || line.is_empty(),
@@ -599,7 +619,7 @@ fn all<'t>(pattern: &'static Pattern, text: &'t str) -> impl Iterator<Item = &'t
 static CARGO_WORKSPACE: Pattern =
     LazyLock::new(|| js(r"(?:^|[\n\r\x{2028}\x{2029}])\s*\[workspace\]"));
 static CARGO_MEMBERS: Pattern = LazyLock::new(|| js(r"members\s*=\s*\[([^\]]*)\]"));
-static PNPM_ITEM: Pattern = LazyLock::new(|| js(r#"^\s*-\s*["']?([^"'#]+?)["']?\s*$"#));
+static PNPM_ITEM: Pattern = LazyLock::new(|| js(r#"^\s*-\s*["']?([^"'#]+?)["']?\s*(?:#.*)?$"#));
 static QUOTED: Pattern = LazyLock::new(|| js(r#"["']([^"']+)["']"#));
 /// Version 6 writes `/pkg/1.0.0:`, and version 9 `pkg@1.0.0:` and `'@scope/pkg@1.0.0':`.
 static PNPM_ENTRY: Pattern = LazyLock::new(|| {

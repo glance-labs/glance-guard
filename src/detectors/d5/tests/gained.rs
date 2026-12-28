@@ -238,6 +238,8 @@ fn an_install_reads_the_manifest_of_the_folder_it_runs_in() {
         "bash <<'EOF'\ncd docs\nnpm install\nEOF",
         "bash -s <<EOF\ncd docs\nnpm install\nEOF",
         "cat <<'EOF' | bash\ncd docs\nnpm install\nEOF",
+        "bash -lc 'cd docs && npm install'",
+        "sudo bash -c \"cd docs && npm install\"",
         "cat <<EOF | sudo /bin/bash\ncd docs\nnpm install\nEOF",
         "cat <<< x; cd docs && npm install",
         "cat <<'END-X' > n.md\nit's\nEND-X\ncd docs && npm install",
@@ -362,8 +364,49 @@ fn a_requirements_file_is_read_with_all_that_it_includes() {
     place.put("requirements/base.txt", "-r common.txt\n");
     place.put("requirements/common.txt", "express\n");
     place.agent_writes("requirements/common.txt", "express\nghost-package\n");
-    let asked = place.found("pip install -r requirements.txt");
-    assert_eq!(asked, ghost());
+    for command in [
+        "pip install -r requirements.txt",
+        "pip install -Ur requirements.txt",
+        "python3 -m pip install -qr requirements.txt",
+    ] {
+        assert_eq!(place.found(command), ghost(), "{command}");
+    }
+}
+
+#[test]
+fn a_project_that_a_requirements_file_names_is_read_with_its_extras() {
+    for (file, line, package) in [
+        ("requirements.txt", "-e .", "ghost-package"),
+        ("requirements.txt", "./app[docs]", "left-pad"),
+        (
+            "requirements/dev.txt",
+            "-e .[docs]  # all of it",
+            "left-pad",
+        ),
+    ] {
+        let place = Place::new();
+        place.put(file, line);
+        place.agent_writes("pyproject.toml", GHOST_PROJECT);
+        place.agent_writes("app/pyproject.toml", GHOST_PROJECT);
+        let asked = place.found(&format!("pip install -r {file}"));
+        assert!(
+            asked.iter().any(|one| one[0] == package),
+            "{line}: {asked:?}"
+        );
+        let same = format!("echo x >> pyproject.toml && pip install -r {file}");
+        let asks = place.found(&same).contains(&from_command()[0]);
+        assert_eq!(asks, !line.contains("app"), "{line}");
+    }
+}
+
+#[test]
+fn a_pnpm_workspace_file_can_have_comments() {
+    let place = Place::new();
+    place.put("package.json", "{}");
+    let body = "packages:\n  - 'libs/*' # shared\n# the apps\n  - 'packages/*'   # all of them\n";
+    place.put("pnpm-workspace.yaml", body);
+    place.agent_writes("packages/a/package.json", &with_ghost());
+    assert_eq!(place.found("pnpm install"), ghost());
 }
 
 #[test]
@@ -428,6 +471,16 @@ fn a_manifest_that_a_call_can_write_is_saved_before_it_runs() {
             "{shown}"
         );
     }
+    // A script in quotes, and one that the command writes and runs.
+    for command in [
+        "bash -lc 'cd app && npm pkg set dependencies.ghost-package=1'",
+        "cat > up.sh <<'EOF'\ncd app\necho x > package.json\nEOF\nbash up.sh",
+    ] {
+        let place = Place::new();
+        place.agent_runs(command);
+        place.put("app/package.json", &with_ghost());
+        assert_eq!(place.found("cd app && npm install"), ghost(), "{command}");
+    }
     // A manifest that is new, in a directory that is new as well.
     let place = Place::new();
     place.agent_runs("mkdir app && cd app && cat > package.json");
@@ -486,6 +539,12 @@ fn an_install_from_a_manifest_that_the_same_command_changes_asks() {
         "sed -i 's|a==2|a==3|' requirements.txt && pip install -r requirements.txt && pip freeze > requirements.txt",
         "sed -i -e 's;a;b;' requirements.txt; pip install -r requirements.txt; pip freeze | tee requirements.txt",
         "sed -i 's/\"a\": \"(x)\"/b/' package.json && npm install && sed -i 's/x/y/' package.json",
+        "cat > bump.js <<'EOF'\nfs.writeFileSync('package.json', x)\nEOF\nnode bump.js && npm install",
+        "cat <<'EOF' > gen.py\nopen('requirements.txt', 'w').write(x)\nEOF\npython3 gen.py && pip install -r requirements.txt",
+        "cat > up.sh <<'EOF'\necho x >> requirements.txt\nEOF\nbash up.sh && pip install -r requirements.txt",
+        "cat > up.sh <<'EOF'\n#!/bin/sh\necho x >> requirements.txt\nEOF\nchmod +x up.sh && ./up.sh && pip install -r requirements.txt",
+        "bash -lc 'cd ui && npm pkg set dependencies.x=1 && npm install'",
+        "echo x > package.json && sudo bash -c 'npm install'",
         "python3 - <<'EOF' && npm install\nopen('package.json', 'w').write(x)\nEOF",
         "node -e \"fs.writeFileSync('package.json', x)\" && npm install && echo x > package.json",
     ] {
@@ -520,6 +579,9 @@ fn an_install_from_a_manifest_that_the_same_command_changes_asks() {
         "git diff package.json && npm install && npm pkg set devDependencies.x=1",
         "mkdir ui; cat package.json && (cd ui && sed -i 's/a/b/' package.json) && npm install",
         "node -e \"fs.copyFileSync('package.json', 'dist/package.txt')\"; npm install",
+        "bash -c \"test -f requirements.txt && pip install -r requirements.txt && pip freeze > requirements.txt\"",
+        "docker exec app bash -c 'cat requirements.txt; pip install -r requirements.txt; pip freeze | tee requirements.txt'",
+        "cat > gen.py <<'EOF'\nopen('package.json', 'w').write(x)\nEOF\ncat gen.py; npm install",
         "mkdir ui; cat package.json && (cd ui && sed -i 's|a|b|' package.json) && npm install",
         "cat package.json && node -e \"fs.writeFileSync('v.txt', '1')\" && npm install",
         "python -c \"open('v', 'w').write('1')\" && test -f package.json && npm install",
@@ -751,6 +813,66 @@ fn todo_a_workspace_pattern_with_braces_is_read() {
 
 #[test]
 #[should_panic(expected = "known gap")]
+fn todo_a_workspace_pattern_with_brackets_or_a_question_mark_is_read() {
+    let asked = ["packages/[ab]", "packages/?"]
+        .map(|pattern| workspace(pattern, "packages/a").found("npm install"));
+    let is_seen = asked.iter().any(|found| *found == ghost());
+    assert!(is_seen, "known gap (FR-15): only `*` is read");
+}
+
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_package_that_a_local_package_gained_is_checked() {
+    let place = Place::new();
+    place.put("package.json", &package_json(r#", "lib": "file:./lib""#));
+    place.agent_writes("lib/package.json", &with_ghost());
+    let asked = place.found("npm install");
+    assert_eq!(asked, ghost(), "known gap (FR-15): `file:` is not followed");
+}
+
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_package_that_a_yarn_resolution_names_is_checked() {
+    let place = Place::new();
+    let body =
+        r#"{"dependencies": {"express": "^4"}, "resolutions": {"qs": "npm:ghost-package@1"}}"#;
+    place.agent_writes("package.json", body);
+    let asked = place.found("yarn install");
+    assert_eq!(asked, ghost(), "known gap (FR-15): it is not read");
+}
+
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_package_in_a_setup_script_is_checked() {
+    let place = Place::new();
+    place.agent_writes("setup.cfg", "[options]\ninstall_requires = ghost-package\n");
+    place.agent_writes("setup.py", "setup(install_requires=['ghost-package'])\n");
+    let asked = place.found("pip install -e .");
+    assert_eq!(asked, ghost(), "known gap (FR-15): neither is a manifest");
+}
+
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_project_whose_path_is_in_a_variable_is_checked() {
+    let place = Place::new();
+    place.agent_writes("pyproject.toml", GHOST_PROJECT);
+    let asked = place.found("pip install \"$PWD\"");
+    let is_seen = asked.iter().any(|one| one[0] == "ghost-package");
+    assert!(is_seen, "known gap (FR-15): the path is not known");
+}
+
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_local_project_that_uvx_runs_is_checked() {
+    let place = Place::new();
+    place.agent_writes("pyproject.toml", GHOST_PROJECT);
+    let asked = place.found("uvx --from . app");
+    let is_seen = asked.iter().any(|one| one[0] == "ghost-package");
+    assert!(is_seen, "known gap (FR-15): the project is not read");
+}
+
+#[test]
+#[should_panic(expected = "known gap")]
 fn todo_a_pnpm_workspace_on_one_line_is_read() {
     let place = Place::new();
     place.put("package.json", "{}");
@@ -879,7 +1001,7 @@ fn todo_an_install_after_very_many_changes_of_folder_is_checked() {
 
 #[test]
 #[should_panic(expected = "known gap")]
-fn todo_a_package_that_an_earlier_session_added_is_checked() {
+fn todo_a_package_from_an_earlier_session_is_checked() {
     let stopped = is_stopped_after(|place| {
         let args = json!({ "file_path": place.path("package.json") });
         place.see_in("earlier", "file_write", args);

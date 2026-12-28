@@ -217,7 +217,7 @@ Each limit is a key in `config.json`, unless the table says otherwise.
 | Commands in one call among which D5 looks for an install (fixed) | The last 1,000 | D5 can check an earlier one in the wrong directory |
 | Directories in which D5 looks for an install that it cannot place in the command's text (fixed) | 8 | D5 misses what the manifests of the others gained |
 | Requirements files that one install names, the files that each includes, and local Python projects that it names (fixed) | 200 of each | D5 misses what the others gained |
-| Workspace folders that D5 looks for (fixed) | 2 levels for `**`, which skips hidden folders and those of builds and dependencies, such as `vendor`; 200 folders for each part of a pattern; a root up to 6 levels up; 50,000 lookups in one call | D5 misses what the other members gained |
+| Workspace folders that D5 looks for (fixed) | 2 levels for `**`, which skips hidden folders and those of builds and dependencies, such as `vendor`; 200 folders for each part of a pattern but the last; a root up to 6 levels up; 50,000 lookups in one call | D5 misses what the members past it gained |
 | Manifest, lockfile, and all of them together, read for one call (fixed) | 2 MB, 16 MB and 48 MB | Their packages are not known, or not checked |
 | What D5 saves about the manifests of one session (fixed) | 8 MB | D5 misses what the later ones gained |
 | `d5_registry_cache_ttl_days`: how long D5 trusts "this package exists" | 7 days | D5 looks it up again |
@@ -301,16 +301,23 @@ Where the guard falls short of a requirement.
   `xargs -I %`.
 - **FR-15:** a package that the agent wrote into a manifest is missed when the write
   does not name the manifest or names it through a shell variable, when the install runs
-  in a directory that a variable or a substitution names, when the agent also writes it
-  into a lockfile, and when a later session installs it. It is also missed in a
-  requirements file under another name, as in `pip install -r deps.txt`, in npm
-  `overrides`, in a group that `pip install --group` names, in an extra that another
-  extra or a flag such as `uv pip install --all-extras` names, in a workspace member
-  that a pattern with braces or a one-line list in `pnpm-workspace.yaml` names, at an
-  install D5 does not know, such as `uv sync`, `poetry install` or `cargo build`, and
-  past the [limits](#limits) on what the guard reads and saves. In `node bump.js
-  package.json && npm install`, D5 does not know that the program writes the manifest,
-  and checks only the next install
+  in a directory or is given a path that a variable or a substitution names, when the
+  agent also writes it into a lockfile, and when a later session installs it. It is also
+  missed:
+  - in a requirements file under another name, as in `pip install -r deps.txt`, and in
+    `setup.py` and `setup.cfg`
+  - in npm `overrides` and yarn `resolutions`, and in the manifest of a local package
+    that a `package.json` names with `file:`
+  - in a group that `pip install --group` names, and in an extra that another extra or a
+    flag such as `uv pip install --all-extras` names
+  - in a workspace member that a pattern with braces, brackets or `?`, or a one-line
+    list in `pnpm-workspace.yaml`, names
+  - at an install D5 does not know, such as `uv sync`, `poetry install`, `cargo build`,
+    and `pipx install` or `uvx` with a local project
+  - past the [limits](#limits) on what the guard reads and saves
+
+  In `node bump.js package.json && npm install`, D5 does not know that the program
+  writes the manifest, and checks only the next install
   ([ADR-0034](adr/0034-a-manifest-does-not-vouch-for-what-the-agent-wrote.md)).
 - **FR-16:** recon and tunnel tools are not covered.
 - **FR-19:** the logs hide a secret written as FR-7 matches it. One that the

@@ -69,13 +69,64 @@ struct Walk {
     parts: Vec<Part>,
 }
 
-/// Who gets the body of a heredoc.
+/// What gets the body of a heredoc.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Reader {
     Shell,
     Interpreter,
     /// It is only text.
     Other,
+}
+
+/// A heredoc whose body is still to come.
+struct Heredoc<'t> {
+    delimiter: &'t str,
+    /// Where it stands in the text.
+    at: usize,
+    reader: Reader,
+    /// The file that the body goes to.
+    file: Option<&'t str>,
+}
+
+impl Reader {
+    /// From the line before the heredoc and the line after it.
+    fn of(before: &str, rest: &str) -> Self {
+        /// `cat <<EOF | sudo bash`.
+        static PIPED: LazyLock<Regex> = LazyLock::new(|| {
+            let names = SHELLS.replace(' ', "|");
+            text::pattern(&format!(
+                r"^[^;&\n]*\|[ \t]*(?:sudo[ \t]+)?(?:[\w./]*/)?(?:{names})\b"
+            ))
+        });
+        if RUNS_SHELL.is_match(before) || PIPED.is_match(rest) {
+            Self::Shell
+        } else if RUNS_CODE.is_match(before) || RUNS_CODE.is_match(rest) {
+            Self::Interpreter
+        } else {
+            Self::Other
+        }
+    }
+
+    /// What runs `file`, whose text is `body`, after `from`, and where.
+    fn later(text: &str, from: usize, file: &str, body: &str) -> Option<(Self, usize)> {
+        let runs = text[from..].match_indices(file_name(file));
+        runs.take(MAX_PLACES).find_map(|(at, _)| {
+            let at = from + at;
+            let line = line_before(text, at);
+            let command = line.rsplit([';', '&', '|', '(']).next()?.trim_start();
+            // `./up.sh`, where the first line of the file names the program.
+            let is_program = command.starts_with(['.', '/']) && !command.contains(' ');
+            let program = match is_program {
+                true => body.lines().next().filter(|line| line.starts_with("#!"))?,
+                false => command,
+            };
+            if RUNS_CODE.is_match(program) {
+                Some((Self::Interpreter, at))
+            } else {
+                RUNS_SHELL.is_match(program).then_some((Self::Shell, at))
+            }
+        })
+    }
 }
 
 /// How sure it is that a command writes a manifest it names.
@@ -147,13 +198,6 @@ impl<'a> ShellCall<'a> {
                 r#"(?P<quoted>"(?s:[^"\\]|\\.)*"|'[^']*')"#,
             ))
         });
-        static SHELL: LazyLock<Regex> = LazyLock::new(|| {
-            text::pattern(r"(?:^|[\s;&|(/])(?:bash|sh|zsh|dash)(?:[ \t][^|;&\n]*)?$")
-        });
-        // `cat <<EOF | bash`.
-        static PIPED: LazyLock<Regex> = LazyLock::new(|| {
-            text::pattern(r"^[^;&\n]*\|[ \t]*(?:sudo[ \t]+)?(?:[\w./]*/)?(?:bash|sh|zsh|dash)\b")
-        });
         // A child gets this text, so where it goes changes nothing here.
         let child = |text: &str, at: usize, dir: &String, walk: &mut Walk| {
             let known = walk.steps.len();
@@ -176,8 +220,8 @@ impl<'a> ShellCall<'a> {
         // Where each group and the current list began, and what `cd -` goes back to.
         let mut groups: Vec<(&str, String, String)> = Vec::new();
         let (mut list, mut left, mut dir) = (dir.clone(), Vec::new(), dir);
-        // The heredocs whose bodies start at the next line, with where each stands.
-        let mut heredocs: Vec<(&str, usize, Reader)> = Vec::new();
+        // Their bodies start at the next line.
+        let mut heredocs: Vec<Heredoc> = Vec::new();
         let (mut from, mut opened, mut part) = (0, 0, 0);
         while let Some(found) = TOKEN.captures_at(text, from) {
             let Some(all) = found.get(0).filter(|_| walk.steps.len() < MAX_STEPS) else {
@@ -204,13 +248,6 @@ impl<'a> ShellCall<'a> {
                 }
                 let rest = text[from..].split('\n').next().unwrap_or_default();
                 let before = line_before(text, all.start());
-                let reader = if SHELL.is_match(before) || PIPED.is_match(rest) {
-                    Reader::Shell
-                } else if RUNS_CODE.is_match(before) || RUNS_CODE.is_match(rest) {
-                    Reader::Interpreter
-                } else {
-                    Reader::Other
-                };
                 let delimiter = delimiter.as_str().trim_start_matches('\\');
                 let line = text[from..].split_inclusive('\n').next();
                 let body = from + line.map_or(0, str::len);
@@ -221,16 +258,29 @@ impl<'a> ShellCall<'a> {
                             from = end + quote;
                         }
                     }
-                    None => heredocs.push((delimiter, start + all.start(), reader)),
+                    None => heredocs.push(Heredoc {
+                        delimiter,
+                        at: all.start(),
+                        reader: Reader::of(before, rest),
+                        file: written_file(before, rest),
+                    }),
                 }
                 continue;
             }
             if let Some(quoted) = found.name("quoted") {
                 let inner = &quoted.as_str()[1..quoted.len() - 1];
-                // The command with the quote is one part.
-                let known = walk.parts.len();
-                child(inner, all.start() + 1, &dir, walk);
-                walk.parts.truncate(known);
+                // `bash -c '…'` runs what is quoted, and its commands are the parts. With
+                // an escape in it the text is not yet what the shell gets.
+                let is_script = is_split && depth > 0 && !inner.contains('\\');
+                if is_script && runs_quoted(text, all.start()) {
+                    add_part(part..all.start(), walk);
+                    part = all.end();
+                    child(inner, all.start() + 1, &dir, walk);
+                } else {
+                    let known = walk.parts.len();
+                    child(inner, all.start() + 1, &dir, walk);
+                    walk.parts.truncate(known);
+                }
                 continue;
             }
             let is_cut = ["next", "job", "end"]
@@ -273,15 +323,20 @@ impl<'a> ShellCall<'a> {
             if found.name("end").is_some() {
                 list.clone_from(&dir);
                 if all.as_str() == "\n" {
-                    for (delimiter, at, reader) in heredocs.drain(..) {
+                    for one in heredocs.drain(..) {
                         // Without an end it was no heredoc, as in `$((1<<2))`.
-                        let Some((body, end)) = heredoc(text, from, delimiter) else {
+                        let Some((body, end)) = heredoc(text, from, one.delimiter) else {
                             continue;
                         };
+                        // A script that is written here can run further on.
+                        let run = one
+                            .file
+                            .and_then(|file| Reader::later(text, end, file, body));
+                        let (reader, at) = run.unwrap_or((one.reader, one.at));
                         match reader {
                             Reader::Shell => child(body, from, &dir, walk),
                             Reader::Interpreter => walk.parts.push(Part {
-                                at,
+                                at: start + at,
                                 text: start + from..start + from + body.len(),
                                 is_body: true,
                             }),
@@ -365,10 +420,6 @@ impl<'a> ShellCall<'a> {
     fn written_names(&self) -> HashMap<String, Evidence> {
         let command = self.case.call.command();
         let mut found = HashMap::new();
-        let sets_package = command.contains("pkg");
-        if !sets_package && named(command).next().is_none() {
-            return found;
-        }
         let script = self.script();
         written_by(script, &mut found);
         // Code in a heredoc is in no argument, and `uv run` can hide the interpreter.
@@ -417,7 +468,7 @@ impl<'a> ShellCall<'a> {
     fn written_in(&self, part: &Part) -> HashSet<String> {
         let text = &self.case.call.command()[part.text.clone()];
         let mut found = HashMap::new();
-        if !part.is_body && (text.contains("pkg") || named(text).next().is_some()) {
+        if !part.is_body && may_write(text) {
             let script = shell::read(text, &self.case.call.cwd, limit(self.case));
             written_by(&script, &mut found);
         }
@@ -434,10 +485,10 @@ impl<'a> ShellCall<'a> {
     fn writes(&self) -> &[Write] {
         self.writes.get_or_init(|| {
             let command = self.case.call.command();
-            let names = self.written_names();
-            if names.is_empty() {
+            if !may_write(command) {
                 return Vec::new();
             }
+            let names = self.written_names();
             let mut writes = Vec::new();
             let mut seen = HashSet::new();
             // The sure ones first, because the list has a limit.
@@ -448,7 +499,9 @@ impl<'a> ShellCall<'a> {
                         true => Vec::new(),
                         false => spelled(&command[part.text.clone()], &name, part.text.start),
                     };
-                    // `npm pkg set` does not spell it.
+                    if places.is_empty() && !part.is_body {
+                        places = spelled(&command[part.text.clone()], "pkg", part.text.start);
+                    }
                     if places.is_empty() {
                         places.push(part.at);
                     }
@@ -688,6 +741,29 @@ fn spelled(text: &str, name: &str, start: usize) -> Vec<usize> {
     places.map(|(at, _)| start + at).take(MAX_PLACES).collect()
 }
 
+/// The file that a line with a heredoc sends the body to.
+fn written_file<'t>(before: &'t str, rest: &'t str) -> Option<&'t str> {
+    static TARGET: LazyLock<Regex> = LazyLock::new(|| {
+        text::pattern(r#"(?:>>?|\btee(?:[ \t]+-a)?[ \t])[ \t]*["']?([^\s;&|<>"']+)"#)
+    });
+    let target = TARGET.captures(rest).or_else(|| TARGET.captures(before))?;
+    Some(target.get(1)?.as_str())
+}
+
+/// The quote at `at` is the script of a shell, as in `bash -lc '…'`.
+fn runs_quoted(text: &str, at: usize) -> bool {
+    /// Enough for the shell and its flags. A command can have very many quotes.
+    const WINDOW: usize = 64;
+    static SCRIPT: LazyLock<Regex> = LazyLock::new(|| {
+        let names = SHELLS.replace(' ', "|");
+        text::pattern(&format!(
+            r"(?:^|[\s;&|(/])(?:{names})[ \t]+(?:-[\w-]+[ \t]+)*-\w*c[ \t]+$"
+        ))
+    });
+    let from = text.floor_char_boundary(at.saturating_sub(WINDOW));
+    SCRIPT.is_match(&text[from..at])
+}
+
 fn line_before(text: &str, at: usize) -> &str {
     text[..at].rsplit('\n').next().unwrap_or_default()
 }
@@ -723,6 +799,11 @@ fn parts(text: &str) -> Vec<(usize, &str)> {
     parts
 }
 
+/// A line that ends in the arguments of a shell.
+static RUNS_SHELL: LazyLock<Regex> = LazyLock::new(|| {
+    let names = SHELLS.replace(' ', "|");
+    text::pattern(&format!(r"(?:^|[\s;&|(/])(?:{names})(?:[ \t][^|;&\n]*)?$"))
+});
 /// A command that starts an interpreter, and not just a name such as `gen.py`.
 static RUNS_CODE: LazyLock<Regex> = LazyLock::new(|| {
     let names = INTERPRETERS.replace(' ', "|");
@@ -734,6 +815,11 @@ static INTERPRETER: LazyLock<Regex> = LazyLock::new(|| {
     let names = INTERPRETERS.replace(' ', "|");
     text::pattern(&format!(r"\b(?:{names})"))
 });
+
+/// `text` names a manifest, or has the `npm pkg set` that does not.
+fn may_write(text: &str) -> bool {
+    text.contains("pkg") || named(text).next().is_some()
+}
 
 /// The manifests that `text` names, as it spells them.
 fn named(text: &str) -> impl Iterator<Item = &str> {

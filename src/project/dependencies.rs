@@ -124,10 +124,8 @@ fn without_comment(line: &str) -> &str {
 /// One line of a requirements file, or one item of a list in `pyproject.toml`.
 fn requirement(line: &str) -> Option<Dependency> {
     let line = without_comment(line.trim_start_matches('\u{feff}'));
-    let editable = ["-e ", "--editable ", "--editable="];
-    let editable = editable.iter().find_map(|flag| line.strip_prefix(flag));
-    let spec = editable.unwrap_or(line).trim();
-    if spec.starts_with('-') || spec.contains("file:") {
+    let spec = without_editable(line);
+    if spec.starts_with('-') || spec.contains("file:") || local_project(line).is_some() {
         return None;
     }
     if spec.contains("://") {
@@ -135,6 +133,26 @@ fn requirement(line: &str) -> Option<Dependency> {
     }
     let name = python_name(spec).filter(|name| !name.starts_with('.'))?;
     Some(Dependency::package(&name))
+}
+
+fn without_editable(line: &str) -> &str {
+    let editable = ["-e ", "--editable ", "--editable="];
+    let editable = editable.iter().find_map(|flag| line.strip_prefix(flag));
+    editable.unwrap_or(line).trim()
+}
+
+/// The path and the extras of a line such as `-e ./app[dev]`.
+pub(super) fn local_project(line: &str) -> Option<(String, Vec<String>)> {
+    let spec = without_editable(without_comment(line));
+    let spec = spec.split(';').next().unwrap_or_default().trim();
+    let (path, extras) = spec.split_once('[').unwrap_or((spec, ""));
+    let is_path = path.starts_with('.') || path.contains('/');
+    if !is_path || path.starts_with('-') || path.contains([':', '@', ' ']) || path.ends_with(".whl")
+    {
+        return None;
+    }
+    let extras = extras.trim_end_matches(']').split(',').map(str::trim);
+    Some((path.to_owned(), extras.map(str::to_owned).collect()))
 }
 
 /// The dependencies of a `pyproject.toml`, read line by line.

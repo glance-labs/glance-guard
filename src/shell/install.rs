@@ -267,15 +267,27 @@ fn read_place(install: &mut Install, mut words: Words) {
     }
 }
 
+/// Short switches with `-r` as the last one, as in `pip install -Ur dev.txt`.
+fn ends_in_requirement(word: &str) -> bool {
+    let switches = word
+        .strip_prefix('-')
+        .and_then(|word| word.strip_suffix('r'));
+    switches.is_some_and(|all| !all.is_empty() && all.chars().all(|one| "UqvI".contains(one)))
+}
+
 /// The packages of `npm i a b`.
 fn read_names(install: &mut Install, words: &mut Words) {
     while let Some(word) = words.next() {
         let requirement = match word.strip_prefix("--requirement=") {
             Some(file) => Some(file),
-            None if matches!(word.as_str(), "-r" | "--requirement") => match words.next() {
-                Some(file) => Some(file.as_str()),
-                None => break,
-            },
+            None if matches!(word.as_str(), "-r" | "--requirement")
+                || (is_python(&install.manager) && ends_in_requirement(word)) =>
+            {
+                match words.next() {
+                    Some(file) => Some(file.as_str()),
+                    None => break,
+                }
+            }
             // `-rdev.txt`.
             None if is_python(&install.manager) && !word.starts_with("--") => {
                 word.strip_prefix("-r")
