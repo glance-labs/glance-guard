@@ -37,9 +37,9 @@ Write `Refs #123` instead only when the pull request does part of the issue.
 A bullet that opens with a bold title puts the colon inside the bold:
 `- **Title:** detail`, never a full stop.
 
-## A review gate has its own format
+## A review verdict has its own format
 
-[soft-hard-review.md](soft-hard-review.md) holds the verdict an agent posts when
+[review-verdict.md](review-verdict.md) holds the verdict an agent posts when
 it reviews a pull request.
 
 ## An agent signs what it writes on GitHub
