@@ -215,14 +215,19 @@ fn not_consequential(case: &Case) -> Option<Verdict> {
     (!matters).then(|| Verdict::allow(Source::NotConsequential))
 }
 
+/// Why an ask is a deny under `dontAsk`.
+const DONT_ASK: &str = "This session runs in dontAsk mode, where the owner is never asked.";
+
 /// Under `dontAsk` an ask is a deny (ADR-0004).
 fn ask_policy(mut verdict: Verdict, call: &Call) -> Verdict {
     if verdict.decision != Decision::Ask || call.permission_mode != "dontAsk" {
         return verdict;
     }
     verdict.decision = Decision::Deny;
-    // The agent reads this one, and the quote in it is text the agent wrote.
-    verdict.reason = verdict.reason.as_deref().map(reason::without_quote);
+    verdict.reason = verdict
+        .reason
+        .as_deref()
+        .map(|ask| reason::ask_as_deny(ask, DONT_ASK));
     let verdict = verdict.with("escalated_from", "ask");
     let verdict = verdict.with("permission_mode", call.permission_mode.as_str());
     verdict.with(

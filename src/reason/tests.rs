@@ -84,9 +84,7 @@ fn every_reason_in_the_decision_cases_is_fit_for_its_reader() {
             let reason = &NAMED_YOU.iter().fold(reason.to_owned(), |reason, name| {
                 reason.replace(name, &name.replace("you", "x"))
             });
-            // Under `dontAsk` an ask becomes a deny and keeps its words.
-            let was_ask = case["call"]["permission_mode"] == "dontAsk";
-            if expect["decision"] == "deny" && !was_ask {
+            if expect["decision"] == "deny" {
                 denies += 1;
                 assert_eq!(missing(reason), [""; 0], "{reason}");
             } else {
@@ -98,7 +96,7 @@ fn every_reason_in_the_decision_cases_is_fit_for_its_reader() {
             }
         }
     }
-    assert_eq!((denies, asks), (396, 303));
+    assert_eq!((denies, asks), (397, 302));
 }
 
 #[test]
@@ -354,6 +352,25 @@ fn a_quote_is_left_out_of_what_the_agent_reads() {
     for untouched in ["no quote", " Quoted from the call: \"never closed", ""] {
         assert_eq!(without_quote(untouched), untouched);
     }
+}
+
+#[test]
+fn an_ask_nobody_is_asked_reads_as_a_deny_and_keeps_its_rule() {
+    let reason = ask_as_deny(
+        &ask("D2 memory", "What.", "Why.", "you must"),
+        "Nobody asks.",
+    );
+    assert_eq!(
+        reason,
+        deny(
+            "D2 memory",
+            "Nobody asks. The guard blocks this call instead of asking. Had it asked, it \
+             would have said: What. Why.",
+            NOT_ASKED
+        )
+    );
+    assert_eq!(missing(&reason), [""; 0]);
+    assert!(ask_as_deny("Not an ask.", "Nobody asks.").contains("(rule: ask)"));
 }
 
 #[test]

@@ -50,12 +50,13 @@ selector.
   is the agent's text, and memory notes say "you" constantly. The quote is
   labeled as quoted, cut to one short line, and cannot close its own quotes.
 - Under `dontAsk` an ask becomes a deny, and the reason goes to the agent
-  instead of a human. The quote is stripped from that reason
-  ([ADR-0004](0004-an-ask-stays-an-ask.md)).
+  instead of a human. That reason is rebuilt as a deny: it says why nobody is
+  asked, gives the ask's text without its quote, and names the commands that
+  grant the call ([ADR-0004](0004-an-ask-stays-an-ask.md)).
 
 ## Evidence
 
-- `deny()` and `ask()` in `src/reason.rs`.
+- `deny()`, `ask()` and `ask_as_deny()` in `src/reason.rs`.
 - `Judge::named()` in `src/detectors/d2/target.rs`.
 - `TOKEN`, `MARK` and `MARK_DENY` in `src/reason.rs`.
 - `every_reason_in_the_decision_cases_is_fit_for_its_reader()` and

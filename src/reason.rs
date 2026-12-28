@@ -63,8 +63,29 @@ pub(crate) fn ask(rule: &str, what: &str, why: &str, quote: &str) -> String {
     out
 }
 
+/// What the owner can do about an ask that became a deny.
+const NOT_ASKED: &str = "The owner can run this themselves, or grant it from their own \
+     terminal with glance-guard allow-write, allow-host or approve-tool, where one fits.";
+
+/// An ask that nobody will be asked, as the deny it becomes. `why` says why nobody is
+/// asked. The agent reads it, so it opens as a deny and leaves out the quote.
+pub(crate) fn ask_as_deny(ask: &str, why: &str) -> String {
+    let ask = without_quote(ask);
+    let tail = format!("{MARK} {TOKEN} rule: ");
+    let (what, rule) = match ask.rsplit_once(&tail) {
+        Some((what, rule)) => (what.trim_end(), rule.trim_end_matches('.')),
+        None => (ask.as_str(), "ask"),
+    };
+    let explanation = format!(
+        "{} The guard blocks this call instead of asking. Had it asked, it would have \
+         said: {what}",
+        text::trim(why)
+    );
+    deny(rule, &explanation, NOT_ASKED)
+}
+
 /// An ask reason without its quote, for when it goes to the agent instead of a person.
-pub(crate) fn without_quote(reason: &str) -> String {
+fn without_quote(reason: &str) -> String {
     // The quote holds no double quote, so the first one after the opening ends it.
     if let Some((before, rest)) = reason.split_once(QUOTE_OPEN)
         && let Some((_, after)) = rest.split_once('"')

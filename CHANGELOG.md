@@ -125,6 +125,12 @@ host. `E:name` is read both under the working directory and under `E:`'s root.
 
 ### Fixed
 
+**Under `dontAsk`, an ask that becomes a deny is worded as a deny.** Before, the
+agent got the ask's own text, such as "It is not blocked because…", which reads
+as an allow. Now it opens as a block, says the session never asks, gives what
+the ask would have said, and names `allow-write`, `allow-host` and
+`approve-tool`.
+
 **On Windows, a Git Bash path such as `/c/Users/me/.glance` is read as the drive
 it names.** So are `/cygdrive/c/…` and this machine's admin share,
 `//localhost/c$/…` or `//127.0.0.1/c$/…`. Before, D2 did not match such a path
