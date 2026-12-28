@@ -82,8 +82,10 @@ fn a_glob_names_a_skills_folder_only_where_an_agent_reads_it() {
     assert_eq!(surface(&[lit("a/.agents/"), glob("skill?")]), skills);
     assert_eq!(surface(&[lit(".OpenCode/"), glob("skill?")]), skills);
     assert_eq!(surface(&[lit(".cache/"), glob("skill?")]), None);
-    // A name the guard cannot read may be an agent's folder.
+    // A name the guard cannot read may be an agent folder.
     assert_eq!(surface(&[glob(".a*"), lit("/skills/a")]), skills);
+    assert_eq!(surface(&[glob("_agent?"), lit("/skills")]), skills);
+    assert_eq!(surface(&[glob(".cache?"), lit("/skills/a")]), None);
     assert_eq!(
         surface(&[lit("."), UNKNOWN, lit("/"), glob("skill?")]),
         skills

@@ -143,7 +143,7 @@ that names a file it writes or deletes now gives the whole real path, such as
 reach more than one. The path stays as written only where the guard cannot tell
 the directory, such as after `cd "$X"`.
 
-**A `hooks.json` directly in an agent's folder is guarded as a hook script.**
+**A `hooks.json` directly in an agent folder is guarded as a hook script.**
 Such a file, for example `.codex/hooks.json`, names what an agent runs as hooks.
 A write to it or a delete of it is denied in the working directory and asked
 about outside it. Before, an agent could register a hook of its own there: the
@@ -151,10 +151,9 @@ write got no D2 verdict, or only an ask under `.windsurf/`.
 
 **D2 guards hooks and skills only in the folder of an agent it knows by name.**
 A write to `.cache/hooks/run.sh` or `.venv/skills/a.md` is no longer denied. The
-folders are `.agent`, `.agents`, `.claude`, `.codex`, `.copilot`, `.cursor`,
-`.gemini`, `.github`, `.goose`, `.grok`, `.hermes`, `.opencode`, `.pi`,
-`.praisonai`, `.vs`, `.vscode` and `.windsurf`. An agent that keeps its config
-in another folder is not covered until that name is added.
+guard lists the agent folders by name, and an agent that keeps its config in
+another one is not covered until that name is added. In home, a config file in
+an unlisted folder, such as `~/.foo/AGENTS.md`, asks where it was denied.
 
 **A hook script deleted after a `cd` asks.** The guard looked for it only in the
 call's own directory, so `cd src/hooks && rm a.ts` was not raised.

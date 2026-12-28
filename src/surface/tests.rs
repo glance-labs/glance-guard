@@ -265,7 +265,7 @@ fn a_file_in_a_project_is_judged_by_where_it_sits() {
 }
 
 #[test]
-fn only_a_known_agents_folder_holds_hooks_and_skills() {
+fn only_an_agent_folder_holds_hooks_and_skills() {
     let place = Place::new();
     let (script, skill) = (Some(Surface::HookScript), Some(Surface::Skill));
     for (path, surface) in [
@@ -278,12 +278,34 @@ fn only_a_known_agents_folder_holds_hooks_and_skills() {
         (".opencode/skills/a.md", skill),
         (".Gemini/Skills/a.md", skill),
         (".foo/skills/a.md", None),
+        (".kiro/hooks/x.sh", script),
+        (".Roo/skills/a.md", skill),
+        ("_agents/skills/a.md", skill),
+        ("_agents/hooks/x.sh", script),
+        ("_agents/hooks.json", script),
+        // A glob that can match a listed name may be that folder.
+        (".cod*/hooks.json", script),
+        (".cod?x/hooks/x.cfg", script),
+        (".[c]odex/hooks.json", script),
+        (".a*/skills/a.md", skill),
+        ("_agent?/skills/a.md", skill),
+        (".cache?/hooks.json", None),
+        ("?agents/hooks.json", None),
+        ("apps/*/hooks/x.cfg", None),
+        (".cache*/skills/a.md", None),
+        // Windows drops a trailing dot or space from a name.
+        (".codex./hooks.json", script),
+        (".claude./hooks/x.sh", script),
+        (".agents. /skills/a.md", skill),
+        (".cache./hooks.json", None),
     ] {
         assert_eq!(place.in_repo(path), surface, "{path}");
     }
     let config = Some(Surface::HomeConfig);
     for (path, surface) in [
         ("home/.grok/skills/a.md", config),
+        ("home/.grok./skills/a.md", config),
+        ("home/.gro?/skills/a.md", config),
         ("home/.foo/skills/a.md", None),
         ("home/.pi/AGENTS.md", config),
         // Still an instruction file by its name, as in any other project.

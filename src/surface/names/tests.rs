@@ -83,16 +83,23 @@ fn only_the_last_extension_counts() {
 }
 
 #[test]
-fn an_agents_folder_is_known_by_its_name_in_any_case() {
+fn an_agent_folder_is_known_by_its_name_whatever_its_case() {
     // The lookup lowers the name it is given, so the table has to be lower case.
-    let lower = |name: &&str| name.starts_with('.') && **name == name.to_lowercase();
-    assert!(AGENT_DIRS.is_sorted() && AGENT_DIRS.iter().all(lower));
-    for name in [".agents", ".AGENTS", ".claude", ".pi", ".Windsurf"] {
-        assert!(is_agent_dir(name), "{name}");
+    let lower = |name: &&str| **name == name.to_lowercase();
+    assert!(AGENT_FOLDERS.is_sorted() && AGENT_FOLDERS.iter().all(lower));
+    for name in [
+        ".agents", ".AGENTS", ".claude", ".pi", ".kiro", ".Trae-CN", "_agents",
+    ] {
+        assert!(is_agent_folder(name), "{name}");
+    }
+    // A glob that can match a listed name, and a name Windows reads as a listed one.
+    for name in [".cod*", ".[c]odex", "_agent?", ".codex.", ".Pi. ."] {
+        assert!(is_agent_folder(name), "{name}");
     }
     for name in [
-        ".git", ".cache", ".venv", ".agents2", "agents", "...", ".", "..", "", "src",
+        ".git", ".cache", ".venv", ".agents2", "agents", "_agentsx", "...", ".", "..", "", "src",
+        ".cache?", ".cache.", "agent?", "?agents", "*",
     ] {
-        assert!(!is_agent_dir(name), "{name}");
+        assert!(!is_agent_folder(name), "{name}");
     }
 }

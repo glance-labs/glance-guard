@@ -3,6 +3,8 @@
 //! Every rule that knows such a name reads it from here: where a path sits, what
 //! an unresolved one could be, and what a glob can match.
 
+use super::pattern::glob_fits;
+
 pub(super) const CURSOR_DIR: &str = ".cursor";
 /// Where the settings an organization deploys are on this system. Claude Code
 /// reads them in every session, so they are a surface like the user's own.
@@ -32,24 +34,68 @@ pub(super) const SURFACE_DIRS: [&str; 4] = [CURSOR_DIR, CLAUDE_DIR, HUSKY_DIR, W
 
 /// The folders an agent reads its own config from, in lower case. A list, because
 /// `.cache` and `.venv` are no agent's. A new agent is added here.
-pub(super) const AGENT_DIRS: [&str; 17] = [
+pub(super) const AGENT_FOLDERS: [&str; 61] = [
+    ".adal",
     ".agent",
     ".agents",
+    ".aider-desk",
+    ".amazonq",
+    ".amp",
+    ".augment",
+    ".bob",
     CLAUDE_DIR,
+    ".cline",
+    ".clinerules",
+    ".codeartsdoer",
+    ".codebuddy",
+    ".codemaker",
     ".codex",
+    ".commandcode",
+    ".continue",
     ".copilot",
+    ".cortex",
+    ".crush",
     CURSOR_DIR,
+    ".factory",
+    ".forge",
     ".gemini",
     ".github",
     ".goose",
     ".grok",
     ".hermes",
+    ".iflow",
+    ".inferencesh",
+    ".jazz",
+    ".junie",
+    ".kilocode",
+    ".kiro",
+    ".kode",
+    ".lingma",
+    ".mcpjam",
+    ".moxby",
+    ".mux",
+    ".neovate",
+    ".ona",
+    ".openclaw",
     ".opencode",
+    ".openhands",
     ".pi",
+    ".pochi",
     ".praisonai",
+    ".qoder",
+    ".qwen",
+    ".roo",
+    ".terramind",
+    ".tinycloud",
+    ".trae",
+    ".trae-cn",
+    ".vibe",
     ".vs",
     VSCODE_DIR,
     WINDSURF_DIR,
+    ".zencoder",
+    "_agent",
+    "_agents",
 ];
 
 /// Agent config files that count only in home, where their agent reads them.
@@ -180,8 +226,15 @@ pub(super) fn has_extension(name: &str, extensions: &[&str]) -> bool {
 }
 
 /// Any case, as for `skills/`: `.Agents` is `.agents` on most macOS disks.
-pub(super) fn is_agent_dir(name: &str) -> bool {
-    AGENT_DIRS.contains(&name.to_lowercase().as_str())
+pub(super) fn is_agent_folder(name: &str) -> bool {
+    // Windows drops a trailing dot or space, so `.codex.` opens `.codex`.
+    let name = name.trim_end_matches(['.', ' ']).to_lowercase();
+    // A glob that can match a listed name may be that folder. Not one that opens
+    // with a wildcard, or `apps/*/hooks/` would be an agent's.
+    let fits = |folder: &str| name.starts_with(&folder[..1]) && glob_fits(&name, folder);
+    AGENT_FOLDERS
+        .iter()
+        .any(|folder| *folder == name || fits(folder))
 }
 
 /// Any case: macOS file systems usually ignore it, so `Skills/` is `skills/`.
@@ -189,19 +242,19 @@ pub(super) fn is_skill_dir(name: &str) -> bool {
     name.to_lowercase() == SKILL_DIR
 }
 
-/// Is there a `skills/` directly in an agent's folder? Every one is read, because
+/// Is there a `skills/` directly in an agent folder? Every one is read, because
 /// `docs/skills/x/.agents/skills/a.md` holds two.
-pub(super) fn in_agent_dir_skills(folders: &[&str]) -> bool {
+pub(super) fn in_agent_folder_skills(folders: &[&str]) -> bool {
     folders
         .windows(2)
-        .any(|pair| is_agent_dir(pair[0]) && is_skill_dir(pair[1]))
+        .any(|pair| is_skill_dir(pair[1]) && is_agent_folder(pair[0]))
 }
 
 /// The same for folders counted from a project's root, where a first `skills/`
 /// counts too. No agent loads `src/skills/` or `docs/skills/`.
 pub(super) fn in_project_skills(folders: &[&str]) -> bool {
     let first = folders.iter().find(|name| **name != ".");
-    first.is_some_and(|name| is_skill_dir(name)) || in_agent_dir_skills(folders)
+    first.is_some_and(|name| is_skill_dir(name)) || in_agent_folder_skills(folders)
 }
 
 /// Do these names end in the guard's program in a `bin` folder?
