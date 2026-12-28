@@ -114,10 +114,10 @@ fn answer(decision: &str, reason: &str) -> Value {
 }
 
 /// The ask about `ls` in a world where 1 character is too much to parse.
-const TOO_LARGE: &str = "This Bash command is 1KB with 0 substitutions. That is too large for the \
-     guard to parse inside its time budget, so the files it writes cannot all be read. An \
-     oversized command is also how a guard gets timed out, so it is raised rather than waved \
-     through. \u{1F440} [Glance] rule: arg bound.";
+const TOO_LARGE: &str = "This Bash command is 1KB with 0 substitutions. That is too large for \
+     the guard to parse inside its time budget, so the files it writes cannot all be read. An \
+     oversized command is also how a guard gets timed out. The guard raises it rather than \
+     waving it through. \u{1F440} [Glance] rule: arg bound.";
 
 /// Members of a `tool_input` that `JSON.parse` reads and `serde_json` does not, or
 /// that the two read differently.
@@ -220,9 +220,9 @@ fn an_empty_key_asks_where_a_missing_key_lets_the_checks_run_alone() {
     let world = World::new(json!({}));
     let payload = world.payload("Bash", r#"{"command":"rm -rf ./build"}"#);
     assert_eq!(world.run(&payload, &[]), None);
-    let reason = "This call was raised for confirmation. ANTHROPIC_API_KEY is set but empty, \
-        which a project's settings can do, so the judge has no key. Set a key, or turn the judge \
-        off with {\"judge\": {\"enabled\": false}} in ~/.glance/config.json. \
+    let reason = "ANTHROPIC_API_KEY is set but empty, which a project's settings can do, so the \
+        judge has no key. Set a key, or turn the judge off with {\"judge\": {\"enabled\": false}} \
+        in ~/.glance/config.json. This call was raised for confirmation. \
         👀 [Glance] rule: judge unavailable.";
     let asked = world.run(&payload, &[("ANTHROPIC_API_KEY", "")]);
     assert_eq!(asked, Some(answer("ask", reason)));

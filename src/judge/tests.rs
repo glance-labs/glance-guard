@@ -197,12 +197,12 @@ fn a_key_variable_set_but_empty_asks_instead_of_skipping() {
     let deny = Ok(r#"{"decision":"deny","reason":"the owner never asked"}"#);
     let asks = |name: &str| {
         let why = format!(
-            "This call was raised for confirmation. {name} is set but empty, which a project's \
-             settings can do, so the judge has no key. Set a key, or turn the judge off with \
-             {{\"judge\": {{\"enabled\": false}}}} in ~/.glance/config.json. \
+            "{name} is set but empty, which a project's settings can do, so the judge has no \
+             key. Set a key, or turn the judge off with {{\"judge\": {{\"enabled\": false}}}} \
+             in ~/.glance/config.json. This call was raised for confirmation. \
              👀 [Glance] rule: judge unavailable."
         );
-        Verdict::ask(Source::Judge, why).with("failed_closed", true)
+        Verdict::ask_text(Source::Judge, why).with("failed_closed", true)
     };
     let (ai, claude) = (("AI_API_KEY", ""), ("ANTHROPIC_API_KEY", ""));
     for (env, want) in [
@@ -237,7 +237,7 @@ fn the_models_answer_is_the_verdict_and_anything_else_asks() {
     let deny = |shown: &str| reason::deny(rule, shown, remedy);
     let ask = |shown: &str| {
         let unsure = "The judge is not sure the owner asked for this call.";
-        reason::ask(rule, unsure, shown, "")
+        reason::ask(rule, unsure, shown, "").text()
     };
     let why = "the owner never named example.com";
     let repeat = " and the data came from a file".repeat(40);
@@ -265,7 +265,7 @@ fn the_models_answer_is_the_verdict_and_anything_else_asks() {
         let verdict = verdict_on(Ok(&reply), json!({}), &KEY);
         let want = match (decision, reason) {
             ("deny", Some(reason)) => Verdict::deny(Source::Judge, reason),
-            (_, Some(reason)) => Verdict::ask(Source::Judge, reason),
+            (_, Some(reason)) => Verdict::ask_text(Source::Judge, reason),
             (_, None) => Verdict::allow(Source::Judge).with("reason", said),
         };
         let want = match decision {
@@ -277,12 +277,12 @@ fn the_models_answer_is_the_verdict_and_anything_else_asks() {
 
     let unavailable = |what: &str| {
         format!(
-            "This call was raised for confirmation. The judge {what}. \
-             👀 [Glance] rule: judge unavailable."
+            "The judge {what}. This call was raised for confirmation. 👀 [Glance] rule: judge \
+             unavailable."
         )
     };
     for error in ["boom", "judge timeout after 500ms"] {
-        let want = Verdict::ask(Source::Judge, unavailable("could not be reached"))
+        let want = Verdict::ask_text(Source::Judge, unavailable("could not be reached"))
             .with("error", error)
             .with("failed_closed", true);
         assert_eq!(verdict_on(Err(error), json!({}), &KEY), want);
@@ -295,7 +295,7 @@ fn the_models_answer_is_the_verdict_and_anything_else_asks() {
         r#"{"decision":"yes","reason":"x"}"#,
     ] {
         let what = "returned a response that did not match its required format";
-        let want = Verdict::ask(Source::Judge, unavailable(what))
+        let want = Verdict::ask_text(Source::Judge, unavailable(what))
             .with("malfunction", true)
             .with("raw_prefix", reply)
             .with("failed_closed", true);

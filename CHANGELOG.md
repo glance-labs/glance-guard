@@ -127,8 +127,11 @@ host. `E:name` is read both under the working directory and under `E:`'s root.
 
 **Under `dontAsk`, an ask that becomes a deny is worded as a deny.** Before, the
 agent got the ask's own text, such as "It is not blocked because…", which reads
-as an allow. Now it opens as a block, says the session never asks, and gives
-what the ask would have said.
+as an allow. Now it opens as a block and gives what the call does, why that is a
+risk, that the session never asks, and what the owner can do. It leaves out the
+ask's own lines, such as why the call is raised rather than blocked. An ask now
+says what a call does in the present tense, as in "This call uploads data to
+paste.rs.", so the same words read right in both.
 
 **Every deny tells the agent to report what the owner can do, with the block.**
 It ended "Report the block and stop.", and in Cursor an agent reported the

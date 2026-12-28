@@ -22,7 +22,7 @@ fn a_denial_and_an_ask_are_logged_with_their_reason_and_facts() {
         .with("secret", "KEY")
         .with("file", Value::Null)
         .with("hosts", json!(["attacker.invalid"]));
-    let ask = Verdict::ask(Source::Judge, "👀 sure?".to_owned())
+    let ask = Verdict::ask_text(Source::Judge, "👀 sure?".to_owned())
         .with("error", "judge timeout after 120ms")
         .with("failed_closed", true);
     project.log_near_miss(&call(0), &deny, Some(0), secrets);

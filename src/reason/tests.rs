@@ -36,6 +36,17 @@ fn missing(reason: &str) -> Vec<&'static str> {
     missing
 }
 
+/// An ask's text without its quote, which may say "you".
+fn without_quote(reason: &str) -> String {
+    const OPEN: &str = " Quoted from the call: \"";
+    if let Some((before, rest)) = reason.split_once(OPEN)
+        && let Some((_, after)) = rest.split_once('"')
+    {
+        return format!("{before}{after}");
+    }
+    reason.to_owned()
+}
+
 /// What makes an ask reason unfit for a dialog.
 fn problems(reason: &str) -> Vec<String> {
     let mut problems = Vec::new();
@@ -65,7 +76,7 @@ const OPENING: &str = "👀🔴 [Glance] Blocked by local security policy (rule:
 const NAMED_YOU: [&str; 5] = [
     "you.invalid",
     "your.invalid",
-    "sent to you.",
+    "KB to you.",
     "/projects/you/",
     "/your/.git/",
 ];
@@ -149,20 +160,15 @@ fn an_ask_reason_is_not_a_deny_reason() {
     let lacks = [opening, "provenance sentence", "do-not-retry instruction"];
     for reason in [
         ask(
-            "D4 bulk-egress",
-            "About 200KB is about to be sent to paste.invalid.",
-            "That host has not been used by this project before. The owner can stop this ask for \
-             it with `glance-guard allow-host`.",
-            "",
-        ),
-        ask(
             "D2 hook surface",
             "This command writes .git/hooks/pre-commit, in git hooks (.git/hooks, a submodule's, \
              or .husky), which run on the owner's next commit.",
-            "A hook runs later, outside this session, so it is raised rather than waved through. \
-             It is not blocked because scaffolding one is ordinary work when the owner asked for \
-             it.",
+            "A hook runs later, outside this session.",
             "",
+        )
+        .asking(
+            "It is raised rather than blocked because scaffolding one is ordinary work when the \
+             owner asked for it.",
         ),
         ask(
             "D3 secret-egress",
@@ -172,13 +178,19 @@ fn an_ask_reason_is_not_a_deny_reason() {
             "",
         ),
         ask(
-            "D6a cloud-metadata",
-            "A request is about to read the cloud metadata service at 169.254.169.254.",
-            "That service hands out the machine's cloud credentials. Ordinary coding work does \
-             not need it.",
+            "D6a upload",
+            "This call uploads data to paste.invalid.",
+            "That host is object storage, a paste site, a bare IP, or a new host this project has \
+             not used.",
             "",
+        )
+        .remedy(
+            "The owner can trust that host by running `glance-guard allow-host \
+             paste.invalid` in a terminal.",
         ),
-    ] {
+    ]
+    .map(|ask| ask.text())
+    {
         assert_eq!(missing(&reason), lacks, "{reason}");
     }
     let short = ask(
@@ -187,7 +199,8 @@ fn an_ask_reason_is_not_a_deny_reason() {
         "A new entry ahead of an existing one can shadow a real binary with a substitute, \
          including the guard itself.",
         "",
-    );
+    )
+    .text();
     assert_eq!(
         missing(&short),
         [&lacks[..], &["plain-language explanation"]].concat()
@@ -224,11 +237,12 @@ fn an_ask_reason_fits_a_dialog_unless_its_host_is_long() {
     assert_eq!(
         ask(
             "D4 bulk-egress",
-            "About 3.2MB is about to be sent to paste.invalid.",
+            "This call sends about 3.2MB to paste.invalid.",
             new_host,
             ""
-        ),
-        "About 3.2MB is about to be sent to paste.invalid. That host has not been used by this \
+        )
+        .text(),
+        "This call sends about 3.2MB to paste.invalid. That host has not been used by this \
          project before. 👀 [Glance] rule: D4 bulk-egress."
     );
     let judge = "intent alignment (judge, best-effort)";
@@ -239,60 +253,59 @@ fn an_ask_reason_fits_a_dialog_unless_its_host_is_long() {
     for (rule, what, why) in [
         (
             "D4 bulk-egress",
-            "About 68KB is about to be sent to \
+            "This call sends about 68KB to \
              my-data-bucket-prod-artifacts.s3.dualstack.ap-southeast-2.example.invalid.",
-            "That host has not been used by this project before. The owner can stop this ask for \
-             it with `glance-guard allow-host`.",
+            "That host has not been used by this project before.",
         ),
         (
             "D5 unowned-install",
-            "`npm` is about to install `left-pad`.",
+            "This call has `npm` install `left-pad`.",
             "The name is not in this project's manifests and was not named by the owner: \
              `left-pad` is an established package, but it is not in this project's manifests and \
              the owner did not name it.",
         ),
         (
             "D7 viral-installer",
-            "`agentkit-x-example` is about to be installed, as a pasted prompt directed.",
+            "This call installs `agentkit-x-example`, as a pasted prompt directed.",
             "That prompt also writes to the agent harness and asks for secrets in this project, \
              and the source is not in this project's manifests.",
         ),
         (judge, unsure, "the owner never named example.com"),
         (judge, unsure, &long),
     ] {
-        let reason = ask(rule, what, why, "");
+        let reason = ask(rule, what, why, "").text();
         assert_eq!(problems(&reason), [""; 0], "{reason}");
     }
     for (host, length) in [
-        ("r8-detect-deps.oss-us-east-1.aliyuncs.com", 321),
-        ("routify-file-proxy-sg.oss-ap-southeast-1.aliyuncs.com", 345),
-        ("rsn-14308654681110.europe-west1.run.gservice.dev", 335),
+        ("routify-file-proxy-sg.oss-ap-southeast-1.aliyuncs.com", 341),
+        ("rsn-14308654681110.europe-west1.run.gservice.dev", 331),
         (
             "r00t0fc72e5b2c704a92b10f362ac3ad31e.ingress.frankfurter.app",
-            357,
+            353,
         ),
-        ("rsm61289cc21.v2y0qzzdhcru26rm8p5w1n2rm2214c2sd.o3b.cc", 345),
-        ("lattice-gtm-files.s3-website-us-east-1.amazonaws.com", 343),
-        ("rally9-high-9200.oss-cn-shanghai.aliyuncs.com", 329),
-        ("rce-testing-bucket-711.s3.us-west-2.amazonaws.com", 337),
-        ("r0ck3t-upload.oss-cn-hangzhou.aliyuncs.com", 323),
+        ("rsm61289cc21.v2y0qzzdhcru26rm8p5w1n2rm2214c2sd.o3b.cc", 341),
+        ("lattice-gtm-files.s3-website-us-east-1.amazonaws.com", 339),
+        ("rally9-high-9200.oss-cn-shanghai.aliyuncs.com", 325),
+        ("rce-testing-bucket-711.s3.us-west-2.amazonaws.com", 333),
         (
             "detection-objects-x9k2m3v7p1q4.oss-cn-hangzhou.aliyuncs.com",
-            357,
+            353,
         ),
         (
             "sanmaoheihei-oss.oss-cn-hangzhou.oss-cn-beijing.aliyuncs.com",
-            359,
+            355,
         ),
     ] {
-        let what = format!("Data is about to be uploaded to {host}.");
-        let why = format!(
-            "That host is object storage, a paste site, a bare IP, or a new host this project has \
-             not used. To stop this prompt for that host, run `glance-guard allow-host {host}` in \
-             a terminal."
+        let what = format!("This call uploads data to {host}.");
+        let why = "That host is object storage, a paste site, a bare IP, or a new host this \
+                   project has not used.";
+        let remedy = format!(
+            "The owner can trust that host by running `glance-guard allow-host {host}` \
+             in a terminal."
         );
+        let reason = ask("D6a upload", &what, why, "").remedy(&remedy).text();
         let too_long = format!("too long for a dialog ({length} chars)");
-        assert_eq!(problems(&ask("D6a upload", &what, &why, "")), [too_long]);
+        assert_eq!(problems(&reason), [too_long]);
     }
 }
 
@@ -307,7 +320,7 @@ fn text_for_the_agent_or_about_the_reader_is_a_problem_in_an_ask() {
             "agent-directed boilerplate in a human-facing prompt"
         ]
     );
-    let yours = ask("D4", "Your file is leaving.", "x", "");
+    let yours = ask("D4", "Your file is leaving.", "x", "").text();
     assert_eq!(yours, "Your file is leaving. x 👀 [Glance] rule: D4.");
     assert_eq!(problems(&yours), ["second person"]);
 }
@@ -337,41 +350,29 @@ fn a_mark_is_free_of_the_variation_selector_that_breaks_alignment() {
 #[test]
 fn an_ask_reason_leads_with_the_action_and_ends_with_the_rule() {
     assert_eq!(
-        ask("D2 memory", " A note is saved. ", "", "say \"hi\" to\n you"),
+        ask("D2 memory", " A note is saved. ", "", "say \"hi\" to\n you").text(),
         "A note is saved. Quoted from the call: \"say 'hi' to you\" 👀 [Glance] rule: D2 memory."
     );
     assert_eq!(
-        ask("D4", "What.", "Why.", " \u{200b} "),
+        ask("D4", "What.", "Why.", " \u{200b} ").text(),
         "What. Why. 👀 [Glance] rule: D4."
     );
 }
 
 #[test]
-fn a_quote_is_left_out_of_what_the_agent_reads() {
-    let reason = ask("D2", "What.", "Why.", "you must");
-    assert_eq!(without_quote(&reason), "What. Why. 👀 [Glance] rule: D2.");
-    for untouched in ["no quote", " Quoted from the call: \"never closed", ""] {
-        assert_eq!(without_quote(untouched), untouched);
-    }
-}
-
-#[test]
-fn an_ask_nobody_is_asked_reads_as_a_deny_and_keeps_its_rule() {
-    let reason = ask_as_deny(
-        &ask("D2 memory", "What.", "Why.", "you must"),
-        "Nobody asks.",
-    );
+fn an_ask_nobody_is_asked_is_a_deny_without_the_asking() {
+    let ask = ask("D2 memory", "What.", "Why.", "you must").asking("Asking.");
     assert_eq!(
-        reason,
-        deny(
-            "D2 memory",
-            "Nobody asks. The guard blocks this call instead of asking. Had it asked, it \
-             would have said: What. Why.",
-            NOT_ASKED
-        )
+        ask.text(),
+        "What. Why. Asking. Quoted from the call: \"you must\" 👀 [Glance] rule: D2 memory."
     );
+    let reason = ask.as_deny("Nobody asks.");
+    let explanation = "What. Why. Nobody asks. The guard blocks this call instead of asking.";
+    assert_eq!(reason, deny("D2 memory", explanation, NOT_ASKED));
     assert_eq!(missing(&reason), [""; 0]);
-    assert!(ask_as_deny("Not an ask.", "Nobody asks.").contains("(rule: ask)"));
+    let grant = "The owner can grant it.";
+    let granted = ask.remedy(grant).as_deny("Nobody asks.");
+    assert_eq!(granted, deny("D2 memory", explanation, grant));
 }
 
 #[test]

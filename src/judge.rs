@@ -107,12 +107,12 @@ pub(crate) fn judge(
     verdict.with("judge_reason", why).with("best_effort", true)
 }
 
+/// Why a judge that could not answer asks.
+pub(crate) const CONFIRM: &str = "This call was raised for confirmation.";
+
 fn unavailable(why: &str) -> Verdict {
-    let what = "This call was raised for confirmation.";
-    Verdict::ask(
-        Source::Judge,
-        reason::ask("judge unavailable", what, why, ""),
-    )
+    let reason = reason::ask("judge unavailable", "", why, "");
+    Verdict::ask(Source::Judge, reason.asking(CONFIRM))
 }
 
 fn unfenced(key: &str, fact: &str) -> Verdict {
