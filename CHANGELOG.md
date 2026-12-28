@@ -146,6 +146,12 @@ the directory, such as after `cd "$X"`.
 **A hook script deleted after a `cd` asks.** The guard looked for it only in the
 call's own directory, so `cd src/hooks && rm a.ts` was not raised.
 
+**D3 looks for a temporary AWS access key id, however random it is.** About one
+such id (`ASIA…`) in ten has too little entropy for the default
+`secret_min_entropy_bits_per_char`, so the guard did not take it for a secret
+and D3 let a call send it. A Stripe live key (`sk_live_…` or `rk_live_…`) is
+now a secret by its form in the same way.
+
 ## 0.3.0
 
 The hook, every detector, the judge and the command line work. Each recorded
