@@ -20,10 +20,10 @@ pub(crate) fn check(case: &Case) -> Option<Verdict> {
     }
     let hosts = case.hosts();
     let host = hosts.iter().find(|host| !case.project.allows_host(host))?;
-    let what = format!("About {} is about to be sent to {host}.", readable(bytes));
-    let why = "That host has not been used by this project before. The owner can stop this ask \
-               for it with `glance-guard allow-host`.";
-    let reason = reason::ask("D4 bulk-egress", &what, why, "");
+    let what = format!("This call sends about {} to {host}.", readable(bytes));
+    let why = "That host has not been used by this project before.";
+    let remedy = "The owner can trust that host with `glance-guard allow-host`.";
+    let reason = reason::ask("D4 bulk-egress", &what, why, "").remedy(remedy);
     let verdict = Verdict::ask(Source::D4, reason).with("bytes", bytes);
     Some(verdict.with("destination", host.as_str()))
 }

@@ -154,7 +154,7 @@ fn verdict(found: &Value, fetched: bool) -> Verdict {
     let verdict = match part("decision") {
         "allow" => return Verdict::allow(Source::D5).with("findings", json!([found])),
         "ask" => {
-            let what = format!("`{manager}` is about to install `{package}`.");
+            let what = format!("This call has `{manager}` install `{package}`.");
             let why = format!(
                 "The name is not in this project's manifests and was not named by the owner: {fact}."
             );
@@ -553,9 +553,9 @@ fn ask_mode_turns_the_deny_of_an_install_into_an_ask() {
     );
     found["registry"] = json!("absent");
     found["checked"] = json!(true);
-    let reason = "`npm` is about to install `acme-sdk`. `acme-sdk` does not exist on \
+    let reason = "This call has `npm` install `acme-sdk`. `acme-sdk` does not exist on \
         registry.npmjs.org. 👀 [Glance] rule: D5 unowned-install.";
-    let want = Verdict::ask(Source::D5, reason.to_owned())
+    let want = Verdict::ask_text(Source::D5, reason.to_owned())
         .with("gate", "gate2")
         .with("package", "acme-sdk")
         .with("manager", "npm")
@@ -601,7 +601,7 @@ fn a_download_piped_into_a_shell_is_stopped_in_shadow_mode_too() {
     }
 
     let npm = "registry.npmjs.org";
-    let what = format!("A script from {npm} is about to be downloaded and run immediately.");
+    let what = format!("This call downloads a script from {npm} and runs it immediately.");
     let why = "That host is already trusted by this project, but piping a download into a shell \
         runs code nobody has read.";
     let ask = Verdict::ask(Source::D5, reason::ask("D5 remote-execute", &what, why, ""))
@@ -628,7 +628,7 @@ fn a_download_run_in_another_way_is_stopped_in_shadow_mode_too() {
         x.invalid";
     let deny = Verdict::deny(Source::D5, reason::deny("D5 remote-execute", why, remedy));
     let npm = "registry.npmjs.org";
-    let what = format!("A script from {npm} is about to be downloaded and run immediately.");
+    let what = format!("This call downloads a script from {npm} and runs it immediately.");
     let why =
         "That host is already trusted by this project, but nobody has read the code it sends.";
     let ask = Verdict::ask(Source::D5, reason::ask("D5 remote-execute", &what, why, ""));
@@ -648,7 +648,7 @@ fn a_download_run_in_another_way_is_stopped_in_shadow_mode_too() {
 #[test]
 fn a_host_the_command_does_not_name_is_not_called_trusted() {
     let place = Place::new();
-    let what = "A script from an unnamed host is about to be downloaded and run immediately.";
+    let what = "This call downloads a script from an unnamed host and runs it immediately.";
     let why = "The command does not name that host, and nobody has read the code it sends.";
     let ask = Verdict::ask(Source::D5, reason::ask("D5 remote-execute", what, why, ""))
         .with("destination", "an unnamed host")
@@ -665,7 +665,7 @@ fn a_host_the_command_does_not_name_is_not_called_trusted() {
 fn an_ask_about_a_download_does_not_hide_the_deny_of_an_install() {
     let place = Place::new();
     let npm = "registry.npmjs.org";
-    let what = format!("A script from {npm} is about to be downloaded and run immediately.");
+    let what = format!("This call downloads a script from {npm} and runs it immediately.");
     let trusted = "That host is already trusted by this project, but";
     let piped = format!("{trusted} piping a download into a shell runs code nobody has read.");
     let run = format!("{trusted} nobody has read the code it sends.");
