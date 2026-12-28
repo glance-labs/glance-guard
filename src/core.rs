@@ -352,7 +352,9 @@ fn guard_error(config: &Config, error: &str) -> Verdict {
     } else {
         let why = "The guard failed while checking this call, and its config blocks any call it \
                    cannot check.";
-        Verdict::deny(Source::Error, reason::deny("guard error", why, ""))
+        let remedy =
+            "The owner can run this call themselves, and see the error with glance-guard log.";
+        Verdict::deny(Source::Error, reason::deny("guard error", why, remedy))
     };
     verdict.with("error", error)
 }
