@@ -443,9 +443,12 @@ fn an_upload_or_a_metadata_read_is_asked_about_logged_and_traced() {
             "not_consequential",
         ),
     ] {
-        let logs = [vec![], vec![trace(tool, "allow", source, 1)]];
+        let mut line = trace(tool, "allow", source, 1);
+        if source == "judge" {
+            line["judge_skipped"] = json!("no model key configured; detectors-only");
+        }
         let got = place.call(tool, &input, &Model(None));
-        assert_eq!(got, (None, logs), "{input}");
+        assert_eq!(got, (None, [vec![], vec![line]]), "{input}");
     }
 }
 

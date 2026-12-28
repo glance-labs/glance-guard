@@ -50,10 +50,10 @@ fn a_missing_value_is_left_out() {
 
 #[test]
 fn a_call_the_judge_skipped_says_so() {
-    let mut row = json!({ "decision": "allow", "tool": "Bash", "elapsed_ms": 4 });
-    assert!(!card(&row, false).contains("skipped"));
+    let mut row = json!({ "decision": "allow", "tool": "Bash", "source": "judge" });
+    assert!(card(&row, false).contains("rule: judge  │"));
     row["judge_skipped"] = json!("judge disabled in config");
-    assert!(card(&row, false).contains("│  4ms  ·  judge skipped "));
+    assert!(card(&row, false).contains("rule: judge (skipped)  │"));
 }
 
 #[test]

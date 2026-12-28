@@ -149,7 +149,7 @@ call's own directory, so `cd src/hooks && rm a.ts` was not raised.
 **The trace marks a call the judge skipped.** With no key, or with the judge
 off, a consequential call is allowed without a model reading it, and its trace
 line read like one the judge allowed. The line now has `judge_skipped` with the
-reason, and its card in `glance-guard log --trace` says `judge skipped`.
+reason, and its card in `glance-guard log --trace` reads `rule: judge (skipped)`.
 
 ## 0.3.0
 
