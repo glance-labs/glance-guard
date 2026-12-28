@@ -28,8 +28,8 @@ pub(crate) fn mark(decision: Decision) -> &'static str {
     }
 }
 
-/// The reason for a deny, read by the agent. `remedy` is what would make the call
-/// acceptable, and may be empty.
+/// The reason for a deny, read by the agent. `remedy` is what the owner can do so the
+/// call goes through. Every deny needs one, because the agent is told to relay it.
 pub(crate) fn deny(rule: &str, explanation: &str, remedy: &str) -> String {
     let rule = text::trim(rule);
     let mut out = format!(
