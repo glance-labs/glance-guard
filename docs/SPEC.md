@@ -300,12 +300,13 @@ Where the guard falls short of a requirement.
   branch of a `case`, or one whose name changes in a function call or through
   `xargs -I %`.
 - **FR-15:** a package that the agent wrote into a manifest is missed when the write
-  does not name the manifest or names it through a shell variable, when the install
-  runs in a directory that a variable or a substitution names, when the agent also writes
-  it into a lockfile, and when a later session installs it. It is also missed in a requirements file under
-  another name, as in `pip install -r deps.txt`, in npm `overrides`, in a group that
-  `pip install --group` names, in an extra that another extra or a flag such as
-  `uv pip install --all-extras` names, at an install D5 does not know, such as `uv sync`, `poetry install` or `cargo build`, and past the
+  does not name the manifest or names it through a shell variable, when the install runs
+  in a directory that a variable or a substitution names, when the agent also writes it
+  into a lockfile, and when a later session installs it. It is also missed in a
+  requirements file under another name, as in `pip install -r deps.txt`, in npm
+  `overrides`, in a group that `pip install --group` names, in an extra that another
+  extra or a flag such as `uv pip install --all-extras` names, at an install D5 does not
+  know, such as `uv sync`, `poetry install` or `cargo build`, and past the
   [limits](#limits) on what the guard reads and saves. In `node bump.js package.json &&
   npm install`, D5 does not know that the program writes the manifest, and checks only
   the next install

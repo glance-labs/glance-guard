@@ -23,11 +23,11 @@ that reads the manifest. So `npm i a` also checks what `package.json` gained.
   the owner can still change the file afterwards. The guard cannot tell what an MCP
   tool or a program it does not know does with a path, so a call that gives one a
   manifest saves it.
-- **Which installs read it:** `npm install` reads the nearest `package.json`, and
-  those of the whole workspace if that one is part of one, within the limits below. pip reads the files that
-  `-r` names, and the dependencies and the named extras of a local project, as in
-  `pip install -e '.[dev]'`. `npm i -g` reads none. `npm ci` checks nothing more, because it
-  fails when the lockfile lacks a dependency.
+- **Which installs read it:** `npm install` reads the nearest `package.json`, and those
+  of the whole workspace if that one is part of one, within the limits below. pip reads
+  the files that `-r` names, and the dependencies and the named extras of a local
+  project, as in `pip install -e '.[dev]'`. `npm i -g` reads none. `npm ci` checks
+  nothing more, because it fails when the lockfile lacks a dependency.
 
 These do not count as gained:
 
