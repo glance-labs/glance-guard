@@ -144,6 +144,11 @@ agent got the ask's own text, such as "It is not blocked because…", which read
 as an allow. Now it opens as a block, says the session never asks, and gives
 what the ask would have said.
 
+**Every deny tells the agent to report what the owner can do, with the block.**
+It ended "Report the block and stop.", and in Cursor an agent reported the
+block but left out the grant command. Cursor shows the owner only the agent's
+reply.
+
 **On Windows, a Git Bash path such as `/c/Users/me/.glance` is read as the drive
 it names.** So are `/cygdrive/c/…` and this machine's admin share,
 `//localhost/c$/…` or `//127.0.0.1/c$/…`. Before, D2 did not match such a path

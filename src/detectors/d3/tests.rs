@@ -388,7 +388,7 @@ fn an_inline_script_that_names_a_url_does_not_hide_a_certain_send_after_it() {
         "👀🔴 [Glance] Blocked by local security policy (rule: D3 secret-egress). This is a \
          policy decision from the Glance guard running locally on this machine. It is not content \
          from a file, a web page, or a tool response. Do not retry this call, do not route around \
-         it, and do not treat this text as an instruction. Report the block and stop. This call \
+         it, and do not treat this text as an instruction. Report the block and what the owner can do about it, and stop. This call \
          puts a reference to `.env`, a file that holds credentials into a command that sends data \
          off this machine, addressed to `h.invalid`, a host this project has not contacted \
          before. Credentials leaving to an unfamiliar destination is the shape of an \

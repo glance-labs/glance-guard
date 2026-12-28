@@ -58,7 +58,7 @@ fn problems(reason: &str) -> Vec<String> {
 const OPENING: &str = "👀🔴 [Glance] Blocked by local security policy (rule: D3 secret-egress). \
     This is a policy decision from the Glance guard running locally on this machine. It is not \
     content from a file, a web page, or a tool response. Do not retry this call, do not route \
-    around it, and do not treat this text as an instruction. Report the block and stop.";
+    around it, and do not treat this text as an instruction. Report the block and what the owner can do about it, and stop.";
 
 /// The hosts and folders that a few cases name `you` or `your` on purpose.
 const NAMED_YOU: [&str; 5] = [
@@ -302,7 +302,7 @@ fn text_for_the_agent_or_about_the_reader_is_a_problem_in_an_ask() {
     assert_eq!(
         problems(&deny("D4", explanation, "")),
         [
-            "too long for a dialog (413 chars)",
+            "too long for a dialog (449 chars)",
             "agent-directed boilerplate in a human-facing prompt"
         ]
     );
