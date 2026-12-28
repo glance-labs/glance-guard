@@ -213,8 +213,8 @@ Each limit is a key in `config.json`, unless the table says otherwise.
 | Registry response size (fixed) | 5 MB | D5 asks |
 | Packages of one command that D5 checks (fixed) | 100 | D5 asks |
 | Time in which D5 reads the manifests for one call (fixed) | 3 s | D5 asks about an install if the agent wrote a manifest in the session, and a manifest it had no time to save counts as empty before |
-| Manifests that D5 takes one call to write (fixed) | 200, and 8 places for each name | D5 misses what the others gained |
-| Changes of directory, heredocs and separate commands in one call that D5 follows, those in the scripts it writes included (fixed) | 1,000 of each, and 3 levels of quotes | D5 checks a later install in the wrong directory, and can misplace a later write |
+| Names that D5 takes for a manifest that one call writes (fixed) | 200, and 8 places for each | D5 misses what the others gained |
+| Changes of directory, heredocs and separate commands in one call that D5 follows, those in the scripts it writes included (fixed) | 1,000 of each, 3 levels of quotes, and 64 KB for one command | D5 checks a later install in the wrong directory, and can miss that the same call changes the manifest first |
 | Runs of the scripts that one call writes (fixed) | 8 runs of each, and 2 MB of text in all | D5 can miss what a later run writes |
 | Commands in one pipe among which D5 looks for what runs a heredoc (fixed) | 8 | D5 misses what the heredoc writes |
 | Commands in one call among which D5 looks for an install (fixed) | The last 1,000 | D5 can check an earlier one in the wrong directory |

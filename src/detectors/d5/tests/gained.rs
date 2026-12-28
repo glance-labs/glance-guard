@@ -430,6 +430,8 @@ fn a_write_from_inside_a_requirements_folder_is_noticed() {
         "sed -i 's/a/b/' dev.txt",
         "python3 -c \"open('dev.txt', 'a').write(x)\"",
         "cp ../x.txt dev.txt",
+        "cp ../other/dev.txt .",
+        "cd .. && mv other/dev.txt requirements/",
         "pip-compile dev.in -o dev.txt",
         "python3 bump.py dev.txt",
     ] {
@@ -585,6 +587,9 @@ fn a_call_that_only_reads_a_manifest_does_not_save_it() {
     }
     let read = json!({ "file_path": "package.json" });
     assert!(!is_stopped_after(|place| place.see("file_read", read)));
+    // Such as `Grep`: the host's own tools that write are of the kind `file_write`.
+    let search = json!({ "pattern": "x", "path": "package.json", "glob": "package.json" });
+    assert!(!is_stopped_after(|place| place.see("other", search)));
     // No pipe, so `bash` does not get the text.
     let place = Place::new();
     place.agent_runs("cat <<'EOF' || bash\ncd app\necho x > package.json\nEOF");

@@ -28,10 +28,15 @@ const MAX_PATHS: usize = 200;
 /// Changes of directory, heredocs and parts of a command that are told apart.
 /// Past them an install is checked in the wrong directory.
 const MAX_STEPS: usize = 1_000;
+/// The longest command that is parsed by itself to see when it writes a manifest. Past
+/// [`MAX_STEPS`] the rest of the text is one, and the whole of it is parsed already.
+const MAX_PART_BYTES: usize = 64 * 1024;
 /// Programs that only read the files they are given, or whose writes the shell reader finds.
 const READERS: &str = "cat bat head tail less more grep egrep fgrep rg ag jq ls stat file wc diff \
     cmp find test [ [[ echo printf cd pushd code md5sum sha256sum sort uniq cut tr nl tar zip \
     prettier eslint sed awk cp mv rm tee touch eval export";
+/// Where a text file with any name is a manifest.
+const FOLDER: &str = "requirements";
 const GIT_READS: &str = "diff log show status blame add commit grep ls-files";
 /// What gives an interpreter its code on the command line.
 const CODE_FLAGS: &str = "-c -lc -ic -e -p -pe -r -E --eval --print eval";
@@ -137,6 +142,19 @@ impl<'a> ShellCall<'a> {
         dirs
     }
 
+    /// `text` names a manifest, or has the `npm pkg set` that does not. A `dev.txt` can be
+    /// one only where the folder is named too.
+    fn may_write(&self, text: &str) -> bool {
+        let call = self.case.call;
+        let has_folder = || {
+            [call.command(), &call.cwd]
+                .iter()
+                .any(|it| it.contains(FOLDER))
+        };
+        let has_text = [".txt", ".in"].iter().any(|end| text.contains(end));
+        text.contains("pkg") || (has_text && has_folder()) || named(text).any(is_declaring)
+    }
+
     fn resolve(&self, path: &str, dir: &str) -> Option<String> {
         surface::resolve(self.case.machine(), path, dir).ok()
     }
@@ -200,10 +218,10 @@ impl<'a> ShellCall<'a> {
     fn written_in(&self, part: &Part) -> Vec<(String, Vec<usize>)> {
         let text = &self.case.call.command()[part.text.clone()];
         let mut found = HashMap::new();
-        if !may_write(text) {
+        if !self.may_write(text) {
             return Vec::new();
         }
-        if !part.is_code {
+        if !part.is_code && text.len() <= MAX_PART_BYTES {
             let command = &text[leading(text)..];
             let script = shell::read(command, &self.case.call.cwd, limit(self.case));
             written_by(&script, &mut found);
@@ -229,7 +247,7 @@ impl<'a> ShellCall<'a> {
     fn writes(&self) -> &[Write] {
         self.writes.get_or_init(|| {
             let command = self.case.call.command();
-            if !may_write(command) {
+            if !self.may_write(command) {
                 return Vec::new();
             }
             let mut sure = Vec::new();
@@ -321,7 +339,7 @@ pub(super) fn written(case: &Case, command: &ShellCall) -> Vec<String> {
             let writes = command.writes().iter();
             writes.map(|write| write.path.clone()).collect()
         }
-        CallKind::FileWrite | CallKind::McpTool | CallKind::Other => {
+        CallKind::FileWrite | CallKind::McpTool => {
             let mut paths = Vec::new();
             case.call
                 .args
@@ -334,7 +352,10 @@ pub(super) fn written(case: &Case, command: &ShellCall) -> Vec<String> {
                 .filter_map(|path| surface::resolve(case.machine(), path, &case.call.cwd).ok())
                 .collect()
         }
-        CallKind::FileRead | CallKind::NetFetch | CallKind::Subagent => Vec::new(),
+        // The host's own tools that write files have a kind, so another one does not.
+        CallKind::FileRead | CallKind::NetFetch | CallKind::Subagent | CallKind::Other => {
+            Vec::new()
+        }
     }
 }
 
@@ -402,8 +423,9 @@ fn written_by(script: &Script, found: &mut HashMap<String, Evidence>) {
         if let ("cp" | "mv", Some((to, from))) = (name, args.split_last())
             && !can_declare(to)
         {
-            let files = from.iter().filter(|path| can_declare(path));
-            sure.extend(files.map(|path| format!("{to}/{}", file_name(path))));
+            let to = to.trim_end_matches('/');
+            let files = from.iter().map(|path| format!("{to}/{}", file_name(path)));
+            sure.extend(files.filter(|path| can_declare(path)));
         }
         sure.extend(package_field(args));
     }
@@ -523,11 +545,6 @@ static INTERPRETER: LazyLock<Regex> = LazyLock::new(|| {
     let names = any_of(INTERPRETERS);
     text::pattern(&format!(r"\b(?:{names})"))
 });
-
-/// `text` names a manifest, or has the `npm pkg set` that does not.
-fn may_write(text: &str) -> bool {
-    text.contains("pkg") || named(text).next().is_some()
-}
 
 /// The manifests that `text` names, as it spells them.
 fn named(text: &str) -> impl Iterator<Item = &str> {
