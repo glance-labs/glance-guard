@@ -61,4 +61,4 @@ read are few, and each agent documents its own, so they can be listed.
   for folders on the list and off it.
 - `tests/fixtures/decisions/d2-skill-dir.json` and
   `tests/fixtures/decisions/hooks-segment.json`, which `tests/decisions.rs`
-  replays. Every folder in them is on the list.
+  replays. Every agent folder in them is on the list.
