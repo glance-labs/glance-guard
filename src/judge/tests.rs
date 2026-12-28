@@ -198,8 +198,8 @@ fn a_key_variable_set_but_empty_asks_instead_of_skipping() {
     let asks = |name: &str| {
         let why = format!(
             "{name} is set but empty, which a project's settings can do, so the judge has no \
-             key. Set a key, or turn the judge off with {{\"judge\": {{\"enabled\": false}}}} \
-             in ~/.glance/config.json. This call was raised for confirmation. \
+             key. This call was raised for confirmation. The owner can set a key, or turn the \
+             judge off with {{\"judge\": {{\"enabled\": false}}}} in ~/.glance/config.json. \
              👀 [Glance] rule: judge unavailable."
         );
         Verdict::ask_text(Source::Judge, why).with("failed_closed", true)

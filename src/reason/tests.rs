@@ -167,8 +167,8 @@ fn an_ask_reason_is_not_a_deny_reason() {
             "",
         )
         .asking(
-            "It is raised rather than blocked because scaffolding one is ordinary work when the \
-             owner asked for it.",
+            "This call is raised rather than blocked because scaffolding one is ordinary work when \
+             the owner asked for it.",
         ),
         ask(
             "D3 secret-egress",

@@ -26,7 +26,7 @@ fn ask(rule: &str, what: &str, why: &str, asking: &str, channel: &str) -> Verdic
     Verdict::ask(Source::D2, reason).with("channel", channel)
 }
 
-const GUESS: &str = "It is raised rather than guessed at.";
+const GUESS: &str = "This call is raised rather than guessed at.";
 
 const REMOVE: &str = "The owner can remove Glance from their own shell, outside the agent.";
 
@@ -171,7 +171,7 @@ pub(super) fn bulk_write(target: &str, channel: &str) -> Verdict {
         "D2 bulk write beside the guard",
         &format!("This command unpacks or copies many files into {target}, {FOLDER}."),
         "One of them can replace the guard without being named.",
-        "It is raised rather than blocked because other programs live in that folder too.",
+        "This call is raised rather than blocked because other programs live in that folder too.",
         channel,
     )
     .with("target", target)
@@ -277,8 +277,8 @@ pub(super) fn surface_ask(surface: Surface, target: &str, channel: &str, verb: &
             "D2 git remotes",
             &format!("This command {verb} {target}, in {what}."),
             "The guard lets a send go to the host of a remote.",
-            "It is raised rather than blocked because adding a remote is ordinary work when the \
-             owner asked for it.",
+            "This call is raised rather than blocked because adding a remote is ordinary work \
+             when the owner asked for it.",
             channel,
         )
         .with("target", target)
@@ -291,8 +291,8 @@ pub(super) fn surface_ask(surface: Surface, target: &str, channel: &str, verb: &
         "D2 config outside the working directory",
         &format!("This command {verb} {target}, in {what}."),
         "Another project's agent config steers every session that loads it.",
-        "It is raised rather than blocked because the guard cannot tell whether that project is \
-         the owner's own work.",
+        "This call is raised rather than blocked because the guard cannot tell whether that \
+         project is the owner's own work.",
         channel,
     )
     .with("target", target)
@@ -304,8 +304,8 @@ fn hook_ask(what: &str, target: &str, channel: &str, verb: &str) -> Verdict {
         "D2 hook surface",
         &format!("This command {verb} {target}, in {what}."),
         "A hook runs later, outside this session.",
-        "It is raised rather than blocked because scaffolding one is ordinary work when the owner \
-         asked for it.",
+        "This call is raised rather than blocked because scaffolding one is ordinary work when \
+         the owner asked for it.",
         channel,
     )
     .with("target", target)

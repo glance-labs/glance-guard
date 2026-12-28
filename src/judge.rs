@@ -48,10 +48,13 @@ pub(crate) fn judge(
         if let Some(name) = network::empty_key(machine) {
             let why = format!(
                 "{name} is set but empty, which a project's settings can do, so the judge has \
-                 no key. Set a key, or turn the judge off with {{\"judge\": {{\"enabled\": \
-                 false}}}} in ~/.glance/config.json."
+                 no key."
             );
-            return unavailable(&why).with("failed_closed", true);
+            let remedy = "The owner can set a key, or turn the judge off with \
+                          {\"judge\": {\"enabled\": false}} in ~/.glance/config.json.";
+            let reason = reason::ask("judge unavailable", "", &why, "").asking(CONFIRM);
+            let verdict = Verdict::ask(Source::Judge, reason.remedy(remedy));
+            return verdict.with("failed_closed", true);
         }
         return skipped("no model key configured; detectors-only");
     }

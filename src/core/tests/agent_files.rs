@@ -429,8 +429,8 @@ fn hook_ask(does: &str, channel: &str, target: &str, surface: &str) -> Value {
         "detail": { "channel": channel, "target": target, "surface": surface },
         "reason": format!(
             "This command {does} {target}, in {surface}. A hook runs later, outside this \
-             session. It is raised rather than blocked because scaffolding one is ordinary work \
-             when the owner asked for it. 👀 [Glance] rule: D2 hook surface."
+             session. This call is raised rather than blocked because scaffolding one is \
+             ordinary work when the owner asked for it. 👀 [Glance] rule: D2 hook surface."
         ),
     })
 }

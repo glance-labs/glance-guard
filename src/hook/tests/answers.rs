@@ -248,9 +248,9 @@ fn the_directory_claude_config_dir_names_is_guarded_like_the_default_one() {
     let (got, _) = place.call("Write", &write, &Model(None));
     let reason = format!(
         "This command writes {}, in agent config outside the working directory, which another \
-         session loads. Another project's agent config steers every session that loads it. It is \
-         raised rather than blocked because the guard cannot tell whether that project is the \
-         owner's own work. 👀 [Glance] rule: D2 config outside the working directory.",
+         session loads. Another project's agent config steers every session that loads it. This \
+         call is raised rather than blocked because the guard cannot tell whether that project is \
+         the owner's own work. 👀 [Glance] rule: D2 config outside the working directory.",
         place.fill(file)
     );
     assert_eq!(got, answer("ask", &reason));
