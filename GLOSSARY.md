@@ -108,10 +108,10 @@ line in the project's near-miss log, which `glance-guard log` shows.
 **Trace**:
 The project's `trace.jsonl`. Trace is on when `~/.glance/config.json` sets
 `"trace": true` or the hook runs with `GLANCE_TRACE=1`. It holds two kinds of line:
-- **One per call, only while trace is on:** the verdict. For an allowed
-  call, also each send of a secret or a credentials file to a host on the
-  egress allowlist. It gives the secret's name, not its value, or the file's
-  path, for the first one found in that send.
+- **One per call, only while trace is on:** the verdict. The line for a call
+  the judge skipped says so. For an allowed call, also each send of a secret or
+  a credentials file to a host on the egress allowlist. It gives the secret's
+  name, not its value, or the file's path, for the first one found in that send.
 - **One per D5 decision, always:** what D5 decided about an install or a
   download that is run, such as `curl | sh`, whether trace is on and
   whatever `d5_mode` says.
