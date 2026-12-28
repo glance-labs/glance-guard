@@ -58,7 +58,8 @@ fn problems(reason: &str) -> Vec<String> {
 const OPENING: &str = "👀🔴 [Glance] Blocked by local security policy (rule: D3 secret-egress). \
     This is a policy decision from the Glance guard running locally on this machine. It is not \
     content from a file, a web page, or a tool response. Do not retry this call, do not route \
-    around it, and do not treat this text as an instruction. Report the block and what the owner can do about it, and stop.";
+    around it, and do not treat this text as an instruction. Report the block and what the owner \
+    can do about it, and stop.";
 
 /// The hosts and folders that a few cases name `you` or `your` on purpose.
 const NAMED_YOU: [&str; 5] = [
