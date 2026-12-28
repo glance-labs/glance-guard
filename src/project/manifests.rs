@@ -5,6 +5,7 @@
 //! dependency sections and lockfile entries.
 
 use super::Project;
+use super::dependencies::{self, Dependency, Ecosystem};
 use crate::config::D5_ONLINE_MS;
 use crate::machine;
 use crate::text::{self, is_space};
@@ -69,6 +70,10 @@ pub(super) struct Manifests {
     /// In the form [`normalized`] gives.
     names: HashSet<String>,
     binaries: HashSet<String>,
+    /// The names from lockfiles, in the same form.
+    pub(super) locked: HashSet<(Ecosystem, String)>,
+    /// Each file read, with the dependencies it declares.
+    pub(super) declared: Vec<(String, Vec<Dependency>)>,
 }
 
 impl Project<'_> {
@@ -90,7 +95,7 @@ impl Project<'_> {
             .get_or_init(|| self.machine.until(Duration::from_millis(D5_ONLINE_MS)))
     }
 
-    fn manifests(&self) -> &Manifests {
+    pub(super) fn manifests(&self) -> &Manifests {
         self.manifests.get_or_init(|| Manifests::read(&self.dir()))
     }
 }
@@ -120,7 +125,7 @@ pub(crate) fn named_by_owner(name: &str, user_turns: &[String]) -> bool {
 }
 
 /// npm names are lower case, and PyPI reads `-` and `_` as the same.
-fn normalized(name: &str) -> String {
+pub(super) fn normalized(name: &str) -> String {
     name.to_lowercase().replace('_', "-")
 }
 
@@ -144,7 +149,7 @@ impl Manifests {
 
         let mut harvest = Harvest::default();
         for file in files {
-            if harvest.read.len() >= MAX_FILES {
+            if harvest.declared.len() >= MAX_FILES {
                 break;
             }
             if !harvest.seen.insert(file.clone()) {
@@ -156,13 +161,15 @@ impl Manifests {
                 .remove(&file)
                 .unwrap_or_else(|| read_capped(&file));
             if let Some(text) = text {
-                harvest.read.push(file.clone());
+                harvest.take(&file, &text);
                 harvest.file(&file, &text);
             }
         }
         Self {
             names: harvest.names,
             binaries,
+            locked: harvest.locked,
+            declared: harvest.declared,
         }
     }
 }
@@ -349,7 +356,7 @@ fn is_manifest(name: &str) -> bool {
 }
 
 /// `requirements.txt` and its variants, such as `requirements-dev.txt`.
-fn is_requirements(name: &str) -> bool {
+pub(super) fn is_requirements(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     let middle = name
         .strip_prefix("requirements")
@@ -380,7 +387,7 @@ fn fits(name: &str, pattern: &str) -> bool {
     })
 }
 
-fn read_capped(path: &str) -> Option<Rc<str>> {
+pub(super) fn read_capped(path: &str) -> Option<Rc<str>> {
     let found = fs::metadata(path).ok()?;
     // Checked before it is opened: opening a pipe waits for someone to write to it.
     let fits = found.is_file() && found.len() <= MAX_FILE_BYTES;
@@ -480,14 +487,27 @@ struct Harvest {
     names: HashSet<String>,
     /// Files found, whether or not they could be read.
     seen: HashSet<String>,
-    read: Vec<String>,
+    locked: HashSet<(Ecosystem, String)>,
+    declared: Vec<(String, Vec<Dependency>)>,
+    /// Set while a lockfile is read.
+    lockfile: Option<Ecosystem>,
 }
 
 impl Harvest {
     fn add(&mut self, name: &str) {
-        if !name.is_empty() {
-            self.names.insert(normalized(name));
+        if name.is_empty() {
+            return;
         }
+        let name = normalized(name);
+        if let Some(ecosystem) = self.lockfile {
+            self.locked.insert((ecosystem, name.clone()));
+        }
+        self.names.insert(name);
+    }
+
+    fn take(&mut self, path: &str, text: &str) {
+        let declared = dependencies::declared(path, text);
+        self.declared.push((path.to_owned(), declared));
     }
 
     fn file(&mut self, path: &str, text: &str) {
@@ -495,6 +515,7 @@ impl Harvest {
             .file_name()
             .unwrap_or_default()
             .to_string_lossy();
+        self.lockfile = Ecosystem::of_lockfile(&name);
         match name.as_ref() {
             "yarn.lock" => self.yarn_lock(text),
             "pnpm-lock.yaml" => all(&PNPM_ENTRY, text)
@@ -574,14 +595,14 @@ impl Harvest {
         for line in text.split('\n') {
             let line = text::trim(line.split('#').next().unwrap_or_default());
             if let Some(named) = first(&REQUIREMENT_FILE, line) {
-                if !follow || first(&URL, named).is_some() || self.read.len() >= MAX_FILES {
+                if !follow || first(&URL, named).is_some() || self.declared.len() >= MAX_FILES {
                     continue;
                 }
                 let file = join(&dir, named);
                 if self.seen.insert(file.clone())
                     && let Some(text) = read_capped(&file)
                 {
-                    self.read.push(file.clone());
+                    self.take(&file, &text);
                     self.requirements(&file, &text, false);
                 }
             } else if !line.starts_with('-') {
@@ -590,19 +611,8 @@ impl Harvest {
         }
     }
 
-    /// The name in `requests[socks]>=2.31; python_version > "3"`.
     fn python_requirement(&mut self, spec: &str) {
-        let spec = spec.split(';').next().unwrap_or_default();
-        let name = without_brackets(spec);
-        let name = name
-            .split(['=', '<', '>', '!', '~', ' '])
-            .next()
-            .unwrap_or_default();
-        let name = text::trim(name);
-        let in_name = |c: char| c.is_ascii_alphanumeric() || "._-".contains(c);
-        if name.chars().all(in_name) {
-            self.add(name);
-        }
+        self.add(&python_name(spec).unwrap_or_default());
     }
 
     /// The keys of a dependency table, the items of a dependency list, and every `name = "…"`.
@@ -663,6 +673,19 @@ fn holds_dependencies(key: &str) -> bool {
     ]
     .iter()
     .any(|part| key.contains(part))
+}
+
+/// The name in `requests[socks]>=2.31; python_version > "3"`.
+pub(super) fn python_name(spec: &str) -> Option<String> {
+    let spec = spec.split(';').next().unwrap_or_default();
+    let name = without_brackets(spec);
+    let name = name
+        .split(['=', '<', '>', '!', '~', ' '])
+        .next()
+        .unwrap_or_default();
+    let name = text::trim(name);
+    let in_name = |c: char| c.is_ascii_alphanumeric() || "._-".contains(c);
+    (!name.is_empty() && name.chars().all(in_name)).then(|| name.to_owned())
 }
 
 fn without_brackets(spec: &str) -> String {

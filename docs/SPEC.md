@@ -68,7 +68,8 @@ already known are in [Known gaps](#known-gaps).
 - **FR-15, unowned install:** A download that the same command runs is denied or
   asked about. A package install whose name did not come from the owner or the
   project is looked up on npm or PyPI, and asked about if it comes from another
-  package manager, a URL or a repository. For installs, `d5_mode` decides whether the
+  package manager, a URL or a repository. A manifest does not vouch for a package it
+  gained since the agent first wrote it in the session. For installs, `d5_mode` decides whether the
   result is enforced ([ADR-0011](adr/0011-d5-gates-and-shadow-rollout.md)).
 - **FR-16, off-project reach:** A read of a cloud metadata service asks. So
   does a `curl` or `wget` upload to object storage, a paste site, a bare public
@@ -147,6 +148,7 @@ with `--state-dir <path>`:
 |---|---|
 | `config.json` | The owner's settings. Every key is optional. |
 | `registry-cache.json` | D5's registry answers |
+| `manifests.jsonl` | The dependencies each manifest had before the agent first wrote it in a session, for D5 |
 | `<project>/tools.lock.json` | D1's baselines |
 | `<project>/egress-allow.json` | Hosts added with `allow-host` |
 | `<project>/session-allow.json` | Paths and tools the owner exempted |
@@ -287,6 +289,10 @@ Where the guard falls short of a requirement.
   download, one that shares its name with a download in another function or another
   branch of a `case`, or one whose name changes in a function call or through
   `xargs -I %`.
+- **FR-15:** a package that the agent wrote into a manifest is missed when the write
+  names no manifest, when the agent also writes it into a lockfile, when a later
+  session installs it, and in `Cargo.toml`, `go.mod` and a `Gemfile`
+  ([ADR-0011](adr/0011-d5-gates-and-shadow-rollout.md)).
 - **FR-16:** recon and tunnel tools are not covered.
 - **FR-19:** the logs hide a secret written as FR-7 matches it. One that the
   command spells in pieces, as in `"first-half""second-half"`, is logged as it is.

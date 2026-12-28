@@ -764,3 +764,5 @@ fn an_ask_about_an_install_does_not_hide_the_deny_of_a_secret() {
         assert_eq!(line, place.line(&install, mode, true, &found));
     }
 }
+
+mod gained;

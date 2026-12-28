@@ -13,8 +13,8 @@ or package, or passes it to the next gate.
 
 | Gate | Checks | If yes | If no |
 |---|---|---|---|
-| 0 | Does the install name no package, as in `npm ci` or `pip install -r requirements.txt`? | Allow | Check each package at gate 1 |
-| 1 | Did the owner name the package, or does the project already have it? | Allow | Go to gate 2 |
+| 0 | Does the install name no package, as in `npm ci` or `pip install -r requirements.txt`, and did its manifests gain none in this session? | Allow | Check each package at gate 1 |
+| 1 | Did the owner name the package, or did the project have it before this session changed its manifests? | Allow | Go to gate 2 |
 | 2 | Is the package missing from the registry? | Deny | Ask, unless the rule for new packages makes it a deny |
 
 An install whose `-r` target is a URL skips to gate 2 and asks, because D5
@@ -50,6 +50,27 @@ Gate 1 reads manifests and lockfiles generously. Where a format is ambiguous,
 it takes the reading that yields more names, but only from dependency sections
 and lockfile entries. An extra name skips one registry check. A missing name
 can block ordinary work.
+
+A manifest does not vouch for what the agent wrote into it. Just before the agent
+first writes a manifest in a session, the guard saves the names of the dependencies
+in it. A dependency that the manifest gained since counts as named by the command, at
+every install that reads the manifest. So `npm i a` also checks what `package.json`
+gained. Four cases differ:
+
+- A name that a lockfile has is not gained. A package manager has installed it, and
+  asking again at every install would wear the owner out.
+- A dependency from the workspace or a local path is not gained, because no registry
+  has it. One from a URL or a repository asks, as it does in a command.
+- If the command that installs also changes the manifest, as in
+  `echo x >> requirements.txt && pip install -r requirements.txt`, D5 asks. It reads
+  the file before the command runs.
+- `npm ci` checks nothing more. It fails when the lockfile lacks a dependency.
+
+This covers `package.json`, `pyproject.toml`, `Pipfile` and requirements files. We
+rejected comparing with the last commit. It needs `git`, which a cloned repository's
+settings can point elsewhere
+([ADR-0031](0031-the-guard-reads-a-repositorys-remotes-from-its-config-file.md)), and an
+agent that commits first would pass.
 
 An install inside a nested command line, such as `bash -c 'npm i x'`, goes
 through the same gates.
@@ -113,6 +134,16 @@ The move changes `d5_mode` and no code.
   it. D6a is left out, so that its asks can be counted
   ([ADR-0015](0015-d6a-metadata-asks-until-counted.md)). Only a D5 deny
   overrides a D6a ask.
+- What the owner adds to a manifest after the agent first wrote it in that session
+  counts as gained too, and so does what a `git pull` brings. It asks unless a lockfile
+  has it or the owner named it.
+- Known gaps in what a manifest gained. D5 does not notice:
+  - a name the agent writes into a lockfile
+  - a write that names no manifest in its text, as when a script builds the file's name
+  - an install in a later session, since each one trusts the manifests it finds
+  - a requirements file under another name, as in `pip install -r deps.txt`
+  - a gain in `Cargo.toml`, `go.mod` or a `Gemfile`, and `cargo build` and the like,
+    which are no installs to D5
 - Known gaps. These install packages from a registry, and D5 does not check them:
   - the `x` in `uv run --with x`
   - what the file of `uvx --with-requirements` lists
@@ -133,6 +164,8 @@ The move changes `d5_mode` and no code.
 - What counts as running a download: `src/shell/tree/download.rs` and its tests.
 - Which commands install, and what: `src/shell/install.rs`.
 - The manifest and lockfile readers: `src/project/manifests.rs`.
+- What a manifest gained: `src/project/dependencies.rs`, and `check_gained()` in
+  `src/detectors/d5.rs`. Its tests: `src/detectors/d5/tests/corpus/gained.rs`.
 - The registry endpoints and lookup: `src/network/registry.rs`.
 - `with_d5()` in `src/core.rs`.
 - The D5 corpus: `src/detectors/d5/tests/corpus.rs`.
