@@ -100,4 +100,4 @@ manifest: asking after every program that is given one would stop ordinary check
   `src/detectors/d5/manifests/walk.rs`.
 - The gates: `check_offline()` and `check_gained()` in `src/detectors/d5.rs`.
 - Its tests, with one for each gap: `src/detectors/d5/tests/gained.rs`. The time limits
-  are T13 to T26 in `tests/timings.rs`.
+  are T13 to T27 in `tests/timings.rs`.

@@ -23,7 +23,7 @@ mod walk;
 /// does not stand there by itself, runs of one script, and commands in one pipe. Each
 /// costs time, and a hook that runs too long gives no verdict.
 const MAX_PLACES: usize = 8;
-/// Manifests that one call can write, and files or projects that one install can name.
+/// Names that one call can write as a manifest, and files or projects that one install can name.
 const MAX_PATHS: usize = 200;
 /// Changes of directory, heredocs and parts of a command that are told apart.
 /// Past them an install is checked in the wrong directory.
@@ -36,7 +36,7 @@ const READERS: &str = "cat bat head tail less more grep egrep fgrep rg ag jq ls 
     cmp find test [ [[ echo printf cd pushd code md5sum sha256sum sort uniq cut tr nl tar zip \
     prettier eslint sed awk cp mv rm tee touch eval export";
 /// Where a text file with any name is a manifest.
-const FOLDER: &str = "requirements";
+const REQUIREMENTS_DIR: &str = "requirements";
 const GIT_READS: &str = "diff log show status blame add commit grep ls-files";
 /// What gives an interpreter its code on the command line.
 const CODE_FLAGS: &str = "-c -lc -ic -e -p -pe -r -E --eval --print eval";
@@ -149,7 +149,7 @@ impl<'a> ShellCall<'a> {
         let has_folder = || {
             [call.command(), &call.cwd]
                 .iter()
-                .any(|it| it.contains(FOLDER))
+                .any(|it| it.contains(REQUIREMENTS_DIR))
         };
         let has_text = [".txt", ".in"].iter().any(|end| text.contains(end));
         text.contains("pkg") || (has_text && has_folder()) || named(text).any(is_declaring)
@@ -352,7 +352,7 @@ pub(super) fn written(case: &Case, command: &ShellCall) -> Vec<String> {
                 .filter_map(|path| surface::resolve(case.machine(), path, &case.call.cwd).ok())
                 .collect()
         }
-        // The host's own tools that write files have a kind, so another one does not.
+        // The host's tools that edit files have a kind. One such as `Grep` has not.
         CallKind::FileRead | CallKind::NetFetch | CallKind::Subagent | CallKind::Other => {
             Vec::new()
         }

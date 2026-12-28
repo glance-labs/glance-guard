@@ -191,6 +191,10 @@ fn no_command_outlasts_the_host() {
             let script = nested_scripts(&format!("cat > u.sh <<'u.sh'\n{script}"));
             format!("echo x > ~/package.json;{script};{installs}")
         }),
+        ("T27", "25,000 text files given to a program", {
+            let files: String = (0..25_000).map(|n| format!("{n}.txt ")).collect();
+            format!("echo x > package.json;npm i;node x {files}")
+        }),
     ];
     let mut slow = Vec::new();
     for (id, label, command) in cases {
