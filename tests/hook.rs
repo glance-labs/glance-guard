@@ -116,8 +116,8 @@ fn answer(decision: &str, reason: &str) -> Value {
 /// The ask about `ls` in a world where 1 character is too much to parse.
 const TOO_LARGE: &str = "This Bash command is 1KB with 0 substitutions. That is too large for \
      the guard to parse inside its time budget, so the files it writes cannot all be read. An \
-     oversized command is also how a guard gets timed out. The guard raises it rather than \
-     waving it through. \u{1F440} [Glance] rule: arg bound.";
+     oversized command is also how a guard gets timed out. The guard raises this call rather \
+     than waving it through. \u{1F440} [Glance] rule: arg bound.";
 
 /// Members of a `tool_input` that `JSON.parse` reads and `serde_json` does not, or
 /// that the two read differently.

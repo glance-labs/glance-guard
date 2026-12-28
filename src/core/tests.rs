@@ -133,7 +133,8 @@ fn the_arg_bound_says_how_large_the_call_is() {
             "This Bash call carries 5MB of argument text. That is too large for the guard to \
              scan inside its time budget, so none of the detectors can vouch for it. An \
              oversized argument is also how a guard gets timed out into allowing something. The \
-             guard raises it rather than waving it through. \u{1F440} [Glance] rule: arg bound.",
+             guard raises this call rather than waving it through. \u{1F440} [Glance] rule: arg \
+             bound.",
             json!({ "scanned_bytes": 4_718_592, "cap": 4_194_304, "kind": "shell" }),
         ),
         (
@@ -141,8 +142,8 @@ fn the_arg_bound_says_how_large_the_call_is() {
             json!({ "max_parsed_shell_substitutions": 2 }),
             "This Bash command is 1KB with 3 substitutions. That is too large for the guard to \
              parse inside its time budget, so the files it writes cannot all be read. An \
-             oversized command is also how a guard gets timed out. The guard raises it rather \
-             than waving it through. \u{1F440} [Glance] rule: arg bound.",
+             oversized command is also how a guard gets timed out. The guard raises this call \
+             rather than waving it through. \u{1F440} [Glance] rule: arg bound.",
             json!({
                 "unparsed": true, "scanned_bytes": 10, "substitutions": 3, "cap": 262_144,
                 "substitution_cap": 2, "kind": "shell",

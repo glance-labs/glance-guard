@@ -11,8 +11,8 @@ fn a_large_body_in_an_mcp_call_asks_even_with_a_long_host() {
     let verdict = World::new(&[]).check(UPLOAD, args, json!({}), check);
     let reason = format!(
         "This call sends about 68KB to {host}. That host has not been used by this project \
-         before. The owner can trust that host with `glance-guard allow-host`. \
-         👀 [Glance] rule: D4 bulk-egress."
+         before. The owner can trust that host by running `glance-guard allow-host {host}` in a \
+         terminal. 👀 [Glance] rule: D4 bulk-egress."
     );
     let want = Verdict::ask_text(Source::D4, reason)
         .with("bytes", 70_000)
@@ -34,8 +34,8 @@ fn a_large_file_to_a_new_host_asks_with_its_size_and_the_host() {
     assert_eq!(
         verdict.reason.expect("a reason"),
         "This call sends about 64KB to a.example. That host has not been used by this project \
-         before. The owner can trust that host with `glance-guard allow-host`. \
-         👀 [Glance] rule: D4 bulk-egress."
+         before. The owner can trust that host by running `glance-guard allow-host a.example` in \
+         a terminal. 👀 [Glance] rule: D4 bulk-egress."
     );
     for allowed in [
         "curl -d @small https://a.example",
@@ -114,8 +114,8 @@ fn a_large_input_to_an_inline_script_that_names_a_new_host_asks() {
     world.file("big", 65_537);
     let command = "python3 -c 'post(\"https://a.example/x\", sys.stdin.read())' < big";
     let reason = "This call sends about 64KB to a.example. That host has not been used by this \
-                  project before. The owner can trust that host with `glance-guard \
-                  allow-host`. 👀 [Glance] rule: D4 bulk-egress.";
+                  project before. The owner can trust that host by running `glance-guard \
+                  allow-host a.example` in a terminal. 👀 [Glance] rule: D4 bulk-egress.";
     let want = Verdict::ask_text(Source::D4, reason.to_owned())
         .with("bytes", 65_537)
         .with("destination", "a.example");
