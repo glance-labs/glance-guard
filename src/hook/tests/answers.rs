@@ -575,8 +575,8 @@ fn a_command_too_large_to_parse_is_asked_about() {
         let reason = format!(
             "This Bash command is {size} with {substitutions} substitutions. That is too large \
              for the guard to parse inside its time budget, so the files it writes cannot all be \
-             read. An oversized command is also how a guard gets timed out. The guard raises it \
-             rather than waving it through. 👀 [Glance] rule: arg bound."
+             read. An oversized command is also how a guard gets timed out. The guard raises this \
+             call rather than waving it through. 👀 [Glance] rule: arg bound."
         );
         let detail = json!({
             "unparsed": true, "scanned_bytes": command.len(), "substitutions": substitutions,

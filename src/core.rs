@@ -128,7 +128,7 @@ fn waved_through(case: &Case) -> Option<Verdict> {
 }
 
 /// Why an ask is not an allow, where the risk alone does not say so.
-const RAISED: &str = "The guard raises it rather than waving it through.";
+const RAISED: &str = "The guard raises this call rather than waving it through.";
 
 /// The arg bound: asks about an argument too large to scan (ADR-0018), or a shell
 /// command too large to parse (ADR-0020).
