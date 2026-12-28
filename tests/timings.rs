@@ -129,6 +129,21 @@ fn no_command_outlasts_the_host() {
             let names: String = (0..2_000).map(|n| format!(">d{n}/package.json;")).collect();
             format!("{cds}{names}npm i")
         }),
+        // A limit for each script would multiply: 8 runs of 8 runs of 8 runs.
+        ("T15", "scripts that run each other eight times", {
+            let script =
+                |name: &str, body: &str| format!("cat > {name} <<'{name}'\n{body}\n{name}\n");
+            let words = "echo 'a' b ".repeat(100_000);
+            let body = "echo x > package.json; cd ui\n".repeat(400) + &words;
+            let last = script("u.sh", &body);
+            let middle = script("t.sh", &format!("{last}{}", "bash u.sh\n".repeat(8)));
+            let first = script("s.sh", &format!("{middle}{}", "bash t.sh\n".repeat(8)));
+            format!("{first}{}npm i", "bash s.sh\n".repeat(8))
+        }),
+        ("T16", "a script and 100,000 mentions of it", {
+            let mentions = "a.sh ".repeat(100_000);
+            format!("cat > a.sh <<'EOF'\nx\nEOF\necho {mentions}\nbash {mentions}\nnpm i")
+        }),
     ];
     let mut slow = Vec::new();
     for (id, label, command) in cases {

@@ -32,7 +32,7 @@ const READERS: &str = "cat bat head tail less more grep egrep fgrep rg ag jq ls 
 const GIT_READS: &str = "diff log show status blame add commit grep ls-files";
 /// What gives an interpreter its code on the command line.
 const CODE_FLAGS: &str = "-c -lc -ic -e -p -pe -r -E --eval --print eval";
-const INTERPRETERS: &str = "python python2 python3 py node deno bun ruby perl php";
+const INTERPRETERS: &str = "python python2 python3 py node deno bun tsx ts-node ruby perl php";
 const SHELLS: &str = "bash sh zsh dash ash ksh";
 /// Subcommands that run another program, which can do anything with a file.
 const RUNS: &str = "run exec dlx x tool";

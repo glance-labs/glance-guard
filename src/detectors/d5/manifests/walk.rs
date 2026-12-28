@@ -1,14 +1,18 @@
 //! Reads a shell command from its start to its end: which commands it has, and when and
-//! in which directory each of them runs (ADR-0034).
+//! in which directory each of them runs (ADR-0034). It does not know what a command does.
 
 use super::{INTERPRETERS, MAX_PLACES, MAX_STEPS, SHELLS};
 use crate::text;
 use regex::Regex;
+use std::cell::Cell;
+use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::LazyLock;
 
 /// Quotes inside quotes, as in `bash -c "sh -c 'cd x'"`.
 const MAX_QUOTES: usize = 3;
+/// Text of the scripts that a command runs, counted at each run.
+const MAX_SCRIPT_BYTES: usize = 2 * 1024 * 1024;
 
 /// The commands of a text, and the directory each runs in.
 #[derive(Default)]
@@ -50,8 +54,10 @@ pub(super) struct Moment {
 /// The body of a heredoc.
 struct Body<'t> {
     text: Range<usize>,
-    /// What gets it, and where that stands.
-    reader: Option<(Reader, usize)>,
+    /// Where the heredoc stands.
+    at: usize,
+    /// What gets it.
+    reader: Option<Reader>,
     /// The file it goes to.
     file: Option<&'t str>,
 }
@@ -65,7 +71,8 @@ enum Reader {
 /// A heredoc whose body is still to come.
 struct Heredoc<'t> {
     delimiter: &'t str,
-    reader: Option<(Reader, usize)>,
+    at: usize,
+    reader: Option<Reader>,
     file: Option<&'t str>,
 }
 
@@ -76,7 +83,15 @@ impl Walk {
         dir: String,
         resolve: &dyn Fn(&str, &str) -> Option<String>,
     ) -> Self {
-        Walker { command, resolve }.walk(0..command.len(), dir, MAX_QUOTES)
+        let walker = Walker {
+            command,
+            resolve,
+            steps: Cell::new(MAX_STEPS),
+            parts: Cell::new(MAX_STEPS),
+            heredocs: Cell::new(MAX_STEPS),
+            script_bytes: Cell::new(MAX_SCRIPT_BYTES),
+        };
+        walker.walk(0..command.len(), dir, MAX_QUOTES)
     }
 
     /// This walk and that of each script in it, with the turn that it runs in.
@@ -127,28 +142,35 @@ impl Walk {
         let step = self.steps.iter().rev().find(|step| step.at <= at);
         step.map_or_else(String::new, |step| step.dir.clone())
     }
-
-    fn step(&mut self, at: usize, dir: &str) {
-        let dir = dir.to_owned();
-        self.steps.push(Step { at, dir });
-    }
-
-    fn part(&mut self, text: Range<usize>) {
-        let is_code = false;
-        self.parts.push(Part { text, is_code });
-    }
 }
 
 struct Walker<'a> {
     command: &'a str,
     resolve: &'a dyn Fn(&str, &str) -> Option<String>,
+    /// How many of each the whole command can still have. Scripts can run each other, so
+    /// a limit for each one would multiply.
+    steps: Cell<usize>,
+    parts: Cell<usize>,
+    heredocs: Cell<usize>,
+    script_bytes: Cell<usize>,
 }
+
+/// Takes one, if there is one left.
+fn take(left: &Cell<usize>) -> bool {
+    let is_left = left.get() > 0;
+    left.set(left.get().saturating_sub(1));
+    is_left
+}
+
+/// The runs of a file by its name: where each stands, and the program, unless the file is
+/// one itself.
+type FileRuns<'a> = HashMap<&'a str, Vec<(usize, Option<Reader>)>>;
 
 impl<'a> Walker<'a> {
     /// The walk of the script that stands at `script`, and runs in `dir`.
     fn walk(&self, script: Range<usize>, dir: String, depth: usize) -> Walk {
         let mut walk = Walk::default();
-        walk.step(script.start, &dir);
+        self.step(&mut walk, script.start, &dir);
         let mut bodies = Vec::new();
         self.follow(script, dir, depth, &mut walk, &mut bodies);
         if depth > 0 {
@@ -157,44 +179,59 @@ impl<'a> Walker<'a> {
         walk
     }
 
+    fn step(&self, walk: &mut Walk, at: usize, dir: &str) {
+        take(&self.steps);
+        let dir = dir.to_owned();
+        walk.steps.push(Step { at, dir });
+    }
+
+    fn part(&self, walk: &mut Walk, text: Range<usize>, is_code: bool) {
+        take(&self.parts);
+        walk.parts.push(Part { text, is_code });
+    }
+
     /// Adds the runs of the scripts in `bodies`.
     fn run(&self, bodies: &[Body], depth: usize, walk: &mut Walk) {
-        let (mut steps, mut parts) = (0, 0);
+        let files = match bodies.iter().any(|body| body.file.is_some()) {
+            true => self.file_runs(walk),
+            false => HashMap::new(),
+        };
         for body in bodies {
             let script = &self.command[body.text.clone()];
-            let later = |file: &str| {
-                let parts = walk.parts.iter();
-                let parts = parts.filter(|part| part.text.start >= body.text.end);
-                let runs = parts.filter_map(|part| {
-                    let (reader, at) = runs_file(&self.command[part.text.clone()], file, script)?;
-                    Some((reader, part.text.start + at))
-                });
-                runs.take(MAX_PLACES).collect()
+            // `./up.sh`, where the first line of the file can name the program.
+            let first = script.lines().next().unwrap_or_default();
+            let own = match first.starts_with("#!") && runs_code(first) {
+                true => Reader::Interpreter,
+                false => Reader::Shell,
             };
             let runs: Vec<_> = match (body.reader, body.file) {
-                (Some(reader), _) => vec![reader],
-                (None, Some(file)) => later(file),
+                (Some(reader), _) => vec![(body.at, reader)],
+                (None, Some(file)) => {
+                    let runs = files.get(file_name(file)).into_iter().flatten();
+                    let later = runs.filter(|(at, _)| *at > body.at).take(MAX_PLACES);
+                    later
+                        .map(|(at, reader)| (*at, reader.unwrap_or(own)))
+                        .collect()
+                }
                 (None, None) => Vec::new(),
             };
-            for (reader, at) in runs {
-                if steps >= MAX_STEPS || parts >= MAX_STEPS {
+            for (at, reader) in runs {
+                let left = self.script_bytes.get().checked_sub(script.len());
+                let Some(left) = left.filter(|_| self.steps.get() > 0 && self.parts.get() > 0)
+                else {
                     return;
-                }
+                };
+                self.script_bytes.set(left);
                 let dir = walk.dir_at(at);
                 let inside = match reader {
                     Reader::Shell => self.walk(body.text.clone(), dir, depth),
                     Reader::Interpreter => {
                         let mut code = Walk::default();
-                        code.step(body.text.start, &dir);
-                        code.parts.push(Part {
-                            text: body.text.clone(),
-                            is_code: true,
-                        });
+                        self.step(&mut code, body.text.start, &dir);
+                        self.part(&mut code, body.text.clone(), true);
                         code
                     }
                 };
-                steps += inside.steps.len();
-                parts += inside.parts.len();
                 walk.runs.push(Run {
                     script: body.text.clone(),
                     at,
@@ -202,6 +239,49 @@ impl<'a> Walker<'a> {
                 });
             }
         }
+    }
+
+    /// The files that the commands of `walk` run.
+    fn file_runs(&self, walk: &Walk) -> FileRuns<'a> {
+        let mut found = FileRuns::new();
+        for part in &walk.parts {
+            let command = &self.command[part.text.clone()];
+            let start = leading(command);
+            let mut words = words(&command[start..]).peekable();
+            let mut program = words.next();
+            // `npx tsx x.ts` and `pnpm exec tsx x.ts`.
+            if program.is_some_and(|(_, word)| matches!(word, "npx" | "bunx" | "pnpm" | "yarn")) {
+                let skipped = |word: &str| {
+                    word.starts_with('-') || matches!(word, "exec" | "dlx" | "x" | "run")
+                };
+                while words.next_if(|(_, word)| skipped(word)).is_some() {}
+                program = words.next();
+            }
+            let Some((at, program)) = program else {
+                continue;
+            };
+            let place = part.text.start + start;
+            let reader = Reader::named(program);
+            if reader.is_none() {
+                if program.contains(['/', '\\']) {
+                    let runs = found.entry(file_name(program)).or_default();
+                    runs.push((place + at, None));
+                }
+                continue;
+            }
+            for (at, word) in words {
+                // `bash -n x.sh` only checks it, and `-m` and `-c` run something else.
+                if matches!(word, "-m" | "-n" | "-c") {
+                    break;
+                }
+                let runs = found.entry(file_name(word)).or_default();
+                runs.push((place + at, reader));
+            }
+        }
+        for runs in found.values_mut() {
+            runs.sort_by_key(|(at, _)| *at);
+        }
+        found
     }
 
     /// Adds what is in `script`, which begins in `dir`. Follows each `cd`, `pushd` and
@@ -233,13 +313,13 @@ impl<'a> Walker<'a> {
         let (mut list, mut left, mut dir) = (dir.clone(), Vec::new(), dir);
         // Their bodies start at the next line.
         let mut heredocs: Vec<Heredoc> = Vec::new();
-        let (mut from, mut opened, mut part) = (0, 0, 0);
+        let (mut from, mut part) = (0, 0);
         while let Some(found) = TOKEN.captures_at(text, from) {
-            let Some(all) = found.get(0).filter(|_| walk.steps.len() < MAX_STEPS) else {
+            let Some(all) = found.get(0).filter(|_| self.steps.get() > 0) else {
                 break;
             };
             // Past the limit the rest is one part.
-            let is_split = walk.parts.len() < MAX_STEPS;
+            let is_split = self.parts.get() > 0;
             from = all.end();
             if found.name("comment").is_some() {
                 let before = text[..all.start()].chars().next_back();
@@ -247,7 +327,7 @@ impl<'a> Walker<'a> {
                 if before.is_none_or(|c| c.is_whitespace() || ";&|()".contains(c)) {
                     from = text[from..].find('\n').map_or(text.len(), |at| from + at);
                     if is_split {
-                        walk.part(start + part..start + all.start());
+                        self.part(walk, start + part..start + all.start(), false);
                         part = from;
                     }
                 }
@@ -256,8 +336,7 @@ impl<'a> Walker<'a> {
             let delimiter = ["a", "b", "c"].iter().find_map(|name| found.name(name));
             if let Some(delimiter) = delimiter {
                 // Each one searches its line and the text after it.
-                opened += 1;
-                if opened > MAX_STEPS {
+                if !take(&self.heredocs) {
                     continue;
                 }
                 let delimiter = delimiter.as_str().trim_start_matches('\\');
@@ -271,10 +350,10 @@ impl<'a> Walker<'a> {
                     continue;
                 }
                 let before = text[..all.start()].rsplit('\n').next().unwrap_or_default();
-                let reader = Reader::of(before, rest.trim_end());
                 heredocs.push(Heredoc {
                     delimiter,
-                    reader: reader.map(|reader| (reader, start + all.start())),
+                    at: start + all.start(),
+                    reader: Reader::of(before, rest.trim_end()),
                     file: written_file(before, rest),
                 });
                 continue;
@@ -288,7 +367,7 @@ impl<'a> Walker<'a> {
                     && !text[inner.clone()].contains('\\')
                     && runs_quoted(text, all.start());
                 if runs {
-                    walk.part(start + part..start + all.start());
+                    self.part(walk, start + part..start + all.start(), false);
                     part = all.end();
                 }
                 let (steps, parts) = (walk.steps.len(), walk.parts.len());
@@ -299,12 +378,17 @@ impl<'a> Walker<'a> {
                     if runs {
                         bodies.append(&mut inner_bodies);
                     } else {
-                        walk.parts.truncate(parts);
+                        // Only what `"$(python3 x.py)"` runs is a command.
+                        let mut inner = walk.parts.split_off(parts);
+                        self.parts.set(self.parts.get() + inner.len());
+                        inner.retain(|part| self.command[..part.text.start].ends_with("$("));
+                        self.parts.set(self.parts.get().saturating_sub(inner.len()));
+                        walk.parts.append(&mut inner);
                     }
                 }
                 // Where a child goes changes nothing here.
                 if walk.steps.len() > steps {
-                    walk.step(start + all.end(), &dir);
+                    self.step(walk, start + all.end(), &dir);
                 }
                 continue;
             }
@@ -312,7 +396,7 @@ impl<'a> Walker<'a> {
                 .iter()
                 .any(|name| found.name(name).is_some());
             if is_split && (is_cut || matches!(all.as_str(), "(" | ")")) {
-                walk.part(start + part..start + all.start());
+                self.part(walk, start + part..start + all.start(), false);
                 part = all.end();
             }
             let next = if let Some(to) = found.name("dir") {
@@ -340,7 +424,7 @@ impl<'a> Walker<'a> {
             };
             if let Some(next) = next.filter(|next| *next != dir) {
                 dir = next;
-                walk.step(start + all.start(), &dir);
+                self.step(walk, start + all.start(), &dir);
             }
             if found.name("end").is_some() {
                 list.clone_from(&dir);
@@ -353,6 +437,7 @@ impl<'a> Walker<'a> {
                     };
                     bodies.push(Body {
                         text: start + from..start + from + body.len(),
+                        at: one.at,
                         reader: one.reader,
                         file: one.file,
                     });
@@ -363,7 +448,7 @@ impl<'a> Walker<'a> {
                 }
             }
         }
-        walk.part(start + part..start + text.len());
+        self.part(walk, start + part..start + text.len(), false);
     }
 }
 
@@ -373,81 +458,61 @@ impl Reader {
         static QUOTED: LazyLock<Regex> =
             LazyLock::new(|| text::pattern(r#""(?:[^"\\]|\\.)*"|'[^']*'"#));
         /// `cat <<EOF | sudo bash`.
-        static PIPED: LazyLock<Regex> = LazyLock::new(|| {
-            let names = any_of(SHELLS);
-            text::pattern(&format!(
-                r"^[^;&\n]*\|[ \t]*(?:sudo[ \t]+)?(?:[\w./]*/)?(?:{names})\b"
-            ))
-        });
+        static PIPED: LazyLock<Regex> =
+            LazyLock::new(|| text::pattern(r"^[^;&\n]*\|[ \t]*(?:sudo[ \t]+)?([^\s;&|]+)"));
         /// A line that ends in the arguments of a shell.
         static SHELL: LazyLock<Regex> = LazyLock::new(|| {
             let names = any_of(SHELLS);
             text::pattern(&format!(r"(?:^|[\s;&|(/])(?:{names})(?:[ \t][^|;&\n]*)?$"))
         });
         let before = QUOTED.replace_all(before, "");
-        if SHELL.is_match(&before) || PIPED.is_match(rest) {
+        if SHELL.is_match(&before) {
             return Some(Self::Shell);
         }
-        (runs_code(&before) || runs_code(rest)).then_some(Self::Interpreter)
+        let piped = PIPED.captures(rest).and_then(|found| found.get(1));
+        piped
+            .and_then(|program| Self::named(program.as_str()))
+            .or_else(|| runs_code(&before).then_some(Self::Interpreter))
+    }
+
+    /// What a program does with a file that it is given.
+    fn named(program: &str) -> Option<Self> {
+        let is_in = |list: &str, name: &str| list.split_ascii_whitespace().any(|one| one == name);
+        let name = file_name(program).trim_end_matches(".exe");
+        if is_in(SHELLS, name) || matches!(name, "source" | ".") {
+            return Some(Self::Shell);
+        }
+        // `python3.12`.
+        let name = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+        (is_in(INTERPRETERS, name) || name == "uv").then_some(Self::Interpreter)
     }
 }
 
-/// What runs `file` in one command, and where in it the file stands.
-fn runs_file(command: &str, file: &str, script: &str) -> Option<(Reader, usize)> {
-    static SHELL: LazyLock<Regex> = LazyLock::new(|| {
-        let names = any_of(SHELLS);
-        text::pattern(&format!(r"^(?:(?:\S*/)?(?:{names})(?:\.exe)?|source|\.)\s"))
-    });
-    static CODE: LazyLock<Regex> = LazyLock::new(|| {
-        let names = any_of(INTERPRETERS);
-        text::pattern(&format!(
-            r"^(?:(?:\S*/)?(?:{names})[\d.]*(?:\.exe)?|uv\s+run|tsx|ts-node)\s"
-        ))
-    });
-    let is_quote = |c| matches!(c, '"' | '\'');
-    let file = file.rsplit(['/', '\\']).next().unwrap_or(file);
-    let command_start = leading(command);
-    command.match_indices(file).find_map(|(at, _)| {
-        let after = command[at + file.len()..].chars().next();
-        let before = command.get(command_start..at)?;
-        let words = before.trim_end_matches(|c: char| !c.is_whitespace() && !is_quote(c));
-        let path = &before[words.len()..];
-        let is_whole = path.is_empty() || path.ends_with(['/', '\\']);
-        if !is_whole || after.is_some_and(|c| !c.is_whitespace() && !is_quote(c)) {
-            return None;
-        }
-        let program = words.trim_end_matches(is_quote);
-        if program.is_empty() {
-            // `./up.sh`, where the first line of the file can name the program.
-            let first = script.lines().next().unwrap_or_default();
-            let is_code = first.starts_with("#!") && runs_code(first);
-            let reader = if is_code {
-                Reader::Interpreter
-            } else {
-                Reader::Shell
-            };
-            return (!path.is_empty()).then_some((reader, at));
-        }
-        // `echo "bash x.sh"` only says it, and `bash -n x.sh` only checks it.
-        let is_checked = program
-            .split_whitespace()
-            .any(|word| matches!(word, "-m" | "-n"));
-        if is_checked || program.contains(is_quote) {
-            None
-        } else if SHELL.is_match(program) {
-            Some((Reader::Shell, at))
-        } else {
-            CODE.is_match(program).then_some((Reader::Interpreter, at))
-        }
+/// The words of a command with where each stands, without their quotes. It ends at a
+/// quote that has a space in it, because what follows can be only text.
+fn words(command: &str) -> impl Iterator<Item = (usize, &str)> {
+    static WORD: LazyLock<Regex> = LazyLock::new(|| text::pattern(r"(?:\\\r?\n|\s)*(\S+)"));
+    let words = WORD.captures_iter(command).filter_map(|word| word.get(1));
+    words.map_while(|word| {
+        let bare = word.as_str().trim_matches(['"', '\'']);
+        let quotes = word.as_str().matches(['"', '\'']).count();
+        let is_whole = quotes == 0 || (quotes == 2 && bare.len() + 2 == word.len());
+        let at = word.start() + usize::from(quotes > 0);
+        is_whole.then_some((at, bare))
     })
+}
+
+fn file_name(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
 /// Where the program of a command stands, after `then`, `sudo`, `A=1` and the like.
 pub(super) fn leading(command: &str) -> usize {
     static LEADING: LazyLock<Regex> = LazyLock::new(|| {
         text::pattern(concat!(
-            r"^\s*(?:(?:then|do|else|elif|if|while|until|!|\{|time|sudo|env|nohup|exec|command|",
-            r"(?:poetry|pipenv|pdm|hatch)\s+run|timeout\s+\S+|[A-Za-z_]\w*=[^\s'\x22]*)\s+",
+            r"^(?:\s|\\\r?\n)*(?:(?:then|do|else|elif|if|while|until|!|\{|time|sudo|env|nohup|",
+            r"exec|command|(?:poetry|pipenv|pdm|hatch)\s+run|timeout\s+\S+|",
+            r#"[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|[^\s'"])*)(?:\s|\\\r?\n)+"#,
             r"(?:-\S+\s+)*)*",
         ))
     });
@@ -459,7 +524,7 @@ pub(super) fn runs_code(text: &str) -> bool {
     static RUNS: LazyLock<Regex> = LazyLock::new(|| {
         let names = any_of(INTERPRETERS);
         text::pattern(&format!(
-            r#"(?:^|[\s;&|(/"'`])(?:(?:{names})[\d.]*(?:\.exe)?|uv[ \t]+run|tsx|ts-node)(?:\s|$)"#
+            r#"(?:^|[\s;&|(/"'`])(?:(?:{names})[\d.]*(?:\.exe)?|uv[ \t]+run)(?:\s|$)"#
         ))
     });
     RUNS.is_match(text)

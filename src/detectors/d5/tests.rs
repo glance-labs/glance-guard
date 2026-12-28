@@ -84,7 +84,7 @@ fn registry() -> Fake<impl Fn(&Package) -> Lookup> {
     Fake::new(|package: &Package| {
         let down = |why: &str| Lookup::Unavailable(why.to_owned());
         match package.name.as_str() {
-            "left-pad" => present(OLD),
+            "left-pad" | "tsx" => present(OLD),
             "fresh-from-docs" => present(1_796_944_084),
             "three-days-old" => present(1_797_116_884),
             "acme-sdk" | "never-seen-pkg" | "ghost-package" | "reqeusts" => Lookup::Absent,

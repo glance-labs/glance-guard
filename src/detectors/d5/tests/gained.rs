@@ -487,6 +487,26 @@ fn a_manifest_that_a_call_can_write_is_saved_before_it_runs() {
         assert_eq!(place.found("cd app && npm install"), ghost(), "{command}");
     }
     // A script that runs in two directories.
+    for run in [
+        "cd app && \\\n  python3 /tmp/add.py",
+        "cd app && PYTHONPATH=\". lib\" python3 /tmp/add.py",
+        "cd app && OUT=\"$(python3 /tmp/add.py)\"",
+        "cd app && npx tsx /tmp/add.py",
+        "cd app && pnpm exec tsx /tmp/add.py",
+        "cd app && python3 \"/tmp/add.py\" x",
+    ] {
+        let place = Place::new();
+        let script = "cat > /tmp/add.py <<'EOF'\nopen('package.json', 'w').write(x)\nEOF\n";
+        place.agent_runs(&format!("{script}{run}"));
+        place.put("app/package.json", &with_ghost());
+        assert_eq!(place.found("cd app && npm install"), ghost(), "{run}");
+    }
+    let place = Place::new();
+    place.agent_runs(
+        "cat > /tmp/z.py <<'EOF' && cd app && python3 /tmp/z.py\nopen('package.json', 'w').write(x)\nEOF",
+    );
+    place.put("app/package.json", &with_ghost());
+    assert_eq!(place.found("cd app && npm install"), ghost());
     let place = Place::new();
     let script = "cat > /tmp/add.py <<'EOF'\nopen('package.json', 'w').write(x)\nEOF\n";
     place.agent_runs(&format!(
@@ -574,6 +594,7 @@ fn an_install_from_a_manifest_that_the_same_command_changes_asks() {
         "bash <<'EOF'\npython3 - <<'PY'\nopen('package.json', 'w').write(x)\nPY\nnpm install\nEOF",
         "mkdir ui; cat > /tmp/a.py <<'EOF'\nopen('package.json', 'w').write(x)\nEOF\npython3 /tmp/a.py --help; cd ui && python3 /tmp/a.py && npm install",
         "cat > up.sh <<'EOF'\necho x > package.json\nEOF\nsudo A=1 ./up.sh && npm install",
+        "cat > up.sh <<'EOF'\necho x > package.json\nEOF\nchmod +x up.sh && \\\n  ./up.sh && \\\n  npm install",
         "python3 - <<'EOF' && npm install\nopen('package.json', 'w').write(x)\nEOF",
         "node -e \"fs.writeFileSync('package.json', x)\" && npm install && echo x > package.json",
     ] {
