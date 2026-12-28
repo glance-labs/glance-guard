@@ -183,7 +183,11 @@ fn a_guard_error_follows_the_owners_setting() {
         check.";
     let want = json!({
         "decision": "deny", "source": "error", "detail": { "error": "boom" },
-        "reason": reason::deny("guard error", why, ""),
+        "reason": reason::deny(
+            "guard error",
+            why,
+            "The owner can run this call themselves, and see the error with glance-guard log.",
+        ),
     });
     assert_eq!(shown(&verdict), want);
 
