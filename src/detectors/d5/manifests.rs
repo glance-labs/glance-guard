@@ -119,6 +119,9 @@ impl<'a> ShellCall<'a> {
         static SHELL: LazyLock<Regex> = LazyLock::new(|| {
             text::pattern(r"(?:^|[\s;&|(/])(?:bash|sh|zsh|dash)(?:[ \t][^|;&\n]*)?$")
         });
+        // `cat <<EOF | bash`.
+        static PIPED: LazyLock<Regex> =
+            LazyLock::new(|| text::pattern(r"^[^;&\n]*\|[ \t]*(?:bash|sh|zsh|dash)\b"));
         // A child gets this text, so where it goes changes nothing here.
         let child = |text: &str, at: usize, dir: &String, steps: &mut Vec<Step>| {
             let known = steps.len();
@@ -157,7 +160,9 @@ impl<'a> ShellCall<'a> {
                 if opened > MAX_STEPS {
                     continue;
                 }
-                let is_script = SHELL.is_match(line_before(text, all.start()));
+                let rest = text[from..].split('\n').next().unwrap_or_default();
+                let is_script =
+                    SHELL.is_match(line_before(text, all.start())) || PIPED.is_match(rest);
                 let delimiter = delimiter.as_str().trim_start_matches('\\');
                 let line = text[from..].split_inclusive('\n').next();
                 let body = from + line.map_or(0, str::len);
@@ -330,12 +335,16 @@ impl<'a> ShellCall<'a> {
         };
         let files = self.places(&dirs, &install.requirement_files);
         reads.extend(files.into_iter().map(Reads::Requirements));
-        for project in &install.projects {
+        let projects = install.projects.iter();
+        let projects = projects.flat_map(|one| dirs.iter().map(move |dir| (one, dir)));
+        for (project, dir) in projects.take(MAX_PATHS) {
             let (path, extras) = project.split_once('[').unwrap_or((project, ""));
             let extras = extras.trim_end_matches(']').split(',').map(str::trim);
-            let extras: Vec<String> = extras.map(str::to_owned).collect();
-            let paths = self.places(&dirs, &[path.to_owned()]).into_iter();
-            reads.extend(paths.map(|path| Reads::Local(path, extras.clone())));
+            let extras = extras.map(str::to_owned).collect();
+            reads.extend(
+                self.resolve(path, dir)
+                    .map(|path| Reads::Local(path, extras)),
+            );
         }
         reads
     }
@@ -347,29 +356,64 @@ impl<'a> ShellCall<'a> {
             let mut names: Vec<_> = self.written_names().into_iter().collect();
             // The sure ones first, because the list has a limit.
             names.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+            let parts = self.written_in_parts();
             let mut writes: Vec<Write> = Vec::new();
             for (name, evidence) in names {
                 // `cp a/package.json b` writes a path that the command does not spell, and
                 // `npm pkg set` spells none.
-                let spelled = [&name, file_name(&name), "pkg"];
+                let spelled = [&name, file_name(&name)];
                 let spelled = spelled.into_iter().find(|text| command.contains(text));
-                let places = command.match_indices(spelled.unwrap_or_default());
-                let places: Vec<usize> = places.map(|(at, _)| at).take(MAX_PLACES).collect();
-                let at = places.first().copied();
-                let dirs = self.dirs_at(places.into_iter());
-                for path in self.places(&dirs, std::slice::from_ref(&name)) {
-                    if writes.len() >= MAX_PATHS {
-                        return writes;
+                let named = spelled
+                    .into_iter()
+                    .flat_map(|text| command.match_indices(text));
+                let sets = command.match_indices("pkg").take(MAX_PLACES);
+                let places = named.take(MAX_PLACES).chain(sets);
+                let mut places: Vec<usize> = places.map(|(at, _)| at).collect();
+                if places.is_empty() {
+                    places.push(0);
+                }
+                // `test -f x && pip freeze > x` names it twice, and writes it once.
+                let is_write = |at: &usize| {
+                    let part = parts.iter().find(|(start, _)| start <= at);
+                    part.is_some_and(|(_, names)| names.contains(&name))
+                };
+                let is_told_apart = places.iter().any(is_write);
+                for at in places {
+                    let evidence = match is_told_apart && !is_write(&at) {
+                        true => Evidence::Possible,
+                        false => evidence,
+                    };
+                    let dirs = self.dirs_at([at].into_iter());
+                    for path in self.places(&dirs, std::slice::from_ref(&name)) {
+                        if writes.len() >= MAX_PATHS {
+                            return writes;
+                        }
+                        writes.push(Write { at, path, evidence });
                     }
-                    writes.push(Write {
-                        at: at.unwrap_or(0),
-                        path,
-                        evidence,
-                    });
                 }
             }
             writes
         })
+    }
+
+    /// The manifests that each command in the text surely writes by itself, the last first.
+    /// Empty if code writes one, because the text of a command does not show that.
+    fn written_in_parts(&self) -> Vec<(usize, HashSet<String>)> {
+        let command = self.case.call.command();
+        if CODE_WRITES.is_match(command) {
+            return Vec::new();
+        }
+        let read = |(at, part): (usize, &str)| {
+            let mut found = HashMap::new();
+            let may_write = part.contains("pkg") || named(part).next().is_some();
+            if may_write {
+                let cwd = &self.case.call.cwd;
+                written_by(&shell::read(part, cwd, limit(self.case)), &mut found);
+            }
+            let sure = found.into_iter().filter(|(_, one)| *one == Evidence::Sure);
+            (at, sure.map(|(name, _)| name).collect())
+        };
+        parts(command).into_iter().map(read).collect()
     }
 
     /// The command surely writes a manifest before `install` reads it. An install that does
@@ -514,9 +558,12 @@ fn written_by_code(code: &str) -> impl Iterator<Item = String> {
     static CALL: LazyLock<Regex> = LazyLock::new(|| {
         text::pattern(concat!(
             r"\b(?:require|readFile(?:Sync)?|readTextFile(?:Sync)?|open)\((?:[^()]|\([^()]*\))*\)|",
-            r"\bPath\([^()]*\)\.(?:read_\w+|exists|open\(\))",
+            r"(?:\bPath\([^()]*\)|\b\w+)\.(?:read_\w+|exists|open)\(\)",
         ))
     });
+    /// The file that is copied, which is only read.
+    static COPIED: LazyLock<Regex> =
+        LazyLock::new(|| text::pattern(r"\b((?:copyFile(?:Sync)?|shutil\.copy\w*)\()[^(),]*,"));
     static VARIABLE: LazyLock<Regex> = LazyLock::new(|| {
         text::pattern(concat!(
             r"\b([A-Za-z_]\w*)\s*(?::\s*\w+\s*)?=\s*",
@@ -525,6 +572,7 @@ fn written_by_code(code: &str) -> impl Iterator<Item = String> {
         ))
     });
     let code = BREAK.replace_all(code, "$1 ");
+    let code = COPIED.replace_all(&code, "$1");
     // A call that only reads the manifest does not count as naming it.
     let code = CALL.replace_all(&code, |call: &Captures| {
         match CODE_WRITES.is_match(&call[0]) {

@@ -24,7 +24,7 @@ that reads the manifest. So `npm i a` also checks what `package.json` gained.
   tool or a program it does not know does with a path, so a call that gives one a
   manifest saves it.
 - **Which installs read it:** `npm install` reads the nearest `package.json`, and
-  those of the whole workspace if that one is part of one. pip reads the files that
+  those of the whole workspace if that one is part of one, within the limits below. pip reads the files that
   `-r` names, and the dependencies and the named extras of a local project, as in
   `pip install -e '.[dev]'`. `npm i -g` reads none. `npm ci` checks nothing more, because it
   fails when the lockfile lacks a dependency.
@@ -59,7 +59,9 @@ manifest: asking after every program that is given one would stop ordinary check
 - What the owner or a `git pull` adds after the agent's first write counts as gained
   too. It asks unless a lockfile has it or the owner named it.
 - pip has no lockfile. So a gained package in a requirements file asks at every
-  install in that session, unless the owner named it in the recent conversation.
+  install in that session, unless the owner named it in the recent conversation. So does a
+  gained dependency from a URL or a repository, because D5 does not look for one in a
+  lockfile.
 - An edit with no other effect now writes a file in the guard's state, one for each
   session. It holds each manifest's path and names. A URL or a repository in one is
   kept only as a hash, because it can hold a token.
@@ -71,10 +73,11 @@ manifest: asking after every program that is given one would stop ordinary check
   - a name the agent writes into a lockfile
   - a write that does not name the manifest, as when a script builds the file's name,
     a patch has it, or a shell variable holds the path
-  - an install in a directory that a variable names
+  - an install in a directory that a variable or a substitution names
   - an install in a later session, since each one trusts the manifests it finds
   - a requirements file under another name, as in `pip install -r deps.txt`
-  - an npm `overrides` entry, pip's `--group`, and an extra that another extra names
+  - an npm `overrides` entry, pip's `--group`, and an extra that another extra or
+    a flag such as `uv pip install --all-extras` names
   - a write by a program that is given the manifest, if the same command then
     installs, as in `node bump.js package.json && npm install`. The next command that
     installs is checked.

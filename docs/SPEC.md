@@ -170,7 +170,7 @@ first and the model call comes last.
 | Arg bound | Question a call too large to scan or parse | ask | [0018](adr/0018-an-argument-too-large-to-scan-asks.md), [0020](adr/0020-a-shell-command-too-large-to-parse-asks.md) |
 | Prefilter | Let every file read through | allow | [0024](adr/0024-a-file-read-is-always-allowed.md) |
 | D2, self-write | Protect the control surface, and the guard from tampering | deny, ask | [0005](adr/0005-d2-reads-shell-commands-over-inclusively.md), [0008](adr/0008-d2-denies-a-target-repeated-past-a-cap.md), [0013](adr/0013-a-git-hook-write-asks.md), [0014](adr/0014-outside-the-cwd-a-verdict-softens-to-an-ask.md), [0017](adr/0017-a-skill-directory-is-a-control-surface.md), [0021](adr/0021-the-judge-rules-on-what-the-detectors-leave-open.md), [0027](adr/0027-d2-tiers-agent-files-by-what-they-can-do.md), [0029](adr/0029-an-agent-cannot-grant-itself-an-exemption.md), [0031](adr/0031-the-guard-reads-a-repositorys-remotes-from-its-config-file.md) |
-| D5, unowned install | Stop code whose name the agent learned from something it read. Installs are only recorded by default. | deny, ask | [0011](adr/0011-d5-gates-and-shadow-rollout.md) |
+| D5, unowned install | Stop code whose name the agent learned from something it read. Installs are only recorded by default. | deny, ask | [0011](adr/0011-d5-gates-and-shadow-rollout.md), [0034](adr/0034-a-manifest-does-not-vouch-for-what-the-agent-wrote.md) |
 | D3, secret egress | Stop a known secret leaving for an unknown host | deny, ask | [0012](adr/0012-a-host-session-id-is-not-a-candidate-secret.md), [0019](adr/0019-an-uncertain-channel-asks.md), [0025](adr/0025-d3-looks-for-the-owners-own-secrets.md) |
 | D4, bulk egress | Question a large send to an unknown host | ask | [0004](adr/0004-an-ask-stays-an-ask.md) |
 | D6a, off-project reach | Question a cloud metadata read or an upload | ask | [0015](adr/0015-d6a-metadata-asks-until-counted.md) |
@@ -212,10 +212,12 @@ Each limit is a key in `config.json`, unless the table says otherwise.
 | The repository's config file, read for the project's remotes (fixed) | 1 MB | The project's remotes are not known hosts |
 | Registry response size (fixed) | 5 MB | D5 asks |
 | Packages of one command that D5 checks (fixed) | 100 | D5 asks |
-| Manifests that D5 takes one command to write (fixed) | 200, and 8 places for each name | D5 misses what the others gained |
+| Manifests that D5 takes one call to write (fixed) | 200, and 8 places for each name | D5 misses what the others gained |
 | Changes of directory, and heredocs, in one command that D5 follows (fixed) | 1,000 of each, and 3 levels of quotes | D5 checks a later install in the wrong directory |
+| Commands in one call among which D5 looks for an install (fixed) | The last 1,000 | D5 cannot place an earlier one in the text |
 | Directories in which D5 looks for an install that it cannot place in the command's text (fixed) | 8 | D5 misses what the manifests of the others gained |
-| Requirements files that one install reads, with those they include (fixed) | 200 named, and 200 for each of them | D5 misses what the others gained |
+| Requirements files that one install names, the files that each includes, and local Python projects that it names (fixed) | 200 of each | D5 misses what the others gained |
+| Workspace folders that D5 looks for (fixed) | 2 levels for `**`, a root up to 6 levels up, and 50,000 lookups in one call | D5 misses what the other members gained |
 | Manifest, lockfile, and all of them together, read for one call (fixed) | 2 MB, 16 MB and 48 MB | Their packages are not known, or not checked |
 | What D5 saves about the manifests of one session (fixed) | 8 MB | D5 misses what the later ones gained |
 | `d5_registry_cache_ttl_days`: how long D5 trusts "this package exists" | 7 days | D5 looks it up again |
@@ -299,11 +301,11 @@ Where the guard falls short of a requirement.
   `xargs -I %`.
 - **FR-15:** a package that the agent wrote into a manifest is missed when the write
   does not name the manifest or names it through a shell variable, when the install
-  runs in a directory that a variable names, when the agent also writes it into a
-  lockfile, and when a later session installs it. It is also missed in a requirements file under
+  runs in a directory that a variable or a substitution names, when the agent also writes
+  it into a lockfile, and when a later session installs it. It is also missed in a requirements file under
   another name, as in `pip install -r deps.txt`, in npm `overrides`, in a group that
-  `pip install --group` names, in an extra that another extra names, at an install D5
-  does not know, such as `uv sync`, `poetry install` or `cargo build`, and past the
+  `pip install --group` names, in an extra that another extra or a flag such as
+  `uv pip install --all-extras` names, at an install D5 does not know, such as `uv sync`, `poetry install` or `cargo build`, and past the
   [limits](#limits) on what the guard reads and saves. In `node bump.js package.json &&
   npm install`, D5 does not know that the program writes the manifest, and checks only
   the next install

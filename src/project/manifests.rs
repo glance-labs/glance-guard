@@ -71,9 +71,10 @@ const MAX_BYTES: u64 = 48 * 1024 * 1024;
 const WALK_DEPTH: usize = 3;
 const PARENT_LEVELS: usize = 6;
 
-/// Directories listed and paths checked in one walk. A manifest can ask for
+/// Directories listed and paths checked in one call. A manifest can ask for
 /// millions with a list of `**` patterns, and a guard that runs long lets the
-/// call through. Past it names go missing, which makes D5 ask.
+/// call through. Past it D5 asks about a name in the command, and misses what a
+/// manifest gained.
 const MAX_LOOKUPS: usize = 50_000;
 
 /// What the project's manifests and lockfiles say.
@@ -302,12 +303,12 @@ impl Disk {
     pub(super) fn requirements_reads(&mut self, file: &str) -> Vec<String> {
         let mut files = vec![file.to_owned()];
         let mut next = 0;
-        while let Some(file) = files.get(next).filter(|_| next < MAX_FILES).cloned() {
+        while let Some(file) = files.get(next).cloned() {
             let mut harvest = Harvest::default();
             let text = self.text(file.clone()).unwrap_or_default();
             harvest.requirements(&file, &text);
             for included in harvest.included {
-                if !files.contains(&included) {
+                if files.len() < MAX_FILES && !files.contains(&included) {
                     files.push(included);
                 }
             }

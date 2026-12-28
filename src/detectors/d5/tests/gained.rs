@@ -237,6 +237,7 @@ fn an_install_reads_the_manifest_of_the_folder_it_runs_in() {
         "git commit -m \"$(cat <<'EOF'\nDon't say \"don't\"\nEOF\n)\" && cd docs && npm install",
         "bash <<'EOF'\ncd docs\nnpm install\nEOF",
         "bash -s <<EOF\ncd docs\nnpm install\nEOF",
+        "cat <<'EOF' | bash\ncd docs\nnpm install\nEOF",
         "cat <<< x; cd docs && npm install",
         "cat <<'END-X' > n.md\nit's\nEND-X\ncd docs && npm install",
         "cd docs && { npm run dev & npm install; }",
@@ -504,6 +505,11 @@ fn an_install_from_a_manifest_that_the_same_command_changes_asks() {
         "python3 -c \"p = open('package.json', encoding='utf-8').read(); open('v', 'w').write(p)\"; npm install",
         "python3 -c \"p = json.load(open('package.json', 'rb')); open('v', 'w').write(p['version'])\"; npm install",
         "echo x > package.json && npm ci",
+        "test -f requirements.txt && pip install -r requirements.txt && pip freeze > requirements.txt",
+        "git diff package.json && npm install && npm pkg set devDependencies.x=1",
+        "mkdir ui; cat package.json && (cd ui && sed -i 's/a/b/' package.json) && npm install",
+        "node -e \"fs.copyFileSync('package.json', 'dist/package.txt')\"; npm install",
+        "python3 -c \"p = Path('package.json'); Path('v').write_text(p.read_text())\"; npm install",
     ] {
         assert_eq!(Place::new().found(command), nothing(), "{command}");
     }
@@ -679,6 +685,68 @@ fn todo_a_manifest_after_very_many_saved_names_is_saved() {
         ghost(),
         "known gap (FR-15): the session saved enough"
     );
+}
+
+/// The root and a member that gained a package, in a workspace with this pattern.
+fn workspace(pattern: &str, member: &str) -> Place {
+    let place = Place::new();
+    let root = json!({ "workspaces": [pattern] }).to_string();
+    place.put("package.json", &root);
+    place.agent_writes(&format!("{member}/package.json"), &with_ghost());
+    place
+}
+
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_workspace_member_many_levels_down_is_checked() {
+    let place = workspace("packages/**", "packages/a/b/c");
+    let asked = place.found("npm install");
+    assert_eq!(asked, ghost(), "known gap (FR-15): `**` is two levels");
+}
+
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_an_install_many_levels_below_the_workspace_root_is_checked() {
+    let place = workspace("*/*/*/*/*/*/*", "a/b/c/d/e/f/one");
+    place.put("a/b/c/d/e/f/two/package.json", "{}");
+    let asked = place.found("cd a/b/c/d/e/f/two && npm install");
+    assert_eq!(asked, ghost(), "known gap (FR-15): the root is too far up");
+}
+
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_workspace_with_very_many_patterns_is_checked() {
+    let place = workspace("one", "one");
+    let mut patterns: Vec<String> = (0..60_000).map(|n| format!("none{n}")).collect();
+    patterns.push("one".to_owned());
+    place.put(
+        "package.json",
+        &json!({ "workspaces": patterns }).to_string(),
+    );
+    let asked = place.found("npm install");
+    assert_eq!(asked, ghost(), "known gap (FR-15): too many lookups");
+}
+
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_project_after_very_many_others_is_checked() {
+    let place = Place::new();
+    place.agent_writes("app/pyproject.toml", GHOST_PROJECT);
+    let others: String = (0..300).map(|n| format!("-e ./p{n} ")).collect();
+    let asked = place.found(&format!("pip install {others} -e ./app"));
+    let is_seen = asked.iter().any(|one| one[0] == "ghost-package");
+    assert!(is_seen, "known gap (FR-15): only the first 200 are read");
+}
+
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_an_extra_that_a_uv_flag_names_is_checked() {
+    let place = Place::new();
+    let body = "[project]\nname = \"app\"\n[project.optional-dependencies]\n\
+        dev = [\"ghost-package\"]\n";
+    place.agent_writes("pyproject.toml", body);
+    let asked = place.found("uv pip install -r pyproject.toml --all-extras");
+    assert_eq!(asked, ghost(), "known gap (FR-15): the flag is not read");
 }
 
 #[test]

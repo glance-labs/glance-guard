@@ -28,7 +28,7 @@ pub(crate) struct ManifestHistory<'a> {
     project: &'a Project<'a>,
     file: String,
     written: Written,
-    /// The names around each directory, without what the agent added.
+    /// The names around each directory, without what they gained.
     known: RefCell<HashMap<String, Rc<HashSet<String>>>>,
     gained: RefCell<HashMap<Reads, Rc<Vec<Dependency>>>>,
     /// The names in the manifests the agent wrote, as they are now.
