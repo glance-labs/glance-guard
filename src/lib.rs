@@ -8,7 +8,7 @@ mod consequential;
 mod core;
 mod detectors;
 mod hook;
-mod host;
+mod harness;
 mod install;
 mod judge;
 mod machine;

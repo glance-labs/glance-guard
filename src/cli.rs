@@ -12,7 +12,7 @@ use crate::config::Config;
 use crate::detectors::d2::{OWNER_ONLY_COMMANDS, SWITCHES_OFF};
 use crate::detectors::d7;
 use crate::hook;
-use crate::host::{self, EnvValue, HOSTS, Unreadable};
+use crate::harness::{self, EnvValue, HARNESSES, Unreadable};
 use crate::install::{self, Binary};
 use crate::machine::{self, Machine, StateDirFrom};
 use crate::project::{PAUSES, Project, Switch};
@@ -326,7 +326,7 @@ fn with_installed_state_dir(machine: Machine) -> Machine {
     if machine.state_dir_from.is_some() {
         return machine;
     }
-    match host::installed_hook(&machine).map(|(_, arguments)| hook_state_dir(arguments)) {
+    match harness::installed_hook(&machine).map(|(_, arguments)| hook_state_dir(arguments)) {
         Some(Ok(Some(dir))) => machine.with_state_dir(&dir, StateDirFrom::Hook),
         _ => machine,
     }
@@ -484,7 +484,7 @@ fn execute(args: &[String], machine: &Machine, color: bool, stdin_is_terminal: b
 }
 
 fn in_agent_session(machine: &Machine) -> bool {
-    HOSTS.iter().any(|host| host.in_session(machine))
+    HARNESSES.iter().any(|host| host.in_session(machine))
 }
 
 fn parse<'a>(
@@ -605,7 +605,7 @@ fn install(typed: &Typed) -> Answer {
     let replaced = broken_hook_note(typed.machine).filter(|_| !managed);
     let mut out = String::new();
     let mut backups = String::new();
-    for host in HOSTS {
+    for host in HARNESSES {
         let installed = match host.install(typed.machine, managed) {
             Ok(installed) => installed,
             Err(why) => {
@@ -642,7 +642,7 @@ fn install(typed: &Typed) -> Answer {
 fn uninstall(typed: &Typed) -> Answer {
     let managed = typed.option(MANAGED).is_some();
     let mut said = Vec::new();
-    for host in HOSTS {
+    for host in HARNESSES {
         said.push(match host.uninstall(typed.machine, managed) {
             Err(why) => {
                 return Answer {
@@ -656,7 +656,7 @@ fn uninstall(typed: &Typed) -> Answer {
     }
     let mut out = said.join("\n");
     let cwd = machine::canonical(&typed.machine.process_dir);
-    let left = host::claude_code_status(typed.machine, &cwd);
+    let left = harness::claude_code_status(typed.machine, &cwd);
     // Under `sudo` the user's settings may not be the ones read here, so that hint is not checked.
     let other = match managed {
         true => Some("A hook in your user settings stays.".to_owned()),
@@ -681,7 +681,7 @@ fn broken_hook_note(machine: &Machine) -> Option<String> {
     if machine.given_state_dir().is_some() {
         return None;
     }
-    let (_, arguments) = host::installed_hook(machine)?;
+    let (_, arguments) = harness::installed_hook(machine)?;
     let problem = hook_state_dir(arguments.clone()).err()?;
     let mut note = format!(
         "State dir: {}, as the old hook command had {problem}.\n",
@@ -702,7 +702,7 @@ fn status(typed: &Typed) -> Answer {
     let machine = typed.machine;
     // Claude Code sees the directory with its symlinks resolved, so the files are named so.
     let cwd = machine::canonical(&machine.process_dir);
-    let status = host::claude_code_status(machine, &cwd);
+    let status = harness::claude_code_status(machine, &cwd);
     let runs = match &status.hook {
         None => "nothing".to_owned(),
         Some((program, Binary::This)) => format!("{program} (this binary)"),
@@ -800,7 +800,7 @@ fn status(typed: &Typed) -> Answer {
         );
         lines.push(("hook command", warning));
     }
-    let hooks = host::installed_hooks(machine);
+    let hooks = harness::installed_hooks(machine);
     let dirs: Vec<_> = hooks.iter().map(|(_, a)| named_state_dir(a)).collect();
     if dirs.windows(2).any(|pair| pair[0] != pair[1]) {
         let fix = "grants go to the first one's folder and the others never see them. \
@@ -848,7 +848,7 @@ fn status(typed: &Typed) -> Answer {
         let note = format!(
             "{} sets {count} more guard-related {variables}. Status lists up to {} per file, and skips names it cannot print safely.",
             file.relative_to(&cwd),
-            host::MOST_NAMES
+            harness::MOST_NAMES
         );
         lines.push(("project env", note));
     }
@@ -861,7 +861,7 @@ fn status(typed: &Typed) -> Answer {
         };
         lines.push(("note", format!("{} {why}", file.path)));
     }
-    lines.push(("not checked", host::NOT_CHECKED.to_owned()));
+    lines.push(("not checked", harness::NOT_CHECKED.to_owned()));
     let lines: Vec<String> = lines
         .iter()
         .map(|(label, value)| {

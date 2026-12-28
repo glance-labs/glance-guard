@@ -8,7 +8,7 @@ use crate::call::{Decision, Source};
 use crate::case::Case;
 use crate::config::{ANSWER_RESERVE_MS, Config};
 use crate::core;
-use crate::host;
+use crate::harness;
 use crate::machine::{self, Machine};
 use crate::network::{Network, Online};
 use crate::project::Project;
@@ -67,7 +67,7 @@ fn respond(
     config: &Config,
     network: &dyn Network,
 ) -> Option<String> {
-    let (call, host) = host::call(&payload, config)?;
+    let (call, host) = harness::call(&payload, config)?;
     drop(payload);
     let project = Project::new(machine, &call.cwd);
     let case = Case::new(&call, config, &project);
@@ -85,7 +85,7 @@ fn respond(
     if verdict.decision != Decision::Allow || judged {
         project.log_near_miss(&call, &verdict, elapsed_ms, project.secrets(config));
     }
-    host::answer(&verdict, host)
+    harness::answer(&verdict, host)
 }
 
 #[cfg(test)]

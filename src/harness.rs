@@ -1,7 +1,7 @@
 //! The hosts the guard runs in: each one's payload, answer, install and status.
 //!
 //! Everything that is true of one host lives in that host's module. A new host is
-//! a module and an entry in [`HOSTS`]. `guard status` reads Claude Code alone
+//! a module and an entry in [`HARNESSES`]. `guard status` reads Claude Code alone
 //! until a second host has a status of its own. Nothing here judges a call.
 
 mod claude_code;
@@ -17,14 +17,14 @@ use crate::text;
 use serde_json::{Map, Value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Host {
+pub(crate) enum Harness {
     ClaudeCode,
 }
 
 /// Every host the guard supports, in the order `guard install` and `status` take them.
-pub(crate) const HOSTS: [Host; 1] = [Host::ClaudeCode];
+pub(crate) const HARNESSES: [Harness; 1] = [Harness::ClaudeCode];
 
-impl Host {
+impl Harness {
     /// Registers this binary as the host's hook. With `managed`, for every user of
     /// the machine.
     pub(crate) fn install(self, machine: &Machine, managed: bool) -> Result<Installed, String> {
@@ -63,28 +63,28 @@ impl Host {
 
 /// The call in a hook's payload and the host that sent it, or `None` when there is
 /// no call to check.
-pub(crate) fn call(payload: &[u8], config: &Config) -> Option<(Call, Host)> {
+pub(crate) fn call(payload: &[u8], config: &Config) -> Option<(Call, Harness)> {
     let Value::Object(input) = json::parse(&String::from_utf8_lossy(payload))? else {
         return None;
     };
-    Some((claude_code::call(input, config)?, Host::ClaudeCode))
+    Some((claude_code::call(input, config)?, Harness::ClaudeCode))
 }
 
 /// What the hook prints: nothing for an allow, so that the host's own permission
 /// flow runs (ADR-0001).
-pub(crate) fn answer(verdict: &Verdict, host: Host) -> Option<String> {
+pub(crate) fn answer(verdict: &Verdict, host: Harness) -> Option<String> {
     if verdict.decision == Decision::Allow {
         return None;
     }
     let answer = match host {
-        Host::ClaudeCode => claude_code::answer(verdict),
+        Harness::ClaudeCode => claude_code::answer(verdict),
     };
     Some(format!("{answer}\n"))
 }
 
 /// The guard's hooks in every host's settings, the hook that counts first.
 pub(crate) fn installed_hooks(machine: &Machine) -> Vec<(String, Vec<String>)> {
-    HOSTS
+    HARNESSES
         .iter()
         .flat_map(|host| host.installed_hooks(machine))
         .collect()
