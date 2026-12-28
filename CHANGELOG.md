@@ -150,7 +150,7 @@ call's own directory, so `cd src/hooks && rm a.ts` was not raised.
 file, for example `.codex/hooks.json`, names what an agent runs as hooks. A
 write to it or a delete of it is denied in the working directory and asked
 about outside it. Before, an agent could register a hook of its own there: the
-call got no D2 verdict, or only an ask under `.windsurf/`.
+write got no D2 verdict, or only an ask under `.windsurf/`.
 
 ## 0.3.0
 
