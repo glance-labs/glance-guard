@@ -81,6 +81,8 @@ pub(super) fn card(row: &Value, color: bool) -> String {
     let tool = tool.unwrap_or("unknown");
     let rule = match field(row, "source") {
         "" => String::new(),
+        // No model read a call the judge skipped, so the card must not credit one.
+        source if !field(row, "judge_skipped").is_empty() => format!("rule: {source} (skipped)"),
         source => format!("rule: {source}"),
     };
     let used = text::length(tool) + text::length(&rule) + 4;

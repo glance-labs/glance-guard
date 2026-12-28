@@ -28,6 +28,8 @@ fn a_denial_and_an_ask_are_logged_with_their_reason_and_facts() {
     project.log_near_miss(&call(0), &deny, Some(0), secrets);
     project.log_near_miss(&call(20), &ask, None, secrets);
     project.log_trace(&call(0), &deny, Some(0), &[]);
+    let skipped = Verdict::allow(Source::Judge).with("skipped", "judge disabled in config");
+    project.log_trace(&call(0), &skipped, Some(0), &[]);
     let read = |name| std::fs::read_to_string(project.state_file(name)).expect("a log");
     let start = r#"{"ts":1700000123,"tool_use_id":"t1","session_id":"s","decision":"#;
     let middle = r#""kind":"shell","tool":"Bash","origin":{"kind":"parent"},"permission_mode":"default","turns_since_last_user":"#;
@@ -48,7 +50,11 @@ fn a_denial_and_an_ask_are_logged_with_their_reason_and_facts() {
         .concat()
     );
     let trace = r#"{"ts":1700000123456,"tool_use_id":"t1","tool":"Bash","kind":"shell","origin":"parent","permission_mode":"default","decision":"deny","source":"D3","elapsed_ms":0,"user_turns":1,"turns_since_last_user":0}"#;
-    assert_eq!(read(TRACE), format!("{trace}\n"));
+    let skipped = trace.replace(
+        r#""deny","source":"D3""#,
+        r#""allow","source":"judge","judge_skipped":"judge disabled in config""#,
+    );
+    assert_eq!(read(TRACE), format!("{trace}\n{skipped}\n"));
 }
 
 #[test]

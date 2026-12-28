@@ -156,8 +156,30 @@ that names a file it writes or deletes now gives the whole real path, such as
 reach more than one. The path stays as written only where the guard cannot tell
 the directory, such as after `cd "$X"`.
 
+**A `hooks.json` directly in a dot folder is guarded as a hook script.** Such a
+file, for example `.codex/hooks.json`, names what an agent runs as hooks. A
+write to it or a delete of it is denied in the working directory and asked
+about outside it. Before, an agent could register a hook of its own there: the
+write got no D2 verdict, or only an ask under `.windsurf/`.
+
 **A hook script deleted after a `cd` asks.** The guard looked for it only in the
 call's own directory, so `cd src/hooks && rm a.ts` was not raised.
+
+**A temporary AWS access key id and a Stripe live key are secrets by their form.**
+Some temporary ids (`ASIA…`) have too little entropy for the default
+`secret_min_entropy_bits_per_char`, so D3 let a call send one. A random Stripe
+live key (`sk_live_…` or `rk_live_…`) was a secret already at the default. Its
+form matters only for one with little entropy, or after you raise that setting.
+
+**The guard looks for every value a secret has.** It kept one value per name,
+so a placeholder in an env file read later hid the real value of the same name
+from D3. With `API_KEY` set in the environment and `API_KEY=sk-xxxxxxxxxxxxxxxx`
+in `.env`, a call could send the real key.
+
+**The trace marks a call the judge skipped.** With no key, or with the judge
+off, a consequential call is allowed without a model reading it, and its trace
+line read like one the judge allowed. The line now has `judge_skipped` with the
+reason, and its card in `glance-guard log --trace` reads `rule: judge (skipped)`.
 
 ## 0.3.0
 
