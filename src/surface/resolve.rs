@@ -9,7 +9,7 @@ use crate::text;
 /// Symlinks are followed as far as the path exists, so a link into `.claude`
 /// cannot hide where a write lands.
 pub(crate) fn resolve(machine: &Machine, raw: &str, cwd: &str) -> Result<String, String> {
-    let folder = Folder::new(machine::resolve(&machine.process_dir, cwd));
+    let folder = Folder::in_dir(machine, cwd);
     resolve_in(machine, raw, cwd, &folder)
 }
 

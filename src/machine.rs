@@ -126,7 +126,7 @@ thread_local! {
 
 /// How many times [`real_path`] ran on this thread, for tests that count file system work.
 #[cfg(test)]
-pub(crate) fn real_paths() -> usize {
+pub(crate) fn real_path_calls() -> usize {
     REAL_PATHS.get()
 }
 
@@ -204,10 +204,10 @@ pub(crate) struct Folder {
 }
 
 impl Folder {
-    /// `path` is absolute and has no `.` or `..`, as [`resolve`] writes it.
-    pub(crate) fn new(path: String) -> Self {
+    /// `dir` as the folder it names from the guard's own directory.
+    pub(crate) fn in_dir(machine: &Machine, dir: &str) -> Self {
         Self {
-            path,
+            path: resolve(&machine.process_dir, dir),
             found: std::cell::OnceCell::new(),
         }
     }
@@ -227,22 +227,21 @@ impl Folder {
         let (Some((found, real)), Some(below)) = (found, below) else {
             return canonical(path);
         };
-        // Below a folder that does not exist, nothing does.
+        // ponytail: a path into a folder below this one pays for that folder's
+        // real path each time, milliseconds on drvfs. Keep a `Folder` for each
+        // such folder if a slow file system still passes the time limit.
+        let exists = found == Path::new(&self.path);
         let first = below.components().next();
-        let deeper = first.is_some_and(|name| Path::new(&self.path).join(name).exists());
-        match (
-            found == Path::new(&self.path) && deeper,
-            Path::new(path).strip_prefix(found),
-        ) {
-            (false, Ok(rest)) => {
-                let mut out = PathBuf::from(real);
-                out.extend(rest);
-                display(&out)
-            }
-            // ponytail: a path into a folder below this one resolves that folder
-            // each time. Keep a `Folder` for each one if that shows up.
-            _ => canonical(path),
+        if exists && first.is_some_and(|name| found.join(name).exists()) {
+            return canonical(path);
         }
+        // Below the part that exists, nothing does, so no link can be there.
+        let Ok(rest) = Path::new(path).strip_prefix(found) else {
+            return canonical(path);
+        };
+        let mut out = PathBuf::from(real);
+        out.extend(rest);
+        display(&out)
     }
 }
 

@@ -4,7 +4,7 @@ use super::verdict::{self, Lands};
 use crate::call::{Call, Verdict};
 use crate::case::Case;
 use crate::config::{Config, DirAction, DirClass};
-use crate::machine::{self, Folder, Machine};
+use crate::machine::{Folder, Machine};
 use crate::project::{Project, Secrets};
 use crate::shell::{Dirs, Part, Script, Word};
 use crate::surface::{
@@ -100,10 +100,8 @@ impl<'a> Judge<'a> {
         let mut resolved = self.resolved.borrow_mut();
         let (folder, in_dir) = match resolved.get_mut(dir) {
             Some(in_dir) => in_dir,
-            None => resolved.entry(dir.clone()).or_insert_with(|| {
-                let folder = machine::resolve(&self.machine().process_dir, dir);
-                (Folder::new(folder), HashMap::new())
-            }),
+            None => (resolved.entry(dir.clone()))
+                .or_insert_with(|| (Folder::in_dir(self.machine(), dir), HashMap::new())),
         };
         if let Some(path) = in_dir.get(raw) {
             return path.clone();
