@@ -4,7 +4,7 @@ use super::verdict::{self, Lands};
 use crate::call::{Call, Verdict};
 use crate::case::Case;
 use crate::config::{Config, DirAction, DirClass};
-use crate::machine::Machine;
+use crate::machine::{self, Folder, Machine};
 use crate::project::{Project, Secrets};
 use crate::shell::{Dirs, Part, Script, Word};
 use crate::surface::{
@@ -43,8 +43,8 @@ pub(super) struct Hit<'t> {
     dirs: &'t [Rc<str>],
 }
 
-/// By the path as written, in one directory.
-type RealPaths = HashMap<String, Option<Rc<str>>>;
+/// One directory, and by the path as written, where each path in it leads.
+type RealPaths = (Folder, HashMap<String, Option<Rc<str>>>);
 
 pub(super) struct Judge<'a> {
     pub(super) call: &'a Call,
@@ -98,15 +98,18 @@ impl<'a> Judge<'a> {
         let cost = raw.len() + dir.len();
         self.spend(cost)?;
         let mut resolved = self.resolved.borrow_mut();
-        let in_dir = match resolved.get_mut(dir) {
+        let (folder, in_dir) = match resolved.get_mut(dir) {
             Some(in_dir) => in_dir,
-            None => resolved.entry(dir.clone()).or_default(),
+            None => resolved.entry(dir.clone()).or_insert_with(|| {
+                let folder = machine::resolve(&self.machine().process_dir, dir);
+                (Folder::new(folder), HashMap::new())
+            }),
         };
         if let Some(path) = in_dir.get(raw) {
             return path.clone();
         }
         self.spend(LOOKUP)?;
-        let path = surface::resolve(self.machine(), raw, dir);
+        let path = surface::resolve_in(self.machine(), raw, dir, folder);
         let path = path.ok().map(Rc::from);
         in_dir.insert(raw.to_owned(), path.clone());
         path

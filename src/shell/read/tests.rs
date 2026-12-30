@@ -48,6 +48,12 @@ fn a_write_in_a_string_does_not_borrow_the_directory_of_another() {
     // A longer name that only holds it is another file.
     let writes = shown(&script("cd b && tee a; ls ./a.txt").writes);
     assert_eq!(writes[0], "a Both /repo/b");
+    // A name with a character no path word has is found by its text alone.
+    let command = "F=x; cd b && tee $F; python3 -c \"os.system('echo x > $F')\"";
+    let writes = shown(&script(command).writes);
+    assert!(writes.contains(&"$F Both visited".to_owned()), "{writes:?}");
+    let writes = shown(&script("F=x; cd b && tee $F; ls ./$F.txt").writes);
+    assert_eq!(writes[0], "$F Both /repo/b");
 }
 
 #[test]

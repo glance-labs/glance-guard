@@ -13,7 +13,9 @@ mod risk;
 
 pub(crate) use names::MANAGED_DIR;
 pub(crate) use pattern::{glob_surface, with_inert_name};
-pub(crate) use resolve::{cd_reading, claude_config_dir, is_cwd_relative, is_link, resolve};
+pub(crate) use resolve::{
+    cd_reading, claude_config_dir, is_cwd_relative, is_link, resolve, resolve_in,
+};
 pub(crate) use risk::{IS_GIT_CONFIG, Risk, name_risk};
 
 use crate::config::DirClass;
@@ -120,6 +122,8 @@ pub(crate) struct Surfaces<'a> {
     real_cwd: String,
     home: String,
     cursor: String,
+    /// Where Cursor keeps its checkouts, under `cursor`.
+    worktrees: String,
     claude: String,
     /// Set only with `CLAUDE_CONFIG_DIR`. `~/.claude` stays a surface beside it,
     /// because the next session may not set it.
@@ -135,6 +139,8 @@ impl<'a> Surfaces<'a> {
         // link, and any of these folders can be one (stow, chezmoi).
         let real = |path: String| machine::real_path(&path).unwrap_or(path);
         let home = real(machine.home.clone());
+        let cursor = real(machine::resolve(&home, CURSOR_DIR));
+        let worktrees = real(machine::resolve(&cursor, WORKTREES_DIR));
         let config = machine.var("CLAUDE_CONFIG_DIR").map(|_| {
             let dir = claude_config_dir(machine);
             resolve(machine, &dir, "/").unwrap_or_else(|_| real(dir))
@@ -143,7 +149,8 @@ impl<'a> Surfaces<'a> {
             machine,
             cwd,
             real_cwd: real(machine::resolve(&machine.process_dir, cwd)),
-            cursor: real(machine::resolve(&home, CURSOR_DIR)),
+            cursor,
+            worktrees,
             claude: real(machine::resolve(&home, CLAUDE_DIR)),
             managed: real(MANAGED_DIR.to_owned()),
             home,
@@ -238,12 +245,10 @@ impl<'a> Surfaces<'a> {
     /// Only a folder at that depth with a `.git` counts, so everything else there
     /// stays Cursor's config.
     fn below_home_checkout<'p, 'n>(&self, names: &'p [&'n str]) -> Option<&'p [&'n str]> {
-        let worktrees = machine::resolve(&self.cursor, WORKTREES_DIR);
-        let worktrees = machine::real_path(&worktrees).unwrap_or(worktrees);
-        let [project, name, rest @ ..] = below(names, &worktrees)? else {
+        let [project, name, rest @ ..] = below(names, &self.worktrees)? else {
             return None;
         };
-        let root = Path::new(&worktrees).join(project).join(name);
+        let root = Path::new(&self.worktrees).join(project).join(name);
         (!rest.is_empty() && has_git(&root)).then_some(rest)
     }
 

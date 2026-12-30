@@ -119,12 +119,25 @@ pub(crate) fn left(until: Instant) -> Duration {
     until.saturating_duration_since(Instant::now())
 }
 
+#[cfg(test)]
+thread_local! {
+    static REAL_PATHS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times [`real_path`] ran on this thread, for tests that count file system work.
+#[cfg(test)]
+pub(crate) fn real_paths() -> usize {
+    REAL_PATHS.get()
+}
+
 /// The path with every symlink resolved, or `None` when it does not exist.
 ///
 /// Every other name stays as written. `canonicalize` would answer with the case
 /// on disk, and a `.Claude` there would hide that the call wrote `.claude`.
 #[cfg(unix)]
 pub(crate) fn real_path(path: &str) -> Option<String> {
+    #[cfg(test)]
+    REAL_PATHS.set(REAL_PATHS.get() + 1);
     // This fails on a link that goes in circles, so the walk below ends.
     std::fs::metadata(path).ok()?;
     let parts = |path: &Path| {
@@ -155,6 +168,8 @@ pub(crate) fn real_path(path: &str) -> Option<String> {
 /// cannot hide a folder. Windows names are compared in any case.
 #[cfg(windows)]
 pub(crate) fn real_path(path: &str) -> Option<String> {
+    #[cfg(test)]
+    REAL_PATHS.set(REAL_PATHS.get() + 1);
     let real = std::fs::canonicalize(path).ok()?;
     let real = display(&real);
     // Windows answers `\\?\C:\…`, which never equals the same path written by a tool.
@@ -178,6 +193,56 @@ pub(crate) fn canonical(path: &str) -> String {
             display(&out)
         }
         _ => path.to_owned(),
+    }
+}
+
+/// A folder that paths are resolved in, with what exists of it found once.
+pub(crate) struct Folder {
+    path: String,
+    /// The longest leading part of `path` that exists, and its real path.
+    found: std::cell::OnceCell<Option<(PathBuf, String)>>,
+}
+
+impl Folder {
+    /// `path` is absolute and has no `.` or `..`, as [`resolve`] writes it.
+    pub(crate) fn new(path: String) -> Self {
+        Self {
+            path,
+            found: std::cell::OnceCell::new(),
+        }
+    }
+
+    pub(crate) fn path(&self) -> &str {
+        &self.path
+    }
+
+    /// [`canonical`], without looking up this folder's own names again for a
+    /// path below it: on a slow file system each lookup is milliseconds.
+    pub(crate) fn canonical(&self, path: &str) -> String {
+        let found = self.found.get_or_init(|| {
+            let found = existing(&self.path).to_path_buf();
+            real_path(&display(&found)).map(|real| (found, real))
+        });
+        let below = Path::new(path).strip_prefix(&self.path).ok();
+        let (Some((found, real)), Some(below)) = (found, below) else {
+            return canonical(path);
+        };
+        // Below a folder that does not exist, nothing does.
+        let first = below.components().next();
+        let deeper = first.is_some_and(|name| Path::new(&self.path).join(name).exists());
+        match (
+            found == Path::new(&self.path) && deeper,
+            Path::new(path).strip_prefix(found),
+        ) {
+            (false, Ok(rest)) => {
+                let mut out = PathBuf::from(real);
+                out.extend(rest);
+                display(&out)
+            }
+            // ponytail: a path into a folder below this one resolves that folder
+            // each time. Keep a `Folder` for each one if that shows up.
+            _ => canonical(path),
+        }
     }
 }
 
