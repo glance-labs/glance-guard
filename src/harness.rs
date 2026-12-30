@@ -25,8 +25,8 @@ pub(crate) enum Harness {
     Cursor,
 }
 
-/// Every harness the guard installs into, in the order `guard install` and `status`
-/// take them. Cursor joins when the guard writes its hooks.
+/// Every harness the guard installs into, in the order `guard install` takes them.
+/// Cursor joins when the guard writes its hooks.
 pub(crate) const HARNESSES: [Harness; 1] = [Harness::ClaudeCode];
 
 /// Why a harness that is not in [`HARNESSES`] has no install.
@@ -54,11 +54,7 @@ impl Harness {
     /// these in the tools it starts.
     pub(crate) fn in_session(self, machine: &Machine) -> bool {
         match self {
-            Self::ClaudeCode => {
-                machine.var("CLAUDECODE") == Some("1")
-                    || machine.var("CLAUDE_CODE") == Some("1")
-                    || machine.var("CLAUDE_TOOL_USE_ID").is_some()
-            }
+            Self::ClaudeCode => claude_code::in_session(machine),
             Self::Cursor => false,
         }
     }

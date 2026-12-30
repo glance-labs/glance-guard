@@ -9,6 +9,7 @@ pub(super) use install::{install, installed_hooks, status, uninstall};
 use super::{arguments, json, origin, text};
 use crate::call::{Call, CallKind, Verdict};
 use crate::config::Config;
+use crate::machine::Machine;
 use serde_json::{Map, Value, json};
 
 const EVENT: &str = "PreToolUse";
@@ -51,6 +52,13 @@ pub(super) fn answer(verdict: &Verdict) -> Value {
             "permissionDecisionReason": verdict.reason,
         },
     })
+}
+
+/// Claude Code sets one of these in every tool it starts.
+pub(super) fn in_session(machine: &Machine) -> bool {
+    machine.var("CLAUDECODE") == Some("1")
+        || machine.var("CLAUDE_CODE") == Some("1")
+        || machine.var("CLAUDE_TOOL_USE_ID").is_some()
 }
 
 fn kind_of(tool_name: &str) -> CallKind {

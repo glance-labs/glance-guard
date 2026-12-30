@@ -111,9 +111,9 @@ already known are in [Known gaps](#known-gaps).
 
 ```
 harness ── hook payload ──► adapter ── Call ──► core ──► detectors
-                                              │
-                                              ├─────► judge (optional)
-                                              │
+                                                 │
+                                                 ├─────► judge (optional)
+                                                 │
 harness ◄── deny or ask ─── adapter ◄─ Verdict ──┘
 ```
 
