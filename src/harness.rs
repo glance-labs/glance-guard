@@ -50,8 +50,8 @@ impl Harness {
         }
     }
 
-    /// Whether this process runs inside one of the harness's sessions: the harness sets
-    /// these in the tools it starts.
+    /// Whether this process runs inside one of the harness's sessions, by what the
+    /// harness sets in the tools it starts.
     pub(crate) fn in_session(self, machine: &Machine) -> bool {
         match self {
             Self::ClaudeCode => claude_code::in_session(machine),
