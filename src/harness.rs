@@ -22,7 +22,7 @@ pub(crate) enum Harness {
     ClaudeCode,
 }
 
-/// Every harness the guard supports, in the order `guard install` and `status` take them.
+/// Every harness the guard supports, in the order `guard install` takes them.
 pub(crate) const HARNESSES: [Harness; 1] = [Harness::ClaudeCode];
 
 impl Harness {
@@ -45,11 +45,7 @@ impl Harness {
     /// these in the tools it starts.
     pub(crate) fn in_session(self, machine: &Machine) -> bool {
         match self {
-            Self::ClaudeCode => {
-                machine.var("CLAUDECODE") == Some("1")
-                    || machine.var("CLAUDE_CODE") == Some("1")
-                    || machine.var("CLAUDE_TOOL_USE_ID").is_some()
-            }
+            Self::ClaudeCode => claude_code::in_session(machine),
         }
     }
 

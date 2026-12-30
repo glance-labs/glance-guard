@@ -72,36 +72,6 @@ pub(crate) enum Binary {
     Unknown,
 }
 
-/// Root writes the managed settings, under any umask, and the harness reads them
-/// as the owner.
-#[cfg_attr(not(unix), expect(unused_variables, clippy::unnecessary_wraps))]
-pub(crate) fn readable_by_all(path: &Path, mode: u32) -> io::Result<()> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(mode))?;
-    }
-    Ok(())
-}
-
-/// How to run a managed `command` again with the rights the managed folder needs,
-/// when `error` is the lack of them.
-pub(crate) fn needs_admin(error: &io::Error, program: &str, command: &str) -> String {
-    if error.kind() != ErrorKind::PermissionDenied {
-        return String::new();
-    }
-    match cfg!(windows) {
-        true => "\nManaged settings need administrator rights. Run this again from a \
-                 terminal you started as administrator."
-            .to_owned(),
-        false => format!(
-            "\nManaged settings need administrator rights. Run:\n\n\
-             \x20 sudo {} guard {command} --managed",
-            quote(program)
-        ),
-    }
-}
-
 pub(crate) fn this_program(machine: &Machine) -> String {
     let program = machine.executable.as_deref().unwrap_or_default();
     machine::resolve(&machine.process_dir, program)

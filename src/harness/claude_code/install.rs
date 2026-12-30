@@ -11,8 +11,7 @@ pub(crate) use hooks_off::{EnvValue, HooksOff, MOST_NAMES, NOT_CHECKED, Unreadab
 use crate::config::HARNESS_HOOK_TIMEOUT_S;
 use crate::install::{
     Binary, Installed, Start, Uninstalled, durable_program, for_shell, identify, make_state_dir,
-    needs_admin, read_settings, readable_by_all, registered_program, start, this_program,
-    write_whole,
+    quote, read_settings, registered_program, start, this_program, write_whole,
 };
 use crate::machine::{self, Machine, StateDirFrom};
 use crate::surface::{self, MANAGED_DIR};
@@ -323,6 +322,36 @@ fn pre_tool_use<'a>(
     }
     let entries = entries.as_array_mut();
     entries.ok_or_else(|| wrong("`hooks.PreToolUse`", "a list"))
+}
+
+/// Root writes the managed settings, under any umask, and the harness reads them
+/// as the owner.
+#[cfg_attr(not(unix), expect(unused_variables, clippy::unnecessary_wraps))]
+fn readable_by_all(path: &Path, mode: u32) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(mode))?;
+    }
+    Ok(())
+}
+
+/// How to run a managed `command` again with the rights the managed folder needs,
+/// when `error` is the lack of them.
+fn needs_admin(error: &io::Error, program: &str, command: &str) -> String {
+    if error.kind() != ErrorKind::PermissionDenied {
+        return String::new();
+    }
+    match cfg!(windows) {
+        true => "\nManaged settings need administrator rights. Run this again from a \
+                 terminal you started as administrator."
+            .to_owned(),
+        false => format!(
+            "\nManaged settings need administrator rights. Run:\n\n\
+             \x20 sudo {} guard {command} --managed",
+            quote(program)
+        ),
+    }
 }
 
 #[cfg(test)]
