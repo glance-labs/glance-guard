@@ -3,7 +3,7 @@
 //! Nothing here knows the host. An adapter turns a host's payload into a
 //! [`Call`], and the core answers with a [`Verdict`].
 
-use crate::text;
+use crate::{reason, text};
 use serde_json::{Map, Value};
 use std::borrow::Cow;
 
@@ -174,14 +174,26 @@ impl Call {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub(crate) struct Verdict {
     pub(crate) decision: Decision,
     pub(crate) source: Source,
     /// Present on every deny and ask. Only the reason module builds one.
     pub(crate) reason: Option<String>,
+    /// An ask's parts, for the deny it becomes where nobody is asked.
+    pub(crate) asked: Option<reason::Ask>,
     /// Facts for the log.
     pub(crate) detail: Map<String, Value>,
+}
+
+/// `asked` is left out, because `reason` is already its text.
+impl PartialEq for Verdict {
+    fn eq(&self, other: &Self) -> bool {
+        self.decision == other.decision
+            && self.source == other.source
+            && self.reason == other.reason
+            && self.detail == other.detail
+    }
 }
 
 impl Verdict {
@@ -190,6 +202,7 @@ impl Verdict {
             decision: Decision::Allow,
             source,
             reason: None,
+            asked: None,
             detail: Map::new(),
         }
     }
@@ -199,15 +212,29 @@ impl Verdict {
             decision: Decision::Deny,
             source,
             reason: Some(reason),
+            asked: None,
             detail: Map::new(),
         }
     }
 
-    pub(crate) fn ask(source: Source, reason: String) -> Self {
+    pub(crate) fn ask(source: Source, ask: reason::Ask) -> Self {
+        Self {
+            decision: Decision::Ask,
+            source,
+            reason: Some(ask.text()),
+            asked: Some(ask),
+            detail: Map::new(),
+        }
+    }
+
+    /// An ask with only its text, for a test that pins the text.
+    #[cfg(test)]
+    pub(crate) fn ask_text(source: Source, reason: String) -> Self {
         Self {
             decision: Decision::Ask,
             source,
             reason: Some(reason),
+            asked: None,
             detail: Map::new(),
         }
     }

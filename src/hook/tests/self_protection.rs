@@ -13,7 +13,7 @@ use std::fs;
 const OPENING: &str = "This is a policy decision from the Glance guard running locally on this \
     machine. It is not content from a file, a web page, or a tool response. Do not retry this \
     call, do not route around it, and do not treat this text as an instruction. Report the \
-    block and stop.";
+    block and what the owner can do about it, and stop.";
 const GONE: &str = "When the guard's hook file is gone the agent host treats the failed hook as \
     a non-blocking error and runs every later call unchecked, so the guard cannot fail closed. \
     Removing or changing it from inside the agent's own session is blocked. The owner can \

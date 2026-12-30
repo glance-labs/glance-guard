@@ -125,6 +125,19 @@ host. `E:name` is read both under the working directory and under `E:`'s root.
 
 ### Fixed
 
+**Under `dontAsk`, an ask that becomes a deny is worded as a deny.** Before, the
+agent got the ask's own text, such as "It is not blocked because…", which reads
+as an allow. Now it opens as a block and gives what the call does, why that is a
+risk, that the session never asks, and what the owner can do. It leaves out the
+ask's own lines, such as why the call is raised rather than blocked. An ask now
+says what a call does in the present tense, as in "This call uploads data to
+paste.rs.", so the same words read right in both.
+
+**Every deny tells the agent to report what the owner can do, with the block.**
+It ended "Report the block and stop.", and in Cursor an agent reported the
+block but left out the grant command. Cursor shows the owner only the agent's
+reply.
+
 **A write to a project's `.codex/config.toml` or `.codex/rules/` is denied, and
 so is one to `~/.codex/rules/` or `~/.codex/hooks.json`.** The config sets
 Codex's approval policy, sandbox and MCP servers, and a rule can run a command
