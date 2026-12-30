@@ -166,7 +166,7 @@ fn a_payload_with_nothing_to_check_is_answered_with_silence() {
         b"\xff",
         no_tool,
         other_event,
-        // `JSON.parse` refuses it too, and the host never writes one.
+        // `JSON.parse` refuses it too, and the harness never writes one.
         &marked,
     ] {
         let text = String::from_utf8_lossy(payload);
@@ -317,7 +317,7 @@ fn a_time_limit_in_the_environment_does_not_silence_the_hook() {
 }
 
 #[test]
-fn a_host_that_stopped_listening_does_not_crash_the_hook() {
+fn a_harness_that_stopped_listening_does_not_crash_the_hook() {
     let world = World::new(json!({ "max_parsed_shell_bytes": 1 }));
     let mut child = world.start(&[]);
     drop(child.stdout.take());

@@ -147,7 +147,7 @@ pub(super) fn unresolved(target: &str, channel: &str, verb: &str) -> Verdict {
 fn program_at(what: &str, target: &str, channel: &str, verb: &str) -> Verdict {
     let explanation = format!(
         "This call would {verb} {what}. When the guard's hook file is gone the \
-         agent host treats the failed hook as a non-blocking error and runs every \
+         harness treats the failed hook as a non-blocking error and runs every \
          later call unchecked, so the guard cannot fail closed. Removing or \
          changing it from inside the agent's own session is blocked."
     );

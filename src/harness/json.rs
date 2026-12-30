@@ -1,4 +1,4 @@
-//! Reads the JSON that Claude Code writes, all of it.
+//! Reads the JSON that a harness writes, all of it.
 //!
 //! Claude Code is a JavaScript program, and `serde_json` refuses some of what
 //! `JSON.parse` reads: half of a surrogate pair, 128 levels of nesting, a number

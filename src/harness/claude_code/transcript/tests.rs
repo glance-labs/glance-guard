@@ -18,7 +18,7 @@ fn scan_text(text: &str) -> Transcript {
 /// What the owner typed, for a test that only cares where the owner's turn falls.
 const ANY_OWNER_TEXT: &str = "<any text the owner typed>";
 
-/// A line with the user role. It is the owner's unless the host marks or wraps it.
+/// A line with the user role. It is the owner's unless the harness marks or wraps it.
 fn user_message(text: &str) -> Value {
     json!({ "message": { "role": "user", "content": text } })
 }
@@ -62,7 +62,7 @@ fn the_intent_window_holds_the_owners_last_messages_and_not_tool_results() {
 }
 
 #[test]
-fn text_that_the_host_wrote_is_not_the_owners() {
+fn text_that_the_harness_wrote_is_not_the_owners() {
     let user_line = |text: &str, marks: Value| {
         let mut line = user_message(text);
         let marks = marks.as_object().expect("an object").clone();
@@ -247,7 +247,7 @@ fn todo_an_echo_of_a_url_is_not_a_download() {
 
 #[test]
 fn a_line_that_is_not_plain_json_does_not_hide_a_fetch() {
-    // A host that cuts a text in the middle of an emoji writes half of its pair.
+    // A harness that cuts a text in the middle of an emoji writes half of its pair.
     let fetch =
         r#"{"role":"assistant","note":"\ud83d","content":[{"type":"tool_use","name":"WebFetch"}]}"#;
     let found = scan_text(&format!("{{\"cut off\n\n{fetch}\r\n"));

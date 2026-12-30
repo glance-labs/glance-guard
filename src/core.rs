@@ -340,7 +340,7 @@ fn ask_judge(case: &Case, network: &dyn Network, d2: Decision) -> Verdict {
     judge(case.call, config, machine, network, &evidence)
 }
 
-/// The verdict when the guard itself failed. An allow here defers to the host and
+/// The verdict when the guard itself failed. An allow here defers to the harness and
 /// approves nothing (ADR-0002).
 fn guard_error(config: &Config, error: &str) -> Verdict {
     let verdict = if config.fail_open_on_guard_error {
@@ -359,7 +359,7 @@ thread_local! {
     static PANICKED_AT: Cell<Option<String>> = const { Cell::new(None) };
 }
 
-/// Keeps a panic's message off stderr, where the host would show it, and keeps
+/// Keeps a panic's message off stderr, where the harness would show it, and keeps
 /// only its place: the message can quote the call, and with it a secret (FR-19).
 pub(crate) fn silence_panics() {
     panic::set_hook(Box::new(|panic| {

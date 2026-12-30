@@ -1,8 +1,12 @@
 use super::*;
-use crate::call::Source;
+use crate::call::{CallKind, Source};
+use serde_json::json;
 
+/// The call in a payload that Claude Code sent.
 fn read(payload: Value) -> Option<Call> {
-    call(payload.to_string().as_bytes(), &config())
+    let (call, harness) = call(payload.to_string().as_bytes(), &config())?;
+    assert_eq!(harness, Harness::ClaudeCode);
+    Some(call)
 }
 
 fn config() -> Config {
@@ -10,7 +14,7 @@ fn config() -> Config {
 }
 
 fn payload(tool: &str, input: Value) -> Value {
-    json!({ "hook_event_name": EVENT, "tool_name": tool, "tool_input": input })
+    json!({ "hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": input })
 }
 
 #[test]
@@ -25,7 +29,8 @@ fn a_tool_is_known_by_its_name() {
         ("mcp__srv__tool", CallKind::McpTool),
         ("TotallyNewTool", CallKind::Other),
     ] {
-        assert_eq!(kind_of(tool), kind, "{tool}");
+        let call = read(payload(tool, json!({}))).expect("a call");
+        assert_eq!(call.kind, kind, "{tool}");
     }
 }
 
@@ -37,13 +42,19 @@ fn an_answer_is_one_line_of_json_and_an_allow_is_silent() {
         format!("{opening}\"{decision}\",\"permissionDecisionReason\":\"r\"}}}}\n")
     };
     let reason = || "r".to_owned();
-    assert_eq!(answer(&Verdict::allow(Source::Prefilter)), None);
     assert_eq!(
-        answer(&Verdict::deny(Source::D3, reason())),
+        answer(&Verdict::allow(Source::Prefilter), Harness::ClaudeCode),
+        None
+    );
+    assert_eq!(
+        answer(&Verdict::deny(Source::D3, reason()), Harness::ClaudeCode),
         Some(line("deny"))
     );
     assert_eq!(
-        answer(&Verdict::ask_text(Source::D3, reason())),
+        answer(
+            &Verdict::ask_text(Source::D3, reason()),
+            Harness::ClaudeCode
+        ),
         Some(line("ask"))
     );
 }
@@ -121,7 +132,7 @@ fn arguments_that_are_not_an_object_are_still_there_to_scan() {
 #[test]
 fn a_byte_that_is_not_utf8_does_not_hide_the_call() {
     let payload = b"{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls \xff\"}}";
-    let call = call(payload, &config()).expect("a call");
+    let (call, _) = call(payload, &config()).expect("a call");
     assert_eq!(call.command(), "ls \u{fffd}");
 }
 

@@ -1,14 +1,14 @@
-//! `glance-guard hook`: reads one payload, answers it, and never crashes the host.
+//! `glance-guard hook`: reads one payload, answers it, and never crashes the harness.
 //!
-//! Claude Code starts it before every tool call and waits for it. Whatever goes
-//! wrong here ends in silence and exit 0, which leaves the call to the host's own
-//! permission flow (ADR-0001, ADR-0002).
+//! The harness starts it before every tool call and waits for it. Whatever
+//! goes wrong here ends in silence and exit 0, which leaves the call to the
+//! harness's own permission flow (ADR-0001, ADR-0002).
 
-use crate::adapter;
 use crate::call::{Decision, Source};
 use crate::case::Case;
 use crate::config::{ANSWER_RESERVE_MS, Config};
 use crate::core;
+use crate::harness;
 use crate::machine::{self, Machine};
 use crate::network::{Network, Online};
 use crate::project::Project;
@@ -26,7 +26,7 @@ pub(crate) fn run(state_dir: Option<String>) -> ExitCode {
     core::silence_panics();
     let started = Instant::now();
     // The limit is in the config, so the clock starts before reading it. Both read
-    // only local files. The host's own timeout still holds if one hangs.
+    // only local files. The harness's own timeout still holds if one hangs.
     let read = || {
         let mut machine = Machine::read(state_dir.as_deref());
         let config = Config::load(&machine);
@@ -46,7 +46,7 @@ pub(crate) fn run(state_dir: Option<String>) -> ExitCode {
     if guard.is_ok()
         && let Ok(Some(answer)) = answered.recv_timeout(machine::left(deadline))
     {
-        // `print!` would panic when the host has closed the pipe.
+        // `print!` would panic when the harness has closed the pipe.
         let mut stdout = io::stdout();
         let _ = stdout.write_all(answer.as_bytes());
         let _ = stdout.flush();
@@ -67,7 +67,7 @@ fn respond(
     config: &Config,
     network: &dyn Network,
 ) -> Option<String> {
-    let call = adapter::call(&payload, config)?;
+    let (call, sender) = harness::call(&payload, config)?;
     drop(payload);
     let project = Project::new(machine, &call.cwd);
     let case = Case::new(&call, config, &project);
@@ -85,7 +85,7 @@ fn respond(
     if verdict.decision != Decision::Allow || judged {
         project.log_near_miss(&call, &verdict, elapsed_ms, project.secrets(config));
     }
-    adapter::answer(&verdict)
+    harness::answer(&verdict, sender)
 }
 
 #[cfg(test)]

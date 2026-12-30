@@ -1,4 +1,4 @@
-# A host session identifier is not a candidate secret
+# A harness session identifier is not a candidate secret
 
 D3 matches the owner's own secret values rather than patterns. That catches
 the owner's actual secret and names the variable in the reason. It almost
@@ -15,12 +15,13 @@ reading it as exfiltration.
 
 D3 matched a value exactly as specified. The error was calling the value a
 secret. A session identifier names a conversation to a process on this machine.
-It is not a bearer credential, and it grants nothing. The host already writes
-it into filesystem paths. We decided to exclude a short list of host-set
-identifiers by name. The list stays a list of names rather than a rule such as
-a `_SESSION_ID$` suffix. In a web application a session id often *is* a bearer
-token, so a suffix rule would stop protecting one. A name joins the list only
-when the host's own documentation says the host sets it and what the value is.
+It is not a bearer credential, and it grants nothing. The harness already
+writes it into filesystem paths. We decided to exclude a short list of
+harness-set identifiers by name. The list stays a list of names rather than a
+rule such as a `_SESSION_ID$` suffix. In a web application a session id
+often *is* a bearer token, so a suffix rule would stop protecting one. A name
+joins the list only when the harness's own documentation says the harness sets
+it and what the value is.
 
 ## What Claude Code's documentation says
 
@@ -42,21 +43,23 @@ when the host's own documentation says the host sets it and what the value is.
 ## Considered options
 
 - **Exclude by prefix, or by prefix plus a session-shaped suffix.** Rejected.
-  The same host also sets `CLAUDE_CODE_SESSION_ACCESS_TOKEN` (a session-ingress
-  JWT), `CLAUDE_CODE_SESSIONS_OAUTH_TOKEN` and `CLAUDE_CODE_OAUTH_TOKEN`. Either
-  rule sits one word away from a bearer credential. It would also cover
-  whatever the host adds next without anyone reading what it is.
+  The same harness also sets `CLAUDE_CODE_SESSION_ACCESS_TOKEN` (a
+  session-ingress JWT), `CLAUDE_CODE_SESSIONS_OAUTH_TOKEN` and
+  `CLAUDE_CODE_OAUTH_TOKEN`. Either rule sits one word away from a bearer
+  credential. It would also cover whatever the harness adds next without anyone
+  reading what it is.
 
 ## Consequences
 
-- A new host identifier costs one line in the exclusion list. Reading the
-  host's documentation first is the price of that line. This ADR cites
+- A new harness identifier costs one line in the exclusion list. Reading the
+  harness's documentation first is the price of that line. This ADR cites
   documentation for four of the ten names, and not for the others, such as
   `CLAUDE_PID`.
 - `CLAUDE_CODE_MESSAGING_TOKEN` is deliberately absent. It is a token, so it
   stays a candidate, and D3 should still block it from leaving.
-- A host identifier the host does not document stays a candidate secret. The
-  first symptom of a new one is therefore a false deny rather than a leak.
+- A harness identifier the harness does not document stays a candidate
+  secret. The first symptom of a new one is therefore a false deny rather than a
+  leak.
 - The exclusion is only about what counts as a secret. It does not exempt a
   host, a path or a tool, and no grant command writes it.
 

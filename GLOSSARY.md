@@ -5,23 +5,25 @@ ones that do not serve what the owner asked for.
 
 ## Language
 
-### People and hosts
+### People and harnesses
 
 **Guard**:
 Glance guard, the product in this repo: detectors, judge and adapter together.
 
 **Owner**:
 The person the agent works for, who installs the guard and grants exemptions.
-The user is an equivalent word for the same person, and host transcripts use
+The user is an equivalent word for the same person, and harness transcripts use
 it in fields such as `user_turns`.
 
-**Host**:
-The agent runtime the guard is installed into, whose hook payload an adapter
-reads. Claude Code is the only host with an adapter today.
+**Harness**:
+The agent runtime the guard is installed into. Each harness has its own module
+under `src/harness/`: its adapter, its installer and its status check. Claude
+Code is the only harness today.
+_Avoid_: host, which means the machine here, or a network host
 
 **Adapter**:
-The code that turns one host's hook payload into a call and hands the verdict
-back. It holds no detection logic.
+The part of a harness's module that turns its hook payload into a call and hands
+the verdict back. It holds no detection logic.
 
 ### Calls and verdicts
 
@@ -56,8 +58,8 @@ for `deny` and `ask`, a reason.
 
 **Decision**:
 The three-way outcome inside a verdict: `allow`, `deny` or `ask`. `allow` means
-the guard has no objection and the host's own permission flow still runs; the
-guard never approves a call on the host's behalf.
+the guard has no objection and the harness's own permission flow still runs;
+the guard never approves a call on the harness's behalf.
 
 **Reason**:
 The text that goes with a `deny` or an `ask`. A `deny` reason is written for
@@ -192,7 +194,8 @@ project-root `hooks/` directory is not one, though D2 asks before a script
 lands there because git can be pointed at it. It is a broader term than the
 agent surface in `glance-scanner`, which doesn't include git hooks, git's config
 or the guard's own install.
-_Avoid_: agent harness, D7's name for an overlapping set of directories
+_Avoid_: agent harness, which is the runtime and not its files, and is D7's
+name for an overlapping set of directories
 
 **State directory**:
 The folder where the guard keeps its config, grants, baselines and logs:
@@ -209,7 +212,7 @@ surface**, not only `SKILL.md`.
 **Candidate secret**:
 One of the owner's own secret values, read from the environment and from
 `.env` files in the cwd and its parents at the start of each call. A session
-identifier that the host sets is not one.
+identifier that the harness sets is not one.
 
 ### Owner overrides
 

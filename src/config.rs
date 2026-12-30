@@ -166,13 +166,13 @@ pub(crate) struct Config {
     pub(crate) trace: bool,
 }
 
-/// How long Claude Code waits for the hook, in seconds. The installer writes it, and
+/// How long the harness waits for the hook, in seconds. The installer writes it, and
 /// the hook gives up before that.
-pub(crate) const HOST_HOOK_TIMEOUT_S: u32 = 15;
+pub(crate) const HARNESS_HOOK_TIMEOUT_S: u32 = 15;
 
-/// The host stops a hook that is still running then, with no verdict either, so the
+/// The harness stops a hook that is still running then, with no verdict either, so the
 /// hook must stop first.
-pub(crate) const HOOK_TIMEOUT_MAX_MS: u64 = HOST_HOOK_TIMEOUT_S as u64 * 1000 - 1000;
+pub(crate) const HOOK_TIMEOUT_MAX_MS: u64 = HARNESS_HOOK_TIMEOUT_S as u64 * 1000 - 1000;
 
 /// For all but the network and `git`: reading the call, the offline checks and the
 /// logs. They take milliseconds, and a cold start on a slow disk well under this.

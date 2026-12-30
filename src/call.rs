@@ -1,6 +1,6 @@
 //! A tool call and the guard's answer to it.
 //!
-//! Nothing here knows the host. An adapter turns a host's payload into a
+//! Nothing here knows the harness. An adapter turns a harness's payload into a
 //! [`Call`], and the core answers with a [`Verdict`].
 
 use crate::{reason, text};
@@ -51,7 +51,7 @@ impl CallKind {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Decision {
-    /// No objection. The host's own permission flow still runs.
+    /// No objection. The harness's own permission flow still runs.
     Allow,
     Deny,
     Ask,
@@ -172,6 +172,40 @@ impl Call {
             .and_then(Value::as_str)
             .unwrap_or_default()
     }
+}
+
+/// The arguments of the tool the agent calls, from a harness's payload, as a
+/// [`Call`] holds them. A command, a file path or a URL that arrives as a list is
+/// joined into one string, because a detector finds nothing in a list.
+pub(crate) fn arguments(input: Option<Value>, kind: CallKind) -> Map<String, Value> {
+    let mut args = match input {
+        Some(Value::Object(args)) => args,
+        Some(Value::Null) | None => Map::new(),
+        Some(other) => Map::from_iter([("input".to_owned(), other)]),
+    };
+    let names: &[&str] = match kind {
+        CallKind::Shell => &["command"],
+        CallKind::FileWrite => &["file_path", "path"],
+        CallKind::NetFetch => &["url"],
+        _ => &[],
+    };
+    // A notebook edit names its file `notebook_path`. A call that names another path keeps
+    // it, so a milder `notebook_path` never replaces it.
+    if kind == CallKind::FileWrite
+        && !names.iter().any(|name| args.contains_key(*name))
+        && let Some(path) = args.get("notebook_path").cloned()
+    {
+        args.insert("file_path".to_owned(), path);
+    }
+    for name in names {
+        if let Some(value) = args.get_mut(*name)
+            && !value.is_string()
+            && !value.is_null()
+        {
+            *value = Value::String(text::string(value).into_owned());
+        }
+    }
+    args
 }
 
 #[derive(Clone, Debug)]

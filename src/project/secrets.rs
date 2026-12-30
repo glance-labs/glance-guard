@@ -32,8 +32,8 @@ const KEY_SHAPES: &str = r"(?x)^(?:
   | redis://[[^\s\x{feff}]\x{85}]*:[[^\s\x{feff}]\x{85}]+@
 )";
 
-/// Names the host gives a session, which are not credentials. One is added only
-/// on the host's own documentation (ADR-0012).
+/// Names the harness gives a session, which are not credentials. One is added only
+/// on the harness's own documentation (ADR-0012).
 const SESSION_NAMES: [&str; 10] = [
     "CLAUDE_CODE_SESSION_ID",
     "CLAUDE_CODE_HOST_SESSION_ID",
