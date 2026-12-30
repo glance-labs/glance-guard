@@ -77,8 +77,8 @@ administrator's terminal on Windows. `guard uninstall --managed` removes it.
 ### Changed
 
 **The help of `guard install` and `guard status` speaks of harnesses, not only
-Claude Code.** So does the note on a lowered time limit. The guard still
-installs into Claude Code only.
+Claude Code.** So do the note on a lowered time limit and the deny for removing
+the guard's hook file. The guard still installs into Claude Code only.
 
 **The license is now the Apache License 2.0.** It includes a patent grant from
 each contributor, and a copy you share keeps `LICENSE` and the new `NOTICE` file,
