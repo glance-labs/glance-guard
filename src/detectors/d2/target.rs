@@ -274,7 +274,7 @@ impl<'a> Judge<'a> {
         }
         let class = match hit.surface {
             Surface::AgentDir(class) => class,
-            Surface::VsCodeSettings => DirClass::Settings,
+            Surface::VsCodeSettings | Surface::CodexSettings => DirClass::Settings,
             _ => return Some(self.deny_write(hit, channel, unknown_dir)),
         };
         let judge_route = match self.config.d2_agent_dir.get(class) {

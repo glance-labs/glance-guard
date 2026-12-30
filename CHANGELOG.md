@@ -152,6 +152,12 @@ It ended "Report the block and stop.", and in Cursor an agent reported the
 block but left out the grant command. Cursor shows the owner only the agent's
 reply.
 
+**A write to a project's `.codex/config.toml` or `.codex/rules/` is denied, and
+so is one to `~/.codex/rules/` or `~/.codex/hooks.json`.** The config sets
+Codex's approval policy, sandbox and MCP servers, and a rule can run a command
+outside its sandbox without asking. In another project the config and rules ask.
+Before, all four were allowed, except `~/.codex/hooks.json`, which asked.
+
 **On Windows, a Git Bash path such as `/c/Users/me/.glance` is read as the drive
 it names.** So are `/cygdrive/c/…` and this machine's admin share,
 `//localhost/c$/…` or `//127.0.0.1/c$/…`. Before, D2 did not match such a path
