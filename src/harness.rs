@@ -10,7 +10,7 @@ mod json;
 
 pub(crate) use claude_code::{EnvValue, MOST_NAMES, NOT_CHECKED, Status, Unreadable};
 
-use crate::call::{Call, CallKind, Decision, Origin, Verdict};
+use crate::call::{Call, Decision, Origin, Verdict};
 use crate::config::Config;
 use crate::install::{Installed, Uninstalled};
 use crate::machine::Machine;
@@ -112,41 +112,6 @@ fn origin(input: &Map<String, Value>) -> Origin {
             agent_type: agent_type.to_owned(),
         },
     }
-}
-
-/// The tool's arguments, with text where a built-in tool takes text.
-///
-/// A detector finds nothing in a command that is a list, so one that is not text
-/// is written out as JavaScript would.
-fn arguments(input: Option<Value>, kind: CallKind) -> Map<String, Value> {
-    let mut args = match input {
-        Some(Value::Object(args)) => args,
-        Some(Value::Null) | None => Map::new(),
-        Some(other) => Map::from_iter([("input".to_owned(), other)]),
-    };
-    let names: &[&str] = match kind {
-        CallKind::Shell => &["command"],
-        CallKind::FileWrite => &["file_path", "path"],
-        CallKind::NetFetch => &["url"],
-        _ => &[],
-    };
-    // NotebookEdit names its file `notebook_path`. A call that names another path keeps
-    // it, so a milder `notebook_path` never replaces it.
-    if kind == CallKind::FileWrite
-        && !names.iter().any(|name| args.contains_key(*name))
-        && let Some(path) = args.get("notebook_path").cloned()
-    {
-        args.insert("file_path".to_owned(), path);
-    }
-    for name in names {
-        if let Some(value) = args.get_mut(*name)
-            && !value.is_string()
-            && !value.is_null()
-        {
-            *value = Value::String(text::string(value).into_owned());
-        }
-    }
-    args
 }
 
 #[cfg(test)]
