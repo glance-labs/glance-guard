@@ -24,4 +24,5 @@ stays an allow. One classifier answers both cases.
 - `tests/fixtures/decisions/d2-out-of-cwd.json`, which `tests/decisions.rs` replays.
 - `.vscode/settings.json` is `settings`
   ([ADR-0027](0027-d2-tiers-agent-files-by-what-they-can-do.md)): the fixture
-  denies a write to it in the cwd and asks outside it.
+  denies a write to it in the cwd and asks outside it. It also denies a write to
+  `.codex/config.toml` in the cwd and asks about one to `.codex/rules/` outside it.
