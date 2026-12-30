@@ -31,7 +31,9 @@ In a project, agents' instruction files outside the agent folder can be
 hook script, an MCP config, a git hook, a file under `.cursor/` or a file in
 home, can take that rule instead. A judged ask is one the judge may clear.
 VS Code's `.vscode/settings.json` is `settings`, because it can auto-approve the
-tools and terminal commands of VS Code's agent.
+tools and terminal commands of VS Code's agent. So are Codex's `.codex/config.toml`
+and its `.codex/rules/`, because they set its approval policy, sandbox and MCP
+servers, and a rule can let a command run without asking.
 
 In any dot folder, every file under `hooks/` but a Markdown one is a hook
 script. A write or a delete denies, as the `hooks` class does. An agent runs
