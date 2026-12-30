@@ -6,8 +6,8 @@ mod transcript;
 pub(crate) use install::{EnvValue, MOST_NAMES, NOT_CHECKED, Status, Unreadable};
 pub(super) use install::{install, installed_hooks, status, uninstall};
 
-use super::{arguments, json, origin, text};
-use crate::call::{Call, CallKind, Verdict};
+use super::{json, origin, text};
+use crate::call::{Call, CallKind, Verdict, arguments};
 use crate::config::Config;
 use crate::machine::Machine;
 use serde_json::{Map, Value, json};

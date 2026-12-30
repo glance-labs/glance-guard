@@ -5,8 +5,8 @@
 //! through `preToolUse`. There Cursor refuses an ask and drops its reason, so the
 //! core makes that ask a deny.
 
-use super::{arguments, json, origin, text};
-use crate::call::{Call, CallKind, IntentWindow, Verdict};
+use super::{json, origin, text};
+use crate::call::{Call, CallKind, IntentWindow, Verdict, arguments};
 use serde_json::{Map, Value, json};
 
 /// The events the guard reads.
