@@ -125,6 +125,14 @@ host. `E:name` is read both under the working directory and under `E:`'s root.
 
 ### Fixed
 
+**Codex's `config.toml` and its `rules/` in a project are agent settings, so a
+write to them is denied in the cwd and asks outside it.** Codex reads them in a
+trusted project. The config sets its approval policy, sandbox and MCP servers,
+and a rule can let a command run outside the sandbox without asking. Before,
+both were allowed. `~/.codex/rules/` and `~/.codex/hooks.json` are home agent
+config, which every session loads. Before, a write to the rules was allowed and
+one to the hooks asked.
+
 **On Windows, a Git Bash path such as `/c/Users/me/.glance` is read as the drive
 it names.** So are `/cygdrive/c/…` and this machine's admin share,
 `//localhost/c$/…` or `//127.0.0.1/c$/…`. Before, D2 did not match such a path
