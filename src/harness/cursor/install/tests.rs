@@ -32,7 +32,7 @@ fn install_writes_a_hook_for_each_event_and_uninstall_leaves_the_rest() {
         assert_eq!(written["hooks"][event], json!([ours]), "{event}");
     }
     let now = status(&machine).expect("a status");
-    assert_eq!(now.hook, Some((binary, Binary::This)));
+    assert_eq!(now.hook, Some((for_shell(&binary), Binary::This)));
     assert!(now.is_running());
     assert!(
         install_from(&machine, Path::new("/nowhere"), true)
