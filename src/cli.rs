@@ -1094,19 +1094,21 @@ fn allow_write(typed: &Typed) -> Answer {
 
 fn approve_tool(typed: &Typed) -> Answer {
     let name = typed.argument();
-    if !typed.project().forget_baseline(name) {
-        return Answer::failed(format!(
-            "No pending definition recorded for \"{name}\".\n\
-             D1 records a tool when it changes or first appears; run the agent once first."
-        ));
-    }
-    // Read from disk again: a write that failed was not reported, and D1 would still deny.
-    if typed.project().baseline(name).is_some() {
-        return Answer::failed("Could not save the change, so nothing was approved.");
+    let mut project = typed.project();
+    match project.forget_baseline(name) {
+        Ok(true) => {}
+        Ok(false) => {
+            return Answer::failed(format!(
+                "No pending definition recorded for \"{name}\".\n\
+                 D1 records a tool when it changes or first appears; run the agent once first."
+            ));
+        }
+        // D1 would still deny.
+        Err(_) => return Answer::failed("Could not save the change, so nothing was approved."),
     }
     let mut out = format!("Approved {name}: its current definition is now the baseline.");
     if typed.option("--session").is_some() {
-        if let Err(error) = typed.project().allow_tool(name) {
+        if let Err(error) = project.allow_tool(name) {
             return not_saved(&error);
         }
         let _ = write!(out, "\nAlso allowlisted {name} wholesale for this project.");
