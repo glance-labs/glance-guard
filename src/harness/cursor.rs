@@ -1,0 +1,94 @@
+//! Cursor's payloads, and the answer it reads.
+//!
+//! A shell command comes through `beforeShellExecution`, where Cursor shows an
+//! ask. An MCP call comes through `beforeMCPExecution`, and every other tool
+//! through `preToolUse`. There Cursor refuses an ask and drops its reason, so the
+//! core makes that ask a deny.
+
+use super::{json, origin, text};
+use crate::call::{Call, CallKind, IntentWindow, Verdict, arguments};
+use serde_json::{Map, Value, json};
+
+/// The events the guard reads.
+const EVENTS: [&str; 3] = ["beforeShellExecution", "beforeMCPExecution", "preToolUse"];
+
+/// `{}`, no decision: Cursor logs a hook that prints nothing as one that failed.
+pub(super) const NO_OPINION: Option<&str> = Some("{}");
+
+/// Whether this payload is one of Cursor's that the guard reads.
+pub(super) fn sent(input: &Map<String, Value>) -> bool {
+    EVENTS.contains(&text(input, "hook_event_name"))
+}
+
+/// ponytail: reads no transcript, so the judge, D5 and D7 see no owner messages
+/// and no earlier calls. Reading Cursor's `transcript_path` lifts it (#164).
+pub(super) fn call(mut input: Map<String, Value>) -> Option<Call> {
+    let (kind, tool_name, args, can_ask) = match text(&input, "hook_event_name") {
+        "beforeShellExecution" => {
+            let command = input.remove("command").unwrap_or_default();
+            let args = json!({ "command": command });
+            (CallKind::Shell, "Shell".to_owned(), Some(args), true)
+        }
+        "beforeMCPExecution" => {
+            let name = format!(
+                "mcp__{}__{}",
+                text(&input, "mcp_server_name"),
+                text(&input, "tool_name")
+            );
+            // Here the arguments are JSON in a string.
+            let args = input.remove("tool_input").map(|args| match &args {
+                Value::String(json) => json::parse(json).unwrap_or(args),
+                _ => args,
+            });
+            (CallKind::McpTool, name, args, false)
+        }
+        "preToolUse" => {
+            let tool = input.get("tool_name")?.as_str()?.to_owned();
+            // `beforeShellExecution` and `beforeMCPExecution` answer these.
+            if tool == "Shell" || tool.starts_with("MCP:") {
+                return None;
+            }
+            (kind_of(&tool), tool, input.remove("tool_input"), false)
+        }
+        _ => return None,
+    };
+    // A hook that has no `cwd` runs in the workspace.
+    let root = || input.get("workspace_roots")?.get(0)?.as_str();
+    let cwd = Some(text(&input, "cwd")).filter(|cwd| !cwd.is_empty());
+    Some(Call {
+        session_id: text(&input, "conversation_id").to_owned(),
+        cwd: cwd.or_else(root).unwrap_or_default().to_owned(),
+        kind,
+        tool_name,
+        args: arguments(args, kind),
+        intent: IntentWindow::default(),
+        history: Vec::new(),
+        origin: origin(&input),
+        permission_mode: "default".to_owned(),
+        can_ask,
+        tool_use_id: text(&input, "tool_use_id").to_owned(),
+        fetched_since_last_user: false,
+    })
+}
+
+/// Cursor's names, as `preToolUse` gives them.
+fn kind_of(tool_name: &str) -> CallKind {
+    match tool_name {
+        // An edit reaches the hook as the `Write` of the whole file, unless the owner
+        // makes StrReplace and EditNotebook raise hooks of their own.
+        "Write" | "Delete" | "StrReplace" | "EditNotebook" => CallKind::FileWrite,
+        "Read" => CallKind::FileRead,
+        "Fetch" | "WebFetch" => CallKind::NetFetch,
+        "Task" => CallKind::Subagent,
+        _ => CallKind::Other,
+    }
+}
+
+/// A deny or an ask, as Cursor reads it.
+pub(super) fn answer(verdict: &Verdict) -> Value {
+    json!({
+        "permission": verdict.decision.name(),
+        "user_message": verdict.reason,
+        "agent_message": verdict.reason,
+    })
+}

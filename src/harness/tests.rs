@@ -1,12 +1,14 @@
 use super::*;
-use crate::call::{CallKind, Source};
+use crate::call::{CallKind, Origin, Source};
 use serde_json::json;
+
+mod cursor;
 
 /// The call in a payload that Claude Code sent.
 fn read(payload: Value) -> Option<Call> {
-    let (call, harness) = call(payload.to_string().as_bytes(), &config())?;
-    assert_eq!(harness, Harness::ClaudeCode);
-    Some(call)
+    let (call, sender) = call(payload.to_string().as_bytes(), &config())?;
+    assert_eq!(sender, Harness::ClaudeCode);
+    call
 }
 
 fn config() -> Config {
@@ -132,8 +134,8 @@ fn arguments_that_are_not_an_object_are_still_there_to_scan() {
 #[test]
 fn a_byte_that_is_not_utf8_does_not_hide_the_call() {
     let payload = b"{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls \xff\"}}";
-    let (call, _) = call(payload, &config()).expect("a call");
-    assert_eq!(call.command(), "ls \u{fffd}");
+    let (call, _) = call(payload, &config()).expect("a harness");
+    assert_eq!(call.expect("a call").command(), "ls \u{fffd}");
 }
 
 #[test]

@@ -1,6 +1,6 @@
 //! Reads the JSON that a harness writes, all of it.
 //!
-//! Claude Code is a JavaScript program, and `serde_json` refuses some of what
+//! The harnesses are JavaScript programs, and `serde_json` refuses some of what
 //! `JSON.parse` reads: half of a surrogate pair, 128 levels of nesting, a number
 //! such as `1e999`. A payload the guard cannot read is a call nobody checks, so
 //! those parts are rewritten first.

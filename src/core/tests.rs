@@ -245,6 +245,32 @@ fn an_ask_is_a_deny_worded_as_one_under_dont_ask() {
 }
 
 #[test]
+fn an_ask_the_harness_cannot_show_is_a_deny_worded_as_one() {
+    let ask = || {
+        let reason = reason::ask("r", "What.", "Why.", "you said");
+        Verdict::ask(Source::D4, reason).with("bytes", 1)
+    };
+    let call = json!({ "can_ask": false });
+    let verdict = with_case(&call, &json!({}), |case| ask_policy(ask(), case.call));
+    assert_eq!(
+        shown(&verdict),
+        json!({
+            "decision": "deny", "source": "D4",
+            "detail": {
+                "bytes": 1, "escalated_from": "ask",
+                "note": "the harness cannot ask about this call",
+            },
+            "reason": reason::deny(
+                "r",
+                "What. Why. This harness cannot ask the owner about this call. The guard blocks \
+                 this call instead of asking.",
+                "The owner can run this call themselves.",
+            ),
+        })
+    );
+}
+
+#[test]
 fn d5_replaces_only_what_comes_after_it_or_is_weaker() {
     use Source::*;
     let allow = |source| Some(Verdict::allow(source));

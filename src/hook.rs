@@ -69,6 +69,9 @@ fn respond(
 ) -> Option<String> {
     let (call, sender) = harness::call(&payload, config)?;
     drop(payload);
+    let Some(call) = call else {
+        return harness::no_opinion(sender);
+    };
     let project = Project::new(machine, &call.cwd);
     let case = Case::new(&call, config, &project);
     let started = Instant::now();

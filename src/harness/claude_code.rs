@@ -14,11 +14,16 @@ use serde_json::{Map, Value, json};
 
 const EVENT: &str = "PreToolUse";
 
-/// The call in Claude Code's payload. One that names no event is Claude Code's.
+/// Nothing: Claude Code reads a printed allow as an approval (ADR-0001).
+pub(super) const NO_OPINION: Option<&str> = None;
+
+/// Whether this payload is Claude Code's. One that names no event is.
+pub(super) fn sent(input: &Map<String, Value>) -> bool {
+    ["", EVENT].contains(&text(input, "hook_event_name"))
+}
+
+/// The call in Claude Code's payload.
 pub(super) fn call(mut input: Map<String, Value>, config: &Config) -> Option<Call> {
-    if !["", EVENT].contains(&text(&input, "hook_event_name")) {
-        return None;
-    }
     let args = input.remove("tool_input");
     let text = |key: &str| text(&input, key);
     let tool_name = input.get("tool_name")?.as_str()?;
@@ -35,13 +40,13 @@ pub(super) fn call(mut input: Map<String, Value>, config: &Config) -> Option<Cal
         history: transcript.history,
         origin: origin(&input),
         permission_mode: mode.unwrap_or("default").to_owned(),
+        can_ask: true,
         tool_use_id: text("tool_use_id").to_owned(),
         fetched_since_last_user: transcript.fetched,
     })
 }
 
-/// The deny or ask as `hookSpecificOutput`. An allow is never printed: Claude Code
-/// reads a printed allow as an approval (ADR-0001).
+/// A deny or an ask, as `hookSpecificOutput`.
 pub(super) fn answer(verdict: &Verdict) -> Value {
     json!({
         "hookSpecificOutput": {

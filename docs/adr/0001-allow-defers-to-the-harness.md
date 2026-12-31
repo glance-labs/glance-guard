@@ -19,15 +19,21 @@ not installing it.
   stay safe, because the harness then decides as it would without the guard.
   Claude Code, for one, takes a hook that exits 0 with no output, a hook that
   times out and a hook that exits with any code but 2 as no decision, and runs
-  its own permission flow. [ADR-0002](0002-failure-policy.md) relies on this.
+  its own permission flow. Cursor, for another, runs the call when its hook
+  fails. [ADR-0002](0002-failure-policy.md) relies on this.
 - An allow leaves no trace on screen or in the near-miss log. That keeps the
   guard invisible when it agrees, but the only way to see allows is the opt-in
   trace.
 - An adapter for another harness has to find that harness's "no opinion" output
   before it can ship. Copying the explicit-allow mapping would bring back the
-  bypass.
+  bypass. For Cursor that output is `{}`: it reads `{}` as no decision, and
+  logs a hook that prints nothing as failed, though it still runs the call.
 
 ## Evidence
 
-- `answer()` in `src/harness.rs` prints nothing on an allow.
+- `answer()` and `no_opinion()` in `src/harness.rs` print each adapter's
+  `NO_OPINION` on an allow: nothing for Claude Code, and `{}` for Cursor.
+- Cursor 3.36.4, its bundled `cursor-agent-exec`: a hook that exits 0 with no
+  output is recorded with `errorClass: "empty_stdout"`, and `{}` as a success
+  with no decision.
 - `run()` in `src/hook.rs` exits 0 in silence on anything unexpected.

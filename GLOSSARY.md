@@ -18,7 +18,8 @@ it in fields such as `user_turns`.
 **Harness**:
 The agent runtime the guard is installed into. Each harness has its own module
 under `src/harness/`: its adapter, its installer and its status check. Claude
-Code is the only harness today.
+Code and Cursor are the harnesses today. Cursor is the desktop app that now
+shows as Grok Build; Grok Build's Terminal UI is a harness of its own.
 _Avoid_: host, which means the machine here, or a network host
 
 **Adapter**:

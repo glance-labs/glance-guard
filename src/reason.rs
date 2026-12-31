@@ -129,6 +129,9 @@ const NOT_ASKED: &str = "The owner can run this call themselves.";
 pub(crate) const DONT_ASK: &str =
     "This session runs in dontAsk mode, where the owner is never asked.";
 
+/// Why an ask is a deny where the harness cannot ask about the call (ADR-0032).
+pub(crate) const CANNOT_ASK: &str = "This harness cannot ask the owner about this call.";
+
 /// One line of text the guard did not write, at most `max` long and safe to show in a prompt.
 pub(crate) fn excerpt(text: &str, max: usize) -> String {
     let mut line = String::new();

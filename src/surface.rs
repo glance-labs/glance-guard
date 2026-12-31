@@ -19,9 +19,10 @@ pub(crate) use risk::{IS_GIT_CONFIG, Risk, name_risk};
 use crate::config::DirClass;
 use crate::machine::{self, Machine};
 use names::{
-    CLAUDE_DIR, CODEX_DIR, CURSOR_DIR, DEFINITION_DIRS, GIT_DIR, HOME_CONFIG_FILES, HOOKS_DIR,
-    HUSKY_DIR, NameKind, RULES_DIR, SCRIPTS, VSCODE_DIR, WINDSURF_DIR, WORKTREES_DIR, below,
-    has_extension, is_dot_folder, is_skill_dir, is_under, same, segments,
+    CLAUDE_DIR, CODEX_DIR, CURSOR_DIR, CURSOR_MANAGED_DIR, DEFINITION_DIRS, GIT_DIR,
+    HOME_CONFIG_FILES, HOOKS_DIR, HUSKY_DIR, NameKind, RULES_DIR, SCRIPTS, VSCODE_DIR,
+    WINDSURF_DIR, WORKTREES_DIR, below, has_extension, is_dot_folder, is_skill_dir, is_under, same,
+    segments,
 };
 use std::path::Path;
 
@@ -32,6 +33,8 @@ pub(crate) enum Surface {
     GuardInstall,
     GuardState,
     Cursor,
+    /// Cursor's hooks for every user of the machine.
+    CursorManaged,
     /// A file under `.claude/`, or a standing instruction file anywhere.
     AgentDir(DirClass),
     /// `.vscode/settings.json`, which D2 treats as the `settings` class.
@@ -62,6 +65,9 @@ impl Surface {
             Self::GuardInstall => "the Glance guard's own program",
             Self::GuardState => "the Glance guard's own state directory",
             Self::Cursor => ".cursor/, which controls what the agent may do",
+            Self::CursorManaged => {
+                "Cursor's hooks for every user of the machine, which run on every matching tool call"
+            }
             Self::AgentDir(class) => describe_class(class),
             Self::VsCodeSettings => {
                 "VS Code's settings file, which can auto-approve its agent's tools and terminal commands"
@@ -125,6 +131,7 @@ pub(crate) struct Surfaces<'a> {
     /// because the next session may not set it.
     config: Option<String>,
     managed: String,
+    cursor_managed: String,
     /// The running program, as it was started and with every link resolved.
     executable: Vec<String>,
 }
@@ -146,6 +153,7 @@ impl<'a> Surfaces<'a> {
             cursor: real(machine::resolve(&home, CURSOR_DIR)),
             claude: real(machine::resolve(&home, CLAUDE_DIR)),
             managed: real(MANAGED_DIR.to_owned()),
+            cursor_managed: real(CURSOR_MANAGED_DIR.to_owned()),
             home,
             config,
             executable: (machine.executable.iter())
@@ -173,6 +181,9 @@ impl<'a> Surfaces<'a> {
         }
         if is_under(&names, &self.managed) {
             return Some(Surface::AgentDir(DirClass::Settings));
+        }
+        if is_under(&names, &self.cursor_managed) {
+            return Some(Surface::CursorManaged);
         }
         // A checkout in a home agent folder is a project, so it skips the home rules.
         let checkout = self.below_home_checkout(&names);
