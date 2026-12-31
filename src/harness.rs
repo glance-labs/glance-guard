@@ -93,7 +93,7 @@ impl Harness {
 
     /// The guard's hooks in the harness's settings that `install` writes, the one that
     /// counts first: each one's program, and what its command passes besides `hook`.
-    fn installed_hooks(self, machine: &Machine) -> Vec<(String, Vec<String>)> {
+    pub(crate) fn installed_hooks(self, machine: &Machine) -> Vec<(String, Vec<String>)> {
         match self {
             Self::ClaudeCode => claude_code::installed_hooks(machine),
             Self::Cursor => cursor::installed_hooks(machine),

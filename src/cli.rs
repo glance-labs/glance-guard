@@ -69,6 +69,12 @@ impl Opt {
 
 const MANAGED: &str = "--managed";
 const HARNESS: &str = "--harness";
+const HARNESS_OPT: Opt = Opt {
+    name: HARNESS,
+    short: None,
+    value: Some("<name>"),
+    about: "Only claude-code or cursor; repeat it, or list them with commas",
+};
 
 const COMMANDS: [Command; 13] = [
     Command {
@@ -76,12 +82,7 @@ const COMMANDS: [Command; 13] = [
         needs_guard: true,
         takes: None,
         options: &[
-            Opt {
-                name: HARNESS,
-                short: None,
-                value: Some("<name>"),
-                about: "Only into claude-code or cursor; repeat it, or list them with commas",
-            },
+            HARNESS_OPT,
             Opt::flag(
                 MANAGED,
                 "Register it in the managed settings, where no project can switch it off",
@@ -95,10 +96,10 @@ const COMMANDS: [Command; 13] = [
         name: "uninstall",
         needs_guard: true,
         takes: None,
-        options: &[Opt::flag(
-            MANAGED,
-            "Remove the hook from the managed settings",
-        )],
+        options: &[
+            HARNESS_OPT,
+            Opt::flag(MANAGED, "Remove the hook from the managed settings"),
+        ],
         about: "Remove the guard's hook, and leave other hooks alone",
         agent_refusal: Some("This command switches the guard off."),
         run: uninstall,
@@ -618,52 +619,21 @@ own terminal.",
 
 fn install(typed: &Typed) -> Answer {
     let managed = typed.option(MANAGED).is_some();
-    let named = match named_harnesses(typed) {
-        Ok(named) => named,
+    let (harnesses, named) = match chosen_harnesses(typed, managed) {
+        Ok(chosen) => chosen,
         Err(why) => return Answer::failed(why),
     };
-    let unmanaged = named
-        .iter()
-        .flatten()
-        .find(|harness| !harness.takes_managed());
-    if let Some(harness) = unmanaged.filter(|_| managed) {
-        return Answer::failed(format!(
-            "{} takes no managed install. Run it without {MANAGED}.",
-            harness.title()
-        ));
-    }
-    // Writing a harness's settings before its first start could change what it does then.
-    let missing =
-        (named.iter().flatten()).find(|harness| !managed && !harness.found(typed.machine));
-    if let Some(harness) = missing {
-        return Answer::failed(format!(
-            "{} is not set up on this machine. Start it once, then install again.",
-            harness.title()
-        ));
-    }
     let mut out = String::new();
-    let harnesses = match named {
-        Some(named) => named,
-        // Under `sudo` the home is root's, so it says nothing of where Claude Code is.
-        None if managed => (HARNESSES.into_iter())
-            .filter(|harness| harness.takes_managed())
-            .collect(),
-        None => {
-            let found: Vec<Harness> = HARNESSES
-                .into_iter()
-                .filter(|harness| harness.found(typed.machine))
-                .collect();
-            if found.is_empty() {
-                return Answer::failed(format!(
-                    "Found no harness on this machine. Start Claude Code or Cursor once, then run: {}",
-                    suggest(typed.machine, "guard install")
-                ));
-            }
-            let titles: Vec<&str> = found.iter().map(|harness| harness.title()).collect();
-            let _ = writeln!(out, "Found:     {}", titles.join(", "));
-            found
+    if !named && !managed {
+        if harnesses.is_empty() {
+            return Answer::failed(format!(
+                "Found no harness on this machine. Start Claude Code or Cursor once, then run: {}",
+                suggest(typed.machine, "guard install")
+            ));
         }
-    };
+        let titles: Vec<&str> = harnesses.iter().map(|harness| harness.title()).collect();
+        let _ = writeln!(out, "Found:     {}", titles.join(", "));
+    }
     // A managed install leaves the user's hook as it is.
     let replaced = (!managed)
         .then(|| broken_hook_note(typed.machine))
@@ -705,6 +675,49 @@ fn install(typed: &Typed) -> Answer {
     Answer::done(out)
 }
 
+/// The harnesses `guard install` or `guard uninstall` works on, and whether the
+/// owner named them: the ones `--harness` names, else each on the machine.
+fn chosen_harnesses(typed: &Typed, managed: bool) -> Result<(Vec<Harness>, bool), String> {
+    let named = named_harnesses(typed)?;
+    let unmanaged = named
+        .iter()
+        .flatten()
+        .find(|harness| !harness.takes_managed());
+    if let Some(harness) = unmanaged.filter(|_| managed) {
+        return Err(format!(
+            "{} has no managed settings. Run it without {MANAGED}.",
+            harness.title()
+        ));
+    }
+    // Writing a harness's settings before its first start could change what it does then.
+    let missing =
+        (named.iter().flatten()).find(|harness| !managed && !harness.found(typed.machine));
+    if let Some(harness) = missing {
+        return Err(format!(
+            "{} is not set up on this machine.",
+            harness.title()
+        ));
+    }
+    Ok(match named {
+        Some(named) => (named, true),
+        // Under `sudo` the home is root's, so it says nothing of where Claude Code is.
+        None if managed => (
+            HARNESSES
+                .into_iter()
+                .filter(|harness| harness.takes_managed())
+                .collect(),
+            false,
+        ),
+        None => (
+            HARNESSES
+                .into_iter()
+                .filter(|harness| harness.found(typed.machine))
+                .collect(),
+            false,
+        ),
+    })
+}
+
 /// The harnesses `--harness` names, in the order given, or `None` without it.
 fn named_harnesses(typed: &Typed) -> Result<Option<Vec<Harness>>, String> {
     let given = typed.options.iter().filter(|(name, _)| *name == HARNESS);
@@ -727,8 +740,16 @@ fn named_harnesses(typed: &Typed) -> Result<Option<Vec<Harness>>, String> {
 
 fn uninstall(typed: &Typed) -> Answer {
     let managed = typed.option(MANAGED).is_some();
+    let (harnesses, named) = match chosen_harnesses(typed, managed) {
+        Ok(chosen) => chosen,
+        Err(why) => return Answer::failed(why),
+    };
     let mut said = Vec::new();
-    for harness in HARNESSES {
+    if harnesses.is_empty() {
+        said.push("Not installed: found no harness on this machine.".to_owned());
+    }
+    let mut removed = Vec::new();
+    for &harness in &harnesses {
         said.push(match harness.uninstall(typed.machine, managed) {
             Err(why) => {
                 return Answer {
@@ -739,6 +760,7 @@ fn uninstall(typed: &Typed) -> Answer {
             Ok(None) => continue,
             Ok(Some(done)) if done.removed == 0 => format!("Not installed ({})", done.settings),
             Ok(Some(done)) => {
+                removed.push(harness.title());
                 let entries = if done.removed == 1 {
                     "entry"
                 } else {
@@ -750,6 +772,17 @@ fn uninstall(typed: &Typed) -> Answer {
                 )
             }
         });
+    }
+    if named {
+        let kept = HARNESSES.into_iter().filter(|harness| {
+            !harnesses.contains(harness) && !harness.installed_hooks(typed.machine).is_empty()
+        });
+        let kept: Vec<&str> = kept.map(|harness| harness.title()).collect();
+        for (line, titles) in [("Uninstalled from", removed), ("Still installed in", kept)] {
+            if !titles.is_empty() {
+                said.push(format!("{line}: {}", titles.join(", ")));
+            }
+        }
     }
     let mut out = said.join("\n");
     // Under `sudo` the user's settings may not be the ones read here, so that hint is not checked.

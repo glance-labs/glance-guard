@@ -448,9 +448,10 @@ mod owner {
         }
     }
 
-    /// A plain install takes the harnesses on the machine, and `--harness` names others.
+    /// A plain install or uninstall takes the harnesses on the machine, and
+    /// `--harness` takes only the ones it names.
     #[test]
-    fn install_takes_the_harnesses_found_or_the_ones_named() {
+    fn install_and_uninstall_take_the_harnesses_found_or_the_ones_named() {
         let scratch = Scratch::new("harness");
         let binary = installed_at(&scratch, "bin");
         let run = |args: &[&str]| {
@@ -493,6 +494,19 @@ mod owner {
             out.contains(&format!("Installed. settings: {hooks}\n")),
             "{out}"
         );
+        let (status, out, _) = run(&["guard", "uninstall", "--harness", "cursor"]);
+        assert_eq!(status, Some(0));
+        assert!(
+            out.contains("\nUninstalled from: Cursor\nStill installed in: Claude Code"),
+            "{out}"
+        );
+        assert!(
+            !fs::read_to_string(&hooks)
+                .expect("the hooks")
+                .contains("\"command\"")
+        );
+        let (status, _, _) = run(&["guard", "install", "--harness", "cursor"]);
+        assert_eq!(status, Some(0));
 
         // A machine with Cursor alone runs the guard there.
         fs::remove_dir_all(scratch.path("home/.claude")).expect("removed");
@@ -502,7 +516,7 @@ mod owner {
         assert_eq!(status, Some(0));
         let (status, _, err) = run(&["guard", "install", "--managed", "--harness", "cursor"]);
         assert_eq!(status, Some(1));
-        assert!(err.contains("Cursor takes no managed install."), "{err}");
+        assert!(err.contains("Cursor has no managed settings."), "{err}");
 
         fs::remove_dir_all(scratch.path("home/.cursor")).expect("removed");
         let (status, out, _) = run(&["guard", "status"]);

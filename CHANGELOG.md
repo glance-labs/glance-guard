@@ -85,11 +85,11 @@ administrator's terminal on Windows. `guard uninstall --managed` removes it.
 show an ask, so an ask there is a deny. The deny says so, and what the owner can
 do.
 
-**`guard install` installs into each harness it finds, or the ones you name.**
-It says which it found: `~/.claude` or `CLAUDE_CONFIG_DIR` for Claude Code,
-`~/.cursor` for Cursor. `--harness claude-code,cursor` installs into those
-alone. A named harness that is not set up, or one the guard does not support,
-is an error, and the install writes nothing.
+**`guard install` and `guard uninstall` work on each harness found, or the ones you name.**
+Found means `~/.claude` or `CLAUDE_CONFIG_DIR` for Claude Code, and `~/.cursor`
+for Cursor. `--harness claude-code,cursor` takes those alone. A named harness
+that is not set up, or one the guard does not support, is an error that writes
+nothing. `uninstall --harness` also names the harnesses that keep the hook.
 
 **Commands that change the guard refuse to run in a Cursor agent's shell.**
 Cursor marks those shells with `CURSOR_AGENT=1`, as Claude Code marks its own

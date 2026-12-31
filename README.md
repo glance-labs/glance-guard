@@ -176,7 +176,9 @@ environment.
 `guard install` adds the hook to each harness it finds on the machine, and says
 which it found. `--harness cursor` installs into Cursor alone, and
 `--harness claude-code,cursor` into both. A harness you name must have started
-once on the machine, or the install fails and writes nothing.
+once on the machine, or the install fails and writes nothing. `guard uninstall`
+takes `--harness` the same way, and then also names the harnesses that still
+have the hook.
 
 For Claude Code it adds one entry to `~/.claude/settings.json`. It backs the
 file up first, and leaves any hook it did not write alone. To remove that
