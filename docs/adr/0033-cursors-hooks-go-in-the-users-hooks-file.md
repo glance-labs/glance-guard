@@ -19,18 +19,18 @@ harness under Cursor as it does under Claude Code
 - Cursor also runs the hooks in `~/.claude/settings.json` on `preToolUse`, with
   its own payload. It drops one when the user's hooks file holds the same
   command for the same event, so the guard writes its command as Cursor writes
-  Claude Code's hook, and runs once on a call. A path that needs quotes on
-  Windows still runs twice and gives the same answer twice, because PowerShell
-  cannot run Cursor's quoting of it.
-- Cursor starts the command in a shell, PowerShell on Windows, so the path is
-  quoted for that shell.
+  Claude Code's hook, and runs once on a call.
+- Cursor starts the command in a shell, PowerShell on Windows, and puts the `&`
+  PowerShell needs before a quoted path. A path holding both `'` and `$` takes
+  PowerShell's quoting there, so it runs twice, with the same answer.
 
 ## Evidence
 
 - `install()` and `status()` in `src/harness/cursor/install.rs`.
 - Cursor 3.36.4, its bundled agent-host daemon: `joinShellCommand`, which
-  quotes a hook it takes from Claude Code's settings, and
-  `dedupeClaudeHooksAgainstCursorHooks`.
+  quotes a hook it takes from Claude Code's settings,
+  `dedupeClaudeHooksAgainstCursorHooks`, and `ensureCallOperatorForQuotedPath`,
+  which adds PowerShell's `&`.
 - `the_command_is_the_one_cursor_makes_of_claude_codes_hook_so_the_guard_runs_once()`
   in `src/harness/cursor/install/tests.rs`.
 - Cursor 3.36.4, its bundled agent-host daemon: an entry's `failClosed`, and

@@ -90,8 +90,8 @@ fn the_command_is_the_one_cursor_makes_of_claude_codes_hook_so_the_guard_runs_on
 
 #[test]
 #[cfg(windows)]
-fn on_windows_only_a_quoted_program_takes_powershells_form() {
-    // Cursor quotes Claude Code's hook as on any system, and PowerShell runs it.
+fn on_windows_the_command_is_cursors_too() {
+    // Cursor quotes Claude Code's hook as on any system, and adds PowerShell's `&`.
     let cases = [
         (
             "C:/bin/glance-guard.exe",
@@ -101,12 +101,12 @@ fn on_windows_only_a_quoted_program_takes_powershells_form() {
         (
             "C:/my bin/glance-guard.exe",
             None,
-            "& 'C:/my bin/glance-guard.exe' hook",
+            "'C:/my bin/glance-guard.exe' hook",
         ),
         (
             "C:/o'brien/glance-guard.exe",
             Some(r"C:\o'brien\s"),
-            r#"& "C:/o'brien/glance-guard.exe" hook --state-dir "C:\o'brien\s""#,
+            r#""C:/o'brien/glance-guard.exe" hook --state-dir "C:\o'brien\s""#,
         ),
     ];
     for (program, state_dir, want) in cases {

@@ -134,16 +134,14 @@ pub(crate) fn installed_hooks(machine: &Machine) -> Vec<(String, Vec<String>)> {
 fn guard_hooks(
     machine: &Machine,
     settings: Option<&Map<String, Value>>,
-) -> Vec<(String, (String, Vec<String>))> {
+) -> Vec<(&'static str, (String, Vec<String>))> {
     let hooks = settings.and_then(|settings| settings.get("hooks"));
     let this = this_program(machine);
-    let on = |event: &str| {
+    let on = |event: &'static str| {
         let entries = hooks.and_then(|hooks| hooks.get(event)?.as_array());
         let found = entries.into_iter().flatten();
         let found = found.filter_map(|entry| registered_program(entry, &this));
-        found
-            .map(|found| (event.to_owned(), found))
-            .collect::<Vec<_>>()
+        found.map(|found| (event, found)).collect::<Vec<_>>()
     };
     EVENTS.into_iter().flat_map(on).collect()
 }
@@ -162,17 +160,14 @@ fn hooks_file(machine: &Machine) -> String {
 }
 
 /// The hook's command, as Cursor writes Claude Code's hook for the same program.
-/// Cursor then drops that one, and runs the guard once on a call. PowerShell, on
-/// Windows, runs a quoted program only after `&`.
+/// Cursor then drops that one, and runs the guard once on a call. It adds the
+/// `&` PowerShell needs before a quoted program itself.
 fn command(program: &str, state_dir: Option<&str>) -> String {
     let program = for_shell(program);
     let mut words = vec![program.as_str(), "hook"];
     words.extend(state_dir.iter().flat_map(|dir| ["--state-dir", dir]));
     let quoted: Vec<String> = words.into_iter().map(quote_word).collect();
-    match cfg!(windows) && !is_bare(&program) {
-        true => format!("& {}", quoted.join(" ")),
-        false => quoted.join(" "),
-    }
+    quoted.join(" ")
 }
 
 /// One word, quoted as Cursor quotes it. A `'` goes in double quotes when they

@@ -80,10 +80,10 @@ administrator's terminal on Windows. `guard uninstall --managed` removes it.
 show an ask, so an ask there is a deny. The deny says so, and what the owner can
 do.
 
-**`guard install` writes Cursor's hooks when Cursor is on the machine.** They
-go in `~/.cursor/hooks.json`, and `guard uninstall` takes them out. `guard
-status` says whether Cursor will run each one. Cursor runs the guard once on a
-call, though it also runs Claude Code's hooks, except for a quoted Windows path.
+**`guard install` writes Cursor's hooks when Cursor is on the machine.** Run
+`glance-guard guard install` again: until then, `guard status` says Cursor will
+not run the hook and fails. The hooks go in `~/.cursor/hooks.json`. Cursor runs
+the guard once on a call, though it also runs Claude Code's hooks.
 
 **Commands that change the guard refuse to run in a Cursor agent's shell.**
 Cursor marks those shells with `CURSOR_AGENT=1`, as Claude Code marks its own
