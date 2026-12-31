@@ -34,6 +34,7 @@ pub(crate) struct Project<'a> {
     pub(crate) machine: &'a Machine,
     /// The call's working directory, as the harness wrote it.
     pub(crate) cwd: String,
+    real_dir: OnceCell<String>,
     state_dir: OnceCell<String>,
     baselines: RefCell<Option<Value>>,
     hosts: OnceCell<HashSet<String>>,
@@ -48,6 +49,7 @@ impl<'a> Project<'a> {
         Self {
             machine,
             cwd: cwd.to_owned(),
+            real_dir: OnceCell::new(),
             state_dir: OnceCell::new(),
             baselines: RefCell::new(None),
             hosts: OnceCell::new(),
@@ -64,14 +66,20 @@ impl<'a> Project<'a> {
     /// and the CLI gets the system's, and both have to find the same directory.
     pub(crate) fn state_dir(&self) -> &str {
         self.state_dir.get_or_init(|| {
-            let text = self.dir();
-            let real = machine::real_path(&text).unwrap_or(text);
-            let id: String = Sha256::digest(real)
+            let id: String = Sha256::digest(self.real_dir())
                 .iter()
                 .take(8)
                 .map(|b| format!("{b:02x}"))
                 .collect();
             machine::resolve(&self.machine.glance_home, &id)
+        })
+    }
+
+    /// The working directory with its symlinks resolved, as it was written when it does not exist.
+    pub(crate) fn real_dir(&self) -> &str {
+        self.real_dir.get_or_init(|| {
+            let text = self.dir();
+            machine::real_path(&text).unwrap_or(text)
         })
     }
 
