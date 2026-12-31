@@ -31,7 +31,7 @@ workflows:
     '.github/workflows/security.yml':
         - 'actions/checkout@v7.0.1'
         - 'glance-labs/glance-scanner-action@v3.0.0'
-        - 'taiki-e/install-action@v2.91.3'
+        - 'taiki-e/install-action@v2.91.7'
 dependencies:
     'actions/cache@v6.1.0':
         ref: 'v6.1.0'
@@ -86,8 +86,8 @@ dependencies:
         commit: 'sha1-3268eb413133e2960fa4ae0e963ca76380c54cd9'
         owner_id: 5430905
         repo_id: 1008931044
-    'taiki-e/install-action@v2.91.3':
-        ref: 'v2.91.3'
-        commit: 'sha1-501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c'
+    'taiki-e/install-action@v2.91.7':
+        ref: 'v2.91.7'
+        commit: 'sha1-4fead11d320dd82fe0017341561c0da863a5896b'
         owner_id: 43724913
         repo_id: 442947557
