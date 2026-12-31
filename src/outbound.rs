@@ -2,7 +2,6 @@
 
 use crate::call::{Call, CallKind};
 use crate::{shell, text};
-use std::collections::HashSet;
 
 /// One thing that can carry data off the machine, and the text it carries.
 ///
@@ -60,11 +59,7 @@ fn hosts_in(text: &str) -> Vec<String> {
     unique(shell::url_hosts(text).take(MOST))
 }
 
-/// The first of each, in order.
-pub(crate) fn unique(items: impl Iterator<Item = String>) -> Vec<String> {
-    let mut seen = HashSet::new();
-    items.filter(|item| seen.insert(item.clone())).collect()
-}
+pub(crate) use crate::text::unique;
 
 #[cfg(test)]
 mod tests;

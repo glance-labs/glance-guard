@@ -11,7 +11,7 @@
 use crate::call::{CallKind, Source, Verdict};
 use crate::case::Case;
 use crate::project::Project;
-use crate::text::{self, is_space, pattern, trim};
+use crate::text::{self, is_space, pattern, trim, unique};
 use crate::{reason, shell};
 use regex::Regex;
 use serde_json::{Value, json};
@@ -590,14 +590,6 @@ fn host_of(url: &str) -> Option<String> {
         .as_str()
         .to_lowercase();
     Some(host)
-}
-
-/// The first of each, in order.
-fn unique(items: Vec<String>) -> Vec<String> {
-    let mut seen = HashSet::new();
-    let mut items = items;
-    items.retain(|item| seen.insert(item.clone()));
-    items
 }
 
 #[cfg(test)]

@@ -20,6 +20,7 @@ mod zsh;
 use super::invocation::unwrap_wrappers;
 use super::words::{basename, pattern, strip_quotes};
 use super::{Part, Target, Unread, Word, size};
+use crate::text::unique as distinct;
 use lower::{Item, Node, Piece, Script, Token};
 use regex::Regex;
 use std::collections::{HashMap, HashSet};
@@ -261,12 +262,6 @@ fn tokens<'t>(args: &[&'t Item]) -> impl Iterator<Item = &'t Token> {
 
 fn unknown(splits: bool) -> Word {
     Word(vec![Part::Unknown { splits }])
-}
-
-fn distinct<T: Clone + Eq + std::hash::Hash>(items: Vec<T>) -> Vec<T> {
-    let mut seen = HashSet::new();
-    let new = |item: &T| seen.insert(item.clone());
-    items.into_iter().filter(new).collect()
 }
 
 fn is_absolute(text: &str) -> bool {
