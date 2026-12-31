@@ -71,8 +71,19 @@ fn the_command_is_the_one_cursor_makes_of_claude_codes_hook_so_the_guard_runs_on
             Some("/s"),
             "'/opt/my tools/glance-guard' hook --state-dir /s",
         ),
+        (
+            "/opt/o'brien/glance-guard",
+            None,
+            "\"/opt/o'brien/glance-guard\" hook",
+        ),
     ];
     for (program, state_dir, want) in cases {
         assert_eq!(command(program, state_dir), want);
+        // The guard knows its own hook again, to replace or remove it.
+        let hook = json!({ "command": want });
+        assert_eq!(
+            registered_program(&hook, program).map(|found| found.0),
+            Some(program.to_owned())
+        );
     }
 }

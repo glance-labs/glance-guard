@@ -19,9 +19,9 @@ harness under Cursor as it does under Claude Code
 - Cursor also runs the hooks in `~/.claude/settings.json` on `preToolUse`, with
   its own payload. It drops one when the user's hooks file holds the same
   command for the same event, so the guard writes its command as Cursor writes
-  Claude Code's hook, and runs once on a call. A path that Cursor quotes in
-  another way, such as one with a `'`, or one with a space on Windows, still
-  runs twice and gives the same answer twice.
+  Claude Code's hook, and runs once on a call. A path that needs quotes on
+  Windows still runs twice and gives the same answer twice, because PowerShell
+  cannot run Cursor's quoting of it.
 - Cursor starts the command in a shell, PowerShell on Windows, so the path is
   quoted for that shell.
 

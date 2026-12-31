@@ -171,9 +171,20 @@ fn command(program: &str, state_dir: Option<&str>) -> String {
     }
     let quoted = words.iter().map(|word| match is_bare(word) {
         true => (*word).to_owned(),
+        false if word.contains('\'') && is_literal_in_double_quotes(word) => format!("\"{word}\""),
         false => format!("'{}'", word.replace('\'', r"'\''")),
     });
     quoted.collect::<Vec<_>>().join(" ")
+}
+
+/// Cursor puts a word with a `'` in double quotes when they keep it as it is.
+fn is_literal_in_double_quotes(word: &str) -> bool {
+    let special = |c: char| c.is_control() || "$`\"".contains(c);
+    let escapes = word
+        .split('\\')
+        .skip(1)
+        .any(|after| after.is_empty() || after.starts_with(['$', '`', '"', '\\']));
+    !word.chars().any(special) && !escapes
 }
 
 /// A word Cursor leaves unquoted.

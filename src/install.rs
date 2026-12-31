@@ -348,7 +348,7 @@ pub(crate) fn save(
 }
 
 /// Only the owner can read the guard's state.
-pub(crate) fn make_state_dir(dir: &str) -> io::Result<()> {
+fn make_state_dir(dir: &str) -> io::Result<()> {
     let mut builder = DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]
