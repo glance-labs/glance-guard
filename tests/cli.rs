@@ -449,7 +449,7 @@ mod owner {
 
     /// Cursor runs its hook's command in a shell, and status reads each event's hook.
     #[test]
-    fn cursor_gets_a_hook_its_shell_runs_and_status_names_a_missing_one() {
+    fn cursor_gets_a_hook_its_shell_runs_and_status_names_a_missing_or_broken_one() {
         let scratch = Scratch::new("cursor");
         fs::create_dir_all(scratch.path("home/.cursor")).expect("a directory");
         let binary = installed_at(&scratch, "my apps");
@@ -486,6 +486,17 @@ mod owner {
         let (status, out) = run(&["guard", "status"]);
         let missing = format!("{hooks} has no guard hook for beforeShellExecution.");
         assert!(out.contains(&missing), "{out}");
+        assert_eq!(status, Some(3));
+
+        // A hand-edited command the hook cannot run lets every call through.
+        settings["hooks"]["beforeShellExecution"] = settings["hooks"]["preToolUse"].clone();
+        for event in ["beforeShellExecution", "beforeMCPExecution", "preToolUse"] {
+            settings["hooks"][event][0]["command"] = format!("{command} --state-dir").into();
+        }
+        fs::write(&hooks, settings.to_string()).expect("the hooks");
+        let (status, out) = run(&["guard", "status"]);
+        let broken = "has --state-dir without a <path>, so the guard lets every call through.";
+        assert!(out.contains(broken), "{out}");
         assert_eq!(status, Some(3));
     }
 

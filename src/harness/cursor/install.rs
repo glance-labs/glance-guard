@@ -21,6 +21,8 @@ pub(crate) struct Status {
     pub(crate) file: String,
     /// The program the first guard hook names, or `None` when there is none.
     pub(crate) hook: Option<(String, Binary)>,
+    /// What that hook's command passes besides `hook`.
+    pub(crate) arguments: Vec<String>,
     /// The events that have no guard hook.
     pub(crate) missing: Vec<&'static str>,
     /// The file is there, and `install` cannot read it as JSON.
@@ -110,14 +112,19 @@ pub(crate) fn status(machine: &Machine) -> Option<Status> {
         .into_iter()
         .filter(|event| !hooks.iter().any(|(on, _)| on == event))
         .collect();
-    let hook = hooks.into_iter().next().map(|(_, (program, _))| {
-        let binary = identify(machine, &program, &this_program(machine));
-        (program, binary)
-    });
+    let first = hooks.into_iter().next().map(|(_, found)| found);
+    let (hook, arguments) = match first {
+        Some((program, arguments)) => {
+            let binary = identify(machine, &program, &this_program(machine));
+            (Some((program, binary)), arguments)
+        }
+        None => (None, Vec::new()),
+    };
     Some(Status {
         unreadable,
         file,
         hook,
+        arguments,
         missing,
     })
 }

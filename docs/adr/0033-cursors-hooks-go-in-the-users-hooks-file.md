@@ -36,5 +36,5 @@ harness under Cursor as it does under Claude Code
 - Cursor 3.36.4, its bundled agent-host daemon: an entry's `failClosed`, and
   `empty_stdout` recorded as a failed run that lets the call through when it is
   not set.
-- `cursor_gets_a_hook_its_shell_runs_and_status_names_a_missing_one()` in
+- `cursor_gets_a_hook_its_shell_runs_and_status_names_a_missing_or_broken_one()` in
   `tests/cli.rs`.

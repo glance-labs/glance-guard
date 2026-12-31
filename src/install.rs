@@ -245,8 +245,9 @@ fn words(command: &str) -> Vec<String> {
     while let Some(c) = rest.next() {
         match c {
             '\\' if quote != Some('\'') => {
-                let next = rest
-                    .next_if(|next| ESCAPED.contains(next) || (quote.is_none() && *next == ' '));
+                // Outside quotes, `'\''` is how sh writes a `'` in a quoted word.
+                let bare = |next: &char| quote.is_none() && [' ', '\''].contains(next);
+                let next = rest.next_if(|next| ESCAPED.contains(next) || bare(next));
                 word.get_or_insert_default().push(next.unwrap_or(c));
             }
             '"' | '\'' if quote.is_none() => {

@@ -76,6 +76,11 @@ fn the_command_is_the_one_cursor_makes_of_claude_codes_hook_so_the_guard_runs_on
             None,
             "\"/opt/o'brien/glance-guard\" hook",
         ),
+        (
+            "/opt/o'b$x/glance-guard",
+            None,
+            r"'/opt/o'\''b$x/glance-guard' hook",
+        ),
     ];
     for (program, state_dir, want) in cases {
         assert_eq!(command(program, state_dir), want);
