@@ -4,11 +4,7 @@ use super::super::transcript::{Dialect, blocks, field, text};
 use super::kind_of;
 use serde_json::Value;
 
-pub(in crate::harness) const DIALECT: Dialect = Dialect {
-    owner,
-    kind_of,
-    shell: "Bash",
-};
+pub(super) const DIALECT: Dialect = Dialect { owner, kind_of };
 
 /// Around the output of a command that the owner ran. It has no other mark.
 const OUTPUT_TAGS: [&str; 4] = [
@@ -38,3 +34,6 @@ fn owner(entry: &Value) -> Option<String> {
         && (origin == "human" || !is_output());
     is_owners.then_some(said)
 }
+
+#[cfg(test)]
+mod tests;

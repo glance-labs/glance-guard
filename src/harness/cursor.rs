@@ -10,6 +10,7 @@ use super::{json, origin, text};
 use crate::call::{Call, CallKind, Verdict, arguments};
 use crate::config::Config;
 use serde_json::{Map, Value, json};
+use std::path::Path;
 
 /// The events the guard reads.
 const EVENTS: [&str; 3] = ["beforeShellExecution", "beforeMCPExecution", "preToolUse"];
@@ -22,11 +23,7 @@ pub(super) fn sent(input: &Map<String, Value>) -> bool {
     EVENTS.contains(&text(input, "hook_event_name"))
 }
 
-const TRANSCRIPT: Dialect = Dialect {
-    owner,
-    kind_of,
-    shell: "Shell",
-};
+const TRANSCRIPT: Dialect = Dialect { owner, kind_of };
 
 pub(super) fn call(mut input: Map<String, Value>, config: &Config) -> Option<Call> {
     let (kind, tool_name, args, can_ask) = match text(&input, "hook_event_name") {
@@ -61,7 +58,8 @@ pub(super) fn call(mut input: Map<String, Value>, config: &Config) -> Option<Cal
     // A hook that has no `cwd` runs in the workspace.
     let root = || input.get("workspace_roots")?.get(0)?.as_str();
     let cwd = Some(text(&input, "cwd")).filter(|cwd| !cwd.is_empty());
-    let transcript = transcript::read(text(&input, "transcript_path"), config, &TRANSCRIPT);
+    let path = owners_transcript(text(&input, "transcript_path"));
+    let transcript = transcript::read(&path, config, &TRANSCRIPT);
     Some(Call {
         session_id: text(&input, "conversation_id").to_owned(),
         cwd: cwd.or_else(root).unwrap_or_default().to_owned(),
@@ -76,6 +74,22 @@ pub(super) fn call(mut input: Map<String, Value>, config: &Config) -> Option<Cal
         tool_use_id: text(&input, "tool_use_id").to_owned(),
         fetched_since_last_user: transcript.fetched,
     })
+}
+
+/// A subagent's transcript opens with its parent agent's prompt as the query, so
+/// the owner's words are in the parent's: `<id>/subagents/<sub>.jsonl` is `<id>/<id>.jsonl`.
+fn owners_transcript(path: &str) -> String {
+    let subagents = Path::new(path)
+        .parent()
+        .filter(|dir| dir.ends_with("subagents"));
+    let parent = subagents.and_then(Path::parent);
+    match parent.and_then(|dir| Some((dir, dir.file_name()?.to_str()?))) {
+        Some((dir, id)) => dir
+            .join(format!("{id}.jsonl"))
+            .to_string_lossy()
+            .into_owned(),
+        None => path.to_owned(),
+    }
 }
 
 /// Cursor's names, as `preToolUse` and the transcript give them.
@@ -93,13 +107,14 @@ fn kind_of(tool_name: &str) -> CallKind {
 }
 
 /// The owner's words, in the `<user_query>` that Cursor wraps them in. A user line
-/// without one is text that Cursor added, such as its list of tools.
+/// without one is text that Cursor added, such as its list of tools. The query
+/// comes last, after attached files that may hold a `<user_query>` of their own.
 fn owner(entry: &Value) -> Option<String> {
     if *field(entry, "role") != "user" {
         return None;
     }
     let said = transcript::text(field(entry, "content"));
-    let (_, query) = said.split_once("<user_query>")?;
+    let (_, query) = said.rsplit_once("<user_query>")?;
     let query = query
         .split_once("</user_query>")
         .map_or(query, |(query, _)| query);

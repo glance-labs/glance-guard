@@ -3,9 +3,6 @@
 mod install;
 mod transcript;
 
-#[cfg(test)]
-pub(super) use transcript::DIALECT as TRANSCRIPT;
-
 pub(crate) use install::{EnvValue, MOST_NAMES, NOT_CHECKED, Status, Unreadable};
 pub(super) use install::{install, installed_hooks, status, uninstall};
 

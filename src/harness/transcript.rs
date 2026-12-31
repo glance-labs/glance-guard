@@ -27,8 +27,6 @@ pub(super) struct Dialect {
     /// The owner's words on a line, or `None` when the owner did not write it.
     pub(super) owner: fn(&Value) -> Option<String>,
     pub(super) kind_of: fn(&str) -> CallKind,
-    /// The tool that runs a shell command.
-    pub(super) shell: &'static str,
 }
 
 #[derive(Default)]
@@ -154,10 +152,14 @@ impl ToolUse<'_> {
         FETCH_TOOLS.contains(&self.name.as_str())
     }
 
+    fn runs_shell(&self, dialect: &Dialect) -> bool {
+        (dialect.kind_of)(&self.name) == CallKind::Shell
+    }
+
     fn brings_in_text(&self, dialect: &Dialect) -> bool {
         match self.name.as_str() {
             "Read" => is_document(text_of(self.argument(["file_path", "path"]))),
-            name if name == dialect.shell => downloads(text_of(self.argument(["command"]))),
+            _ if self.runs_shell(dialect) => downloads(text_of(self.argument(["command"]))),
             _ => self.fetches(),
         }
     }
@@ -167,7 +169,7 @@ impl ToolUse<'_> {
         let names_file = ["file_path", "path", "notebook_path"]
             .iter()
             .any(|name| !text_of(&self.input[name]).is_empty());
-        let target = if self.name == dialect.shell {
+        let target = if self.runs_shell(dialect) {
             text_of(self.argument(["command"])).to_owned()
         } else if self.fetches() {
             text_of(self.argument(["url", "query"])).to_owned()
@@ -199,7 +201,7 @@ fn first_present<const N: usize>(values: [&Value; N]) -> &Value {
 }
 
 /// A field's text. A missing field, or one that is not a string, is empty.
-pub(super) fn text_of(value: &Value) -> &str {
+fn text_of(value: &Value) -> &str {
     value.as_str().unwrap_or("")
 }
 
