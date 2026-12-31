@@ -44,9 +44,8 @@ cargo install glance-guard --locked   # or download a binary
 glance-guard guard install            # adds the hook to each agent it finds
 ```
 
-Start a new agent session and work as usual. The guard now
-checks every tool call. To see that it runs in a project, and what it has
-stopped there:
+Start a new agent session and work as usual. The guard now checks every tool
+call. To see that it runs in a project, and what it has stopped there:
 
 ```bash
 glance-guard guard status

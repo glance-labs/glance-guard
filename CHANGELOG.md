@@ -87,8 +87,7 @@ the guard once on a call, though it also runs Claude Code's hooks.
 
 **`guard install` installs into each harness it finds, or the ones you name.**
 It says which it found: `~/.claude` or `CLAUDE_CONFIG_DIR` for Claude Code,
-`~/.cursor` for Cursor.
-`--harness claude-code,cursor`, or the flag given twice, installs into those
+`~/.cursor` for Cursor. `--harness claude-code,cursor` installs into those
 alone, and a harness the guard does not support is an error. With neither
 found it installs nothing, so before Claude Code's first start, name it.
 

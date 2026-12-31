@@ -37,20 +37,13 @@ impl Status {
 }
 
 /// Registers this binary for each event the guard reads, in place of any earlier
-/// registration. `None` for a managed install, which is Claude Code's alone.
-pub(crate) fn install(machine: &Machine, managed: bool) -> Result<Option<Installed>, String> {
-    install_from(machine, &std::env::temp_dir(), managed)
+/// registration.
+pub(crate) fn install(machine: &Machine) -> Result<Installed, String> {
+    install_from(machine, &std::env::temp_dir())
 }
 
 /// [`install`], refusing a binary under `temp`, which a test moves.
-fn install_from(
-    machine: &Machine,
-    temp: &Path,
-    managed: bool,
-) -> Result<Option<Installed>, String> {
-    if managed {
-        return Ok(None);
-    }
+fn install_from(machine: &Machine, temp: &Path) -> Result<Installed, String> {
     let program = durable_program(machine, temp)?;
     let file = hooks_file(machine);
     let (bytes, settings) = read_settings_bytes(&file)?.unzip();
@@ -66,10 +59,10 @@ fn install_from(
         entries.push(hook.clone());
     }
     let backup = save(machine, &file, bytes, settings)?;
-    Ok(Some(Installed {
+    Ok(Installed {
         settings: file,
         backup,
-    }))
+    })
 }
 
 /// Takes the guard's hooks out of Cursor's hooks file, and nothing else.

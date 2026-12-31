@@ -497,6 +497,9 @@ mod owner {
         assert!(err.contains("Cursor takes no managed install."), "{err}");
 
         fs::remove_dir_all(scratch.path("home/.cursor")).expect("removed");
+        let (status, out, _) = run(&["guard", "status"]);
+        assert!(out.contains("NO. No harness is on this machine."), "{out}");
+        assert_eq!(status, Some(3));
         let (status, _, err) = run(&["guard", "install"]);
         assert_eq!(status, Some(1));
         assert!(err.contains("Found no harness on this machine."), "{err}");

@@ -632,7 +632,9 @@ fn install(typed: &Typed) -> Answer {
     let harnesses = match named {
         Some(named) => named,
         // Under `sudo` the home is root's, so it says nothing of where Claude Code is.
-        None if managed => HARNESSES.to_vec(),
+        None if managed => (HARNESSES.into_iter())
+            .filter(|harness| harness.takes_managed())
+            .collect(),
         None => {
             let found: Vec<Harness> = HARNESSES
                 .into_iter()
@@ -656,8 +658,7 @@ fn install(typed: &Typed) -> Answer {
     let mut backups = String::new();
     for harness in harnesses {
         let installed = match harness.install(typed.machine, managed) {
-            Ok(Some(installed)) => installed,
-            Ok(None) => continue,
+            Ok(installed) => installed,
             Err(why) => {
                 // A harness written before this one keeps its backup line.
                 out.push_str(&backups);
@@ -788,7 +789,13 @@ fn status(typed: &Typed) -> Answer {
     let switch = project.switch();
     let broken = hook_state_dir(status.hook_arguments.clone()).err();
     let running = match (&status.hook, &off.stopped_by) {
-        _ if !claude_code => "Claude Code is not on this machine.".to_owned(),
+        _ if !claude_code && Harness::Cursor.found(machine) => {
+            "Claude Code is not on this machine.".to_owned()
+        }
+        _ if !claude_code => format!(
+            "NO. No harness is on this machine. Run: {}",
+            suggest(machine, "guard install --harness claude-code")
+        ),
         (None, _) => "NO. The hook is not installed. Run: glance-guard guard install".to_owned(),
         (Some((_, Binary::Missing)), _) => {
             "NO. The file the hook runs does not exist. Run: glance-guard guard install".to_owned()

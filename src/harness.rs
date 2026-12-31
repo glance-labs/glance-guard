@@ -60,15 +60,11 @@ impl Harness {
     }
 
     /// Registers this binary as the harness's hook. With `managed`, for every user of
-    /// the machine. `None` when the harness takes no managed hook.
-    pub(crate) fn install(
-        self,
-        machine: &Machine,
-        managed: bool,
-    ) -> Result<Option<Installed>, String> {
+    /// the machine, which only a harness that [takes managed](Harness::takes_managed) has.
+    pub(crate) fn install(self, machine: &Machine, managed: bool) -> Result<Installed, String> {
         match self {
-            Self::ClaudeCode => claude_code::install(machine, managed).map(Some),
-            Self::Cursor => cursor::install(machine, managed),
+            Self::ClaudeCode => claude_code::install(machine, managed),
+            Self::Cursor => cursor::install(machine),
         }
     }
 

@@ -10,14 +10,14 @@ fn install_writes_a_hook_for_each_event_and_uninstall_leaves_the_rest() {
     fs::create_dir_all(path("bin")).expect("a directory");
     fs::write(&binary, "").expect("a file");
     let machine = Machine::new(path("home"), path(""), Some(binary.clone()), Vec::new(), 1);
-    let install = || install_from(&machine, Path::new("/nowhere"), false).expect("installed");
+    let install = || install_from(&machine, Path::new("/nowhere")).expect("installed");
     assert!(status(&machine).is_none(), "no Cursor here");
 
     let file = path("home/.cursor/hooks.json");
     fs::create_dir_all(path("home/.cursor")).expect("a directory");
     let other = r#"{"version":1,"hooks":{"preToolUse":[{"command":"lint"}]}}"#;
     fs::write(&file, other).expect("a file");
-    let installed = install().expect("Cursor is here");
+    let installed = install();
     assert_eq!(installed.settings, file);
     assert!(installed.backup.is_some());
     install();
@@ -33,11 +33,6 @@ fn install_writes_a_hook_for_each_event_and_uninstall_leaves_the_rest() {
     let now = status(&machine).expect("a status");
     assert_eq!(now.hook, Some((for_shell(&binary), Binary::This)));
     assert!(now.is_running());
-    assert!(
-        install_from(&machine, Path::new("/nowhere"), true)
-            .expect("managed")
-            .is_none()
-    );
 
     let uninstalled = uninstall(&machine, false)
         .expect("uninstalled")
