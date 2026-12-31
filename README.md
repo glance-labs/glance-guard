@@ -74,8 +74,8 @@ What the guard protects in each coding agent:
 - **Agent tampering:** the agent's settings, hooks and instructions, a
   repository's git remotes and the guard itself are not changed behind your
   back, by a file edit or a shell command (D2).
-- **MCP changes:** an MCP tool whose arguments changed since its first use is
-  denied (D1).
+- **MCP changes:** an MCP tool whose argument names changed since its first use
+  is denied (D1).
 - **Asks:** the agent shows you an ask. 🟡\* Cursor shows one only for a shell
   command, and every other ask is a deny that says what you can do.
 - **Session context:** the judge, D5 and D7 read what you asked for in the

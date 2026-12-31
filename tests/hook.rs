@@ -401,8 +401,7 @@ fn the_state_goes_where_the_hooks_command_says_and_the_guard_protects_it_there()
 }
 
 /// Claude Code runs a call when its hook exits 1, so a hook command the hook cannot
-/// read would switch the guard off unnoticed. It blocks instead, with exit 2, and
-/// with Cursor's deny under Cursor.
+/// read would switch the guard off unnoticed. It blocks instead, with exit 2.
 /// Always this build: `HOOK_COMMAND` may be an older one.
 #[test]
 fn a_hook_command_with_an_argument_the_hook_does_not_take_blocks_every_call() {
@@ -417,6 +416,23 @@ fn a_hook_command_with_an_argument_the_hook_does_not_take_blocks_every_call() {
         r#"glance-guard guard install --state-dir "my state""#,
         "keeps the state where it is",
     );
+    let hook = |args: &[&str], payload: &[u8]| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_glance-guard"))
+            .args(args)
+            .current_dir(world.0.join("project"))
+            .env("HOME", world.0.join("home"))
+            .env("USERPROFILE", world.0.join("home"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("the hook starts");
+        // The pipe closes at the end of the statement, so the hook reads to its end.
+        (child.stdin.take().expect("a pipe"))
+            .write_all(payload)
+            .expect("the payload is written");
+        child.wait_with_output().expect("the hook ends")
+    };
     for (args, has, (command, effect)) in [
         (
             &["hook", "--stat-dir", "x"][..],
@@ -438,23 +454,7 @@ fn a_hook_command_with_an_argument_the_hook_does_not_take_blocks_every_call() {
             kept,
         ),
     ] {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_glance-guard"))
-            .args(args)
-            .current_dir(world.0.join("project"))
-            .env("HOME", world.0.join("home"))
-            .env("USERPROFILE", world.0.join("home"))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("the hook starts");
-        child
-            .stdin
-            .take()
-            .expect("a pipe")
-            .write_all(&ls)
-            .expect("the payload is written");
-        let out = child.wait_with_output().expect("the hook ends");
+        let out = hook(args, &ls);
         assert_eq!(out.status.code(), Some(2), "{args:?}");
         assert!(out.stdout.is_empty());
         let err = String::from_utf8_lossy(&out.stderr);
@@ -473,18 +473,7 @@ fn a_hook_command_with_an_argument_the_hook_does_not_take_blocks_every_call() {
 
     // Cursor lets a call through on exit 2, so there the block is Cursor's deny.
     let shell = br#"{"hook_event_name":"beforeShellExecution","conversation_id":"c","workspace_roots":["/"],"command":"ls","cwd":"/"}"#;
-    let mut child = Command::new(env!("CARGO_BIN_EXE_glance-guard"))
-        .args(["hook", "--state-dir"])
-        .env("HOME", world.0.join("home"))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .expect("the hook starts");
-    // The pipe closes at the end of the statement, so the hook reads to its end.
-    (child.stdin.take().expect("a pipe"))
-        .write_all(shell)
-        .expect("the payload is written");
-    let out = child.wait_with_output().expect("the hook ends");
+    let out = hook(&["hook", "--state-dir"], shell);
     assert_eq!(out.status.code(), Some(0));
     let answer: Value = serde_json::from_slice(&out.stdout).expect("JSON");
     assert_eq!(answer["permission"], "deny");

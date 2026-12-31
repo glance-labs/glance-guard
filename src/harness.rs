@@ -12,7 +12,7 @@ mod transcript;
 pub(crate) use claude_code::{EnvValue, MOST_NAMES, NOT_CHECKED, Status, Unreadable};
 use cursor::CursorStatus;
 
-use crate::call::{Call, Decision, Origin, Source, Verdict};
+use crate::call::{Call, Decision, Origin, Verdict};
 use crate::config::Config;
 use crate::install::{Installed, Uninstalled};
 use crate::machine::Machine;
@@ -114,16 +114,12 @@ pub(crate) fn call(payload: &[u8], config: &Config) -> Option<(Option<Call>, Har
 }
 
 /// What the hook prints to refuse the call in `payload` when its own command is
-/// broken. `None` for a harness that blocks on the hook's exit 2: Cursor reads
-/// that as a failed run and lets the call through, so it gets a deny it reads.
+/// broken. `None` for a harness that blocks on the hook's exit 2 alone.
 pub(crate) fn refusal(payload: &[u8], reason: String) -> Option<String> {
     let Value::Object(input) = json::parse(&String::from_utf8_lossy(payload))? else {
         return None;
     };
-    let verdict = Verdict::deny(Source::Prefilter, reason);
-    cursor::sent(&input)
-        .then(|| answer(&verdict, Harness::Cursor))
-        .flatten()
+    cursor::sent(&input).then(|| cursor::refusal(reason))
 }
 
 /// What the hook prints for a verdict. An allow is the harness's "no opinion", so

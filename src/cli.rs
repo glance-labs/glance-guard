@@ -903,6 +903,10 @@ fn status(typed: &Typed) -> Answer {
         ("hook time limit", time_limit(&Config::load(machine))),
         ("hook runs", runs),
     ];
+    // Claude Code's hook lines would read as the guard being off where Cursor runs it.
+    if !claude_code {
+        lines.retain(|(name, _)| !["hook installed", "settings", "hook runs"].contains(name));
+    }
     if let Some(problem) = &broken {
         let fix = format!(
             "every call will be blocked. Run {}, which {}.",

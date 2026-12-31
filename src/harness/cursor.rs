@@ -12,7 +12,7 @@ pub(super) use install::{found, install, installed_hooks, status, uninstall};
 
 use super::transcript::{self, Dialect, field};
 use super::{json, origin, text};
-use crate::call::{Call, CallKind, Verdict, arguments};
+use crate::call::{Call, CallKind, Source, Verdict, arguments};
 use crate::config::Config;
 use crate::machine::Machine;
 use serde_json::{Map, Value, json};
@@ -128,6 +128,12 @@ fn owner(entry: &Value) -> Option<String> {
     let said = crate::text::trim(&said).strip_suffix("</user_query>")?;
     let (_, query) = said.rsplit_once("<user_query>")?;
     Some(crate::text::trim(query).to_owned())
+}
+
+/// The deny for a call when the hook's own command is broken. Cursor reads the
+/// hook's exit 2 as a failed run and lets the call through.
+pub(super) fn refusal(reason: String) -> String {
+    format!("{}\n", answer(&Verdict::deny(Source::Prefilter, reason)))
 }
 
 /// A deny or an ask, as Cursor reads it.

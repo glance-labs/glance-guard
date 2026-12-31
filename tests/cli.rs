@@ -512,6 +512,7 @@ mod owner {
         fs::remove_dir_all(scratch.path("home/.claude")).expect("removed");
         let (status, out, _) = run(&["guard", "status"]);
         assert!(out.contains("Claude Code is not on this machine."), "{out}");
+        assert!(!out.contains("hook installed"), "{out}");
         assert!(out.contains("cursor running : yes\n"), "{out}");
         assert_eq!(status, Some(0));
         let (status, _, err) = run(&["guard", "install", "--managed", "--harness", "cursor"]);
