@@ -618,6 +618,16 @@ fn install(typed: &Typed) -> Answer {
         Ok(named) => named,
         Err(why) => return Answer::failed(why),
     };
+    let unmanaged = named
+        .iter()
+        .flatten()
+        .find(|harness| !harness.takes_managed());
+    if let Some(harness) = unmanaged.filter(|_| managed) {
+        return Answer::failed(format!(
+            "{} takes no managed install. Run it without {MANAGED}.",
+            harness.title()
+        ));
+    }
     let mut out = String::new();
     let harnesses = match named {
         Some(named) => named,
@@ -647,12 +657,6 @@ fn install(typed: &Typed) -> Answer {
     for harness in harnesses {
         let installed = match harness.install(typed.machine, managed) {
             Ok(Some(installed)) => installed,
-            Ok(None) if named_any(typed) => {
-                return Answer::failed(format!(
-                    "{} takes no managed install. Run it without {MANAGED}.",
-                    harness.title()
-                ));
-            }
             Ok(None) => continue,
             Err(why) => {
                 // A harness written before this one keeps its backup line.
@@ -692,7 +696,7 @@ fn named_harnesses(typed: &Typed) -> Result<Option<Vec<Harness>>, String> {
     let given = typed.options.iter().filter(|(name, _)| *name == HARNESS);
     let names = given.flat_map(|(_, value)| value.split(',')).map(str::trim);
     let mut harnesses = Vec::new();
-    for name in names.filter(|name| !name.is_empty()) {
+    for name in names {
         let Some(harness) = HARNESSES.into_iter().find(|harness| harness.name() == name) else {
             let known: Vec<&str> = HARNESSES.iter().map(|harness| harness.name()).collect();
             return Err(format!(
@@ -704,15 +708,7 @@ fn named_harnesses(typed: &Typed) -> Result<Option<Vec<Harness>>, String> {
             harnesses.push(harness);
         }
     }
-    match harnesses.is_empty() {
-        true if named_any(typed) => Err(format!("{HARNESS} needs <name>")),
-        true => Ok(None),
-        false => Ok(Some(harnesses)),
-    }
-}
-
-fn named_any(typed: &Typed) -> bool {
-    typed.option(HARNESS).is_some()
+    Ok((!harnesses.is_empty()).then_some(harnesses))
 }
 
 fn uninstall(typed: &Typed) -> Answer {
@@ -785,11 +781,14 @@ fn status(typed: &Typed) -> Answer {
     // Claude Code sees the directory with its symlinks resolved, so the files are named so.
     let cwd = project.real_dir().to_owned();
     let status = harness::claude_code_status(machine, &cwd);
+    // A machine without Claude Code is judged by the harnesses it has.
+    let claude_code = status.hook.is_some() || Harness::ClaudeCode.found(machine);
     let runs = hook_runs(machine, &status.hook, "Claude Code");
     let off = &status.hooks_off;
     let switch = project.switch();
     let broken = hook_state_dir(status.hook_arguments.clone()).err();
     let running = match (&status.hook, &off.stopped_by) {
+        _ if !claude_code => "Claude Code is not on this machine.".to_owned(),
         (None, _) => "NO. The hook is not installed. Run: glance-guard guard install".to_owned(),
         (Some((_, Binary::Missing)), _) => {
             "NO. The file the hook runs does not exist. Run: glance-guard guard install".to_owned()
@@ -882,11 +881,11 @@ fn status(typed: &Typed) -> Answer {
         ("guard state", state),
         ("guard running", running),
     ]);
-    let mut cursor_runs = true;
+    let mut cursor_runs = None;
     if let Some(cursor) = harness::cursor_status(machine) {
         let install = "Run: glance-guard guard install";
         let broken = hook_state_dir(cursor.arguments.clone()).err();
-        cursor_runs = cursor.is_running() && broken.is_none();
+        cursor_runs = Some(cursor.is_running() && broken.is_none());
         let running = match &cursor.hook {
             None if cursor.unreadable => format!(
                 "NO. {} cannot be read. Fix it, then run: glance-guard guard install",
@@ -970,7 +969,10 @@ fn status(typed: &Typed) -> Answer {
             format!("{label:<LABEL_WIDTH$}: {value}")
         })
         .collect();
-    let running = status.is_running() && broken.is_none() && cursor_runs;
+    let claude_code_runs = claude_code.then(|| status.is_running() && broken.is_none());
+    // Each harness on the machine runs the hook, and there is at least one.
+    let harnesses = [claude_code_runs, cursor_runs].into_iter().flatten();
+    let running = harnesses.clone().all(|runs| runs) && harnesses.count() > 0;
     Answer {
         status: if running && switch == Switch::On {
             0

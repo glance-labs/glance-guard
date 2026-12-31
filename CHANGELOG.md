@@ -86,9 +86,11 @@ not run the hook and fails. The hooks go in `~/.cursor/hooks.json`. Cursor runs
 the guard once on a call, though it also runs Claude Code's hooks.
 
 **`guard install` installs into each harness it finds, or the ones you name.**
-It says which it found: `~/.claude` for Claude Code, `~/.cursor` for Cursor.
+It says which it found: `~/.claude` or `CLAUDE_CONFIG_DIR` for Claude Code,
+`~/.cursor` for Cursor.
 `--harness claude-code,cursor`, or the flag given twice, installs into those
-alone, and a harness the guard does not support is an error.
+alone, and a harness the guard does not support is an error. With neither
+found it installs nothing, so before Claude Code's first start, name it.
 
 **Commands that change the guard refuse to run in a Cursor agent's shell.**
 Cursor marks those shells with `CURSOR_AGENT=1`, as Claude Code marks its own

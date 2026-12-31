@@ -454,7 +454,12 @@ mod owner {
         let scratch = Scratch::new("harness");
         let binary = installed_at(&scratch, "bin");
         let run = |args: &[&str]| {
-            let out = scratch.command(&binary).args(args).output();
+            // Claude Code is found by its folder, not by a variable that names one.
+            let out = scratch
+                .command(&binary)
+                .args(args)
+                .env_remove("CLAUDE_CONFIG_DIR")
+                .output();
             let out = out.expect("the binary runs");
             (out.status.code(), stdout(&out), stderr(&out))
         };
@@ -481,7 +486,16 @@ mod owner {
             "{out}"
         );
 
+        // A machine with Cursor alone runs the guard there.
         fs::remove_dir_all(scratch.path("home/.claude")).expect("removed");
+        let (status, out, _) = run(&["guard", "status"]);
+        assert!(out.contains("Claude Code is not on this machine."), "{out}");
+        assert!(out.contains("cursor running : yes\n"), "{out}");
+        assert_eq!(status, Some(0));
+        let (status, _, err) = run(&["guard", "install", "--managed", "--harness", "cursor"]);
+        assert_eq!(status, Some(1));
+        assert!(err.contains("Cursor takes no managed install."), "{err}");
+
         fs::remove_dir_all(scratch.path("home/.cursor")).expect("removed");
         let (status, _, err) = run(&["guard", "install"]);
         assert_eq!(status, Some(1));

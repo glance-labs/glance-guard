@@ -1,4 +1,4 @@
-//! Cursor's payloads, and the answer it reads.
+//! Cursor: its payloads and the answer it reads, its hooks file, and its agent's shells.
 //!
 //! A shell command comes through `beforeShellExecution`, where Cursor shows an
 //! ask. An MCP call comes through `beforeMCPExecution`, and every other tool

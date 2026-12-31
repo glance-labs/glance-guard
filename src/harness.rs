@@ -46,6 +46,11 @@ impl Harness {
         }
     }
 
+    /// Whether `guard install --managed` can register the hook for every user.
+    pub(crate) fn takes_managed(self) -> bool {
+        self == Self::ClaudeCode
+    }
+
     /// Whether the harness is on the machine, so that a plain `guard install` takes it.
     pub(crate) fn found(self, machine: &Machine) -> bool {
         match self {
