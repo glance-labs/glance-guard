@@ -1,6 +1,7 @@
 use super::*;
 use crate::call::{CallKind, Decision};
 use crate::detectors::d2::tests::{Place, shown};
+use crate::project::Project;
 use serde_json::json;
 use std::fs;
 
@@ -88,7 +89,7 @@ fn an_exemption_takes_one_path_off_the_surface() {
     let args = || json!({ "command": command });
     let run = |excused: &[&str]| {
         place.ask(CallKind::Shell, args(), |case| {
-            let mut project = crate::project::Project::new(&place.machine, &case.call.cwd);
+            let mut project = Project::new(&place.machine, &case.call.cwd);
             for path in excused {
                 let path = place.path(path);
                 project.allow_write_path(&path).expect("a saved grant");
