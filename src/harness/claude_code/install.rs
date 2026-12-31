@@ -46,20 +46,11 @@ impl Status {
 /// state directory the owner gave goes in the hook's command. With `managed`, the
 /// hook goes in the managed settings and the user's file is left alone.
 pub(crate) fn install(machine: &Machine, managed: bool) -> Result<Installed, String> {
-    install_from(
-        machine,
-        &std::env::temp_dir(),
-        managed.then_some(MANAGED_DIR),
-    )
+    install_from(machine, managed.then_some(MANAGED_DIR))
 }
 
-/// [`install`], refusing a binary under `temp`. A test passes another folder, as its
-/// scratch folders are under the real temporary directory, and its own managed folder.
-fn install_from(
-    machine: &Machine,
-    temp: &Path,
-    managed_dir: Option<&str>,
-) -> Result<Installed, String> {
+/// [`install`] into `managed_dir`, which a test moves.
+fn install_from(machine: &Machine, managed_dir: Option<&str>) -> Result<Installed, String> {
     if managed_dir.is_some() && machine.state_dir_from == Some(StateDirFrom::Flag) {
         return Err(
             "A managed hook runs for every user of this machine, and each keeps their \
@@ -67,7 +58,7 @@ fn install_from(
                 .to_owned(),
         );
     }
-    let program = durable_program(machine, temp)?;
+    let program = durable_program(machine)?;
     // A managed hook is every user's, so it names no one's state directory.
     let state_dir = machine.given_state_dir().filter(|_| managed_dir.is_none());
     let entry = json!({

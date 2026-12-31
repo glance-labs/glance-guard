@@ -9,8 +9,9 @@ fn install_writes_a_hook_for_each_event_and_uninstall_leaves_the_rest() {
     let binary = path("bin/glance-guard");
     fs::create_dir_all(path("bin")).expect("a directory");
     fs::write(&binary, "").expect("a file");
-    let machine = Machine::new(path("home"), path(""), Some(binary.clone()), Vec::new(), 1);
-    let install = || install_from(&machine, Path::new("/nowhere")).expect("installed");
+    let mut machine = Machine::new(path("home"), path(""), Some(binary.clone()), Vec::new(), 1);
+    machine.temp_dir = "/nowhere".to_owned();
+    let install = || install(&machine).expect("installed");
     assert!(status(&machine).is_none(), "no Cursor here");
 
     let file = path("home/.cursor/hooks.json");

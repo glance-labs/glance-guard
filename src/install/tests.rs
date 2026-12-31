@@ -49,7 +49,7 @@ fn a_build_folder_is_known_by_the_mark_cargo_leaves_in_it() {
 fn a_refusal_gives_back_the_owners_state_dir() {
     let scratch = Scratch::new();
     let machine = machine(&scratch).with_state_dir("my state", StateDirFrom::Flag);
-    let refused = durable_program(&machine, Path::new(scratch.path())).expect_err("refused");
+    let refused = durable_program(&machine).expect_err("refused");
     let dir = quote(&machine::resolve(scratch.path(), "my state"));
     let again = format!("\n  glance-guard guard install --state-dir {dir}\n");
     assert!(refused.contains(&again), "{refused}");
@@ -81,7 +81,7 @@ fn a_binary_that_cannot_be_found_is_not_registered() {
     let mut machine = machine(&scratch);
     for executable in [None, Some(machine::resolve(scratch.path(), "gone"))] {
         machine.executable = executable;
-        let refused = durable_program(&machine, Path::new("/nowhere"));
+        let refused = durable_program(&machine);
         assert!(refused.is_err_and(|why| why.starts_with("Refusing to install: cannot tell")));
     }
 }

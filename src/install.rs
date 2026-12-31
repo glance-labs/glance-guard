@@ -81,7 +81,7 @@ pub(crate) fn this_program(machine: &Machine) -> String {
 ///
 /// A harness lets every call through when the hook's file is gone, and says nothing
 /// the owner would notice (ADR-0002).
-pub(crate) fn durable_program(machine: &Machine, temp: &Path) -> Result<String, String> {
+pub(crate) fn durable_program(machine: &Machine) -> Result<String, String> {
     let program = this_program(machine);
     // A path that is not Unicode was changed on the way here, so it names no file.
     if !Path::new(&program).is_file() {
@@ -93,7 +93,7 @@ pub(crate) fn durable_program(machine: &Machine, temp: &Path) -> Result<String, 
         .given_state_dir()
         .map(|dir| format!(" --state-dir {}", quote(dir)));
     let state_dir = state_dir.unwrap_or_default();
-    match short_lived_place(&program, temp) {
+    match short_lived_place(&program, Path::new(&machine.temp_dir)) {
         None => Ok(program),
         Some(place) => Err(format!(
             "Refusing to install: this copy of glance-guard is running from {place},\n\
