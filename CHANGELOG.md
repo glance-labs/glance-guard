@@ -88,8 +88,8 @@ do.
 **`guard install` installs into each harness it finds, or the ones you name.**
 It says which it found: `~/.claude` or `CLAUDE_CONFIG_DIR` for Claude Code,
 `~/.cursor` for Cursor. `--harness claude-code,cursor` installs into those
-alone, and a harness the guard does not support is an error. With neither
-found it installs nothing, so before Claude Code's first start, name it.
+alone. A named harness that is not set up, or one the guard does not support,
+is an error, and the install writes nothing.
 
 **Commands that change the guard refuse to run in a Cursor agent's shell.**
 Cursor marks those shells with `CURSOR_AGENT=1`, as Claude Code marks its own

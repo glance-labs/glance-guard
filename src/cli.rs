@@ -632,6 +632,15 @@ fn install(typed: &Typed) -> Answer {
             harness.title()
         ));
     }
+    // Writing a harness's settings before its first start could change what it does then.
+    let missing =
+        (named.iter().flatten()).find(|harness| !managed && !harness.found(typed.machine));
+    if let Some(harness) = missing {
+        return Answer::failed(format!(
+            "{} is not set up on this machine. Start it once, then install again.",
+            harness.title()
+        ));
+    }
     let mut out = String::new();
     let harnesses = match named {
         Some(named) => named,
@@ -646,8 +655,8 @@ fn install(typed: &Typed) -> Answer {
                 .collect();
             if found.is_empty() {
                 return Answer::failed(format!(
-                    "Found no harness on this machine. To install anyway, name one: {}",
-                    suggest(typed.machine, "guard install --harness claude-code")
+                    "Found no harness on this machine. Start Claude Code or Cursor once, then run: {}",
+                    suggest(typed.machine, "guard install")
                 ));
             }
             let titles: Vec<&str> = found.iter().map(|harness| harness.title()).collect();
@@ -788,7 +797,7 @@ fn status(typed: &Typed) -> Answer {
     let status = harness::claude_code_status(machine, &cwd);
     // A machine without Claude Code is judged by the harnesses it has.
     let claude_code = status.hook.is_some() || Harness::ClaudeCode.found(machine);
-    let runs = hook_runs(machine, &status.hook, "Claude Code");
+    let runs = hook_runs(machine, &status.hook, Harness::ClaudeCode);
     let off = &status.hooks_off;
     let switch = project.switch();
     let broken = hook_state_dir(status.hook_arguments.clone()).err();
@@ -797,8 +806,8 @@ fn status(typed: &Typed) -> Answer {
             "Claude Code is not on this machine.".to_owned()
         }
         _ if !claude_code => format!(
-            "NO. No harness is on this machine. Run: {}",
-            suggest(machine, "guard install --harness claude-code")
+            "NO. No harness is on this machine. Start Claude Code or Cursor once, then run: {}",
+            suggest(machine, "guard install")
         ),
         (None, _) => "NO. The hook is not installed. Run: glance-guard guard install".to_owned(),
         (Some((_, Binary::Missing)), _) => {
@@ -919,7 +928,10 @@ fn status(typed: &Typed) -> Answer {
         };
         lines.extend([
             ("cursor hooks", cursor.file.clone()),
-            ("cursor runs", hook_runs(machine, &cursor.hook, "Cursor")),
+            (
+                "cursor runs",
+                hook_runs(machine, &cursor.hook, Harness::Cursor),
+            ),
             ("cursor running", running),
         ]);
     }
@@ -995,7 +1007,7 @@ fn status(typed: &Typed) -> Answer {
 }
 
 /// What a harness's guard hook runs, for `guard status`.
-fn hook_runs(machine: &Machine, hook: &Option<(String, Binary)>, harness: &str) -> String {
+fn hook_runs(machine: &Machine, hook: &Option<(String, Binary)>, harness: Harness) -> String {
     match hook {
         None => "nothing".to_owned(),
         Some((program, Binary::This)) => format!("{program} (this binary)"),
@@ -1006,7 +1018,8 @@ fn hook_runs(machine: &Machine, hook: &Option<(String, Binary)>, harness: &str) 
         Some((program, Binary::Missing)) => format!("{program} (no such file)"),
         Some((program, Binary::Unknown)) => {
             format!(
-                "{program} (not checked: its place depends on {harness}'s own directory and PATH)"
+                "{program} (not checked: its place depends on {}'s own directory and PATH)",
+                harness.title()
             )
         }
     }

@@ -478,6 +478,14 @@ mod owner {
             "{err}"
         );
         assert!(!Path::new(&hooks).exists());
+        let (status, _, err) = run(&["guard", "install", "--harness", "cursor"]);
+        assert_eq!(status, Some(1));
+        assert!(
+            err.contains("Cursor is not set up on this machine."),
+            "{err}"
+        );
+        assert!(!Path::new(&hooks).exists());
+        fs::create_dir_all(scratch.path("home/.cursor")).expect("a directory");
         let (status, out, _) = run(&["guard", "install", "--harness", "cursor"]);
         assert_eq!(status, Some(0));
         assert_eq!(out.matches("Installed.").count(), 1, "{out}");
@@ -565,7 +573,6 @@ mod owner {
     fn a_failed_cursor_install_keeps_claude_codes_backup_line() {
         let scratch = Scratch::new("cursor-broken");
         let binary = installed_at(&scratch, "bin");
-        fs::create_dir_all(scratch.path("home/.claude")).expect("a directory");
         fs::write(scratch.path("home/.claude/settings.json"), "{}").expect("the settings");
         fs::create_dir_all(scratch.path("home/.cursor")).expect("a directory");
         let hooks = scratch.path("home/.cursor/hooks.json");
