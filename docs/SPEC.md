@@ -125,9 +125,9 @@ harness ◄── deny or ask ─── adapter ◄─ Verdict ──┘
   skill's instructions, is not.
   The harnesses, one adapter each:
   - **Claude Code:** the adapter reads the session transcript.
-  - **Cursor:** the adapter does not read Cursor's session transcript yet, so
-    the judge, D5 and D7 see no owner messages and no earlier calls. Where
-    Cursor cannot show an ask, the core makes it a deny
+  - **Cursor:** the adapter reads the session transcript too. The owner's words
+    are what Cursor wraps as the owner's query, and the text it adds around
+    them is not. Where Cursor cannot show an ask, the core makes it a deny
     ([ADR-0032](adr/0032-an-ask-cursor-cannot-show-is-a-deny.md)).
 - **Core:** runs the pipeline on a `Call` and returns a `Verdict`. It depends on
   no harness code.
