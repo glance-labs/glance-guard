@@ -133,7 +133,11 @@ impl Manifests {
             let members = disk.workspace_members(&root);
             files.extend(disk.manifests_in(&root));
             for dir in members.iter().chain([&root]) {
-                binaries.extend(disk.entries(&join(&join(dir, "node_modules"), ".bin")));
+                binaries.extend(
+                    disk.entries(&join(&join(dir, "node_modules"), ".bin"))
+                        .iter()
+                        .cloned(),
+                );
             }
             for member in &members {
                 files.extend(disk.manifests_in(member));
@@ -167,12 +171,15 @@ impl Manifests {
     }
 }
 
-/// The directories around the project, each question counted against [`MAX_LOOKUPS`].
+/// The directories around the project, each question counted against [`MAX_LOOKUPS`]
+/// and put to the disk once: the workspace and the walk cover the same folders.
 #[derive(Default)]
 struct Disk {
     lookups: usize,
     /// The files that describe a workspace, which several questions read.
     texts: HashMap<String, Option<Rc<str>>>,
+    entries: HashMap<String, Rc<[String]>>,
+    dirs: HashMap<String, bool>,
 }
 
 impl Disk {
@@ -182,20 +189,29 @@ impl Disk {
     }
 
     /// The names in a directory, sorted as Node sorts them, because [`MAX_FILES`] cuts the list.
-    fn entries(&mut self, dir: &str) -> Vec<String> {
+    fn entries(&mut self, dir: &str) -> Rc<[String]> {
         if !self.may_look() {
-            return Vec::new();
+            return Rc::from([]);
+        }
+        if let Some(names) = self.entries.get(dir) {
+            return names.clone();
         }
         let found = fs::read_dir(dir).into_iter().flatten().flatten();
         let mut names: Vec<String> = found
             .map(|entry| entry.file_name().to_string_lossy().into_owned())
             .collect();
         names.sort_unstable();
+        let names: Rc<[String]> = names.into();
+        self.entries.insert(dir.to_owned(), names.clone());
         names
     }
 
     fn is_dir(&mut self, path: &str) -> bool {
-        self.may_look() && Path::new(path).is_dir()
+        if !self.may_look() {
+            return false;
+        }
+        let is_dir = self.dirs.entry(path.to_owned());
+        *is_dir.or_insert_with(|| Path::new(path).is_dir())
     }
 
     fn text(&mut self, path: String) -> Option<Rc<str>> {
@@ -229,7 +245,7 @@ impl Disk {
     }
 
     fn is_workspace_root(&mut self, dir: &str) -> bool {
-        Path::new(&join(dir, "pnpm-workspace.yaml")).exists()
+        self.text(join(dir, "pnpm-workspace.yaml")).is_some()
             || is_truthy(&self.package(dir)["workspaces"])
             || self
                 .text(join(dir, "Cargo.toml"))
@@ -280,9 +296,9 @@ impl Disk {
                     next.push(dir.clone());
                     self.dirs_under(dir, 2, &mut next);
                 } else if part.contains('*') {
-                    for name in self.entries(dir) {
-                        let path = join(dir, &name);
-                        if fits(&name, part) && self.is_dir(&path) {
+                    for name in self.entries(dir).iter() {
+                        let path = join(dir, name);
+                        if fits(name, part) && self.is_dir(&path) {
                             next.push(path);
                         }
                     }
@@ -306,9 +322,9 @@ impl Disk {
         if depth == 0 {
             return;
         }
-        for name in self.entries(dir) {
-            let path = join(dir, &name);
-            if !is_skipped(&name) && self.is_dir(&path) {
+        for name in self.entries(dir).iter() {
+            let path = join(dir, name);
+            if !is_skipped(name) && self.is_dir(&path) {
                 out.push(path.clone());
                 self.dirs_under(&path, depth - 1, out);
             }
@@ -316,20 +332,21 @@ impl Disk {
     }
 
     fn manifests_in(&mut self, dir: &str) -> Vec<String> {
-        let names = self.entries(dir).into_iter();
+        let names = self.entries(dir);
         names
+            .iter()
             .filter(|name| is_manifest(name))
-            .map(|name| join(dir, &name))
+            .map(|name| join(dir, name))
             .collect()
     }
 
     fn walk(&mut self, dir: &str, depth: usize) -> Vec<String> {
         let mut out = Vec::new();
-        for name in self.entries(dir) {
-            let path = join(dir, &name);
-            if is_manifest(&name) {
+        for name in self.entries(dir).iter() {
+            let path = join(dir, name);
+            if is_manifest(name) {
                 out.push(path);
-            } else if depth > 0 && !is_skipped(&name) && self.is_dir(&path) {
+            } else if depth > 0 && !is_skipped(name) && self.is_dir(&path) {
                 out.extend(self.walk(&path, depth - 1));
                 if out.len() > MAX_FILES {
                     break;
