@@ -36,8 +36,9 @@ already known are in [Known gaps](#known-gaps).
   own terminal. If the broken command names a folder, the hook and
   `guard status` suggest `guard install --state-dir <that folder>` instead,
   because a plain `guard install` moves the state back to `~/.glance`. Cursor
-  lets a call through when its hook fails, so there `guard status` says Cursor
-  will not run the hook.
+  does not block on exit 2: it reads a hook that exits with no answer as a
+  failed run, and lets the call through. So under Cursor a broken command
+  checks nothing, and `guard status` reports Cursor as not running the guard.
 - **FR-2, a quiet allow:** An `allow` adds no output and no prompt, and never
   skips the harness's own prompt
   ([ADR-0001](adr/0001-allow-defers-to-the-harness.md)). Design target: the
