@@ -87,3 +87,13 @@ fn the_command_is_the_one_cursor_makes_of_claude_codes_hook_so_the_guard_runs_on
         );
     }
 }
+
+#[test]
+#[cfg(windows)]
+fn on_windows_only_a_quoted_program_takes_powershells_form() {
+    // Cursor quotes Claude Code's hook as on any system, and PowerShell runs it.
+    let plain = command("C:/bin/glance-guard.exe", Some(r"C:\s"));
+    assert_eq!(plain, r"C:/bin/glance-guard.exe hook --state-dir 'C:\s'");
+    let spaced = command("C:/my bin/glance-guard.exe", None);
+    assert_eq!(spaced, "& 'C:/my bin/glance-guard.exe' 'hook'");
+}

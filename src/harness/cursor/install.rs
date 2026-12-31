@@ -12,7 +12,7 @@ use crate::install::{
 };
 use crate::machine::{self, Machine};
 use crate::surface::CURSOR_DIR;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::path::Path;
 
 /// Whether Cursor will call the guard.
@@ -103,7 +103,9 @@ pub(crate) fn status(machine: &Machine) -> Option<Status> {
         return None;
     }
     let file = hooks_file(machine);
-    let hooks = guard_hooks(machine, &file);
+    let read = read_settings(&file);
+    let unreadable = read.is_err();
+    let hooks = guard_hooks(machine, read.ok().flatten().as_ref());
     let missing = EVENTS
         .into_iter()
         .filter(|event| !hooks.iter().any(|(on, _)| on == event))
@@ -113,7 +115,7 @@ pub(crate) fn status(machine: &Machine) -> Option<Status> {
         (program, binary)
     });
     Some(Status {
-        unreadable: read_settings(&file).is_err(),
+        unreadable,
         file,
         hook,
         missing,
@@ -123,14 +125,17 @@ pub(crate) fn status(machine: &Machine) -> Option<Status> {
 /// The guard's hooks in Cursor's hooks file: each one's program, and what its
 /// command passes besides `hook`.
 pub(crate) fn installed_hooks(machine: &Machine) -> Vec<(String, Vec<String>)> {
-    let hooks = guard_hooks(machine, &hooks_file(machine)).into_iter();
+    let settings = read_settings(&hooks_file(machine)).ok().flatten();
+    let hooks = guard_hooks(machine, settings.as_ref()).into_iter();
     hooks.map(|(_, found)| found).collect()
 }
 
-/// The guard's hooks in `file`, each with the event it is on.
-fn guard_hooks(machine: &Machine, file: &str) -> Vec<(String, (String, Vec<String>))> {
-    let settings = read_settings(file).ok().flatten();
-    let hooks = settings.as_ref().and_then(|settings| settings.get("hooks"));
+/// The guard's hooks in Cursor's hooks file, each with the event it is on.
+fn guard_hooks(
+    machine: &Machine,
+    settings: Option<&Map<String, Value>>,
+) -> Vec<(String, (String, Vec<String>))> {
+    let hooks = settings.and_then(|settings| settings.get("hooks"));
     let this = this_program(machine);
     let on = |event: &str| {
         let entries = hooks.and_then(|hooks| hooks.get(event)?.as_array());
@@ -163,7 +168,8 @@ fn command(program: &str, state_dir: Option<&str>) -> String {
     let program = for_shell(program);
     let mut words = vec![program.as_str(), "hook"];
     words.extend(state_dir.iter().flat_map(|dir| ["--state-dir", dir]));
-    if cfg!(windows) && !words.iter().all(|word| is_bare(word)) {
+    // PowerShell needs `&` only to run a quoted program.
+    if cfg!(windows) && !is_bare(&program) {
         let quoted = words
             .iter()
             .map(|word| format!("'{}'", word.replace('\'', "''")));

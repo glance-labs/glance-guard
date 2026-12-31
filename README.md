@@ -9,7 +9,7 @@
 
 **Checks what your coding agent is about to do, before it does it.**
 
-[![CI](https://github.com/glance-labs/glance-guard/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/glance-labs/glance-guard/actions/workflows/ci.yml?query=branch%3Amain) [![crates.io](https://img.shields.io/crates/v/glance-guard?color=d1481f&label=crates.io)](https://crates.io/crates/glance-guard) [![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-241a15)](LICENSE) [![Claude Code](https://img.shields.io/badge/Claude_Code-241a15)](#quick-start) [![macOS, Linux and Windows](https://img.shields.io/badge/macOS_%7C_Linux_%7C_Windows-241a15)](#quick-start)
+[![CI](https://github.com/glance-labs/glance-guard/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/glance-labs/glance-guard/actions/workflows/ci.yml?query=branch%3Amain) [![crates.io](https://img.shields.io/crates/v/glance-guard?color=d1481f&label=crates.io)](https://crates.io/crates/glance-guard) [![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-241a15)](LICENSE) [![Claude Code](https://img.shields.io/badge/Claude_Code-241a15)](#quick-start) [![Cursor](https://img.shields.io/badge/Cursor-241a15)](#harnesses) [![macOS, Linux and Windows](https://img.shields.io/badge/macOS_%7C_Linux_%7C_Windows-241a15)](#quick-start)
 
 </div>
 
@@ -150,7 +150,7 @@ glance-guard disable       # off until you switch it back on
 glance-guard enable        # back on
 ```
 
-While it is off, the guard lets every call through to Claude Code's own
+While it is off, the guard lets every call through to your agent's own
 permission prompts, without uninstalling. `glance-guard guard status` shows
 whether it is active, paused and for how long, or disabled. `resume` and
 `enable` both switch it back on, whichever way you switched it off. A guard that
@@ -228,8 +228,8 @@ hook you have there. For a test setup, point it at a separate Claude Code with
 
 Once the hook has `--state-dir`, every command without the flag uses that folder
 too, so `allow-write` grants what the hook reads, and `guard status` says
-`(from the installed hook)`. The folder comes only from the hook in your user
-settings, the file `guard install` writes, never from a project's settings. A
+`(from the installed hook)`. The folder comes only from the hooks in your user
+settings, the files `guard install` writes, never from a project's settings. A
 `--state-dir` you type still wins. A plain `guard install` keeps the folder; to
 go back to `~/.glance`, run `guard uninstall` and then `guard install`.
 
