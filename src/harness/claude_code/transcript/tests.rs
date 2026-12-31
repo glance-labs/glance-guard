@@ -133,12 +133,6 @@ fn a_message_sent_while_the_agent_works_is_the_owners() {
 }
 
 #[test]
-fn a_message_is_cut_to_the_configured_length() {
-    let found = scan(&[owner_says(&"é".repeat(3000))]);
-    assert_eq!(found.intent.user_turns, ["é".repeat(2000)]);
-}
-
-#[test]
 fn history_is_what_the_agent_did_since_the_owner_spoke() {
     let found = scan(&[
         agent_turn(&[("Bash", json!({ "command": "before" }))]),
@@ -224,16 +218,6 @@ fn todo_an_echo_of_a_url_is_not_a_download() {
     let tool = ("Bash", json!({ "command": "echo http://x.invalid" }));
     let found = scan(&[agent_turn(std::slice::from_ref(&tool))]);
     assert!(!found.fetched, "false positive: echo fetches nothing");
-}
-
-#[test]
-fn a_line_that_is_not_plain_json_does_not_hide_a_fetch() {
-    // A harness that cuts a text in the middle of an emoji writes half of its pair.
-    let fetch =
-        r#"{"role":"assistant","note":"\ud83d","content":[{"type":"tool_use","name":"WebFetch"}]}"#;
-    let found = scan_text(&format!("{{\"cut off\n\n{fetch}\r\n"));
-    assert!(found.fetched);
-    assert_eq!(found.intent.turns_since_last_user, 1);
 }
 
 #[test]

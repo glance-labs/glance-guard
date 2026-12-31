@@ -87,3 +87,19 @@ fn a_long_session_keeps_only_the_last_calls() {
     assert_eq!(found.history[0].summary, "Read: 60");
     assert_eq!(found.intent.turns_since_last_user, 100);
 }
+
+#[test]
+fn a_message_is_cut_to_the_configured_length() {
+    let found = scan_text(&owner_says(&"é".repeat(3000)).to_string());
+    assert_eq!(found.intent.user_turns, ["é".repeat(2000)]);
+}
+
+#[test]
+fn a_line_that_is_not_plain_json_does_not_hide_a_fetch() {
+    // A harness that cuts a text in the middle of an emoji writes half of its pair.
+    let fetch =
+        r#"{"role":"assistant","note":"\ud83d","content":[{"type":"tool_use","name":"WebFetch"}]}"#;
+    let found = scan_text(&format!("{{\"cut off\n\n{fetch}\r\n"));
+    assert!(found.fetched);
+    assert_eq!(found.intent.turns_since_last_user, 1);
+}

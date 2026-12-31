@@ -108,16 +108,14 @@ fn kind_of(tool_name: &str) -> CallKind {
 
 /// The owner's words, in the `<user_query>` that Cursor wraps them in. A user line
 /// without one is text that Cursor added, such as its list of tools. The query
-/// comes last, after attached files that may hold a `<user_query>` of their own.
+/// ends the line, after attached files that may hold a `<user_query>` of their own.
 fn owner(entry: &Value) -> Option<String> {
     if *field(entry, "role") != "user" {
         return None;
     }
     let said = transcript::text(field(entry, "content"));
+    let said = crate::text::trim(&said).strip_suffix("</user_query>")?;
     let (_, query) = said.rsplit_once("<user_query>")?;
-    let query = query
-        .split_once("</user_query>")
-        .map_or(query, |(query, _)| query);
     Some(crate::text::trim(query).to_owned())
 }
 
