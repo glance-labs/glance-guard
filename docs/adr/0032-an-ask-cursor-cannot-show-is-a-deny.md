@@ -58,7 +58,7 @@ rejected two alternatives:
   showed the guard's ask in the approval card, and a file-edit write to it and
   one under `.cursor/rules/` were blocked, with the reason only in the agent's
   reply.
-- `ask_policy()` in `src/core.rs` and `ask_as_deny()` in `src/reason.rs`.
+- `ask_policy()` in `src/core.rs` and `Ask::as_deny()` in `src/reason.rs`.
 - `call()` in `src/harness/cursor.rs` sets `can_ask`.
 - `an_ask_the_harness_cannot_show_is_a_deny_worded_as_one()` in
   `src/core/tests.rs`, and

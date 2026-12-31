@@ -60,10 +60,11 @@ impl Place {
     }
 }
 
-const ALL: [Surface; 11] = [
+const ALL: [Surface; 12] = [
     Surface::GuardInstall,
     Surface::GuardState,
     Surface::Cursor,
+    Surface::CursorManaged,
     Surface::AgentDir(DirClass::Other),
     Surface::GitHook,
     Surface::RootHooks,
@@ -609,5 +610,9 @@ fn the_managed_settings_are_settings_from_anywhere() {
 fn cursors_enterprise_hooks_are_cursors_config_from_anywhere() {
     let place = Place::new();
     let path = machine::resolve(names::CURSOR_MANAGED_DIR, "hooks.json");
-    assert_eq!(place.at("repo", &path), Some(Surface::Cursor), "{path}");
+    assert_eq!(
+        place.at("repo", &path),
+        Some(Surface::CursorManaged),
+        "{path}"
+    );
 }

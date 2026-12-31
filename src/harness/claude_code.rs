@@ -14,6 +14,9 @@ use serde_json::{Map, Value, json};
 
 const EVENT: &str = "PreToolUse";
 
+/// Nothing: Claude Code reads a printed allow as an approval (ADR-0001).
+pub(super) const NO_OPINION: Option<&str> = None;
+
 /// Whether this payload is Claude Code's. One that names no event is.
 pub(super) fn sent(input: &Map<String, Value>) -> bool {
     ["", EVENT].contains(&text(input, "hook_event_name"))

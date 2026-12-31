@@ -33,6 +33,8 @@ pub(crate) enum Surface {
     GuardInstall,
     GuardState,
     Cursor,
+    /// Cursor's hooks for every user of the machine.
+    CursorManaged,
     /// A file under `.claude/`, or a standing instruction file anywhere.
     AgentDir(DirClass),
     /// `.vscode/settings.json`, which D2 treats as the `settings` class.
@@ -63,6 +65,9 @@ impl Surface {
             Self::GuardInstall => "the Glance guard's own program",
             Self::GuardState => "the Glance guard's own state directory",
             Self::Cursor => ".cursor/, which controls what the agent may do",
+            Self::CursorManaged => {
+                "Cursor's hooks for every user of the machine, which run on every matching tool call"
+            }
             Self::AgentDir(class) => describe_class(class),
             Self::VsCodeSettings => {
                 "VS Code's settings file, which can auto-approve its agent's tools and terminal commands"
@@ -178,7 +183,7 @@ impl<'a> Surfaces<'a> {
             return Some(Surface::AgentDir(DirClass::Settings));
         }
         if is_under(&names, &self.cursor_managed) {
-            return Some(Surface::Cursor);
+            return Some(Surface::CursorManaged);
         }
         // A checkout in a home agent folder is a project, so it skips the home rules.
         let checkout = self.below_home_checkout(&names);

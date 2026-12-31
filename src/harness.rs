@@ -94,14 +94,13 @@ pub(crate) fn answer(verdict: &Verdict, sender: Harness) -> Option<String> {
     Some(format!("{answer}\n"))
 }
 
-/// What the hook prints when it has nothing to say: nothing for Claude Code,
-/// which reads a printed allow as an approval, and `{}` for Cursor, which logs
-/// no output as a hook that failed.
+/// What the hook prints when it has nothing to say.
 pub(crate) fn no_opinion(sender: Harness) -> Option<String> {
-    match sender {
-        Harness::ClaudeCode => None,
-        Harness::Cursor => Some("{}\n".to_owned()),
-    }
+    let answer = match sender {
+        Harness::ClaudeCode => claude_code::NO_OPINION,
+        Harness::Cursor => cursor::NO_OPINION,
+    };
+    answer.map(|answer| format!("{answer}\n"))
 }
 
 /// The guard's hooks in every harness's settings, the hook that counts first.

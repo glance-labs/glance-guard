@@ -12,6 +12,9 @@ use serde_json::{Map, Value, json};
 /// The events the guard reads.
 const EVENTS: [&str; 3] = ["beforeShellExecution", "beforeMCPExecution", "preToolUse"];
 
+/// `{}`, no decision: Cursor logs a hook that prints nothing as one that failed.
+pub(super) const NO_OPINION: Option<&str> = Some("{}");
+
 /// Whether this payload is one of Cursor's that the guard reads.
 pub(super) fn sent(input: &Map<String, Value>) -> bool {
     EVENTS.contains(&text(input, "hook_event_name"))
@@ -23,7 +26,7 @@ pub(super) fn call(mut input: Map<String, Value>) -> Option<Call> {
     let (kind, tool_name, args, can_ask) = match text(&input, "hook_event_name") {
         "beforeShellExecution" => {
             let command = input.remove("command").unwrap_or_default();
-            let args = Value::Object(Map::from_iter([("command".to_owned(), command)]));
+            let args = json!({ "command": command });
             (CallKind::Shell, "Shell".to_owned(), Some(args), true)
         }
         "beforeMCPExecution" => {

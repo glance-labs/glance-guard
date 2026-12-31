@@ -31,8 +31,8 @@ not installing it.
 
 ## Evidence
 
-- `answer()` and `no_opinion()` in `src/harness.rs` print nothing on an allow for
-  Claude Code, and `{}` for Cursor.
+- `answer()` and `no_opinion()` in `src/harness.rs` print each adapter's
+  `NO_OPINION` on an allow: nothing for Claude Code, and `{}` for Cursor.
 - Cursor 3.36.4, its bundled `cursor-agent-exec`: a hook that exits 0 with no
   output is recorded with `errorClass: "empty_stdout"`, and `{}` as a success
   with no decision.

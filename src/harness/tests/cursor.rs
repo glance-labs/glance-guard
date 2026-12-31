@@ -9,8 +9,7 @@ fn read(event: &str, fields: Value) -> Option<Call> {
     for (key, value) in fields.as_object().expect("fields") {
         payload[key] = value.clone();
     }
-    let config = Config::from_owner(&Value::Null);
-    let (call, sender) = call(payload.to_string().as_bytes(), &config)?;
+    let (call, sender) = call(payload.to_string().as_bytes(), &config())?;
     assert_eq!(sender, Harness::Cursor);
     call
 }
