@@ -825,7 +825,7 @@ fn status(typed: &Typed) -> Answer {
         cursor_runs = cursor.is_running() && broken.is_none();
         let running = match &cursor.hook {
             None if cursor.unreadable => format!(
-                "NO. {} cannot be read as JSON. Fix it, then run: glance-guard guard install",
+                "NO. {} cannot be read. Fix it, then run: glance-guard guard install",
                 cursor.file
             ),
             None => format!("NO. The hook is not in {}. {install}", cursor.file),

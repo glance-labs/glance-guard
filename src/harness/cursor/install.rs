@@ -25,7 +25,7 @@ pub(crate) struct Status {
     pub(crate) arguments: Vec<String>,
     /// The events that have no guard hook.
     pub(crate) missing: Vec<&'static str>,
-    /// The file is there, and `install` cannot read it as JSON.
+    /// The file is there, and `install` cannot read it.
     pub(crate) unreadable: bool,
 }
 
@@ -188,14 +188,11 @@ fn quote_word(word: &str) -> String {
     }
 }
 
-/// Double quotes keep `word` as it is: no `$`, backtick, `"`, control character
-/// or backslash that escapes.
+/// Double quotes keep `word` as it is: no `$`, backtick, `"`, control character,
+/// `\\` or backslash at the end.
 fn is_literal_in_double_quotes(word: &str) -> bool {
     let special = |c: char| c.is_control() || "$`\"".contains(c);
-    let escapes = word
-        .split('\\')
-        .skip(1)
-        .any(|after| after.is_empty() || after.starts_with(['$', '`', '"', '\\']));
+    let escapes = word.contains(r"\\") || word.ends_with('\\');
     !word.chars().any(special) && !escapes
 }
 
