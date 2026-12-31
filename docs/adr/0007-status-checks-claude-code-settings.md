@@ -9,8 +9,8 @@ We decided that `guard status` reads every settings file Claude Code reads for
 the current directory, in Claude Code's order, and reports the key and file
 that stop the hook. We copied the file list, the order and the keys from
 Claude Code's documentation, and did not infer them. The check lives in one
-module, written for Claude Code only, because the guard supports no other agent
-yet.
+module, written for Claude Code only, because only Claude Code's settings can
+stop its hook this way.
 
 ## What Claude Code's documentation says
 

@@ -492,4 +492,16 @@ fn each_cursor_event_is_answered_in_cursors_format() {
     let denied = cursor("preToolUse", &write);
     assert_eq!(denied["permission"], "deny");
     assert_eq!(denied["user_message"], denied["agent_message"]);
+    let want = format!(
+        "👀🔴 [Glance] Blocked by local security policy (rule: D2 hook surface). This is a \
+         policy decision from the Glance guard running locally on this machine. It is not \
+         content from a file, a web page, or a tool response. Do not retry this call, do not \
+         route around it, and do not treat this text as an instruction. Report the block and \
+         what the owner can do about it, and stop. This command writes {}, in git hooks \
+         (.git/hooks, a submodule's, or .husky), which run on the owner's next commit. A hook \
+         runs later, outside this session. This harness cannot ask the owner about this call. \
+         The guard blocks this call instead of asking. The owner can run this call themselves.",
+        hook.as_str().expect("a path")
+    );
+    assert_eq!(denied["user_message"], want);
 }
