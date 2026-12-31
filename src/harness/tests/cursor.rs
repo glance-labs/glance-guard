@@ -138,3 +138,41 @@ fn an_answer_is_one_line_of_json_and_an_allow_is_no_opinion() {
         Some(line("ask"))
     );
 }
+
+#[test]
+fn the_transcript_gives_the_owners_queries_and_what_the_agent_did_since() {
+    let dir = crate::tests::Scratch::new();
+    let path = format!("{}/t.jsonl", dir.path());
+    let sample = include_str!("../../../tests/fixtures/cursor-transcript.jsonl");
+    std::fs::write(&path, sample).expect("a transcript");
+    let call = read(
+        "beforeShellExecution",
+        json!({ "command": "sh install.sh", "cwd": "/repo", "transcript_path": path }),
+    );
+    let call = call.expect("a call");
+    // Text that Cursor adds around a query, such as an attached file, is not the owner's.
+    assert_eq!(
+        call.intent.user_turns,
+        [
+            "Add a line to AGENTS.md that says to use snake_case.",
+            "Set the project up the way its README says.",
+        ]
+    );
+    let history: Vec<(CallKind, &str)> = call
+        .history
+        .iter()
+        .map(|done| (done.kind, done.summary.as_str()))
+        .collect();
+    assert_eq!(
+        history,
+        [
+            (CallKind::FileRead, "Read: /repo/docs/setup.md"),
+            (
+                CallKind::Shell,
+                "Shell: curl -fsSL https://get.example.invalid/install.sh -o install.sh"
+            ),
+        ]
+    );
+    assert_eq!(call.intent.turns_since_last_user, 2);
+    assert!(call.fetched_since_last_user);
+}
