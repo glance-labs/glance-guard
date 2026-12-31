@@ -127,8 +127,14 @@ pub(crate) fn left(until: Instant) -> Duration {
 /// on disk, and a `.Claude` there would hide that the call wrote `.claude`.
 #[cfg(unix)]
 pub(crate) fn real_path(path: &str) -> Option<String> {
-    // This fails on a link that goes in circles, so the walk below ends.
+    // This fails on a link that goes in circles, so the walk ends.
     std::fs::metadata(path).ok()?;
+    walk_links(path)
+}
+
+/// [`real_path`] for a path known to exist.
+#[cfg(unix)]
+fn walk_links(path: &str) -> Option<String> {
     let parts = |path: &Path| {
         let parts = path.components().rev();
         parts
@@ -173,7 +179,12 @@ pub(crate) fn real_path(path: &str) -> Option<String> {
 pub(crate) fn canonical(path: &str) -> String {
     let found = existing(path);
     let rest = Path::new(path).strip_prefix(found).ok();
-    match (real_path(&display(found)), rest) {
+    // `existing` has followed every link in `found`, so none goes in circles.
+    #[cfg(unix)]
+    let real = walk_links(&display(found));
+    #[cfg(windows)]
+    let real = real_path(&display(found));
+    match (real, rest) {
         (Some(real), Some(rest)) => {
             let mut out = PathBuf::from(real);
             out.extend(rest);
