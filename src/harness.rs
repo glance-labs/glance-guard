@@ -8,6 +8,7 @@
 mod claude_code;
 mod cursor;
 mod json;
+mod transcript;
 
 pub(crate) use claude_code::{EnvValue, MOST_NAMES, NOT_CHECKED, Status, Unreadable};
 

@@ -1,5 +1,6 @@
 use super::*;
 use crate::call::CallKind;
+use crate::harness::claude_code::TRANSCRIPT;
 use crate::tests::Scratch;
 use serde_json::json;
 
@@ -12,7 +13,7 @@ fn scan_text(text: &str) -> Transcript {
     let dir = Scratch::new();
     let path = format!("{}/t.jsonl", dir.path());
     std::fs::write(&path, text).expect("a transcript");
-    read(&path, &Config::from_owner(&Value::Null))
+    read(&path, &Config::from_owner(&Value::Null), &TRANSCRIPT)
 }
 
 /// What the owner typed, for a test that only cares where the owner's turn falls.
@@ -258,7 +259,7 @@ fn a_line_that_is_not_plain_json_does_not_hide_a_fetch() {
 #[test]
 fn a_transcript_that_cannot_be_read_is_empty() {
     for path in ["", "/no/such/file", "/"] {
-        let found = read(path, &Config::from_owner(&Value::Null));
+        let found = read(path, &Config::from_owner(&Value::Null), &TRANSCRIPT);
         assert_eq!(found.intent, IntentWindow::default());
         assert!(found.history.is_empty() && !found.fetched);
     }
@@ -281,12 +282,17 @@ fn a_transcript_past_the_size_read_counts_as_text_from_outside() {
     let lines: Vec<String> = lines.map(|line| line.to_string()).collect();
     std::fs::write(&path, lines.join("\n")).expect("a transcript");
     let config = Config::from_owner(&Value::Null);
-    let whole = read_tail(&path, &config, u64::MAX);
+    let whole = read_tail(&path, &config, &TRANSCRIPT, u64::MAX);
     assert_eq!(whole.intent.user_turns, [ANY_OWNER_TEXT]);
     assert_eq!(whole.intent.turns_since_last_user, 100);
     assert!(!whole.fetched);
     // Ten lines and part of an eleventh, which is left out.
-    let cut = read_tail(&path, &config, 10 * (lines[1].len() as u64 + 1) + 5);
+    let cut = read_tail(
+        &path,
+        &config,
+        &TRANSCRIPT,
+        10 * (lines[1].len() as u64 + 1) + 5,
+    );
     assert!(cut.intent.user_turns.is_empty());
     assert_eq!(cut.intent.turns_since_last_user, 10);
     assert!(cut.fetched);
