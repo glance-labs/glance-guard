@@ -1,5 +1,7 @@
 //! What the guard reads once about the machine: home, directories, variables, time.
 
+use std::fs::File;
+use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -190,6 +192,26 @@ pub(crate) fn existing(path: &str) -> &Path {
     parents.retain(|parent| !parent.as_os_str().is_empty());
     let found = parents.iter().rev().take_while(|parent| parent.exists());
     found.last().copied().unwrap_or(Path::new(""))
+}
+
+/// The bytes of the regular file at `path`, or `None` when it is something else
+/// or holds more than `limit`.
+///
+/// Checked on the open file, so the file checked is the file read. Opened without
+/// waiting, because opening a named pipe waits for a writer.
+pub(crate) fn read_regular(path: &str, limit: u64) -> io::Result<Option<Vec<u8>>> {
+    let mut options = File::options();
+    options.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NONBLOCK);
+    let file = options.open(path)?;
+    let found = file.metadata()?;
+    if !found.is_file() || found.len() > limit {
+        return Ok(None);
+    }
+    let mut bytes = Vec::new();
+    file.take(limit.saturating_add(1)).read_to_end(&mut bytes)?;
+    Ok((bytes.len() as u64 <= limit).then_some(bytes))
 }
 
 /// The user who owns `path`. On Windows nothing cheap tells, so it is `None`.

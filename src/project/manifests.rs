@@ -381,10 +381,7 @@ fn fits(name: &str, pattern: &str) -> bool {
 }
 
 fn read_capped(path: &str) -> Option<Rc<str>> {
-    let found = fs::metadata(path).ok()?;
-    // Checked before it is opened: opening a pipe waits for someone to write to it.
-    let fits = found.is_file() && found.len() <= MAX_FILE_BYTES;
-    fits.then(|| super::read(path))?.map(Rc::from)
+    super::read_at_most(path, MAX_FILE_BYTES).map(Rc::from)
 }
 
 /// What JavaScript's `if` takes as true.

@@ -293,15 +293,14 @@ struct Settings {
 
 /// What one file sets, or `None` when Claude Code skips the file.
 fn read_settings(path: &str) -> Result<Option<Settings>, Unreadable> {
-    match fs::metadata(path) {
+    let bytes = match machine::read_regular(path, u64::MAX) {
         Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
             return Ok(None);
         }
-        // Reading a pipe that a project put here would never end.
-        Ok(found) if found.is_file() => {}
+        Ok(Some(bytes)) => bytes,
+        // A pipe or a device that a project put here.
         _ => return Err(Unreadable::CannotBeOpened),
-    }
-    let bytes = fs::read(path).map_err(|_| Unreadable::CannotBeOpened)?;
+    };
     let json = String::from_utf8_lossy(&bytes);
     if text::trim(&json).is_empty() {
         return Ok(None);
