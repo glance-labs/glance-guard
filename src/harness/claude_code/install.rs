@@ -265,6 +265,11 @@ fn guard_hooks(machine: &Machine, file: &str) -> Vec<GuardHook> {
 }
 
 /// Claude Code reads the user's settings from here, and `install` writes them here.
+/// Claude Code is on the machine: its config folder is there.
+pub(crate) fn found(machine: &Machine) -> bool {
+    Path::new(&surface::claude_config_dir(machine)).is_dir()
+}
+
 fn settings_file(machine: &Machine) -> String {
     machine::resolve(&surface::claude_config_dir(machine), "settings.json")
 }

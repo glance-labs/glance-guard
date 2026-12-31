@@ -30,9 +30,32 @@ pub(crate) enum Harness {
 pub(crate) const HARNESSES: [Harness; 2] = [Harness::ClaudeCode, Harness::Cursor];
 
 impl Harness {
+    /// The name `guard install --harness` takes.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::ClaudeCode => "claude-code",
+            Self::Cursor => "cursor",
+        }
+    }
+
+    /// The name the owner knows it by.
+    pub(crate) fn title(self) -> &'static str {
+        match self {
+            Self::ClaudeCode => "Claude Code",
+            Self::Cursor => "Cursor",
+        }
+    }
+
+    /// Whether the harness is on the machine, so that a plain `guard install` takes it.
+    pub(crate) fn found(self, machine: &Machine) -> bool {
+        match self {
+            Self::ClaudeCode => claude_code::found(machine),
+            Self::Cursor => cursor::found(machine),
+        }
+    }
+
     /// Registers this binary as the harness's hook. With `managed`, for every user of
-    /// the machine. `None` when the harness is not on the machine, or takes no
-    /// managed hook.
+    /// the machine. `None` when the harness takes no managed hook.
     pub(crate) fn install(
         self,
         machine: &Machine,
@@ -45,7 +68,7 @@ impl Harness {
     }
 
     /// Removes the guard's own hook from the harness's settings, and nothing else.
-    /// `None` as for [`Harness::install`].
+    /// `None` when the harness is not on the machine, or takes no managed hook.
     pub(crate) fn uninstall(
         self,
         machine: &Machine,

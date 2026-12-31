@@ -37,7 +37,7 @@ impl Status {
 }
 
 /// Registers this binary for each event the guard reads, in place of any earlier
-/// registration. `None` when there is no Cursor to install into.
+/// registration. `None` for a managed install, which is Claude Code's alone.
 pub(crate) fn install(machine: &Machine, managed: bool) -> Result<Option<Installed>, String> {
     install_from(machine, &std::env::temp_dir(), managed)
 }
@@ -48,7 +48,7 @@ fn install_from(
     temp: &Path,
     managed: bool,
 ) -> Result<Option<Installed>, String> {
-    if managed || !found(machine) {
+    if managed {
         return Ok(None);
     }
     let program = durable_program(machine, temp)?;
@@ -154,7 +154,8 @@ fn guard_hooks(
     EVENTS.into_iter().flat_map(on).collect()
 }
 
-fn found(machine: &Machine) -> bool {
+/// Cursor is on the machine.
+pub(crate) fn found(machine: &Machine) -> bool {
     Path::new(&cursor_dir(machine)).is_dir()
 }
 

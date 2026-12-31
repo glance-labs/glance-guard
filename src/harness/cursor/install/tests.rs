@@ -11,8 +11,7 @@ fn install_writes_a_hook_for_each_event_and_uninstall_leaves_the_rest() {
     fs::write(&binary, "").expect("a file");
     let machine = Machine::new(path("home"), path(""), Some(binary.clone()), Vec::new(), 1);
     let install = || install_from(&machine, Path::new("/nowhere"), false).expect("installed");
-    assert!(install().is_none(), "no Cursor here");
-    assert!(status(&machine).is_none());
+    assert!(status(&machine).is_none(), "no Cursor here");
 
     let file = path("home/.cursor/hooks.json");
     fs::create_dir_all(path("home/.cursor")).expect("a directory");

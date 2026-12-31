@@ -11,7 +11,7 @@ mod card;
 use crate::config::Config;
 use crate::detectors::d2::{OWNER_ONLY_COMMANDS, SWITCHES_OFF};
 use crate::detectors::d7;
-use crate::harness::{self, EnvValue, HARNESSES, Unreadable};
+use crate::harness::{self, EnvValue, HARNESSES, Harness, Unreadable};
 use crate::hook;
 use crate::install::{self, Binary};
 use crate::machine::{self, Machine, StateDirFrom};
@@ -68,17 +68,26 @@ impl Opt {
 }
 
 const MANAGED: &str = "--managed";
+const HARNESS: &str = "--harness";
 
 const COMMANDS: [Command; 13] = [
     Command {
         name: "install",
         needs_guard: true,
         takes: None,
-        options: &[Opt::flag(
-            MANAGED,
-            "Register it in the managed settings, where no project can switch it off",
-        )],
-        about: "Register the hook in the settings of every harness the guard supports",
+        options: &[
+            Opt {
+                name: HARNESS,
+                short: None,
+                value: Some("<name>"),
+                about: "Only into claude-code or cursor; repeat it, or list them with commas",
+            },
+            Opt::flag(
+                MANAGED,
+                "Register it in the managed settings, where no project can switch it off",
+            ),
+        ],
+        about: "Register the hook in each harness on this machine",
         agent_refusal: Some("This command changes which guard code runs on every tool call."),
         run: install,
     },
@@ -605,15 +614,45 @@ own terminal.",
 
 fn install(typed: &Typed) -> Answer {
     let managed = typed.option(MANAGED).is_some();
+    let named = match named_harnesses(typed) {
+        Ok(named) => named,
+        Err(why) => return Answer::failed(why),
+    };
+    let mut out = String::new();
+    let harnesses = match named {
+        Some(named) => named,
+        // Under `sudo` the home is root's, so it says nothing of where Claude Code is.
+        None if managed => HARNESSES.to_vec(),
+        None => {
+            let found: Vec<Harness> = HARNESSES
+                .into_iter()
+                .filter(|harness| harness.found(typed.machine))
+                .collect();
+            if found.is_empty() {
+                return Answer::failed(format!(
+                    "Found no harness on this machine. To install anyway, name one: {}",
+                    suggest(typed.machine, "guard install --harness claude-code")
+                ));
+            }
+            let titles: Vec<&str> = found.iter().map(|harness| harness.title()).collect();
+            let _ = writeln!(out, "Found:     {}", titles.join(", "));
+            found
+        }
+    };
     // A managed install leaves the user's hook as it is.
     let replaced = (!managed)
         .then(|| broken_hook_note(typed.machine))
         .flatten();
-    let mut out = String::new();
     let mut backups = String::new();
-    for harness in HARNESSES {
+    for harness in harnesses {
         let installed = match harness.install(typed.machine, managed) {
             Ok(Some(installed)) => installed,
+            Ok(None) if named_any(typed) => {
+                return Answer::failed(format!(
+                    "{} takes no managed install. Run it without {MANAGED}.",
+                    harness.title()
+                ));
+            }
             Ok(None) => continue,
             Err(why) => {
                 // A harness written before this one keeps its backup line.
@@ -646,6 +685,34 @@ fn install(typed: &Typed) -> Answer {
          To switch it off for a while: glance-guard pause <20m|1h|4h|8h>",
     );
     Answer::done(out)
+}
+
+/// The harnesses `--harness` names, in the order given, or `None` without it.
+fn named_harnesses(typed: &Typed) -> Result<Option<Vec<Harness>>, String> {
+    let given = typed.options.iter().filter(|(name, _)| *name == HARNESS);
+    let names = given.flat_map(|(_, value)| value.split(',')).map(str::trim);
+    let mut harnesses = Vec::new();
+    for name in names.filter(|name| !name.is_empty()) {
+        let Some(harness) = HARNESSES.into_iter().find(|harness| harness.name() == name) else {
+            let known: Vec<&str> = HARNESSES.iter().map(|harness| harness.name()).collect();
+            return Err(format!(
+                "The guard does not support the harness {name}. It supports: {}.",
+                known.join(", ")
+            ));
+        };
+        if !harnesses.contains(&harness) {
+            harnesses.push(harness);
+        }
+    }
+    match harnesses.is_empty() {
+        true if named_any(typed) => Err(format!("{HARNESS} needs <name>")),
+        true => Ok(None),
+        false => Ok(Some(harnesses)),
+    }
+}
+
+fn named_any(typed: &Typed) -> bool {
+    typed.option(HARNESS).is_some()
 }
 
 fn uninstall(typed: &Typed) -> Answer {

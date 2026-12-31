@@ -2,9 +2,10 @@
 
 `guard install` writes the guard's hook into `~/.cursor/hooks.json` for the
 three events the adapter reads: `beforeShellExecution`, `beforeMCPExecution`
-and `preToolUse`. It does so only when `~/.cursor` exists, so a machine
-without Cursor gets no Cursor files. `--managed` installs into Claude Code
-alone and leaves Cursor's files as they are.
+and `preToolUse`. A plain install does so only when `~/.cursor` exists, so a
+machine without Cursor gets no Cursor files; `--harness cursor` does so anyway.
+`--managed` installs into Claude Code alone and leaves Cursor's files as they
+are.
 
 Each entry is a command and a timeout, nothing more. Cursor lets an entry set
 `failClosed: true`, which blocks the call when the hook crashes, times out or

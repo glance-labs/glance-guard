@@ -4,7 +4,7 @@ mod install;
 mod transcript;
 
 pub(crate) use install::{EnvValue, MOST_NAMES, NOT_CHECKED, Status, Unreadable};
-pub(super) use install::{install, installed_hooks, managed_hook, status, uninstall};
+pub(super) use install::{found, install, installed_hooks, managed_hook, status, uninstall};
 
 use super::{origin, text};
 use crate::call::{Call, CallKind, Verdict, arguments};

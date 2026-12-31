@@ -68,7 +68,8 @@ mod owner {
             let temp = std::env::temp_dir().canonicalize().expect("a temp dir");
             let dir = temp.join(format!("glance-cli-{}-{name}", std::process::id()));
             let _ = fs::remove_dir_all(&dir);
-            for made in ["home", "project", "tmp"] {
+            // Claude Code is on the machine, so that a plain `guard install` takes it.
+            for made in ["home/.claude", "project", "tmp"] {
                 fs::create_dir_all(dir.join(made)).expect("a directory");
             }
             Self(dir)
@@ -447,6 +448,46 @@ mod owner {
         }
     }
 
+    /// A plain install takes the harnesses on the machine, and `--harness` names others.
+    #[test]
+    fn install_takes_the_harnesses_found_or_the_ones_named() {
+        let scratch = Scratch::new("harness");
+        let binary = installed_at(&scratch, "bin");
+        let run = |args: &[&str]| {
+            let out = scratch.command(&binary).args(args).output();
+            let out = out.expect("the binary runs");
+            (out.status.code(), stdout(&out), stderr(&out))
+        };
+        let hooks = scratch.path("home/.cursor/hooks.json");
+        let (status, out, _) = run(&["guard", "install"]);
+        assert_eq!(status, Some(0));
+        assert!(out.starts_with("Found:     Claude Code\n"), "{out}");
+        assert!(!Path::new(&hooks).exists());
+
+        let (status, _, err) = run(&["guard", "install", "--harness", "cursor,opencode"]);
+        assert_eq!(status, Some(1));
+        assert!(
+            err.contains(
+                "does not support the harness opencode. It supports: claude-code, cursor."
+            ),
+            "{err}"
+        );
+        assert!(!Path::new(&hooks).exists());
+        let (status, out, _) = run(&["guard", "install", "--harness", "cursor"]);
+        assert_eq!(status, Some(0));
+        assert_eq!(out.matches("Installed.").count(), 1, "{out}");
+        assert!(
+            out.contains(&format!("Installed. settings: {hooks}\n")),
+            "{out}"
+        );
+
+        fs::remove_dir_all(scratch.path("home/.claude")).expect("removed");
+        fs::remove_dir_all(scratch.path("home/.cursor")).expect("removed");
+        let (status, _, err) = run(&["guard", "install"]);
+        assert_eq!(status, Some(1));
+        assert!(err.contains("Found no harness on this machine."), "{err}");
+    }
+
     /// Cursor runs its hook's command in a shell, and status reads each event's hook.
     #[test]
     fn cursor_gets_a_hook_its_shell_runs_and_status_names_a_missing_or_broken_one() {
@@ -631,7 +672,7 @@ mod owner {
                 "{}",
                 stderr(&out)
             );
-            assert!(!Path::new(&scratch.path("home/.claude")).exists());
+            assert!(!Path::new(&scratch.path("home/.claude/settings.json")).exists());
         }
     }
 
@@ -733,7 +774,7 @@ mod owner {
                     "{name} wrote"
                 );
                 assert!(
-                    !Path::new(&scratch.path("home/.claude")).exists(),
+                    !Path::new(&scratch.path("home/.claude/settings.json")).exists(),
                     "{name} wrote"
                 );
             }
