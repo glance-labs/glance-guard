@@ -377,10 +377,12 @@ impl<'a> Surfaces<'a> {
         // path of 200,000 names has few, and only those can hold a `.git`.
         let found = machine::existing(path).ancestors();
         let parents = found.map(|dir| (dir, segments(&dir.to_string_lossy()).len()));
-        let parents: Vec<_> = parents.filter(|&(_, at)| at < names.len()).collect();
+        let parents = parents.filter(|&(_, at)| at < names.len());
+        // Only the repositories: each is asked whether it has a `.git` once.
+        let repositories: Vec<_> = parents.filter(|(dir, _)| has_git(dir)).collect();
         // Counted from the repository's root, whatever the working directory is,
         // so one file gets one answer.
-        let root = (parents.iter()).find(|(dir, _)| dir.parent().is_some() && has_git(dir));
+        let root = (repositories.iter()).find(|(dir, _)| dir.parent().is_some());
         let from_root = match root {
             Some(&(_, at)) => names.get(at..),
             None if in_project => below(names, &self.real_cwd),
@@ -412,7 +414,7 @@ impl<'a> Surfaces<'a> {
         let at_root = is_skills(from_root[..folders(from_root)].first());
         // Every repository above counts: a skill is often a clone, and its own
         // `.git` would hide the `skills/` it sits in.
-        let mut outer = parents.iter().filter(|(dir, _)| has_git(dir));
+        let mut outer = repositories.iter();
         let in_skills = at_root
             || names::in_dot_folder_skills(&in_checkout[..folders(in_checkout)])
             || outer.any(|&(_, at)| is_skills(names[..folders(names)].get(at)));
