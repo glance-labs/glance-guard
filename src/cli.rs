@@ -30,7 +30,7 @@ const REFUSED: u8 = 2;
 /// The LSB code for "program is not running" (ADR-0007).
 const NOT_RUNNING: u8 = 3;
 /// The width `guard status` pads each label to.
-const LABEL_WIDTH: usize = 15;
+const LABEL_WIDTH: usize = 19;
 
 const GRANTS_EXEMPTION: &str = "This command grants an exemption from the guard.";
 const SWITCHES: &str = "This command changes whether the guard runs.";
@@ -834,13 +834,6 @@ fn status(typed: &Typed) -> Answer {
     let switch = project.switch();
     let broken = hook_state_dir(status.hook_arguments.clone()).err();
     let running = match (&status.hook, &off.stopped_by) {
-        _ if !claude_code && Harness::Cursor.found(machine) => {
-            "Claude Code is not on this machine.".to_owned()
-        }
-        _ if !claude_code => format!(
-            "NO. No harness is on this machine. Start Claude Code or Cursor once, then run: {}",
-            suggest(machine, "guard install")
-        ),
         (None, _) => "NO. The hook is not installed. Run: glance-guard guard install".to_owned(),
         (Some((_, Binary::Missing)), _) => {
             "NO. The file the hook runs does not exist. Run: glance-guard guard install".to_owned()
@@ -857,7 +850,7 @@ fn status(typed: &Typed) -> Answer {
             why
         }
         _ if broken.is_some() => {
-            "NO. Claude Code blocks every tool call: see hook command.".to_owned()
+            "NO. Claude Code blocks every tool call: see claude-code command.".to_owned()
         }
         _ if switch != Switch::On => format!("NO. The guard is {}.", switch.name()),
         _ => "yes".to_owned(),
@@ -889,40 +882,13 @@ fn status(typed: &Typed) -> Answer {
         false => status.settings.clone(),
     };
     let version = format!("glance-guard {}", env!("CARGO_PKG_VERSION"));
-    let mut lines = vec![("version", version)];
-    // Claude Code's hook lines would read as the guard being off where Cursor runs it.
-    if claude_code {
-        lines.extend([
-            ("hook installed", status.hook.is_some().to_string()),
-            ("settings", settings),
-        ]);
-    }
-    lines.extend([
+    let mut lines = vec![
+        ("version", version),
         ("state dir", where_state),
         ("this project", project.state_dir().to_owned()),
         ("hook time limit", time_limit(&Config::load(machine))),
-    ]);
-    if claude_code {
-        lines.push(("hook runs", runs));
-    }
-    if let Some(problem) = &broken {
-        let fix = format!(
-            "every call will be blocked. Run {}, which {}.",
-            hint.command, hint.effect
-        );
-        lines.push(("hook command", format!("has {problem}; {fix}")));
-    }
-    if let Some((start, replace)) = status.replace_with.filter(|_| broken.is_none()) {
-        let how = match start {
-            install::Start::Shell => "names a shell, which then starts the guard",
-            _ => "has no args, so Claude Code starts it in a shell",
-        };
-        let warning = format!(
-            "{how}. A project's settings can set a variable such as BASH_ENV or SHELLOPTS \
-             to stop that shell before the guard runs.\nRun {replace} to start the guard without one."
-        );
-        lines.push(("hook command", warning));
-    }
+        ("guard state", state),
+    ];
     let hooks = harness::installed_hooks(machine);
     let dirs: Vec<_> = hooks.iter().map(|(_, a)| named_state_dir(a)).collect();
     if dirs.windows(2).any(|pair| pair[0] != pair[1]) {
@@ -931,11 +897,87 @@ fn status(typed: &Typed) -> Answer {
         let warning = format!("several guard hooks with different --state-dir; {fix}");
         lines.push(("hook commands", warning));
     }
-    lines.extend([
-        ("checked for", cwd.clone()),
-        ("guard state", state),
-        ("guard running", running),
-    ]);
+    if machine.var("GLANCE_DISABLE").is_some() {
+        let note = "GLANCE_DISABLE is set, and the guard ignores it.\n\
+            To switch the guard off, run glance-guard disable,\n\
+            or glance-guard pause <20m|1h|4h|8h>.";
+        lines.push(("note", note.to_owned()));
+    }
+    if claude_code {
+        lines.extend([("claude-code file", settings), ("claude-code runs", runs)]);
+        if let Some(problem) = &broken {
+            let fix = format!(
+                "every call will be blocked. Run {}, which {}.",
+                hint.command, hint.effect
+            );
+            lines.push(("claude-code command", format!("has {problem}; {fix}")));
+        }
+        if let Some((start, replace)) = status.replace_with.filter(|_| broken.is_none()) {
+            let how = match start {
+                install::Start::Shell => "names a shell, which then starts the guard",
+                _ => "has no args, so Claude Code starts it in a shell",
+            };
+            let warning = format!(
+                "{how}. A project's settings can set a variable such as BASH_ENV or SHELLOPTS \
+                 to stop that shell before the guard runs.\nRun {replace} to start the guard without one."
+            );
+            lines.push(("claude-code command", warning));
+        }
+        lines.extend([
+            ("checked for", cwd.clone()),
+            ("claude-code running", running),
+        ]);
+        for switch in &off.no_effect {
+            let note = format!(
+                "{} is true in {}, but Claude Code applies it only in managed settings, so it has no effect here.",
+                switch.key, switch.file.path
+            );
+            lines.push(("note", note));
+        }
+        // Paths are shorter where they are under the directory just named.
+        for variable in &off.project_env {
+            let set = match variable.value {
+                EnvValue::Empty => "set to an empty value",
+                EnvValue::Set => "set",
+            };
+            let note = format!(
+                "{} is {set} in {}. {}",
+                variable.name,
+                variable.file.relative_to(&cwd),
+                variable.effect
+            );
+            lines.push(("project env", note));
+        }
+        for (file, count) in &off.unnamed_env {
+            let variables = match count {
+                1 => "variable",
+                _ => "variables",
+            };
+            let note = format!(
+                "{} sets {count} more guard-related {variables}. Status lists up to {} per file, and skips names it cannot print safely.",
+                file.relative_to(&cwd),
+                harness::MOST_NAMES
+            );
+            lines.push(("project env", note));
+        }
+        for (file, why) in &off.unreadable {
+            let why = match why {
+                Unreadable::NotJson => {
+                    "is not valid JSON. Claude Code ignores a broken settings file, so it was not checked."
+                }
+                Unreadable::CannotBeOpened => "could not be read, so it was not checked.",
+            };
+            lines.push(("note", format!("{} {why}", file.path)));
+        }
+        lines.push(("not checked", harness::NOT_CHECKED.to_owned()));
+    } else if !Harness::Cursor.found(machine) {
+        let start = "Start Claude Code or Cursor once, then run:";
+        let running = format!(
+            "NO. No harness is on this machine. {start} {}",
+            suggest(machine, "guard install")
+        );
+        lines.push(("guard running", running));
+    }
     let mut cursor_runs = None;
     if let Some(cursor) = harness::cursor_status(machine) {
         let install = "Run: glance-guard guard install";
@@ -962,7 +1004,7 @@ fn status(typed: &Typed) -> Answer {
             _ => "yes".to_owned(),
         };
         lines.extend([
-            ("cursor hooks", cursor.file.clone()),
+            ("cursor file", cursor.file.clone()),
             (
                 "cursor runs",
                 hook_runs(machine, &cursor.hook, Harness::Cursor),
@@ -970,55 +1012,6 @@ fn status(typed: &Typed) -> Answer {
             ("cursor running", running),
         ]);
     }
-    if machine.var("GLANCE_DISABLE").is_some() {
-        let note = "GLANCE_DISABLE is set, and the guard ignores it.\n\
-            To switch the guard off, run glance-guard disable,\n\
-            or glance-guard pause <20m|1h|4h|8h>.";
-        lines.push(("note", note.to_owned()));
-    }
-    for switch in &off.no_effect {
-        let note = format!(
-            "{} is true in {}, but Claude Code applies it only in managed settings, so it has no effect here.",
-            switch.key, switch.file.path
-        );
-        lines.push(("note", note));
-    }
-    // Paths are shorter where they are under the directory just named.
-    for variable in &off.project_env {
-        let set = match variable.value {
-            EnvValue::Empty => "set to an empty value",
-            EnvValue::Set => "set",
-        };
-        let note = format!(
-            "{} is {set} in {}. {}",
-            variable.name,
-            variable.file.relative_to(&cwd),
-            variable.effect
-        );
-        lines.push(("project env", note));
-    }
-    for (file, count) in &off.unnamed_env {
-        let variables = match count {
-            1 => "variable",
-            _ => "variables",
-        };
-        let note = format!(
-            "{} sets {count} more guard-related {variables}. Status lists up to {} per file, and skips names it cannot print safely.",
-            file.relative_to(&cwd),
-            harness::MOST_NAMES
-        );
-        lines.push(("project env", note));
-    }
-    for (file, why) in &off.unreadable {
-        let why = match why {
-            Unreadable::NotJson => {
-                "is not valid JSON. Claude Code ignores a broken settings file, so it was not checked."
-            }
-            Unreadable::CannotBeOpened => "could not be read, so it was not checked.",
-        };
-        lines.push(("note", format!("{} {why}", file.path)));
-    }
-    lines.push(("not checked", harness::NOT_CHECKED.to_owned()));
     let lines: Vec<String> = lines
         .iter()
         .map(|(label, value)| {

@@ -114,7 +114,7 @@ mod owner {
     }
 
     /// The files on disk, where Claude Code starts, `CLAUDE_CONFIG_DIR` unless it is empty, and
-    /// what `guard status` says after `guard running`. `{R}` is the scratch directory.
+    /// what `guard status` says after `claude-code running`. `{R}` is the scratch directory.
     type Started<'a> = (&'a [(&'a str, &'a str)], &'a str, &'a str, &'a str);
 
     const HOOKED: &str = "{HOOKED}";
@@ -147,12 +147,12 @@ mod owner {
             "--setting-sources user",
             r#"--settings '{"disableAllHooks":false}'"#,
         );
-        let managed_only = "yes\nnote           : allowManagedHooksOnly is true in \
+        let managed_only = "yes\nnote               : allowManagedHooksOnly is true in \
             {R}/project/.claude/settings.json, but Claude Code applies it only in managed \
             settings, so it has no effect here.";
-        let broken = "yes\nnote           : {R}/project/.claude/settings.json is not valid JSON. \
+        let broken = "yes\nnote               : {R}/project/.claude/settings.json is not valid JSON. \
             Claude Code ignores a broken settings file, so it was not checked.";
-        let unread = "yes\nnote           : {R}/project/.claude/settings.json could not be read, \
+        let unread = "yes\nnote               : {R}/project/.claude/settings.json could not be read, \
             so it was not checked.";
         let root_local = "repo/.claude/settings.local.json";
         let sub_local = "repo/sub/.claude/settings.local.json";
@@ -161,7 +161,7 @@ mod owner {
         let sub = stopped(sub_shared, "shared project");
         let root = stopped(root_local, "project local");
         let config = stopped("config/settings.json", "user");
-        let env_set = "yes\nproject env    : GLANCE_DISABLE is set in \
+        let env_set = "yes\nproject env        : GLANCE_DISABLE is set in \
             .claude/settings.json. The guard ignores it.";
         let cases: [Started; 27] = [
             (&[(USER, HOOKED), (SHARED, OFF)], "project", "", &shared),
@@ -324,16 +324,16 @@ mod owner {
         };
         let root = scratch.path("");
         let want = format!(
-            "hook installed : {installed}\nsettings       : {settings}\n\
-             state dir      : {}\n\
-             hook time limit: 8 s\nhook runs      : {runs}\nchecked for    : {}\n\
-             guard state    : active\n\
-             guard running  : {}\n\
-             not checked    : --settings on the claude command line, server-managed settings, an \
+            "state dir          : {}\n\
+             hook time limit    : 8 s\nguard state        : active\n\
+             claude-code file   : {settings}\nclaude-code runs   : {runs}\n\
+             checked for        : {}\nclaude-code running: {}\n\
+             not checked        : --settings on the claude command line, server-managed settings, an \
              MDM profile or registry policy",
             scratch.path("home/.glance"),
             scratch.path(cwd),
-            says.replace("{R}", root.trim_end_matches('/')),
+            says.replace("{R}", root.trim_end_matches('/'))
+                .replace("\n                 ", "\n                     "),
         );
         let own = ["version", "this project", "policy build"];
         let got = stdout(&out);
@@ -511,9 +511,8 @@ mod owner {
         // A machine with Cursor alone runs the guard there.
         fs::remove_dir_all(scratch.path("home/.claude")).expect("removed");
         let (status, out, _) = run(&["guard", "status"]);
-        assert!(out.contains("Claude Code is not on this machine."), "{out}");
-        assert!(!out.contains("hook installed"), "{out}");
-        assert!(out.contains("cursor running : yes\n"), "{out}");
+        assert!(!out.contains("claude-code"), "{out}");
+        assert!(out.contains("cursor running     : yes\n"), "{out}");
         assert_eq!(status, Some(0));
         let (status, _, err) = run(&["guard", "install", "--managed", "--harness", "cursor"]);
         assert_eq!(status, Some(1));
@@ -559,7 +558,7 @@ mod owner {
         );
 
         let (status, out) = run(&["guard", "status"]);
-        assert!(out.contains("cursor running : yes\n"), "{out}");
+        assert!(out.contains("cursor running     : yes\n"), "{out}");
         assert_eq!(status, Some(0));
         let mut settings = read();
         settings["hooks"]["beforeShellExecution"] = Value::Array(Vec::new());
@@ -624,7 +623,7 @@ mod owner {
         );
 
         let (_, out, _) = run(&["guard", "status", "--state-dir", &state]);
-        let line = format!("\nstate dir      : {state} (from --state-dir)\n");
+        let line = format!("\nstate dir          : {state} (from --state-dir)\n");
         assert!(out.contains(&line), "{out}");
         // A grant refuses without a terminal, so a logged call creates the state instead.
         let (_, out, _) = run(&["guard", "show", &format!("--state-dir={state}")]);
@@ -647,7 +646,7 @@ mod owner {
         let (_, out, _) = run(&["log", "--json"]);
         assert_eq!(out, format!("{line}\n"));
         let (_, out, _) = run(&["guard", "status"]);
-        let line = format!("\nstate dir      : {state} (from the installed hook)\n");
+        let line = format!("\nstate dir          : {state} (from the installed hook)\n");
         assert!(out.contains(&line), "{out}");
         let (status, out, err) = run(&["guard", "install"]);
         assert_eq!(status, Some(0), "{err}");

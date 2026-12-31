@@ -92,9 +92,9 @@ Cursor alone, and fails, writing nothing, if Cursor is not set up. Named,
 `uninstall` also says which harnesses keep the hook.
 
 **`guard status` reports each harness on the machine, and fails if one of them
-will not run the hook.** Cursor gets three lines of its own. Without Claude
-Code, status says so, leaves out Claude Code's hook lines and judges Cursor
-alone.
+will not run the hook.** The guard's own lines come first, then a block per
+harness: `claude-code file`, `runs` and `running`, and the same for `cursor`.
+`hook installed` is gone, as `runs : nothing` says it.
 
 **Commands that change the guard refuse to run in a Cursor agent's shell.**
 Cursor marks those shells with `CURSOR_AGENT=1`, as Claude Code marks its own

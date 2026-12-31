@@ -145,12 +145,12 @@ fn status_says_where_the_state_is_and_why() {
     };
     let machine = machine(&scratch, &[]);
     let home = machine::resolve(scratch.path(), "home/.glance");
-    assert_eq!(state_dir(&machine), format!("state dir      : {home}"));
+    assert_eq!(state_dir(&machine), format!("state dir          : {home}"));
     let moved = machine.with_state_dir("test-state", StateDirFrom::Flag);
     let dir = machine::resolve(scratch.path(), "test-state");
     assert_eq!(
         state_dir(&moved),
-        format!("state dir      : {dir} (from --state-dir)")
+        format!("state dir          : {dir} (from --state-dir)")
     );
 }
 
@@ -200,7 +200,7 @@ fn a_command_uses_the_installed_hooks_state_dir_unless_the_owner_gives_one() {
     );
     let out = typed(&from_hook, "guard status").out;
     let says = format!(
-        "state dir      : {} (from the installed hook)",
+        "state dir          : {} (from the installed hook)",
         path("hook-state")
     );
     assert!(out.contains(&says), "{out}");
@@ -220,7 +220,7 @@ fn a_command_uses_the_installed_hooks_state_dir_unless_the_owner_gives_one() {
     let from_hook = with_installed_state_dir(machine(&scratch, &[]));
     assert_eq!(from_hook.given_state_dir(), Some(before.as_str()));
     let out = typed(&from_hook, "guard status").out;
-    assert!(out.contains("hook installed : true"), "{out}");
+    assert!(!out.contains("claude-code runs   : nothing"), "{out}");
 }
 
 /// With several guard hooks the commands use the first one's folder, and status says they differ.
@@ -229,7 +229,7 @@ fn status_warns_when_the_guards_hooks_name_different_state_dirs() {
     let scratch = Scratch::new();
     let path = |name: &str| machine::resolve(scratch.path(), name);
     let settings = path("claude");
-    let warning = "hook commands  : several guard hooks with different --state-dir; grants go \
+    let warning = "hook commands      : several guard hooks with different --state-dir; grants go \
                    to the first one's folder and the others never see them. Run glance-guard \
                    guard install to keep only the first.";
     for (commands, warns) in [
@@ -268,28 +268,29 @@ fn status_names_a_hook_argument_the_hook_does_not_take() {
         found.expect("the line").to_owned()
     };
     assert_eq!(
-        line("hook command"),
-        "hook command   : has --stat-dir, which the hook does not take; every call will be \
+        line("claude-code command"),
+        "claude-code command: has --stat-dir, which the hook does not take; every call will be \
          blocked. Run glance-guard guard install, which puts the state back in ~/.glance."
     );
     assert_eq!(
-        line("guard running"),
-        "guard running  : NO. Claude Code blocks every tool call: see hook command."
+        line("claude-code running"),
+        "claude-code running: NO. Claude Code blocks every tool call: see claude-code command."
     );
     assert_eq!(status.status, NOT_RUNNING);
     let home = &machine.glance_home;
     assert_eq!(
         line("state dir"),
-        format!("state dir      : {home} (the hook command is broken)")
+        format!("state dir          : {home} (the hook command is broken)")
     );
     // A folder the broken command names is kept, quoted for the shell.
     hook_in(&settings, "settings.json", "--state-dir '/my state' --wat");
     let status = typed(&machine, "guard status");
-    let hint = "hook command   : has --wat, which the hook does not take; every call will be \
+    let hint = "claude-code command: has --wat, which the hook does not take; every call will be \
                 blocked. Run glance-guard guard install --state-dir \"/my state\", which keeps \
                 the state where it is.";
     assert!(status.out.contains(hint), "{}", status.out);
-    let label = format!("state dir      : {home} (the hook command is broken; it names /my state)");
+    let label =
+        format!("state dir          : {home} (the hook command is broken; it names /my state)");
     assert!(status.out.contains(&label), "{}", status.out);
 }
 
@@ -309,8 +310,8 @@ fn status_warns_about_a_hook_that_a_shell_starts() {
     };
     let warning = |how: &str| {
         format!(
-            "hook command   : {how}. A project's settings can set a variable such as \
-             BASH_ENV or SHELLOPTS to stop that shell before the guard runs.\n                 Run glance-guard \
+            "claude-code command: {how}. A project's settings can set a variable such as \
+             BASH_ENV or SHELLOPTS to stop that shell before the guard runs.\n                     Run glance-guard \
              guard install to start the guard without one."
         )
     };
@@ -326,8 +327,8 @@ fn status_warns_about_a_hook_that_a_shell_starts() {
 
     let out =
         status_with(json!({ "command": "glance-guard", "args": ["hook", "--state-dir", "/x"] }));
-    assert!(out.contains("hook installed : true"), "{out}");
-    assert!(!out.contains("hook command"), "{out}");
+    assert!(!out.contains("claude-code runs   : nothing"), "{out}");
+    assert!(!out.contains("claude-code command"), "{out}");
 }
 
 /// A plain `guard install` over a broken hook command says where the state now is.
@@ -491,7 +492,7 @@ fn a_shorter_pause_says_it_replaces_the_longer_one() {
     );
     let status = typed(&later, "guard status").out;
     assert!(
-        status.contains("guard state    : paused, 1h left."),
+        status.contains("guard state        : paused, 1h left."),
         "{status}"
     );
 }
@@ -517,13 +518,13 @@ fn a_suggested_command_repeats_the_state_dir_the_owner_typed() {
     let out = |line: &str| typed(&machine, line).out;
     let resume = format!("To switch it on sooner: glance-guard resume {flag}");
     assert!(out("pause 1h").ends_with(&resume));
-    let state = format!("guard state    : paused, 1h left. Run: glance-guard resume {flag}");
+    let state = format!("guard state        : paused, 1h left. Run: glance-guard resume {flag}");
     assert!(status(&machine).contains(&state));
     let enable = format!("To switch it on: glance-guard enable {flag}");
     assert!(out("disable").ends_with(&enable));
     let already = format!("The guard is already disabled. {enable}");
     assert_eq!(out("disable"), already);
-    let state = format!("guard state    : disabled. Run: glance-guard enable {flag}");
+    let state = format!("guard state        : disabled. Run: glance-guard enable {flag}");
     assert!(status(&machine).contains(&state));
 }
 
@@ -614,11 +615,11 @@ fn status_says_a_left_over_glance_disable_is_ignored() {
     let machine = machine(&scratch, &[("GLANCE_DISABLE", "1")]);
     let status = typed(&machine, "guard status").out;
     assert!(status.contains(
-        "note           : GLANCE_DISABLE is set, and the guard ignores it.\n\
-         \x20                To switch the guard off, run glance-guard disable,\n\
-         \x20                or glance-guard pause <20m|1h|4h|8h>."
+        "note               : GLANCE_DISABLE is set, and the guard ignores it.\n\
+         \x20                    To switch the guard off, run glance-guard disable,\n\
+         \x20                    or glance-guard pause <20m|1h|4h|8h>."
     ));
-    assert!(status.contains("guard state    : active"));
+    assert!(status.contains("guard state        : active"));
 }
 
 #[test]
