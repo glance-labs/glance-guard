@@ -19,7 +19,7 @@ use crate::project::{PAUSES, Project, Switch};
 use crate::{surface, text};
 use serde_json::{Value, json};
 use std::fmt::Write as _;
-use std::io::{IsTerminal, Write as _};
+use std::io::{IsTerminal, Read as _, Write as _};
 use std::process::ExitCode;
 
 // Not 2: a harness reads a hook's exit 2 as a block.
@@ -320,8 +320,12 @@ fn run_hook(arguments: Vec<String>) -> ExitCode {
 /// call unchecked, and nobody would notice that the guard is off.
 fn refuse_hook(reason: String) -> ExitCode {
     // The harness may still be writing the payload, and a closed pipe is another failure.
+    let mut payload = Vec::new();
     if !std::io::stdin().is_terminal() {
-        let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+        let _ = std::io::stdin().read_to_end(&mut payload);
+    }
+    if let Some(deny) = harness::refusal(&payload, reason.clone()) {
+        return print(&Answer::done(deny.trim_end().to_owned()));
     }
     print(&Answer {
         status: REFUSED,
@@ -908,7 +912,7 @@ fn status(typed: &Typed) -> Answer {
                 cursor.missing.join(", ")
             ),
             _ if let Some(problem) = &broken => format!(
-                "NO. The hook command has {problem}, so the guard lets every call through. {install}"
+                "NO. Cursor blocks every tool call: the hook command has {problem}. {install}"
             ),
             _ if switch != Switch::On => format!("NO. The guard is {}.", switch.name()),
             _ => "yes".to_owned(),

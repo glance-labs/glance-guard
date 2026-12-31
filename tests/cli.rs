@@ -546,14 +546,15 @@ mod owner {
         assert!(out.contains(&missing), "{out}");
         assert_eq!(status, Some(3));
 
-        // A hand-edited command the hook cannot run lets every call through.
+        // A hand-edited command the hook cannot run blocks every call.
         settings["hooks"]["beforeShellExecution"] = settings["hooks"]["preToolUse"].clone();
         for event in ["beforeShellExecution", "beforeMCPExecution", "preToolUse"] {
             settings["hooks"][event][0]["command"] = format!("{command} --state-dir").into();
         }
         fs::write(&hooks, settings.to_string()).expect("the hooks");
         let (status, out) = run(&["guard", "status"]);
-        let broken = "has --state-dir without a <path>, so the guard lets every call through.";
+        let broken =
+            "Cursor blocks every tool call: the hook command has --state-dir without a <path>.";
         assert!(out.contains(broken), "{out}");
         assert_eq!(status, Some(3));
     }

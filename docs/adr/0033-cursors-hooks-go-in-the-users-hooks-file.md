@@ -24,6 +24,9 @@ harness under Cursor as it does under Claude Code
 - Cursor starts the command in a shell, PowerShell on Windows, and puts the `&`
   PowerShell needs before a quoted path. A path holding both `'` and `$` takes
   PowerShell's quoting there, so it runs twice, with the same answer.
+- A hook command the hook cannot read still blocks every call, as SPEC FR-1
+  says. Without `failClosed`, Cursor lets an exit 2 through, so there the hook
+  prints Cursor's deny instead.
 
 ## Evidence
 
