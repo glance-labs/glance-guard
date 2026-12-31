@@ -10,8 +10,8 @@ pub(crate) use hooks_off::{EnvValue, HooksOff, MOST_NAMES, NOT_CHECKED, Unreadab
 
 use crate::config::HARNESS_HOOK_TIMEOUT_S;
 use crate::install::{
-    Binary, Installed, Start, Uninstalled, durable_program, for_shell, identify, make_state_dir,
-    quote, read_settings, registered_program, start, this_program, write_whole,
+    Binary, Installed, Start, Uninstalled, durable_program, for_shell, hook_list, identify, quote,
+    read_settings, registered_program, save, start, this_program, write_whole,
 };
 use crate::machine::{self, Machine, StateDirFrom};
 use crate::surface::{self, MANAGED_DIR};
@@ -79,22 +79,10 @@ fn install_from(
     }
     let file = settings_file(machine);
     let mut settings = read_settings(&file)?.unwrap_or_default();
-    let entries = pre_tool_use(&mut settings, &file)?;
+    let entries = hook_list(&mut settings, "PreToolUse", &file)?;
     remove_ours(entries, &program);
     entries.push(entry);
-
-    let failed = |error| format!("Could not write {file}: {error}. It was not changed.");
-    if let Some(dir) = Path::new(&file).parent() {
-        fs::create_dir_all(dir).map_err(failed)?;
-    }
-    make_state_dir(&machine.glance_home).map_err(failed)?;
-    let mut backup = None;
-    if Path::new(&file).exists() {
-        let copy = format!("{file}.glance-backup-{}", machine.now_ms);
-        fs::copy(&file, &copy).map_err(failed)?;
-        backup = Some(copy);
-    }
-    write_whole(&file, settings).map_err(failed)?;
+    let backup = save(machine, &file, settings)?;
     Ok(Installed {
         settings: file,
         backup,
@@ -300,28 +288,6 @@ fn remove_ours(entries: &mut Vec<Value>, this: &str) -> usize {
         hooks.len() == before || !hooks.is_empty()
     });
     removed
-}
-
-/// The list the hook goes in, made when the settings have none.
-fn pre_tool_use<'a>(
-    settings: &'a mut Map<String, Value>,
-    file: &str,
-) -> Result<&'a mut Vec<Value>, String> {
-    let wrong = |key: &str, kind: &str| {
-        format!("{key} in {file} is not {kind}, so the file was not changed.")
-    };
-    let hooks = settings.entry("hooks").or_insert(Value::Null);
-    if hooks.is_null() {
-        *hooks = json!({});
-    }
-    let hooks = hooks.as_object_mut();
-    let hooks = hooks.ok_or_else(|| wrong("`hooks`", "an object"))?;
-    let entries = hooks.entry("PreToolUse").or_insert(Value::Null);
-    if entries.is_null() {
-        *entries = json!([]);
-    }
-    let entries = entries.as_array_mut();
-    entries.ok_or_else(|| wrong("`hooks.PreToolUse`", "a list"))
 }
 
 /// Root writes the managed settings, under any umask, and the harness reads them

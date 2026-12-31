@@ -454,7 +454,8 @@ fn execute(args: &[String], machine: &Machine, color: bool, stdin_is_terminal: b
                 "{name}: refusing to run inside an agent session.\n\n\
                  {why} Run it yourself from\n\
                  your own terminal, outside the agent, so the decision is a person's.\n\n\
-                 If you are the owner and this is your own shell, unset CLAUDECODE first."
+                 If you are the owner and this is your own shell, unset CLAUDECODE,\n\
+                 or CURSOR_AGENT under Cursor, first."
             ))
         };
     }
@@ -607,8 +608,11 @@ fn install(typed: &Typed) -> Answer {
     let mut backups = String::new();
     for harness in HARNESSES {
         let installed = match harness.install(typed.machine, managed) {
-            Ok(installed) => installed,
+            Ok(Some(installed)) => installed,
+            Ok(None) => continue,
             Err(why) => {
+                // A harness written before this one keeps its backup line.
+                out.push_str(&backups);
                 return Answer {
                     out,
                     ..Answer::failed(why)
@@ -650,8 +654,19 @@ fn uninstall(typed: &Typed) -> Answer {
                     ..Answer::failed(why)
                 };
             }
-            Ok(done) if done.removed == 0 => format!("Not installed ({})", done.settings),
-            Ok(done) => format!("Removed {} hook entry from {}", done.removed, done.settings),
+            Ok(None) => continue,
+            Ok(Some(done)) if done.removed == 0 => format!("Not installed ({})", done.settings),
+            Ok(Some(done)) => {
+                let entries = if done.removed == 1 {
+                    "entry"
+                } else {
+                    "entries"
+                };
+                format!(
+                    "Removed {} hook {entries} from {}",
+                    done.removed, done.settings
+                )
+            }
         });
     }
     let mut out = said.join("\n");
@@ -703,20 +718,7 @@ fn status(typed: &Typed) -> Answer {
     // Claude Code sees the directory with its symlinks resolved, so the files are named so.
     let cwd = machine::canonical(&machine.process_dir);
     let status = harness::claude_code_status(machine, &cwd);
-    let runs = match &status.hook {
-        None => "nothing".to_owned(),
-        Some((program, Binary::This)) => format!("{program} (this binary)"),
-        Some((program, Binary::Other)) => format!(
-            "{program} (not this binary, which is {})",
-            machine.executable.as_deref().unwrap_or("unknown")
-        ),
-        Some((program, Binary::Missing)) => format!("{program} (no such file)"),
-        Some((program, Binary::Unknown)) => {
-            format!(
-                "{program} (not checked: its place depends on Claude Code's own directory and PATH)"
-            )
-        }
-    };
+    let runs = hook_runs(machine, &status.hook, "Claude Code");
     let off = &status.hooks_off;
     let switch = typed.project().switch();
     let broken = hook_state_dir(status.hook_arguments.clone()).err();
@@ -813,6 +815,28 @@ fn status(typed: &Typed) -> Answer {
         ("guard state", state),
         ("guard running", running),
     ]);
+    let cursor = harness::cursor_status(machine);
+    if let Some(cursor) = &cursor {
+        let install = "Run: glance-guard guard install";
+        let running = match &cursor.hook {
+            None => format!("NO. The hook is not in {}. {install}", cursor.file),
+            Some((_, Binary::Missing)) => {
+                format!("NO. The file the hook runs does not exist. {install}")
+            }
+            _ if !cursor.missing.is_empty() => format!(
+                "NO. {} has no guard hook for {}. {install}",
+                cursor.file,
+                cursor.missing.join(", ")
+            ),
+            _ if switch != Switch::On => format!("NO. The guard is {}.", switch.name()),
+            _ => "yes".to_owned(),
+        };
+        lines.extend([
+            ("cursor hooks", cursor.file.clone()),
+            ("cursor runs", hook_runs(machine, &cursor.hook, "Cursor")),
+            ("cursor running", running),
+        ]);
+    }
     if machine.var("GLANCE_DISABLE").is_some() {
         let note = "GLANCE_DISABLE is set, and the guard ignores it.\n\
             To switch the guard off, run glance-guard disable,\n\
@@ -870,7 +894,9 @@ fn status(typed: &Typed) -> Answer {
             format!("{label:<LABEL_WIDTH$}: {value}")
         })
         .collect();
-    let running = status.is_running() && broken.is_none();
+    let running = status.is_running()
+        && broken.is_none()
+        && cursor.as_ref().is_none_or(|cursor| cursor.is_running());
     Answer {
         status: if running && switch == Switch::On {
             0
@@ -878,6 +904,24 @@ fn status(typed: &Typed) -> Answer {
             NOT_RUNNING
         },
         ..Answer::done(lines.join("\n"))
+    }
+}
+
+/// What a harness's guard hook runs, for `guard status`.
+fn hook_runs(machine: &Machine, hook: &Option<(String, Binary)>, harness: &str) -> String {
+    match hook {
+        None => "nothing".to_owned(),
+        Some((program, Binary::This)) => format!("{program} (this binary)"),
+        Some((program, Binary::Other)) => format!(
+            "{program} (not this binary, which is {})",
+            machine.executable.as_deref().unwrap_or("unknown")
+        ),
+        Some((program, Binary::Missing)) => format!("{program} (no such file)"),
+        Some((program, Binary::Unknown)) => {
+            format!(
+                "{program} (not checked: its place depends on {harness}'s own directory and PATH)"
+            )
+        }
     }
 }
 

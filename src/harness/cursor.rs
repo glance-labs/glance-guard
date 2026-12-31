@@ -5,10 +5,16 @@
 //! through `preToolUse`. There Cursor refuses an ask and drops its reason, so the
 //! core makes that ask a deny.
 
+mod install;
+
+pub(crate) use install::Status as CursorStatus;
+pub(super) use install::{install, installed_hooks, status, uninstall};
+
 use super::transcript::{self, Dialect, field};
 use super::{json, origin, text};
 use crate::call::{Call, CallKind, Verdict, arguments};
 use crate::config::Config;
+use crate::machine::Machine;
 use serde_json::{Map, Value, json};
 use std::path::Path;
 
@@ -17,6 +23,11 @@ const EVENTS: [&str; 3] = ["beforeShellExecution", "beforeMCPExecution", "preToo
 
 /// `{}`, no decision: Cursor logs a hook that prints nothing as one that failed.
 pub(super) const NO_OPINION: Option<&str> = Some("{}");
+
+/// Cursor sets this in every shell its agent starts.
+pub(super) fn in_session(machine: &Machine) -> bool {
+    machine.var("CURSOR_AGENT") == Some("1")
+}
 
 /// Whether this payload is one of Cursor's that the guard reads.
 pub(super) fn sent(input: &Map<String, Value>) -> bool {

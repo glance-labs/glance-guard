@@ -3,7 +3,7 @@
 //! Every rule that knows such a name reads it from here: where a path sits, what
 //! an unresolved one could be, and what a glob can match.
 
-pub(super) const CURSOR_DIR: &str = ".cursor";
+pub(crate) const CURSOR_DIR: &str = ".cursor";
 /// Where the settings an organization deploys are on this system. Claude Code
 /// reads them in every session, so they are a surface like the user's own.
 pub(crate) const MANAGED_DIR: &str = if cfg!(target_os = "macos") {

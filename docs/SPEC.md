@@ -5,7 +5,7 @@ What the guard must do, and how it is built. Terms are defined in
 [docs/adr/](adr/), and commands and settings are in the
 [README](../README.md).
 
-The guard runs on the owner's machine as a Claude Code `PreToolUse` hook. It
+The guard runs on the owner's machine as a Claude Code or Cursor hook. It
 sees each tool call before it runs and answers `allow`, `deny` or `ask`. It has
 no server and no account.
 

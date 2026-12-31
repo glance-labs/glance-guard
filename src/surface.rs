@@ -11,7 +11,7 @@ mod pattern;
 mod resolve;
 mod risk;
 
-pub(crate) use names::MANAGED_DIR;
+pub(crate) use names::{CURSOR_DIR, MANAGED_DIR};
 pub(crate) use pattern::{glob_surface, with_inert_name};
 pub(crate) use resolve::{cd_reading, claude_config_dir, is_cwd_relative, is_link, resolve};
 pub(crate) use risk::{IS_GIT_CONFIG, Risk, name_risk};
@@ -19,10 +19,9 @@ pub(crate) use risk::{IS_GIT_CONFIG, Risk, name_risk};
 use crate::config::DirClass;
 use crate::machine::{self, Machine};
 use names::{
-    CLAUDE_DIR, CODEX_DIR, CURSOR_DIR, CURSOR_MANAGED_DIR, DEFINITION_DIRS, GIT_DIR,
-    HOME_CONFIG_FILES, HOOKS_DIR, HUSKY_DIR, NameKind, RULES_DIR, SCRIPTS, VSCODE_DIR,
-    WINDSURF_DIR, WORKTREES_DIR, below, has_extension, is_dot_folder, is_skill_dir, is_under, same,
-    segments,
+    CLAUDE_DIR, CODEX_DIR, CURSOR_MANAGED_DIR, DEFINITION_DIRS, GIT_DIR, HOME_CONFIG_FILES,
+    HOOKS_DIR, HUSKY_DIR, NameKind, RULES_DIR, SCRIPTS, VSCODE_DIR, WINDSURF_DIR, WORKTREES_DIR,
+    below, has_extension, is_dot_folder, is_skill_dir, is_under, same, segments,
 };
 use std::path::Path;
 

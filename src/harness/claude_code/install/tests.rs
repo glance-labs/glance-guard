@@ -20,7 +20,7 @@ fn machine(scratch: &Scratch) -> Machine {
 /// `install`, with the checks on where the binary is left to their own tests.
 fn registers(settings: &str, program: &str) -> Result<String, String> {
     let mut settings: Map<String, Value> = serde_json::from_str(settings).expect("JSON");
-    let entries = pre_tool_use(&mut settings, "the file")?;
+    let entries = hook_list(&mut settings, "PreToolUse", "the file")?;
     remove_ours(entries, program);
     Ok(Value::Object(settings).to_string())
 }
