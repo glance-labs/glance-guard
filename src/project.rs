@@ -124,7 +124,7 @@ impl<'a> Project<'a> {
     }
 }
 
-/// Opens a file only the owner can read, and makes its directory.
+/// Opens a file only the owner can read, and makes its directory when it is missing.
 fn open_private(dir_path: &str, file: &str, options: &mut OpenOptions) -> io::Result<File> {
     let mut dir = DirBuilder::new();
     dir.recursive(true);
@@ -135,8 +135,13 @@ fn open_private(dir_path: &str, file: &str, options: &mut OpenOptions) -> io::Re
         dir.mode(0o700);
         options.mode(0o600);
     }
-    dir.create(dir_path)?;
-    options.open(file)
+    match options.open(file) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            dir.create(dir_path)?;
+            options.open(file)
+        }
+        opened => opened,
+    }
 }
 
 /// The `name` in the `[package]` section of a `Cargo.toml`.
