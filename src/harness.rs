@@ -76,8 +76,9 @@ impl Harness {
         managed: bool,
     ) -> Result<Option<Uninstalled>, String> {
         match self {
+            _ if managed && !self.takes_managed() => Ok(None),
             Self::ClaudeCode => claude_code::uninstall(machine, managed).map(Some),
-            Self::Cursor => cursor::uninstall(machine, managed),
+            Self::Cursor => cursor::uninstall(machine),
         }
     }
 

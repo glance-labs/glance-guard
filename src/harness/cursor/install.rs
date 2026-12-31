@@ -1,8 +1,7 @@
 //! Registers the hook in Cursor's user hooks file, and says whether Cursor will
 //! run it.
 //!
-//! Cursor is on the machine when `~/.cursor` is. A managed install is Claude
-//! Code's alone, so it leaves Cursor's files as they are.
+//! Cursor is on the machine when `~/.cursor` is.
 
 use super::EVENTS;
 use crate::config::HARNESS_HOOK_TIMEOUT_S;
@@ -66,9 +65,10 @@ fn install_from(machine: &Machine, temp: &Path) -> Result<Installed, String> {
 }
 
 /// Takes the guard's hooks out of Cursor's hooks file, and nothing else.
-pub(crate) fn uninstall(machine: &Machine, managed: bool) -> Result<Option<Uninstalled>, String> {
+/// `None` when Cursor is not on the machine.
+pub(crate) fn uninstall(machine: &Machine) -> Result<Option<Uninstalled>, String> {
     let file = hooks_file(machine);
-    if managed || !found(machine) {
+    if !found(machine) {
         return Ok(None);
     }
     let mut removed = 0;
