@@ -5,9 +5,12 @@
 //! through `preToolUse`. There Cursor refuses an ask and drops its reason, so the
 //! core makes that ask a deny.
 
+use super::transcript::{self, Dialect, field};
 use super::{json, origin, text};
-use crate::call::{Call, CallKind, IntentWindow, Verdict, arguments};
+use crate::call::{Call, CallKind, Verdict, arguments};
+use crate::config::Config;
 use serde_json::{Map, Value, json};
+use std::path::Path;
 
 /// The events the guard reads.
 const EVENTS: [&str; 3] = ["beforeShellExecution", "beforeMCPExecution", "preToolUse"];
@@ -20,9 +23,9 @@ pub(super) fn sent(input: &Map<String, Value>) -> bool {
     EVENTS.contains(&text(input, "hook_event_name"))
 }
 
-/// ponytail: reads no transcript, so the judge, D5 and D7 see no owner messages
-/// and no earlier calls. Reading Cursor's `transcript_path` lifts it (#164).
-pub(super) fn call(mut input: Map<String, Value>) -> Option<Call> {
+const DIALECT: Dialect = Dialect { owner, kind_of };
+
+pub(super) fn call(mut input: Map<String, Value>, config: &Config) -> Option<Call> {
     let (kind, tool_name, args, can_ask) = match text(&input, "hook_event_name") {
         "beforeShellExecution" => {
             let command = input.remove("command").unwrap_or_default();
@@ -55,25 +58,44 @@ pub(super) fn call(mut input: Map<String, Value>) -> Option<Call> {
     // A hook that has no `cwd` runs in the workspace.
     let root = || input.get("workspace_roots")?.get(0)?.as_str();
     let cwd = Some(text(&input, "cwd")).filter(|cwd| !cwd.is_empty());
+    let path = owners_transcript(text(&input, "transcript_path"));
+    let transcript = transcript::read(&path, config, &DIALECT);
     Some(Call {
         session_id: text(&input, "conversation_id").to_owned(),
         cwd: cwd.or_else(root).unwrap_or_default().to_owned(),
         kind,
         tool_name,
         args: arguments(args, kind),
-        intent: IntentWindow::default(),
-        history: Vec::new(),
+        intent: transcript.intent,
+        history: transcript.history,
         origin: origin(&input),
         permission_mode: "default".to_owned(),
         can_ask,
         tool_use_id: text(&input, "tool_use_id").to_owned(),
-        fetched_since_last_user: false,
+        fetched_since_last_user: transcript.fetched,
     })
 }
 
-/// Cursor's names, as `preToolUse` gives them.
+/// A subagent's transcript opens with its parent agent's prompt as the query, so
+/// the owner's words are in the parent's: `<id>/subagents/<sub>.jsonl` is `<id>/<id>.jsonl`.
+fn owners_transcript(path: &str) -> String {
+    let subagents = Path::new(path)
+        .parent()
+        .filter(|dir| dir.ends_with("subagents"));
+    let parent = subagents.and_then(Path::parent);
+    match parent.and_then(|dir| Some((dir, dir.file_name()?.to_str()?))) {
+        Some((dir, id)) => dir
+            .join(format!("{id}.jsonl"))
+            .to_string_lossy()
+            .into_owned(),
+        None => path.to_owned(),
+    }
+}
+
+/// Cursor's names, as `preToolUse` and the transcript give them.
 fn kind_of(tool_name: &str) -> CallKind {
     match tool_name {
+        "Shell" => CallKind::Shell,
         // An edit reaches the hook as the `Write` of the whole file, unless the owner
         // makes StrReplace and EditNotebook raise hooks of their own.
         "Write" | "Delete" | "StrReplace" | "EditNotebook" => CallKind::FileWrite,
@@ -82,6 +104,19 @@ fn kind_of(tool_name: &str) -> CallKind {
         "Task" => CallKind::Subagent,
         _ => CallKind::Other,
     }
+}
+
+/// The owner's words, in the `<user_query>` that Cursor wraps them in. A user line
+/// without one is text that Cursor added, such as its list of tools. The query
+/// ends the line, after attached files that may hold a `<user_query>` of their own.
+fn owner(entry: &Value) -> Option<String> {
+    if *field(entry, "role") != "user" {
+        return None;
+    }
+    let said = transcript::text(field(entry, "content"));
+    let said = crate::text::trim(&said).strip_suffix("</user_query>")?;
+    let (_, query) = said.rsplit_once("<user_query>")?;
+    Some(crate::text::trim(query).to_owned())
 }
 
 /// A deny or an ask, as Cursor reads it.

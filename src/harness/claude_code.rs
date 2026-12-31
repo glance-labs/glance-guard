@@ -6,7 +6,7 @@ mod transcript;
 pub(crate) use install::{EnvValue, MOST_NAMES, NOT_CHECKED, Status, Unreadable};
 pub(super) use install::{install, installed_hooks, status, uninstall};
 
-use super::{json, origin, text};
+use super::{origin, text};
 use crate::call::{Call, CallKind, Verdict, arguments};
 use crate::config::Config;
 use crate::machine::Machine;
@@ -28,7 +28,7 @@ pub(super) fn call(mut input: Map<String, Value>, config: &Config) -> Option<Cal
     let text = |key: &str| text(&input, key);
     let tool_name = input.get("tool_name")?.as_str()?;
     let kind = kind_of(tool_name);
-    let transcript = transcript::read(text("transcript_path"), config);
+    let transcript = super::transcript::read(text("transcript_path"), config, &transcript::DIALECT);
     let mode = Some(text("permission_mode")).filter(|mode| !mode.is_empty());
     Some(Call {
         session_id: text("session_id").to_owned(),

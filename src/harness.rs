@@ -8,6 +8,7 @@
 mod claude_code;
 mod cursor;
 mod json;
+mod transcript;
 
 pub(crate) use claude_code::{EnvValue, MOST_NAMES, NOT_CHECKED, Status, Unreadable};
 
@@ -78,7 +79,7 @@ pub(crate) fn call(payload: &[u8], config: &Config) -> Option<(Option<Call>, Har
     if claude_code::sent(&input) {
         return Some((claude_code::call(input, config), Harness::ClaudeCode));
     }
-    cursor::sent(&input).then(|| (cursor::call(input), Harness::Cursor))
+    cursor::sent(&input).then(|| (cursor::call(input, config), Harness::Cursor))
 }
 
 /// What the hook prints for a verdict. An allow is the harness's "no opinion", so

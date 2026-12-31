@@ -80,6 +80,11 @@ administrator's terminal on Windows. `guard uninstall --managed` removes it.
 show an ask, so an ask there is a deny. The deny says so, and what the owner can
 do. `guard install` does not write Cursor's hooks yet.
 
+**Under Cursor, the judge, D5 and D7 see the owner's messages and the agent's
+earlier calls.** The hook reads them from Cursor's session transcript. Text
+that Cursor adds to a message, such as an attached file, is not counted as the
+owner's.
+
 **D2 protects Cursor's hooks for every user of the machine.** Their folder is
 `/Library/Application Support/Cursor` on macOS, `/etc/cursor` on Linux and
 `C:\ProgramData\Cursor` on Windows.
