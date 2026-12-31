@@ -69,15 +69,10 @@ impl Harness {
     }
 
     /// Removes the guard's own hook from the harness's settings, and nothing else.
-    /// `None` when the harness is not on the machine, or takes no managed hook.
-    pub(crate) fn uninstall(
-        self,
-        machine: &Machine,
-        managed: bool,
-    ) -> Result<Option<Uninstalled>, String> {
+    /// `managed` only for a harness that [takes it](Self::takes_managed).
+    pub(crate) fn uninstall(self, machine: &Machine, managed: bool) -> Result<Uninstalled, String> {
         match self {
-            _ if managed && !self.takes_managed() => Ok(None),
-            Self::ClaudeCode => claude_code::uninstall(machine, managed).map(Some),
+            Self::ClaudeCode => claude_code::uninstall(machine, managed),
             Self::Cursor => cursor::uninstall(machine),
         }
     }

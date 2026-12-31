@@ -35,7 +35,7 @@ fn install_writes_a_hook_for_each_event_and_uninstall_leaves_the_rest() {
     assert_eq!(now.hook, Some((for_shell(&binary), Binary::This)));
     assert!(now.is_running());
 
-    let uninstalled = uninstall(&machine).expect("uninstalled").expect("Cursor");
+    let uninstalled = uninstall(&machine).expect("uninstalled");
     assert_eq!(uninstalled.removed, 3);
     let after: Value = serde_json::from_slice(&fs::read(&file).expect("the file")).expect("JSON");
     let empty = json!({ "version": 1, "hooks": {

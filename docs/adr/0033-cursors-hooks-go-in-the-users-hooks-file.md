@@ -46,3 +46,6 @@ harness under Cursor as it does under Claude Code
   not set.
 - `cursor_gets_a_hook_its_shell_runs_and_status_names_a_missing_or_broken_one()` in
   `tests/cli.rs`.
+- `refusal()` in `src/harness/cursor.rs`, and
+  `a_hook_command_with_an_argument_the_hook_does_not_take_blocks_every_call()`
+  in `tests/hook.rs`.

@@ -326,7 +326,7 @@ fn refuse_hook(reason: String) -> ExitCode {
         let _ = std::io::stdin().read_to_end(&mut payload);
     }
     if let Some(deny) = harness::refusal(&payload, reason.clone()) {
-        return print(&Answer::done(deny.trim_end().to_owned()));
+        return print(&Answer::done(deny));
     }
     print(&Answer {
         status: REFUSED,
@@ -757,9 +757,8 @@ fn uninstall(typed: &Typed) -> Answer {
                     ..Answer::failed(why)
                 };
             }
-            Ok(None) => continue,
-            Ok(Some(done)) if done.removed == 0 => format!("Not installed ({})", done.settings),
-            Ok(Some(done)) => {
+            Ok(done) if done.removed == 0 => format!("Not installed ({})", done.settings),
+            Ok(done) => {
                 removed.push(harness.title());
                 let entries = if done.removed == 1 {
                     "entry"
@@ -882,30 +881,29 @@ fn status(typed: &Typed) -> Answer {
         }
         where_state.push(')');
     }
-    let mut lines = vec![
-        (
-            "version",
-            format!("glance-guard {}", env!("CARGO_PKG_VERSION")),
+    let settings = match status.managed {
+        true => format!(
+            "{} (managed, so no project can switch it off)",
+            status.settings
         ),
-        ("hook installed", status.hook.is_some().to_string()),
-        (
-            "settings",
-            match status.managed {
-                true => format!(
-                    "{} (managed, so no project can switch it off)",
-                    status.settings
-                ),
-                false => status.settings.clone(),
-            },
-        ),
+        false => status.settings.clone(),
+    };
+    let version = format!("glance-guard {}", env!("CARGO_PKG_VERSION"));
+    let mut lines = vec![("version", version)];
+    // Claude Code's hook lines would read as the guard being off where Cursor runs it.
+    if claude_code {
+        lines.extend([
+            ("hook installed", status.hook.is_some().to_string()),
+            ("settings", settings),
+        ]);
+    }
+    lines.extend([
         ("state dir", where_state),
         ("this project", project.state_dir().to_owned()),
         ("hook time limit", time_limit(&Config::load(machine))),
-        ("hook runs", runs),
-    ];
-    // Claude Code's hook lines would read as the guard being off where Cursor runs it.
-    if !claude_code {
-        lines.retain(|(name, _)| !["hook installed", "settings", "hook runs"].contains(name));
+    ]);
+    if claude_code {
+        lines.push(("hook runs", runs));
     }
     if let Some(problem) = &broken {
         let fix = format!(

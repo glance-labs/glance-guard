@@ -60,12 +60,8 @@ pub(crate) fn install(machine: &Machine) -> Result<Installed, String> {
 }
 
 /// Takes the guard's hooks out of Cursor's hooks file, and nothing else.
-/// `None` when Cursor is not on the machine.
-pub(crate) fn uninstall(machine: &Machine) -> Result<Option<Uninstalled>, String> {
+pub(crate) fn uninstall(machine: &Machine) -> Result<Uninstalled, String> {
     let file = hooks_file(machine);
-    if !found(machine) {
-        return Ok(None);
-    }
     let mut removed = 0;
     if let Some(mut settings) = read_settings(&file)? {
         let this = this_program(machine);
@@ -82,10 +78,10 @@ pub(crate) fn uninstall(machine: &Machine) -> Result<Option<Uninstalled>, String
                 .map_err(|error| format!("Could not write {file}: {error}. It was not changed."))?;
         }
     }
-    Ok(Some(Uninstalled {
+    Ok(Uninstalled {
         settings: file,
         removed,
-    }))
+    })
 }
 
 /// `None` when Cursor is not on the machine.

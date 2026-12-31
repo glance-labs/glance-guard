@@ -133,7 +133,7 @@ fn owner(entry: &Value) -> Option<String> {
 /// The deny for a call when the hook's own command is broken. Cursor reads the
 /// hook's exit 2 as a failed run and lets the call through.
 pub(super) fn refusal(reason: String) -> String {
-    format!("{}\n", answer(&Verdict::deny(Source::Prefilter, reason)))
+    answer(&Verdict::deny(Source::Prefilter, reason)).to_string()
 }
 
 /// A deny or an ask, as Cursor reads it.
