@@ -3,7 +3,7 @@ use crate::machine::Machine;
 
 fn unresolved(home: &str, raw: &str) -> Option<String> {
     let machine = Machine::new(home.into(), home.into(), None, Vec::new(), 0);
-    let risk = Surfaces::new(&machine, home).unresolved(raw);
+    let risk = Surfaces::new(&machine, home, home).unresolved(raw);
     risk.map(|risk| risk.describe().to_owned())
 }
 

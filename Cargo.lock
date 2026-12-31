@@ -151,6 +151,7 @@ name = "glance-guard"
 version = "0.3.0"
 dependencies = [
  "getrandom 0.4.4",
+ "libc",
  "regex",
  "rustls",
  "serde_json",

@@ -5,7 +5,7 @@
 
 use crate::call::{CallKind, Source, Verdict};
 use crate::case::Case;
-use crate::{reason, shell, surface, text};
+use crate::{reason, shell, text};
 use regex::Regex;
 use serde_json::Value;
 use std::sync::LazyLock;
@@ -38,7 +38,7 @@ fn body_size(case: &Case) -> u64 {
             let command = call.text("command");
             let scan = shell::scan(&command);
             let files = scan.input_files().iter().filter_map(|file| {
-                let path = surface::resolve(case.machine(), file, &call.cwd).ok()?;
+                let path = case.resolve(file, &call.cwd).ok()?;
                 case.project.file_size(&path)
             });
             files.chain([inline_body(&command)]).max().unwrap_or(0)

@@ -1,6 +1,7 @@
 use super::*;
 use crate::call::{CallKind, Decision};
 use crate::detectors::d2::tests::{Place, shown};
+use crate::project::Project;
 use serde_json::json;
 use std::fs;
 

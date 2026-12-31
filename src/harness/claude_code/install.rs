@@ -11,7 +11,8 @@ pub(crate) use hooks_off::{EnvValue, HooksOff, MOST_NAMES, NOT_CHECKED, Unreadab
 use crate::config::HARNESS_HOOK_TIMEOUT_S;
 use crate::install::{
     Binary, Installed, Start, Uninstalled, durable_program, for_shell, identify, make_state_dir,
-    quote, read_settings, registered_program, start, this_program, write_whole,
+    quote, read_settings, read_settings_bytes, registered_program, start, this_program,
+    write_whole,
 };
 use crate::machine::{self, Machine, StateDirFrom};
 use crate::surface::{self, MANAGED_DIR};
@@ -78,7 +79,8 @@ fn install_from(
         return install_managed(&managed_file(dir), &program, entry);
     }
     let file = settings_file(machine);
-    let mut settings = read_settings(&file)?.unwrap_or_default();
+    let (bytes, settings) = read_settings_bytes(&file)?.unzip();
+    let mut settings = settings.unwrap_or_default();
     let entries = pre_tool_use(&mut settings, &file)?;
     remove_ours(entries, &program);
     entries.push(entry);
@@ -89,9 +91,11 @@ fn install_from(
     }
     make_state_dir(&machine.glance_home).map_err(failed)?;
     let mut backup = None;
-    if Path::new(&file).exists() {
+    // What was read, so the backup is the file this install changed.
+    if let Some(bytes) = bytes {
         let copy = format!("{file}.glance-backup-{}", machine.now_ms);
-        fs::copy(&file, &copy).map_err(failed)?;
+        // Settings can hold keys, so only the owner may read the copy.
+        machine::write_private(Path::new(&copy), &bytes).map_err(failed)?;
         backup = Some(copy);
     }
     write_whole(&file, settings).map_err(failed)?;
@@ -176,6 +180,12 @@ fn uninstall_user(machine: &Machine) -> Result<Uninstalled, String> {
         settings: file,
         removed,
     })
+}
+
+/// The managed file, when the guard's hook is still in it.
+pub(crate) fn managed_hook(machine: &Machine) -> Option<String> {
+    let file = managed_file(MANAGED_DIR);
+    (!guard_hooks(machine, &file).is_empty()).then_some(file)
 }
 
 /// `cwd` is the directory Claude Code would start in, with its symlinks resolved.
