@@ -225,6 +225,23 @@ pub(crate) fn read_regular(path: &str, limit: u64) -> io::Result<Option<Vec<u8>>
     Ok((bytes.len() as u64 <= limit).then_some(bytes))
 }
 
+/// Writes a file that only the owner can read, and its directory.
+pub(crate) fn write_private(file: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut dir = std::fs::DirBuilder::new();
+    let mut open = File::options();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+        dir.mode(0o700);
+        open.mode(0o600);
+    }
+    if let Some(parent) = file.parent() {
+        dir.recursive(true).create(parent)?;
+    }
+    let mut file = open.write(true).create(true).truncate(true).open(file)?;
+    io::Write::write_all(&mut file, bytes)
+}
+
 /// The user who owns `path`. On Windows nothing cheap tells, so it is `None`.
 pub(crate) fn owner(path: &Path) -> Option<u32> {
     owner_of(&std::fs::metadata(path).ok()?)

@@ -18,7 +18,7 @@ use crate::machine::{self, Machine, StateDirFrom};
 use crate::surface::{self, MANAGED_DIR};
 use serde_json::{Map, Value, json};
 use std::fs;
-use std::io::{self, ErrorKind, Write};
+use std::io::{self, ErrorKind};
 use std::path::Path;
 
 /// Whether Claude Code will call the guard from one directory.
@@ -94,7 +94,8 @@ fn install_from(
     // What was read, so the backup is the file this install changed.
     if let Some(bytes) = bytes {
         let copy = format!("{file}.glance-backup-{}", machine.now_ms);
-        write_backup(&copy, &bytes).map_err(failed)?;
+        // Settings can hold keys, so only the owner may read the copy.
+        machine::write_private(Path::new(&copy), &bytes).map_err(failed)?;
         backup = Some(copy);
     }
     write_whole(&file, settings).map_err(failed)?;
@@ -102,15 +103,6 @@ fn install_from(
         settings: file,
         backup,
     })
-}
-
-/// A copy only the owner can read: settings can hold keys.
-fn write_backup(file: &str, bytes: &[u8]) -> io::Result<()> {
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    options.open(file)?.write_all(bytes)
 }
 
 /// Writes the guard's own managed file whole. Nothing else is in it, so there is

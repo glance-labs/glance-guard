@@ -1,11 +1,11 @@
 //! Judges one file a call writes or deletes: where it lands, and what is there.
 
 use super::verdict::{self, Lands};
-use crate::call::{Call, Verdict};
+use crate::call::Verdict;
 use crate::case::Case;
 use crate::config::{DirAction, DirClass};
 use crate::machine::Machine;
-use crate::project::{Project, Secrets};
+use crate::project::Secrets;
 use crate::shell::{Dirs, Part, Script, Word};
 use crate::surface::{
     self, IS_GIT_CONFIG, Risk, Surface, Surfaces, glob_surface, is_cwd_relative, is_hook_script,
@@ -44,9 +44,7 @@ pub(super) struct Hit<'t> {
 }
 
 pub(super) struct Judge<'a> {
-    case: &'a Case<'a>,
-    pub(super) call: &'a Call,
-    pub(super) project: &'a Project<'a>,
+    pub(super) case: &'a Case<'a>,
     surfaces: Surfaces<'a>,
     pub(super) cwd: Landing,
     found: RefCell<HashMap<Rc<str>, Option<Surface>>>,
@@ -59,8 +57,6 @@ impl<'a> Judge<'a> {
     pub(super) fn new(case: &'a Case<'a>) -> Self {
         Self {
             case,
-            call: case.call,
-            project: case.project,
             surfaces: Surfaces::new(case.machine(), &case.call.cwd, case.project.real_dir()),
             cwd: Landing {
                 dirs: vec![Rc::from(&*case.call.cwd)],
@@ -82,7 +78,7 @@ impl<'a> Judge<'a> {
     }
 
     pub(super) fn machine(&self) -> &'a Machine {
-        self.project.machine
+        self.case.project.machine
     }
 
     pub(super) fn is_spent(&self) -> bool {
@@ -117,7 +113,7 @@ impl<'a> Judge<'a> {
     }
 
     fn is_excused(&self, path: &str) -> bool {
-        let excused = self.project.allowed_write_paths();
+        let excused = self.case.project.allowed_write_paths();
         excused.iter().any(|excused| excused == path)
     }
 
@@ -269,7 +265,7 @@ impl<'a> Judge<'a> {
             DirAction::AskJudge => true,
             DirAction::AlwaysAsk => false,
         };
-        let quote = quote.text(self.project.secrets(self.case.config));
+        let quote = quote.text(self.case.project.secrets(self.case.config));
         Some(verdict::class_ask(
             class,
             judge_route,

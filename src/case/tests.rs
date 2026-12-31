@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 use crate::call::CallKind;
 use crate::tests::World;
 use serde_json::json;

@@ -45,7 +45,7 @@ impl<'a> Case<'a> {
     }
 
     /// Where `raw` points in `dir`, as [`surface::resolve`] says, worked out once
-    /// per path: D2 and the check for a write outside the project ask about the same one.
+    /// per path: D2, D4 and the check for a write outside the project ask about the same one.
     pub(crate) fn resolve(&self, raw: &str, dir: &str) -> Result<Rc<str>, Rc<str>> {
         let mut resolved = self.resolved.borrow_mut();
         let in_dir = match resolved.get_mut(dir) {
@@ -76,5 +76,5 @@ impl<'a> Case<'a> {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests;
