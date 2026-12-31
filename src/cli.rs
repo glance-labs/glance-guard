@@ -818,10 +818,11 @@ fn status(typed: &Typed) -> Answer {
         ("guard state", state),
         ("guard running", running),
     ]);
-    let cursor = harness::cursor_status(machine);
-    if let Some(cursor) = &cursor {
+    let mut cursor_runs = true;
+    if let Some(cursor) = harness::cursor_status(machine) {
         let install = "Run: glance-guard guard install";
         let broken = hook_state_dir(cursor.arguments.clone()).err();
+        cursor_runs = cursor.is_running() && broken.is_none();
         let running = match &cursor.hook {
             None if cursor.unreadable => format!(
                 "NO. {} cannot be read as JSON. Fix it, then run: glance-guard guard install",
@@ -905,11 +906,7 @@ fn status(typed: &Typed) -> Answer {
             format!("{label:<LABEL_WIDTH$}: {value}")
         })
         .collect();
-    let running = status.is_running()
-        && broken.is_none()
-        && cursor.as_ref().is_none_or(|cursor| {
-            cursor.is_running() && hook_state_dir(cursor.arguments.clone()).is_ok()
-        });
+    let running = status.is_running() && broken.is_none() && cursor_runs;
     Answer {
         status: if running && switch == Switch::On {
             0

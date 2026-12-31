@@ -35,7 +35,9 @@ already known are in [Known gaps](#known-gaps).
   told. The owner fixes it by running `glance-guard guard install` in their
   own terminal. If the broken command names a folder, the hook and
   `guard status` suggest `guard install --state-dir <that folder>` instead,
-  because a plain `guard install` moves the state back to `~/.glance`.
+  because a plain `guard install` moves the state back to `~/.glance`. Cursor
+  lets a call through when its hook fails, so there `guard status` says Cursor
+  will not run the hook.
 - **FR-2, a quiet allow:** An `allow` adds no output and no prompt, and never
   skips the harness's own prompt
   ([ADR-0001](adr/0001-allow-defers-to-the-harness.md)). Design target: the
