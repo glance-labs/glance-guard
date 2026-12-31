@@ -14,6 +14,11 @@ guard no longer takes its switches from the environment. Entries under
 
 ### Breaking
 
+**`guard install` writes Cursor's hooks when Cursor is on the machine. Run
+`glance-guard guard install` again.** Until then, `guard status` says Cursor
+will not run the hook and fails. The hooks go in `~/.cursor/hooks.json`. Cursor
+runs the guard once on a call, though it also runs Claude Code's hooks.
+
 **`GLANCE_DISABLE` is gone, and `pause`, `resume`, `disable` and
 `enable` switch the guard off and on.** `pause` takes `20m`, `1h`, `4h` or `8h`
 and ends by itself. `disable` lasts until `enable`. All four refuse inside an
@@ -79,11 +84,6 @@ administrator's terminal on Windows. `guard uninstall --managed` removes it.
 `beforeMCPExecution` and every other tool from `preToolUse`, where Cursor cannot
 show an ask, so an ask there is a deny. The deny says so, and what the owner can
 do.
-
-**`guard install` writes Cursor's hooks when Cursor is on the machine.** Run
-`glance-guard guard install` again: until then, `guard status` says Cursor will
-not run the hook and fails. The hooks go in `~/.cursor/hooks.json`. Cursor runs
-the guard once on a call, though it also runs Claude Code's hooks.
 
 **`guard install` installs into each harness it finds, or the ones you name.**
 It says which it found: `~/.claude` or `CLAUDE_CONFIG_DIR` for Claude Code,
