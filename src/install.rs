@@ -114,7 +114,8 @@ fn short_lived_place(program: &str, temp: &Path) -> Option<&'static str> {
     // Both spellings: on macOS the temporary directory is behind a symlink.
     let temp = temp.to_string_lossy();
     let temps = [Some(temp.to_string()), machine::real_path(&temp)];
-    let programs = [Some(program.to_owned()), machine::real_path(program)];
+    let real = machine::real_path(program).filter(|real| real != program);
+    let programs = [Some(program.to_owned()), real];
     let under_temp = programs.iter().flatten().any(|program| {
         let mut temps = temps.iter().flatten().filter(|temp| !temp.is_empty());
         temps.any(|temp| Path::new(program).starts_with(temp))
@@ -280,6 +281,14 @@ pub(crate) fn identify(machine: &Machine, program: &str, this: &str) -> Binary {
 /// The settings, or `None` when there are none yet. Anything else that cannot be
 /// read in full is an error, because a write would lose it.
 pub(crate) fn read_settings(file: &str) -> Result<Option<Map<String, Value>>, String> {
+    Ok(read_settings_text(file)?.map(|(_, settings)| settings))
+}
+
+/// Settings, and the text they were read from.
+pub(crate) type SettingsText = (String, Map<String, Value>);
+
+/// [`read_settings`], with the text they were read from.
+pub(crate) fn read_settings_text(file: &str) -> Result<Option<SettingsText>, String> {
     let bytes = match fs::read(file) {
         Ok(bytes) => bytes,
         // A link to a file that is gone is somebody's setup, and a write would break it.
@@ -291,15 +300,20 @@ pub(crate) fn read_settings(file: &str) -> Result<Option<Map<String, Value>>, St
         Err(error) => return Err(format!("Could not read {file}: {error}.")),
     };
     let is_blank = std::str::from_utf8(&bytes).is_ok_and(|text| text::trim(text).is_empty());
-    if is_blank {
-        return Ok(Some(Map::new()));
-    }
-    serde_json::from_slice(&bytes).map(Some).map_err(|error| {
-        format!(
-            "{file} cannot be read as a JSON object ({error}),\n\
-             so it was not changed. Fix the file, then run this again."
-        )
-    })
+    let settings = match is_blank {
+        true => Map::new(),
+        false => serde_json::from_slice(&bytes).map_err(|error| {
+            format!(
+                "{file} cannot be read as a JSON object ({error}),\n\
+                 so it was not changed. Fix the file, then run this again."
+            )
+        })?,
+    };
+    // JSON is UTF-8, so nothing is replaced.
+    Ok(Some((
+        String::from_utf8_lossy(&bytes).into_owned(),
+        settings,
+    )))
 }
 
 /// Only the owner can read the guard's state.

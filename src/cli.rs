@@ -602,7 +602,9 @@ own terminal.",
 fn install(typed: &Typed) -> Answer {
     let managed = typed.option(MANAGED).is_some();
     // A managed install leaves the user's hook as it is.
-    let replaced = broken_hook_note(typed.machine).filter(|_| !managed);
+    let replaced = (!managed)
+        .then(|| broken_hook_note(typed.machine))
+        .flatten();
     let mut out = String::new();
     let mut backups = String::new();
     for harness in HARNESSES {
@@ -655,17 +657,11 @@ fn uninstall(typed: &Typed) -> Answer {
         });
     }
     let mut out = said.join("\n");
-    let cwd = machine::canonical(&typed.machine.process_dir);
-    let left = harness::claude_code_status(typed.machine, &cwd);
     // Under `sudo` the user's settings may not be the ones read here, so that hint is not checked.
     let other = match managed {
         true => Some("A hook in your user settings stays.".to_owned()),
-        false => left.managed.then(|| {
-            format!(
-                "A hook is still in the managed settings ({}).",
-                left.settings
-            )
-        }),
+        false => harness::claude_code_managed_hook(typed.machine)
+            .map(|file| format!("A hook is still in the managed settings ({file}).")),
     };
     if let Some(other) = other {
         let flag = if managed { "" } else { " --managed" };
@@ -700,8 +696,9 @@ fn broken_hook_note(machine: &Machine) -> Option<String> {
 
 fn status(typed: &Typed) -> Answer {
     let machine = typed.machine;
+    let project = typed.project();
     // Claude Code sees the directory with its symlinks resolved, so the files are named so.
-    let cwd = machine::canonical(&machine.process_dir);
+    let cwd = project.real_dir().to_owned();
     let status = harness::claude_code_status(machine, &cwd);
     let runs = match &status.hook {
         None => "nothing".to_owned(),
@@ -718,7 +715,7 @@ fn status(typed: &Typed) -> Answer {
         }
     };
     let off = &status.hooks_off;
-    let switch = typed.project().switch();
+    let switch = project.switch();
     let broken = hook_state_dir(status.hook_arguments.clone()).err();
     let running = match (&status.hook, &off.stopped_by) {
         (None, _) => "NO. The hook is not installed. Run: glance-guard guard install".to_owned(),
@@ -778,7 +775,7 @@ fn status(typed: &Typed) -> Answer {
             },
         ),
         ("state dir", where_state),
-        ("this project", typed.project().state_dir().to_owned()),
+        ("this project", project.state_dir().to_owned()),
         ("hook time limit", time_limit(&Config::load(machine))),
         ("hook runs", runs),
     ];

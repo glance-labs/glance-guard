@@ -227,14 +227,19 @@ pub(crate) fn read_regular(path: &str, limit: u64) -> io::Result<Option<Vec<u8>>
 
 /// The user who owns `path`. On Windows nothing cheap tells, so it is `None`.
 pub(crate) fn owner(path: &Path) -> Option<u32> {
+    owner_of(&std::fs::metadata(path).ok()?)
+}
+
+/// [`owner`], from what was already read about the file.
+pub(crate) fn owner_of(found: &std::fs::Metadata) -> Option<u32> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        std::fs::metadata(path).ok().map(|found| found.uid())
+        Some(found.uid())
     }
     #[cfg(not(unix))]
     {
-        let _ = path;
+        let _ = found;
         None
     }
 }

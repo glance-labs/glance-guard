@@ -11,13 +11,13 @@ pub(crate) use hooks_off::{EnvValue, HooksOff, MOST_NAMES, NOT_CHECKED, Unreadab
 use crate::config::HARNESS_HOOK_TIMEOUT_S;
 use crate::install::{
     Binary, Installed, Start, Uninstalled, durable_program, for_shell, identify, make_state_dir,
-    quote, read_settings, registered_program, start, this_program, write_whole,
+    quote, read_settings, read_settings_text, registered_program, start, this_program, write_whole,
 };
 use crate::machine::{self, Machine, StateDirFrom};
 use crate::surface::{self, MANAGED_DIR};
 use serde_json::{Map, Value, json};
 use std::fs;
-use std::io::{self, ErrorKind};
+use std::io::{self, ErrorKind, Write};
 use std::path::Path;
 
 /// Whether Claude Code will call the guard from one directory.
@@ -78,7 +78,8 @@ fn install_from(
         return install_managed(&managed_file(dir), &program, entry);
     }
     let file = settings_file(machine);
-    let mut settings = read_settings(&file)?.unwrap_or_default();
+    let (text, settings) = read_settings_text(&file)?.unzip();
+    let mut settings = settings.unwrap_or_default();
     let entries = pre_tool_use(&mut settings, &file)?;
     remove_ours(entries, &program);
     entries.push(entry);
@@ -89,9 +90,10 @@ fn install_from(
     }
     make_state_dir(&machine.glance_home).map_err(failed)?;
     let mut backup = None;
-    if Path::new(&file).exists() {
+    // What was read, so the backup is the file this install changed.
+    if let Some(text) = text {
         let copy = format!("{file}.glance-backup-{}", machine.now_ms);
-        fs::copy(&file, &copy).map_err(failed)?;
+        write_backup(&copy, &text).map_err(failed)?;
         backup = Some(copy);
     }
     write_whole(&file, settings).map_err(failed)?;
@@ -99,6 +101,15 @@ fn install_from(
         settings: file,
         backup,
     })
+}
+
+/// A copy only the owner can read: settings can hold keys.
+fn write_backup(file: &str, text: &str) -> io::Result<()> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(file)?.write_all(text.as_bytes())
 }
 
 /// Writes the guard's own managed file whole. Nothing else is in it, so there is
@@ -176,6 +187,12 @@ fn uninstall_user(machine: &Machine) -> Result<Uninstalled, String> {
         settings: file,
         removed,
     })
+}
+
+/// The managed file, when the guard's hook is still in it.
+pub(crate) fn managed_hook(machine: &Machine) -> Option<String> {
+    let file = managed_file(MANAGED_DIR);
+    (!guard_hooks(machine, &file).is_empty()).then_some(file)
 }
 
 /// `cwd` is the directory Claude Code would start in, with its symlinks resolved.

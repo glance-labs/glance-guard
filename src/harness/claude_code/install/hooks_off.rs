@@ -150,8 +150,11 @@ const ALL_HOOKS: &str = "disableAllHooks";
 pub(super) fn check(places: &Places) -> HooksOff {
     let mut out = HooksOff::default();
     let mut read = Vec::new();
+    // From home, the shared project file is the user's: one file, read once.
+    let mut by_path: HashMap<String, Result<Option<Settings>, Unreadable>> = HashMap::new();
     for file in settings_files(places) {
-        match read_settings(&file.path) {
+        let found = by_path.entry(file.path.clone());
+        match found.or_insert_with(|| read_settings(&file.path)).clone() {
             Ok(Some(settings)) => {
                 // The owner chose what the managed and user files set.
                 if file.is_project() {
@@ -267,7 +270,8 @@ fn settings_files(places: &Places) -> Vec<SettingsFile> {
 /// The repository root, when Claude Code reads the local file there as well.
 fn local_root<'a>(places: &Places<'a>) -> Option<&'a str> {
     let mut parents = Path::new(places.cwd).ancestors();
-    let root = parents.find(|dir| dir.join(".git").exists())?;
+    let (root, dot_git) =
+        parents.find_map(|dir| Some((dir, fs::metadata(dir.join(".git")).ok()?)))?;
     if root == Path::new(places.cwd) || root == Path::new(places.home) {
         return None;
     }
@@ -276,14 +280,16 @@ fn local_root<'a>(places: &Places<'a>) -> Option<&'a str> {
     // missed. `rustix` would fix that if this ever matters.
     // On Windows no owner is known, and Claude Code never reads the root's file there.
     let me = machine::owner(Path::new(places.home)).or_else(|| machine::owner(root))?;
-    let mine = |path: &Path| machine::owner(path) == Some(me);
-    let claude_dir = root.join(".claude");
-    let owned =
-        mine(root) && mine(&root.join(".git")) && (!claude_dir.exists() || mine(&claude_dir));
+    let mine = |found: &fs::Metadata| machine::owner_of(found) == Some(me);
+    let claude_dir = fs::metadata(root.join(".claude"));
+    let owned = machine::owner(root) == Some(me)
+        && mine(&dot_git)
+        && claude_dir.map_or(true, |dir| mine(&dir));
     root.to_str().filter(|_| owned)
 }
 
 /// What one settings file sets.
+#[derive(Clone)]
 struct Settings {
     /// The keys set to a boolean.
     switches: HashMap<String, bool>,
