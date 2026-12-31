@@ -44,7 +44,8 @@ glance-guard guard install            # adds the hook to Claude Code and Cursor
 ```
 
 Start a new Claude Code or Cursor session and work as usual. The guard now
-checks every tool call. To see that it runs in a project, and what it has stopped there:
+checks every tool call. To see that it runs in a project, and what it has
+stopped there:
 
 ```bash
 glance-guard guard status

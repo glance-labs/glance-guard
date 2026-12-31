@@ -23,6 +23,8 @@ pub(crate) struct Status {
     pub(crate) hook: Option<(String, Binary)>,
     /// The events that have no guard hook.
     pub(crate) missing: Vec<&'static str>,
+    /// The file is there, and neither Cursor nor `install` can read it.
+    pub(crate) unreadable: bool,
 }
 
 impl Status {
@@ -111,6 +113,7 @@ pub(crate) fn status(machine: &Machine) -> Option<Status> {
         (program, binary)
     });
     Some(Status {
+        unreadable: read_settings(&file).is_err(),
         file,
         hook,
         missing,

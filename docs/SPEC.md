@@ -26,7 +26,8 @@ already known are in [Known gaps](#known-gaps).
   ([ADR-0030](adr/0030-a-managed-install-keeps-a-project-from-stopping-the-hook.md)).
   Claude Code starts the guard with no shell in between, because a project can
   set `BASH_ENV` (Git Bash) or `SHELLOPTS` (where `sh` is bash) to stop a shell
-  before it runs the guard.
+  before it runs the guard. Cursor starts it in a shell, PowerShell on Windows
+  ([ADR-0033](adr/0033-cursors-hooks-go-in-the-users-hooks-file.md)).
 
   One exception: if the hook's command has an argument the hook does not take,
   such as a misspelt `--state-dir`, the hook blocks every call (exit 2) and

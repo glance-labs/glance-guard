@@ -819,6 +819,10 @@ fn status(typed: &Typed) -> Answer {
     if let Some(cursor) = &cursor {
         let install = "Run: glance-guard guard install";
         let running = match &cursor.hook {
+            None if cursor.unreadable => format!(
+                "NO. {} cannot be read as JSON. Fix it, then run: glance-guard guard install",
+                cursor.file
+            ),
             None => format!("NO. The hook is not in {}. {install}", cursor.file),
             Some((_, Binary::Missing)) => {
                 format!("NO. The file the hook runs does not exist. {install}")

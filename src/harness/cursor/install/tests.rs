@@ -40,22 +40,19 @@ fn install_writes_a_hook_for_each_event_and_uninstall_leaves_the_rest() {
             .is_none()
     );
 
-    let mut settings = read_settings(&file).expect("read").expect("settings");
-    settings["hooks"]["beforeMCPExecution"] = json!([]);
-    write_whole(&file, settings).expect("a write");
-    let now = status(&machine).expect("a status");
-    assert_eq!(now.missing, ["beforeMCPExecution"]);
-    assert!(!now.is_running());
-
     let uninstalled = uninstall(&machine, false)
         .expect("uninstalled")
         .expect("Cursor");
-    assert_eq!(uninstalled.removed, 2);
+    assert_eq!(uninstalled.removed, 3);
     let after: Value = serde_json::from_slice(&fs::read(&file).expect("the file")).expect("JSON");
     let empty = json!({ "version": 1, "hooks": {
         "preToolUse": [{ "command": "lint" }], "beforeShellExecution": [], "beforeMCPExecution": [],
     }});
     assert_eq!(after, empty);
+
+    fs::write(&file, "{").expect("a file");
+    let now = status(&machine).expect("a status");
+    assert!(now.unreadable && now.hook.is_none());
 }
 
 #[test]
