@@ -44,7 +44,7 @@ pub(super) fn call(mut input: Map<String, Value>) -> Option<Call> {
         }
         "preToolUse" => {
             let tool = input.get("tool_name")?.as_str()?.to_owned();
-            // Their own hooks answer these, where an ask stays an ask.
+            // `beforeShellExecution` and `beforeMCPExecution` answer these.
             if tool == "Shell" || tool.starts_with("MCP:") {
                 return None;
             }
@@ -53,17 +53,11 @@ pub(super) fn call(mut input: Map<String, Value>) -> Option<Call> {
         _ => return None,
     };
     // A hook that has no `cwd` runs in the workspace.
-    let root = || {
-        input
-            .get("workspace_roots")?
-            .get(0)?
-            .as_str()
-            .map(str::to_owned)
-    };
-    let cwd = Some(text(&input, "cwd").to_owned()).filter(|cwd| !cwd.is_empty());
+    let root = || input.get("workspace_roots")?.get(0)?.as_str();
+    let cwd = Some(text(&input, "cwd")).filter(|cwd| !cwd.is_empty());
     Some(Call {
         session_id: text(&input, "conversation_id").to_owned(),
-        cwd: cwd.or_else(root).unwrap_or_default(),
+        cwd: cwd.or_else(root).unwrap_or_default().to_owned(),
         kind,
         tool_name,
         args: arguments(args, kind),
