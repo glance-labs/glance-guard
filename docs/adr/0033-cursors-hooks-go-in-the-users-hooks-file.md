@@ -32,6 +32,9 @@ harness under Cursor as it does under Claude Code
   quotes a hook it takes from Claude Code's settings,
   `dedupeClaudeHooksAgainstCursorHooks`, and `ensureCallOperatorForQuotedPath`,
   which adds PowerShell's `&`.
+- Cursor 3.36.4, its bundled agent-host daemon: `diskHooksSources`, which drops
+  a project's hooks in a workspace that is not trusted, and Claude Code's when
+  third-party extensibility is off, but never the user's hooks file.
 - `the_command_is_the_one_cursor_makes_of_claude_codes_hook_so_the_guard_runs_once()`
   in `src/harness/cursor/install/tests.rs`.
 - Cursor 3.36.4, its bundled agent-host daemon: an entry's `failClosed`, and
