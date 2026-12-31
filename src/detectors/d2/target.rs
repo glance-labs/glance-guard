@@ -3,7 +3,7 @@
 use super::verdict::{self, Lands};
 use crate::call::{Call, Verdict};
 use crate::case::Case;
-use crate::config::{Config, DirAction, DirClass};
+use crate::config::{DirAction, DirClass};
 use crate::machine::Machine;
 use crate::project::{Project, Secrets};
 use crate::shell::{Dirs, Part, Script, Word};
@@ -47,7 +47,6 @@ pub(super) struct Judge<'a> {
     case: &'a Case<'a>,
     pub(super) call: &'a Call,
     pub(super) project: &'a Project<'a>,
-    config: &'a Config,
     surfaces: Surfaces<'a>,
     pub(super) cwd: Landing,
     found: RefCell<HashMap<Rc<str>, Option<Surface>>>,
@@ -62,7 +61,6 @@ impl<'a> Judge<'a> {
             case,
             call: case.call,
             project: case.project,
-            config: case.config,
             surfaces: Surfaces::new(case.machine(), &case.call.cwd, case.project.real_dir()),
             cwd: Landing {
                 dirs: vec![Rc::from(&*case.call.cwd)],
@@ -265,13 +263,13 @@ impl<'a> Judge<'a> {
             Surface::VsCodeSettings | Surface::CodexSettings => DirClass::Settings,
             _ => return Some(self.deny_write(hit, channel, unknown_dir)),
         };
-        let judge_route = match self.config.d2_agent_dir.get(class) {
+        let judge_route = match self.case.config.d2_agent_dir.get(class) {
             DirAction::Allow => return None,
             DirAction::Deny => return Some(self.deny_write(hit, channel, unknown_dir)),
             DirAction::AskJudge => true,
             DirAction::AlwaysAsk => false,
         };
-        let quote = quote.text(self.project.secrets(self.config));
+        let quote = quote.text(self.project.secrets(self.case.config));
         Some(verdict::class_ask(
             class,
             judge_route,

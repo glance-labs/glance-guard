@@ -281,14 +281,14 @@ pub(crate) fn identify(machine: &Machine, program: &str, this: &str) -> Binary {
 /// The settings, or `None` when there are none yet. Anything else that cannot be
 /// read in full is an error, because a write would lose it.
 pub(crate) fn read_settings(file: &str) -> Result<Option<Map<String, Value>>, String> {
-    Ok(read_settings_text(file)?.map(|(_, settings)| settings))
+    Ok(read_settings_bytes(file)?.map(|(_, settings)| settings))
 }
 
-/// Settings, and the text they were read from.
-pub(crate) type SettingsText = (String, Map<String, Value>);
+/// Settings, and the bytes they were read from.
+type ReadSettings = (Vec<u8>, Map<String, Value>);
 
-/// [`read_settings`], with the text they were read from.
-pub(crate) fn read_settings_text(file: &str) -> Result<Option<SettingsText>, String> {
+/// [`read_settings`], with the bytes they were read from.
+pub(crate) fn read_settings_bytes(file: &str) -> Result<Option<ReadSettings>, String> {
     let bytes = match fs::read(file) {
         Ok(bytes) => bytes,
         // A link to a file that is gone is somebody's setup, and a write would break it.
@@ -309,11 +309,7 @@ pub(crate) fn read_settings_text(file: &str) -> Result<Option<SettingsText>, Str
             )
         })?,
     };
-    // JSON is UTF-8, so nothing is replaced.
-    Ok(Some((
-        String::from_utf8_lossy(&bytes).into_owned(),
-        settings,
-    )))
+    Ok(Some((bytes, settings)))
 }
 
 /// Only the owner can read the guard's state.

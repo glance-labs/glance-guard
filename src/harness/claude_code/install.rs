@@ -11,7 +11,8 @@ pub(crate) use hooks_off::{EnvValue, HooksOff, MOST_NAMES, NOT_CHECKED, Unreadab
 use crate::config::HARNESS_HOOK_TIMEOUT_S;
 use crate::install::{
     Binary, Installed, Start, Uninstalled, durable_program, for_shell, identify, make_state_dir,
-    quote, read_settings, read_settings_text, registered_program, start, this_program, write_whole,
+    quote, read_settings, read_settings_bytes, registered_program, start, this_program,
+    write_whole,
 };
 use crate::machine::{self, Machine, StateDirFrom};
 use crate::surface::{self, MANAGED_DIR};
@@ -78,7 +79,7 @@ fn install_from(
         return install_managed(&managed_file(dir), &program, entry);
     }
     let file = settings_file(machine);
-    let (text, settings) = read_settings_text(&file)?.unzip();
+    let (bytes, settings) = read_settings_bytes(&file)?.unzip();
     let mut settings = settings.unwrap_or_default();
     let entries = pre_tool_use(&mut settings, &file)?;
     remove_ours(entries, &program);
@@ -91,9 +92,9 @@ fn install_from(
     make_state_dir(&machine.glance_home).map_err(failed)?;
     let mut backup = None;
     // What was read, so the backup is the file this install changed.
-    if let Some(text) = text {
+    if let Some(bytes) = bytes {
         let copy = format!("{file}.glance-backup-{}", machine.now_ms);
-        write_backup(&copy, &text).map_err(failed)?;
+        write_backup(&copy, &bytes).map_err(failed)?;
         backup = Some(copy);
     }
     write_whole(&file, settings).map_err(failed)?;
@@ -104,12 +105,12 @@ fn install_from(
 }
 
 /// A copy only the owner can read: settings can hold keys.
-fn write_backup(file: &str, text: &str) -> io::Result<()> {
+fn write_backup(file: &str, bytes: &[u8]) -> io::Result<()> {
     let mut options = fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    options.open(file)?.write_all(text.as_bytes())
+    options.open(file)?.write_all(bytes)
 }
 
 /// Writes the guard's own managed file whole. Nothing else is in it, so there is

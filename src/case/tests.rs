@@ -4,7 +4,6 @@ use serde_json::json;
 
 /// D2 and the check for a write outside the project must judge the same place,
 /// even when a link moves while the call is checked.
-#[cfg(unix)]
 #[test]
 fn a_path_keeps_its_first_answer_for_the_whole_call() {
     let world = World::new(&[]);
