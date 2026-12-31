@@ -980,7 +980,7 @@ fn status(typed: &Typed) -> Answer {
     }
     let mut cursor_runs = None;
     if let Some(cursor) = harness::cursor_status(machine) {
-        let install = "Run: glance-guard guard install";
+        let install = format!("Run: {}", reinstall_hint(&cursor.arguments).command);
         let broken = hook_state_dir(cursor.arguments.clone()).err();
         cursor_runs = Some(cursor.is_running() && broken.is_none());
         let running = match &cursor.hook {

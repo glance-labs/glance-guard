@@ -568,15 +568,17 @@ mod owner {
         assert!(out.contains(&missing), "{out}");
         assert_eq!(status, Some(3));
 
-        // A hand-edited command the hook cannot run blocks every call.
+        // A hand-edited command the hook cannot run blocks every call, and the fix
+        // keeps the folder it names.
         settings["hooks"]["beforeShellExecution"] = settings["hooks"]["preToolUse"].clone();
         for event in ["beforeShellExecution", "beforeMCPExecution", "preToolUse"] {
-            settings["hooks"][event][0]["command"] = format!("{command} --state-dir").into();
+            let broken = format!("{command} --state-dir /s --wat");
+            settings["hooks"][event][0]["command"] = broken.into();
         }
         fs::write(&hooks, settings.to_string()).expect("the hooks");
         let (status, out) = run(&["guard", "status"]);
-        let broken =
-            "Cursor blocks every tool call: the hook command has --state-dir without a <path>.";
+        let broken = "Cursor blocks every tool call: the hook command has --wat, which the \
+                      hook does not take. Run: glance-guard guard install --state-dir /s\n";
         assert!(out.contains(broken), "{out}");
         assert_eq!(status, Some(3));
     }

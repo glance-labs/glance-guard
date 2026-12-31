@@ -236,9 +236,10 @@ glance-guard log --state-dir /tmp/glance-try/state
 you installed does not run as well and write to `~/.glance`.
 
 `glance-guard guard install --state-dir <path>` writes the flag into the hook's
-arguments for you. It changes your real `~/.claude/settings.json`, and replaces the
-hook you have there. For a test setup, point it at a separate Claude Code with
-`CLAUDE_CONFIG_DIR`, as the [demo's script](assets/readme-demo.tape) does.
+arguments for you. It changes the real hooks file of every harness it finds, and
+replaces the hook you have there. For a test setup, pass `--harness claude-code`
+and point it at a separate Claude Code with `CLAUDE_CONFIG_DIR`, as the
+[demo's script](assets/readme-demo.tape) does.
 
 Once the hook has `--state-dir`, every command without the flag uses that folder
 too, so `allow-write` grants what the hook reads, and `guard status` says
