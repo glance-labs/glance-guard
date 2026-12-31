@@ -163,27 +163,31 @@ fn hooks_file(machine: &Machine) -> String {
 
 /// The hook's command, as Cursor writes Claude Code's hook for the same program.
 /// Cursor then drops that one, and runs the guard once on a call. PowerShell, on
-/// Windows, runs a quoted path only after `&`.
+/// Windows, runs a quoted program only after `&`.
 fn command(program: &str, state_dir: Option<&str>) -> String {
     let program = for_shell(program);
     let mut words = vec![program.as_str(), "hook"];
     words.extend(state_dir.iter().flat_map(|dir| ["--state-dir", dir]));
-    // PowerShell needs `&` only to run a quoted program.
-    if cfg!(windows) && !is_bare(&program) {
-        let quoted = words
-            .iter()
-            .map(|word| format!("'{}'", word.replace('\'', "''")));
-        return format!("& {}", quoted.collect::<Vec<_>>().join(" "));
+    let quoted: Vec<String> = words.into_iter().map(quote_word).collect();
+    match cfg!(windows) && !is_bare(&program) {
+        true => format!("& {}", quoted.join(" ")),
+        false => quoted.join(" "),
     }
-    let quoted = words.iter().map(|word| match is_bare(word) {
-        true => (*word).to_owned(),
-        false if word.contains('\'') && is_literal_in_double_quotes(word) => format!("\"{word}\""),
-        false => format!("'{}'", word.replace('\'', r"'\''")),
-    });
-    quoted.collect::<Vec<_>>().join(" ")
 }
 
-/// Cursor puts a word with a `'` in double quotes when they keep it as it is.
+/// One word, quoted as Cursor quotes it. A `'` goes in double quotes when they
+/// keep the word as it is, which sh, PowerShell and the guard's own reading agree on.
+fn quote_word(word: &str) -> String {
+    match is_bare(word) {
+        true => word.to_owned(),
+        false if word.contains('\'') && is_literal_in_double_quotes(word) => format!("\"{word}\""),
+        false if cfg!(windows) => format!("'{}'", word.replace('\'', "''")),
+        false => format!("'{}'", word.replace('\'', r"'\''")),
+    }
+}
+
+/// Double quotes keep `word` as it is: no `$`, backtick, `"`, control character
+/// or backslash that escapes.
 fn is_literal_in_double_quotes(word: &str) -> bool {
     let special = |c: char| c.is_control() || "$`\"".contains(c);
     let escapes = word

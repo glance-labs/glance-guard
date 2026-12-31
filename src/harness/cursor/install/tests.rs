@@ -92,8 +92,35 @@ fn the_command_is_the_one_cursor_makes_of_claude_codes_hook_so_the_guard_runs_on
 #[cfg(windows)]
 fn on_windows_only_a_quoted_program_takes_powershells_form() {
     // Cursor quotes Claude Code's hook as on any system, and PowerShell runs it.
-    let plain = command("C:/bin/glance-guard.exe", Some(r"C:\s"));
-    assert_eq!(plain, r"C:/bin/glance-guard.exe hook --state-dir 'C:\s'");
-    let spaced = command("C:/my bin/glance-guard.exe", None);
-    assert_eq!(spaced, "& 'C:/my bin/glance-guard.exe' 'hook'");
+    let cases = [
+        (
+            "C:/bin/glance-guard.exe",
+            Some(r"C:\s"),
+            r"C:/bin/glance-guard.exe hook --state-dir 'C:\s'",
+        ),
+        (
+            "C:/my bin/glance-guard.exe",
+            None,
+            "& 'C:/my bin/glance-guard.exe' hook",
+        ),
+        (
+            "C:/o'brien/glance-guard.exe",
+            Some(r"C:\o'brien\s"),
+            r#"& "C:/o'brien/glance-guard.exe" hook --state-dir "C:\o'brien\s""#,
+        ),
+    ];
+    for (program, state_dir, want) in cases {
+        assert_eq!(command(program, state_dir), want);
+        // The guard reads its own hook back as it wrote it.
+        let hook = json!({ "command": want });
+        let args: Vec<String> = state_dir
+            .iter()
+            .flat_map(|dir| ["--state-dir", dir])
+            .map(String::from)
+            .collect();
+        assert_eq!(
+            registered_program(&hook, program),
+            Some((program.to_owned(), args))
+        );
+    }
 }
