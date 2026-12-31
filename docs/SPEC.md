@@ -30,14 +30,20 @@ already known are in [Known gaps](#known-gaps).
   ([ADR-0033](adr/0033-cursors-hooks-go-in-the-users-hooks-file.md)).
 
   One exception: if the hook's command has an argument the hook does not take,
-  such as a misspelt `--state-dir`, the hook blocks every call (exit 2) and
-  names that argument. Deferring there would turn the guard off with nobody
-  told. The owner fixes it by running `glance-guard guard install` in their
-  own terminal. If the broken command names a folder, the hook and
-  `guard status` suggest `guard install --state-dir <that folder>` instead,
-  because a plain `guard install` moves the state back to `~/.glance`. Cursor
-  reads an exit 2 with no answer as a failed run and lets the call through, so
-  under Cursor the hook blocks with Cursor's deny instead.
+  such as a misspelt `--state-dir`, the guard blocks every call and names that
+  argument. Deferring there would turn the guard off with nobody told. Each
+  harness needs a different answer to block the call:
+
+  - **Claude Code:** blocks a call when the hook exits 2. The hook exits 2,
+    with the reason on stderr.
+  - **Cursor:** lets a call through when the hook exits 2 with nothing on
+    stdout, as it reads that as a failed run. So the hook exits 0 and prints
+    Cursor's deny, with the same reason.
+
+  The owner fixes it by running `glance-guard guard install` in their own
+  terminal. If the broken command names a folder, the hook and `guard status`
+  suggest `guard install --state-dir <that folder>` instead, because a plain
+  `guard install` moves the state back to `~/.glance`.
 - **FR-2, a quiet allow:** An `allow` adds no output and no prompt, and never
   skips the harness's own prompt
   ([ADR-0001](adr/0001-allow-defers-to-the-harness.md)). Design target: the
