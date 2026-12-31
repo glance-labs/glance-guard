@@ -29,29 +29,37 @@ pub(super) fn remote_urls(dir: &str, home: &str) -> Vec<String> {
 /// The config of the first `.git` at or above `dir`. One that is refused ends
 /// the search: what is above it is not this project's.
 fn config_text(dir: &str, me: Option<u32>) -> Option<String> {
-    let levels = Path::new(dir).ancestors().take(MAX_LEVELS);
-    let (level, dot_git) = levels
-        .map(|level| (level.to_string_lossy(), level.join(".git")))
-        .find(|(_, dot_git)| dot_git.symlink_metadata().is_ok())?;
+    let mut levels = Path::new(dir).ancestors().take(MAX_LEVELS);
+    let (level, dot_git, found) = levels.find_map(|level| {
+        let dot_git = level.join(".git");
+        let found = dot_git.symlink_metadata().ok()?;
+        Some((level.to_string_lossy(), dot_git, found))
+    })?;
     let dot_git = dot_git.to_string_lossy().into_owned();
     // A worktree or a submodule has a file that names the directory.
-    let git_dir = match text(&dot_git, me) {
-        Some(pointer) => {
+    let (git_dir, git_dir_found) = match found.is_dir() {
+        true => (dot_git, Ok(found)),
+        false => {
+            let pointer = text(&dot_git, me)?;
             let to = pointer.strip_prefix("gitdir: ")?.trim_end_matches('\n');
-            machine::resolve(&level, local(to)?)
+            let git_dir = machine::resolve(&level, local(to)?);
+            let found = fs::symlink_metadata(&git_dir);
+            (git_dir, found)
         }
-        None => dot_git,
     };
     text(&machine::resolve(&git_dir, "HEAD"), me)?;
     // A linked worktree keeps the config in the repository it was added from.
     let shared = match text(&machine::resolve(&git_dir, "commondir"), me) {
-        Some(to) => machine::resolve(&git_dir, local(to.trim_end_matches('\n'))?),
-        None => git_dir.clone(),
+        Some(to) => Some(machine::resolve(
+            &git_dir,
+            local(to.trim_end_matches('\n'))?,
+        )),
+        None => None,
     };
-    let dirs = [&*level, &git_dir, &shared];
-    let trusted = dirs
-        .iter()
-        .all(|dir| is_mine(fs::symlink_metadata(dir), me));
+    let trusted = is_mine(git_dir_found, me)
+        && is_mine(fs::symlink_metadata(&*level), me)
+        && (shared.iter()).all(|shared| is_mine(fs::symlink_metadata(shared), me));
+    let shared = shared.unwrap_or(git_dir);
     text(&machine::resolve(&shared, "config"), me).filter(|_| trusted)
 }
 

@@ -1,6 +1,6 @@
 //! `tools.lock.json`: D1's baseline for each MCP tool. What a change means is D1's decision.
 //!
-//! A write that fails is ignored: the guard still checks this call.
+//! A write the hook makes that fails is ignored: the guard still checks this call.
 
 use super::Project;
 use serde_json::{Value, json};
@@ -40,15 +40,15 @@ impl Project<'_> {
     }
 
     /// Drops a tool's baseline, so that its next call records a new one. False if it had none.
-    pub(crate) fn forget_baseline(&mut self, tool: &str) -> bool {
+    pub(crate) fn forget_baseline(&mut self, tool: &str) -> std::io::Result<bool> {
         self.with_lock(|lock| {
             let tools = lock["tools"].as_object_mut();
             // `remove` would reorder the tools that stay.
             let known = tools.and_then(|tools| tools.shift_remove(tool)).is_some();
             if known {
-                let _ = self.write_state(FILE, lock);
+                self.write_state(FILE, lock)?;
             }
-            known
+            Ok(known)
         })
     }
 

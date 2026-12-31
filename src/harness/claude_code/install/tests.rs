@@ -433,3 +433,25 @@ fn a_managed_hook_counts_before_the_users_and_no_project_can_stop_it() {
     let status = status_in(&machine, &path("project"), &path("no-managed"));
     assert!(!status.managed && !status.is_running());
 }
+
+/// Settings can hold keys, so a backup is the owner's alone, whatever the file's mode.
+#[cfg(unix)]
+#[test]
+fn the_backup_is_the_settings_install_read_and_only_the_owner_can_read_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = Scratch::new();
+    let machine = machine(&scratch);
+    let file = machine::resolve(scratch.path(), "claude/settings.json");
+    fs::create_dir_all(Path::new(&file).parent().expect("a folder")).expect("a directory");
+    let text = "{\"env\":{\"API_KEY\":\"k\"}}\n";
+    fs::write(&file, text).expect("a file");
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).expect("a mode");
+    let installed = install_from(&machine, Path::new("/nowhere"), None).expect("installed");
+    let backup = installed.backup.expect("a backup");
+    assert_eq!(fs::read_to_string(&backup).expect("the backup"), text);
+    let mode = fs::metadata(&backup)
+        .expect("the backup")
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o600);
+}

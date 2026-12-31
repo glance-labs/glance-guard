@@ -11,7 +11,7 @@ pub(crate) use hooks_off::{EnvValue, HooksOff, MOST_NAMES, NOT_CHECKED, Unreadab
 use crate::config::HARNESS_HOOK_TIMEOUT_S;
 use crate::install::{
     Binary, Installed, Start, Uninstalled, durable_program, for_shell, hook_list, identify, quote,
-    read_settings, registered_program, save, start, this_program, write_whole,
+    read_settings, read_settings_bytes, registered_program, save, start, this_program, write_whole,
 };
 use crate::machine::{self, Machine, StateDirFrom};
 use crate::surface::{self, MANAGED_DIR};
@@ -78,11 +78,12 @@ fn install_from(
         return install_managed(&managed_file(dir), &program, entry);
     }
     let file = settings_file(machine);
-    let mut settings = read_settings(&file)?.unwrap_or_default();
+    let (bytes, settings) = read_settings_bytes(&file)?.unzip();
+    let mut settings = settings.unwrap_or_default();
     let entries = hook_list(&mut settings, "PreToolUse", &file)?;
     remove_ours(entries, &program);
     entries.push(entry);
-    let backup = save(machine, &file, settings)?;
+    let backup = save(machine, &file, bytes, settings)?;
     Ok(Installed {
         settings: file,
         backup,
@@ -164,6 +165,12 @@ fn uninstall_user(machine: &Machine) -> Result<Uninstalled, String> {
         settings: file,
         removed,
     })
+}
+
+/// The managed file, when the guard's hook is still in it.
+pub(crate) fn managed_hook(machine: &Machine) -> Option<String> {
+    let file = managed_file(MANAGED_DIR);
+    (!guard_hooks(machine, &file).is_empty()).then_some(file)
 }
 
 /// `cwd` is the directory Claude Code would start in, with its symlinks resolved.

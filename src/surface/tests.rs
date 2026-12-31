@@ -52,7 +52,8 @@ impl Place {
         let machine = Machine::new(self.path("home"), self.path(""), executable, env, 0);
         let cwd = self.path(cwd);
         let path = resolve(&machine, &self.path(path), &cwd).expect("a path");
-        question(&Surfaces::new(&machine, &cwd), &path)
+        let real_cwd = crate::machine::real_path(&cwd).unwrap_or(cwd.clone());
+        question(&Surfaces::new(&machine, &cwd, &real_cwd), &path)
     }
 
     fn in_repo(&self, path: &str) -> Option<Surface> {

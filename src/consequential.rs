@@ -5,7 +5,7 @@
 
 use crate::call::CallKind;
 use crate::case::Case;
-use crate::{machine, surface, text};
+use crate::{machine, text};
 use regex::Regex;
 use std::path::Path;
 use std::sync::LazyLock;
@@ -72,7 +72,7 @@ fn writes_outside(case: &Case) -> bool {
     let call = case.call;
     let path = call.arg("file_path").or(call.arg("path"));
     let path = path.map(text::string).unwrap_or_default();
-    let Ok(path) = surface::resolve(case.machine(), &path, &call.cwd) else {
+    let Ok(path) = case.resolve(&path, &call.cwd) else {
         return false;
     };
     let cwd = machine::resolve(&case.machine().process_dir, &call.cwd);
@@ -84,7 +84,7 @@ fn writes_outside(case: &Case) -> bool {
             path
         }
     };
-    match Path::new(&name(path)).strip_prefix(name(cwd)) {
+    match Path::new(&name(path.to_string())).strip_prefix(name(cwd)) {
         Ok(below) => below.to_string_lossy().starts_with(".."),
         Err(_) => true,
     }

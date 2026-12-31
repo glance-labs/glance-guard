@@ -114,7 +114,8 @@ fn short_lived_place(program: &str, temp: &Path) -> Option<&'static str> {
     // Both spellings: on macOS the temporary directory is behind a symlink.
     let temp = temp.to_string_lossy();
     let temps = [Some(temp.to_string()), machine::real_path(&temp)];
-    let programs = [Some(program.to_owned()), machine::real_path(program)];
+    let real = machine::real_path(program).filter(|real| real != program);
+    let programs = [Some(program.to_owned()), real];
     let under_temp = programs.iter().flatten().any(|program| {
         let mut temps = temps.iter().flatten().filter(|temp| !temp.is_empty());
         temps.any(|temp| Path::new(program).starts_with(temp))
@@ -281,6 +282,14 @@ pub(crate) fn identify(machine: &Machine, program: &str, this: &str) -> Binary {
 /// The settings, or `None` when there are none yet. Anything else that cannot be
 /// read in full is an error, because a write would lose it.
 pub(crate) fn read_settings(file: &str) -> Result<Option<Map<String, Value>>, String> {
+    Ok(read_settings_bytes(file)?.map(|(_, settings)| settings))
+}
+
+/// Settings, and the bytes they were read from.
+type ReadSettings = (Vec<u8>, Map<String, Value>);
+
+/// [`read_settings`], with the bytes they were read from.
+pub(crate) fn read_settings_bytes(file: &str) -> Result<Option<ReadSettings>, String> {
     let bytes = match fs::read(file) {
         Ok(bytes) => bytes,
         // A link to a file that is gone is somebody's setup, and a write would break it.
@@ -292,15 +301,16 @@ pub(crate) fn read_settings(file: &str) -> Result<Option<Map<String, Value>>, St
         Err(error) => return Err(format!("Could not read {file}: {error}.")),
     };
     let is_blank = std::str::from_utf8(&bytes).is_ok_and(|text| text::trim(text).is_empty());
-    if is_blank {
-        return Ok(Some(Map::new()));
-    }
-    serde_json::from_slice(&bytes).map(Some).map_err(|error| {
-        format!(
-            "{file} cannot be read as a JSON object ({error}),\n\
-             so it was not changed. Fix the file, then run this again."
-        )
-    })
+    let settings = match is_blank {
+        true => Map::new(),
+        false => serde_json::from_slice(&bytes).map_err(|error| {
+            format!(
+                "{file} cannot be read as a JSON object ({error}),\n\
+                 so it was not changed. Fix the file, then run this again."
+            )
+        })?,
+    };
+    Ok(Some((bytes, settings)))
 }
 
 /// The list of hooks for `event` in a settings file, made when there is none.
@@ -326,11 +336,13 @@ pub(crate) fn hook_list<'a>(
     entries.ok_or_else(|| wrong(&format!("`hooks.{event}`"), "a list"))
 }
 
-/// Writes a user's settings file whole, after a backup of the old one, and makes
-/// the state directory the hook will need. Returns the backup's path.
+/// Writes a user's settings file whole, after a backup of `read`, the bytes the
+/// settings came from, and makes the state directory the hook will need. Returns
+/// the backup's path.
 pub(crate) fn save(
     machine: &Machine,
     file: &str,
+    read: Option<Vec<u8>>,
     settings: Map<String, Value>,
 ) -> Result<Option<String>, String> {
     let failed = |error| format!("Could not write {file}: {error}. It was not changed.");
@@ -339,9 +351,10 @@ pub(crate) fn save(
     }
     make_state_dir(&machine.glance_home).map_err(failed)?;
     let mut backup = None;
-    if Path::new(file).exists() {
+    if let Some(bytes) = read {
         let copy = format!("{file}.glance-backup-{}", machine.now_ms);
-        fs::copy(file, &copy).map_err(failed)?;
+        // Settings can hold keys, so only the owner may read the copy.
+        machine::write_private(Path::new(&copy), &bytes).map_err(failed)?;
         backup = Some(copy);
     }
     write_whole(file, settings).map_err(failed)?;

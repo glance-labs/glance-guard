@@ -129,6 +129,8 @@ pub(crate) struct Surfaces<'a> {
     /// Set only with `CLAUDE_CONFIG_DIR`. `~/.claude` stays a surface beside it,
     /// because the next session may not set it.
     config: Option<String>,
+    /// `~/.cursor/worktrees`, where Cursor keeps a checkout of each project.
+    cursor_worktrees: String,
     managed: String,
     cursor_managed: String,
     /// The running program, as it was started and with every link resolved.
@@ -136,7 +138,8 @@ pub(crate) struct Surfaces<'a> {
 }
 
 impl<'a> Surfaces<'a> {
-    pub(crate) fn new(machine: &'a Machine, cwd: &'a str) -> Self {
+    /// `real_cwd` is `cwd` with its symlinks resolved.
+    pub(crate) fn new(machine: &'a Machine, cwd: &'a str, real_cwd: &str) -> Self {
         // Resolved like the targets compared with them: on macOS `/tmp` is a
         // link, and any of these folders can be one (stow, chezmoi).
         let real = |path: String| machine::real_path(&path).unwrap_or(path);
@@ -145,11 +148,13 @@ impl<'a> Surfaces<'a> {
             let dir = claude_config_dir(machine);
             resolve(machine, &dir, "/").unwrap_or_else(|_| real(dir))
         });
+        let cursor = real(machine::resolve(&home, CURSOR_DIR));
         Self {
             machine,
             cwd,
-            real_cwd: real(machine::resolve(&machine.process_dir, cwd)),
-            cursor: real(machine::resolve(&home, CURSOR_DIR)),
+            real_cwd: real_cwd.to_owned(),
+            cursor_worktrees: real(machine::resolve(&cursor, WORKTREES_DIR)),
+            cursor,
             claude: real(machine::resolve(&home, CLAUDE_DIR)),
             managed: real(MANAGED_DIR.to_owned()),
             cursor_managed: real(CURSOR_MANAGED_DIR.to_owned()),
@@ -248,12 +253,11 @@ impl<'a> Surfaces<'a> {
     /// Only a folder at that depth with a `.git` counts, so everything else there
     /// stays Cursor's config.
     fn below_home_checkout<'p, 'n>(&self, names: &'p [&'n str]) -> Option<&'p [&'n str]> {
-        let worktrees = machine::resolve(&self.cursor, WORKTREES_DIR);
-        let worktrees = machine::real_path(&worktrees).unwrap_or(worktrees);
-        let [project, name, rest @ ..] = below(names, &worktrees)? else {
+        let worktrees = &self.cursor_worktrees;
+        let [project, name, rest @ ..] = below(names, worktrees)? else {
             return None;
         };
-        let root = Path::new(&worktrees).join(project).join(name);
+        let root = Path::new(worktrees).join(project).join(name);
         (!rest.is_empty() && has_git(&root)).then_some(rest)
     }
 
@@ -372,10 +376,12 @@ impl<'a> Surfaces<'a> {
         // path of 200,000 names has few, and only those can hold a `.git`.
         let found = machine::existing(path).ancestors();
         let parents = found.map(|dir| (dir, segments(&dir.to_string_lossy()).len()));
-        let parents: Vec<_> = parents.filter(|&(_, at)| at < names.len()).collect();
+        let parents = parents.filter(|&(_, at)| at < names.len());
+        // Only the repositories: each is asked whether it has a `.git` once.
+        let repositories: Vec<_> = parents.filter(|(dir, _)| has_git(dir)).collect();
         // Counted from the repository's root, whatever the working directory is,
         // so one file gets one answer.
-        let root = (parents.iter()).find(|(dir, _)| dir.parent().is_some() && has_git(dir));
+        let root = (repositories.iter()).find(|(dir, _)| dir.parent().is_some());
         let from_root = match root {
             Some(&(_, at)) => names.get(at..),
             None if in_project => below(names, &self.real_cwd),
@@ -407,7 +413,7 @@ impl<'a> Surfaces<'a> {
         let at_root = is_skills(from_root[..folders(from_root)].first());
         // Every repository above counts: a skill is often a clone, and its own
         // `.git` would hide the `skills/` it sits in.
-        let mut outer = parents.iter().filter(|(dir, _)| has_git(dir));
+        let mut outer = repositories.iter();
         let in_skills = at_root
             || names::in_dot_folder_skills(&in_checkout[..folders(in_checkout)])
             || outer.any(|&(_, at)| is_skills(names[..folders(names)].get(at)));

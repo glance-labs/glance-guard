@@ -14,7 +14,7 @@ use crate::call::{CallKind, Verdict};
 use crate::case::Case;
 use crate::config::DirClass;
 use crate::shell::{self, Script, SeenBy, Size};
-use crate::surface::{self, Risk, Surface, is_cwd_relative, name_risk};
+use crate::surface::{Risk, Surface, is_cwd_relative, name_risk};
 use crate::text;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -31,7 +31,7 @@ pub(crate) fn check(case: &Case) -> Option<Verdict> {
     }
 }
 
-fn file_write(case: &Case) -> Option<Verdict> {
+fn file_write<'a>(case: &'a Case<'a>) -> Option<Verdict> {
     const CHANNEL: &str = "file_write";
     let args = &case.call.args;
     let path = ["file_path", "path"].iter().find_map(|key| args.get(*key));
@@ -47,7 +47,7 @@ fn file_write(case: &Case) -> Option<Verdict> {
     if judge.names_guard(path) {
         return Some(verdict::unresolved(path, CHANNEL, "modify"));
     }
-    let why = surface::resolve(case.machine(), path, &case.call.cwd).err()?;
+    let why = case.resolve(path, &case.call.cwd).err()?;
     Some(verdict::unresolvable(path, &why, CHANNEL, "writes to"))
 }
 
@@ -61,7 +61,7 @@ fn new_content(case: &Case) -> String {
     parts.join("\n")
 }
 
-fn command(case: &Case) -> Option<Verdict> {
+fn command<'a>(case: &'a Case<'a>) -> Option<Verdict> {
     let config = case.config;
     let limit = Size {
         chars: config.max_parsed_shell_bytes,
@@ -85,7 +85,7 @@ fn command(case: &Case) -> Option<Verdict> {
         ));
     }
     if judge.is_spent() {
-        let near = lines(&Judge::brief(case), &script).filter(Verdict::is_deny);
+        let near = lines(&judge.brief(), &script).filter(Verdict::is_deny);
         if near.is_some() {
             return near;
         }

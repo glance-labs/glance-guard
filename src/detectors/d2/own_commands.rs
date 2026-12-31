@@ -197,9 +197,9 @@ fn is_guard_script(judge: &Judge, script: &str) -> bool {
     if named.is_some_and(|above| above.is_empty() || above.ends_with('/')) {
         return true;
     }
-    let cwd = machine::resolve(&judge.machine().process_dir, &judge.call.cwd);
+    let cwd = machine::resolve(&judge.machine().process_dir, &judge.case.call.cwd);
     let folder = machine::resolve(&cwd, folder);
-    judge.project.is_guard_source(&folder)
+    judge.case.project.is_guard_source(&folder)
 }
 
 struct Cargo<'a> {
@@ -291,7 +291,7 @@ impl<'a> Cargo<'a> {
         let is_source = |path: &str| {
             let dirs = visited.dirs.iter();
             let mut folders = dirs.filter_map(|dir| judge.resolve(path, dir));
-            folders.any(|folder| judge.project.is_guard_source(&folder))
+            folders.any(|folder| judge.case.project.is_guard_source(&folder))
         };
         self.packages.iter().any(|(flag, package)| {
             package.to_lowercase().contains(GUARD) || (*flag == "--path" && is_source(package))

@@ -133,6 +133,11 @@ pub(crate) fn claude_code_status(machine: &Machine, cwd: &str) -> Status {
     claude_code::status(machine, cwd)
 }
 
+/// Claude Code's managed file, when the guard's hook is still in it.
+pub(crate) fn claude_code_managed_hook(machine: &Machine) -> Option<String> {
+    claude_code::managed_hook(machine)
+}
+
 /// The text at `key`, or `""` when there is none.
 fn text<'a>(input: &'a Map<String, Value>, key: &str) -> &'a str {
     input.get(key).and_then(Value::as_str).unwrap_or_default()

@@ -269,7 +269,7 @@ fn a_remembered_answer_expires_and_an_absence_sooner() {
         "pypi.org:odd": { "exists": true },
     });
     let file = format!("{}/.glance/registry-cache.json", scratch.path());
-    write_private(Path::new(&file), &cache.to_string()).expect("a cache");
+    machine::write_private(Path::new(&file), cache.to_string().as_bytes()).expect("a cache");
     let down = Lookup::Unavailable("HTTP 500".to_owned());
     let expected = [
         (package(Registry::Npm, "known"), present(5)),

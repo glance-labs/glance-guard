@@ -8,7 +8,7 @@ use super::EVENTS;
 use crate::config::HARNESS_HOOK_TIMEOUT_S;
 use crate::install::{
     Binary, Installed, Uninstalled, durable_program, for_shell, hook_list, identify, read_settings,
-    registered_program, save, this_program, write_whole,
+    read_settings_bytes, registered_program, save, this_program, write_whole,
 };
 use crate::machine::{self, Machine};
 use crate::surface::CURSOR_DIR;
@@ -53,7 +53,8 @@ fn install_from(
     }
     let program = durable_program(machine, temp)?;
     let file = hooks_file(machine);
-    let mut settings = read_settings(&file)?.unwrap_or_default();
+    let (bytes, settings) = read_settings_bytes(&file)?.unzip();
+    let mut settings = settings.unwrap_or_default();
     settings.entry("version").or_insert(json!(1));
     let hook = json!({
         "command": command(&program, machine.given_state_dir()),
@@ -64,7 +65,7 @@ fn install_from(
         entries.retain(|entry| registered_program(entry, &program).is_none());
         entries.push(hook.clone());
     }
-    let backup = save(machine, &file, settings)?;
+    let backup = save(machine, &file, bytes, settings)?;
     Ok(Some(Installed {
         settings: file,
         backup,
