@@ -23,7 +23,7 @@ pub(super) fn sent(input: &Map<String, Value>) -> bool {
     EVENTS.contains(&text(input, "hook_event_name"))
 }
 
-const TRANSCRIPT: Dialect = Dialect { owner, kind_of };
+const DIALECT: Dialect = Dialect { owner, kind_of };
 
 pub(super) fn call(mut input: Map<String, Value>, config: &Config) -> Option<Call> {
     let (kind, tool_name, args, can_ask) = match text(&input, "hook_event_name") {
@@ -59,7 +59,7 @@ pub(super) fn call(mut input: Map<String, Value>, config: &Config) -> Option<Cal
     let root = || input.get("workspace_roots")?.get(0)?.as_str();
     let cwd = Some(text(&input, "cwd")).filter(|cwd| !cwd.is_empty());
     let path = owners_transcript(text(&input, "transcript_path"));
-    let transcript = transcript::read(&path, config, &TRANSCRIPT);
+    let transcript = transcript::read(&path, config, &DIALECT);
     Some(Call {
         session_id: text(&input, "conversation_id").to_owned(),
         cwd: cwd.or_else(root).unwrap_or_default().to_owned(),
