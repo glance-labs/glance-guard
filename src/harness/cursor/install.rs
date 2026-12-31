@@ -23,7 +23,7 @@ pub(crate) struct Status {
     pub(crate) hook: Option<(String, Binary)>,
     /// The events that have no guard hook.
     pub(crate) missing: Vec<&'static str>,
-    /// The file is there, and neither Cursor nor `install` can read it.
+    /// The file is there, and `install` cannot read it as JSON.
     pub(crate) unreadable: bool,
 }
 

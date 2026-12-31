@@ -83,7 +83,7 @@ do.
 **`guard install` writes Cursor's hooks when Cursor is on the machine.** They
 go in `~/.cursor/hooks.json`, and `guard uninstall` takes them out. `guard
 status` says whether Cursor will run each one. Cursor runs the guard once on a
-call, though it also runs Claude Code's hooks.
+call, though it also runs Claude Code's hooks, except for a quoted Windows path.
 
 **Commands that change the guard refuse to run in a Cursor agent's shell.**
 Cursor marks those shells with `CURSOR_AGENT=1`, as Claude Code marks its own

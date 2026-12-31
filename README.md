@@ -173,7 +173,9 @@ cannot.
 When `~/.cursor` exists, `guard install` also adds the hook to
 `~/.cursor/hooks.json`, the same way, and `guard uninstall` removes it. Cursor
 also runs the hooks in `~/.claude/settings.json`. The guard writes the same
-command in both files, so Cursor runs it once on a call.
+command in both files, so Cursor runs it once on a call. On Windows, a guard
+path that needs quotes is the exception: there it runs twice, with the same
+answer.
 
 The guard needs Claude Code 2.1.139 or later. An earlier version does not read
 the hook's `args`, so the guard blocks every call until you update Claude Code.
