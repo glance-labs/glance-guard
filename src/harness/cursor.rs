@@ -20,8 +20,8 @@ pub(super) fn sent(input: &Map<String, Value>) -> bool {
     EVENTS.contains(&text(input, "hook_event_name"))
 }
 
-/// ponytail: no transcript is read, so the judge sees no intent and D5 no history
-/// (#164).
+/// ponytail: reads no transcript, so the judge, D5 and D7 see no owner messages
+/// and no earlier calls. Reading Cursor's `transcript_path` lifts it (#164).
 pub(super) fn call(mut input: Map<String, Value>) -> Option<Call> {
     let (kind, tool_name, args, can_ask) = match text(&input, "hook_event_name") {
         "beforeShellExecution" => {
