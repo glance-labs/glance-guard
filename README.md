@@ -57,20 +57,29 @@ No Rust? [Download a binary](#installing-without-rust).
 
 ## Harnesses
 
-Which parts of the guard work in each coding agent:
+What the guard protects in each coding agent:
 
-| Harness | Install | Status | Shell | File edits | MCP | Asks | Your messages | Agent shells |
+| Harness | Secret leaks | Unknown hosts | Untrusted code | Agent tampering | MCP changes | Asks | Session context | Agent shells |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Claude Code | 🟢 | 🟢 | 🟢 | 🟢 | 🟢 | 🟢 | 🟢 | 🟢 |
 | Cursor | 🟢 | 🟢 | 🟢 | 🟢 | 🟢 | 🟡\* | 🟢 | 🟢 |
 
-- **Install and Status:** `guard install` adds the hook, and `guard status` says
-  whether the agent will run it.
-- **Shell, File edits and MCP:** the checks see the agent's shell commands, its
-  file writes and its MCP tool calls.
+- **Secret leaks:** a secret, or a file that holds credentials, does not reach
+  an unknown host from a shell command or an MCP call (D3).
+- **Unknown hosts:** a large send to a host the project has not used, an upload
+  to a paste site or object storage, or a read of a cloud metadata service is an
+  ask (D4, D6a).
+- **Untrusted code:** a download the same command runs is stopped, a package
+  neither you nor the project named is noted, and an install a pasted prompt
+  asked for is an ask (D5, D7).
+- **Agent tampering:** the agent's settings, hooks and instructions, a
+  repository's git remotes and the guard itself are not changed behind your
+  back, by a file edit or a shell command (D2).
+- **MCP changes:** an MCP tool whose arguments changed since its first use is
+  denied (D1).
 - **Asks:** the agent shows you an ask. 🟡\* Cursor shows one only for a shell
   command, and every other ask is a deny that says what you can do.
-- **Your messages:** the judge, D5 and D7 read what you asked for in the
+- **Session context:** the judge, D5 and D7 read what you asked for in the
   session's transcript.
 - **Agent shells:** the commands that change the guard refuse to run in a shell
   the agent started.
@@ -165,16 +174,20 @@ environment.
 
 ## More on installing
 
-`guard install` adds one entry to `~/.claude/settings.json`. It backs the file up
-first, and leaves any hook it did not write alone. To remove that entry, run
-`glance-guard guard uninstall`. A project can turn a hook in that file off;
-[`guard install --managed`](#projects-that-turn-hooks-off) installs one it
-cannot.
+`guard install` adds the hook to each harness it finds on the machine, and says
+which it found. `--harness cursor` installs into Cursor alone, and
+`--harness claude-code,cursor` into both, found or not.
 
-When `~/.cursor` exists, `guard install` also adds the hook to
-`~/.cursor/hooks.json`, the same way, and `guard uninstall` removes it. Cursor
-also runs the hooks in `~/.claude/settings.json`. The guard writes the same
-command in both files, so Cursor runs it once on a call.
+For Claude Code it adds one entry to `~/.claude/settings.json`. It backs the
+file up first, and leaves any hook it did not write alone. To remove that
+entry, run `glance-guard guard uninstall`. A project can turn a hook in that
+file off; [`guard install --managed`](#projects-that-turn-hooks-off) installs
+one it cannot.
+
+For Cursor it adds the hook to `~/.cursor/hooks.json`, the same way, and
+`guard uninstall` removes it. Cursor also runs the hooks in
+`~/.claude/settings.json`. The guard writes the same command in both files, so
+Cursor runs it once on a call.
 
 The guard needs Claude Code 2.1.139 or later. An earlier version does not read
 the hook's `args`, so the guard blocks every call until you update Claude Code.
