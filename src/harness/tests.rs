@@ -4,6 +4,24 @@ use serde_json::json;
 
 mod cursor;
 
+/// What the owner typed, for a test that only cares where the owner's turn falls.
+pub(super) const ANY_OWNER_TEXT: &str = "<any text the owner typed>";
+
+/// Writes text to a temporary transcript and reads it with the given dialect.
+pub(super) fn transcript_text(
+    text: &str,
+    dialect: &super::transcript::Dialect,
+) -> super::transcript::Transcript {
+    let dir = crate::tests::Scratch::new();
+    let path = format!("{}/t.jsonl", dir.path());
+    std::fs::write(&path, text).expect("a transcript");
+    super::transcript::read(
+        &path,
+        &crate::config::Config::from_owner(&Value::Null),
+        dialect,
+    )
+}
+
 /// The call in a payload that Claude Code sent.
 fn read(payload: Value) -> Option<Call> {
     let (call, sender) = call(payload.to_string().as_bytes(), &config())?;
