@@ -727,7 +727,7 @@ fn status_says_when_the_hook_time_limit_is_not_the_one_set() {
     );
     assert_eq!(
         limit(json!({ "hook_timeout_ms": 60_000 })),
-        "14 s (hook_timeout_ms: 60000, lowered to end before the host stops the hook)"
+        "14 s (hook_timeout_ms: 60000, lowered to end before the harness stops the hook)"
     );
     assert_eq!(
         limit(json!({ "hook_timeout_ms": "1" })),

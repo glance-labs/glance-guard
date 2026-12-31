@@ -78,22 +78,22 @@ administrator's terminal on Windows. `guard uninstall --managed` removes it.
 `beforeShellExecution`, where an ask stays an ask. MCP calls come from
 `beforeMCPExecution` and every other tool from `preToolUse`, where Cursor cannot
 show an ask, so an ask there is a deny. The deny says so, and what the owner can
-do.
+do. `guard install` does not write Cursor's hooks yet.
 
-**`guard install` writes Cursor's hooks when Cursor is on the machine.** They
-go in `~/.cursor/hooks.json`, for shell commands, MCP calls and every other
-tool. `guard uninstall` takes them out, and `guard status` says whether Cursor
-will run each one and exits 3 when it will not.
+**Under Cursor, the judge, D5 and D7 see the owner's messages and the agent's
+earlier calls.** The hook reads them from Cursor's session transcript. Text
+that Cursor adds to a message, such as an attached file, is not counted as the
+owner's.
 
-**D2 protects Cursor's enterprise hooks folder.** That is
+**D2 protects Cursor's hooks for every user of the machine.** Their folder is
 `/Library/Application Support/Cursor` on macOS, `/etc/cursor` on Linux and
 `C:\ProgramData\Cursor` on Windows.
 
 ### Changed
 
-**The help of `guard install` and `guard status` speaks of hosts, not only
-Claude Code.** So does the note on a lowered time limit. The guard still
-installs into Claude Code only.
+**The help of `guard install` and `guard status` speaks of harnesses, not only
+Claude Code.** So do the note on a lowered time limit and the deny for removing
+the guard's hook file. The guard still installs into Claude Code only.
 
 **The license is now the Apache License 2.0.** It includes a patent grant from
 each contributor, and a copy you share keeps `LICENSE` and the new `NOTICE` file,
@@ -144,6 +144,25 @@ host. `E:name` is read both under the working directory and under `E:`'s root.
 
 ### Fixed
 
+**Under `dontAsk`, an ask that becomes a deny is worded as a deny.** Before, the
+agent got the ask's own text, such as "It is not blocked because…", which reads
+as an allow. Now it opens as a block and gives what the call does, why that is a
+risk, that the session never asks, and what the owner can do. It leaves out the
+ask's own lines, such as why the call is raised rather than blocked. An ask now
+says what a call does in the present tense, as in "This call uploads data to
+paste.rs.", so the same words read right in both.
+
+**Every deny tells the agent to report what the owner can do, with the block.**
+It ended "Report the block and stop.", and in Cursor an agent reported the
+block but left out the grant command. Cursor shows the owner only the agent's
+reply.
+
+**A write to a project's `.codex/config.toml` or `.codex/rules/` is denied, and
+so is one to `~/.codex/rules/` or `~/.codex/hooks.json`.** The config sets
+Codex's approval policy, sandbox and MCP servers, and a rule can run a command
+outside its sandbox without asking. In another project the config and rules ask.
+Before, all four were allowed, except `~/.codex/hooks.json`, which asked.
+
 **On Windows, a Git Bash path such as `/c/Users/me/.glance` is read as the drive
 it names.** So are `/cygdrive/c/…` and this machine's admin share,
 `//localhost/c$/…` or `//127.0.0.1/c$/…`. Before, D2 did not match such a path
@@ -162,8 +181,30 @@ that names a file it writes or deletes now gives the whole real path, such as
 reach more than one. The path stays as written only where the guard cannot tell
 the directory, such as after `cd "$X"`.
 
+**A `hooks.json` directly in a dot folder is guarded as a hook script.** Such a
+file, for example `.codex/hooks.json`, names what an agent runs as hooks. A
+write to it or a delete of it is denied in the working directory and asked
+about outside it. Before, an agent could register a hook of its own there: the
+write got no D2 verdict, or only an ask under `.windsurf/`.
+
 **A hook script deleted after a `cd` asks.** The guard looked for it only in the
 call's own directory, so `cd src/hooks && rm a.ts` was not raised.
+
+**A temporary AWS access key id and a Stripe live key are secrets by their form.**
+Some temporary ids (`ASIA…`) have too little entropy for the default
+`secret_min_entropy_bits_per_char`, so D3 let a call send one. A random Stripe
+live key (`sk_live_…` or `rk_live_…`) was a secret already at the default. Its
+form matters only for one with little entropy, or after you raise that setting.
+
+**The guard looks for every value a secret has.** It kept one value per name,
+so a placeholder in an env file read later hid the real value of the same name
+from D3. With `API_KEY` set in the environment and `API_KEY=sk-xxxxxxxxxxxxxxxx`
+in `.env`, a call could send the real key.
+
+**The trace marks a call the judge skipped.** With no key, or with the judge
+off, a consequential call is allowed without a model reading it, and its trace
+line read like one the judge allowed. The line now has `judge_skipped` with the
+reason, and its card in `glance-guard log --trace` reads `rule: judge (skipped)`.
 
 ## 0.3.0
 

@@ -1,5 +1,5 @@
-//! What every host's installer shares: the guard's own program, the words of
-//! the hook command a host runs, and settings files written whole.
+//! What every harness's installer shares: the guard's own program, the words of
+//! the hook command a harness runs, and settings files written whole.
 //!
 //! A settings file is the owner's. Every key and hook the guard did not write
 //! stays, a file it cannot read is never written, and a write is whole or does
@@ -22,14 +22,14 @@ pub(crate) struct Uninstalled {
     pub(crate) removed: usize,
 }
 
-/// How a host starts a hook.
+/// How a harness starts a hook.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Start {
-    /// It has no `args`, so the host hands its `command` to a shell.
+    /// It has no `args`, so the harness hands its `command` to a shell.
     NoArgs,
     /// Its `command` is a shell, which runs the guard from its `args`.
     Shell,
-    /// The host starts the program in `command` itself.
+    /// The harness starts the program in `command` itself.
     Direct,
 }
 
@@ -68,38 +68,8 @@ pub(crate) enum Binary {
     This,
     Other,
     Missing,
-    /// Where it is depends on the `PATH` or the directory the host has.
+    /// Where it is depends on the `PATH` or the directory the harness has.
     Unknown,
-}
-
-/// Root writes the managed settings, under any umask, and the host reads them
-/// as the owner.
-#[cfg_attr(not(unix), expect(unused_variables, clippy::unnecessary_wraps))]
-pub(crate) fn readable_by_all(path: &Path, mode: u32) -> io::Result<()> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(mode))?;
-    }
-    Ok(())
-}
-
-/// How to run a managed `command` again with the rights the managed folder needs,
-/// when `error` is the lack of them.
-pub(crate) fn needs_admin(error: &io::Error, program: &str, command: &str) -> String {
-    if error.kind() != ErrorKind::PermissionDenied {
-        return String::new();
-    }
-    match cfg!(windows) {
-        true => "\nManaged settings need administrator rights. Run this again from a \
-                 terminal you started as administrator."
-            .to_owned(),
-        false => format!(
-            "\nManaged settings need administrator rights. Run:\n\n\
-             \x20 sudo {} guard {command} --managed",
-            quote(program)
-        ),
-    }
 }
 
 pub(crate) fn this_program(machine: &Machine) -> String {
@@ -109,7 +79,7 @@ pub(crate) fn this_program(machine: &Machine) -> String {
 
 /// [`this_program`], unless the file there will not last.
 ///
-/// A host lets every call through when the hook's file is gone, and says nothing
+/// A harness lets every call through when the hook's file is gone, and says nothing
 /// the owner would notice (ADR-0002).
 pub(crate) fn durable_program(machine: &Machine, temp: &Path) -> Result<String, String> {
     let program = this_program(machine);
@@ -189,7 +159,7 @@ pub(crate) fn quote(word: &str) -> String {
 /// What a backslash makes literal between double quotes.
 const ESCAPED: [char; 4] = ['"', '\\', '$', '`'];
 
-/// The arguments of a hook that the host starts without a shell.
+/// The arguments of a hook that the harness starts without a shell.
 fn direct_args(hook: &Value) -> Option<&Vec<Value>> {
     hook.get("args")?.as_array()
 }
@@ -330,51 +300,6 @@ pub(crate) fn read_settings(file: &str) -> Result<Option<Map<String, Value>>, St
              so it was not changed. Fix the file, then run this again."
         )
     })
-}
-
-/// The list of hooks for `event` in a settings file, made when there is none.
-pub(crate) fn hook_list<'a>(
-    settings: &'a mut Map<String, Value>,
-    event: &str,
-    file: &str,
-) -> Result<&'a mut Vec<Value>, String> {
-    let wrong = |key: &str, kind: &str| {
-        format!("{key} in {file} is not {kind}, so the file was not changed.")
-    };
-    let hooks = settings.entry("hooks").or_insert(Value::Null);
-    if hooks.is_null() {
-        *hooks = serde_json::json!({});
-    }
-    let hooks = hooks.as_object_mut();
-    let hooks = hooks.ok_or_else(|| wrong("`hooks`", "an object"))?;
-    let entries = hooks.entry(event).or_insert(Value::Null);
-    if entries.is_null() {
-        *entries = serde_json::json!([]);
-    }
-    let entries = entries.as_array_mut();
-    entries.ok_or_else(|| wrong(&format!("`hooks.{event}`"), "a list"))
-}
-
-/// Writes a user's settings file whole, after a backup of the old one, and makes
-/// the state directory the hook will need. Returns the backup's path.
-pub(crate) fn save(
-    machine: &Machine,
-    file: &str,
-    settings: Map<String, Value>,
-) -> Result<Option<String>, String> {
-    let failed = |error| format!("Could not write {file}: {error}. It was not changed.");
-    if let Some(dir) = Path::new(file).parent() {
-        fs::create_dir_all(dir).map_err(failed)?;
-    }
-    make_state_dir(&machine.glance_home).map_err(failed)?;
-    let mut backup = None;
-    if Path::new(file).exists() {
-        let copy = format!("{file}.glance-backup-{}", machine.now_ms);
-        fs::copy(file, &copy).map_err(failed)?;
-        backup = Some(copy);
-    }
-    write_whole(file, settings).map_err(failed)?;
-    Ok(backup)
 }
 
 /// Only the owner can read the guard's state.

@@ -11,8 +11,8 @@ mod card;
 use crate::config::Config;
 use crate::detectors::d2::{OWNER_ONLY_COMMANDS, SWITCHES_OFF};
 use crate::detectors::d7;
+use crate::harness::{self, EnvValue, HARNESSES, Unreadable};
 use crate::hook;
-use crate::host::{self, EnvValue, HOSTS, Unreadable};
 use crate::install::{self, Binary};
 use crate::machine::{self, Machine, StateDirFrom};
 use crate::project::{PAUSES, Project, Switch};
@@ -22,9 +22,9 @@ use std::fmt::Write as _;
 use std::io::{IsTerminal, Write as _};
 use std::process::ExitCode;
 
-// Not 2: a host reads a hook's exit 2 as a block.
+// Not 2: a harness reads a hook's exit 2 as a block.
 const FAILED: u8 = 1;
-/// A block, to the host. Returned when an owner's command runs in an agent
+/// A block, to the harness. Returned when an owner's command runs in an agent
 /// session or without a terminal, and for a hook command the hook cannot run.
 const REFUSED: u8 = 2;
 /// The LSB code for "program is not running" (ADR-0007).
@@ -78,7 +78,7 @@ const COMMANDS: [Command; 13] = [
             MANAGED,
             "Register it in the managed settings, where no project can switch it off",
         )],
-        about: "Register the hook in the settings of every host the guard supports",
+        about: "Register the hook in the settings of every harness the guard supports",
         agent_refusal: Some("This command changes which guard code runs on every tool call."),
         run: install,
     },
@@ -99,7 +99,7 @@ const COMMANDS: [Command; 13] = [
         needs_guard: true,
         takes: None,
         options: &[],
-        about: "Show whether the hook is installed, and whether each host will run it here",
+        about: "Show whether the hook is installed, and whether each harness will run it here",
         agent_refusal: None,
         run: status,
     },
@@ -265,7 +265,7 @@ impl Answer {
 pub fn run() -> ExitCode {
     let args = std::env::args_os().skip(1);
     let args: Vec<String> = args.map(|arg| arg.to_string_lossy().into_owned()).collect();
-    // The host's command and not the owner's: it answers on its own terms.
+    // The harness's command and not the owner's: it answers on its own terms.
     if let Some(at) = install::hook_position(&args) {
         let mut arguments = args;
         arguments.remove(at);
@@ -307,10 +307,10 @@ fn run_hook(arguments: Vec<String>) -> ExitCode {
     }
 }
 
-/// Blocks the call and shows the agent `reason`. Not exit 1: the host would run the
+/// Blocks the call and shows the agent `reason`. Not exit 1: the harness would run the
 /// call unchecked, and nobody would notice that the guard is off.
 fn refuse_hook(reason: String) -> ExitCode {
-    // The host may still be writing the payload, and a closed pipe is another failure.
+    // The harness may still be writing the payload, and a closed pipe is another failure.
     if !std::io::stdin().is_terminal() {
         let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
     }
@@ -326,7 +326,7 @@ fn with_installed_state_dir(machine: Machine) -> Machine {
     if machine.state_dir_from.is_some() {
         return machine;
     }
-    match host::installed_hook(&machine).map(|(_, arguments)| hook_state_dir(arguments)) {
+    match harness::installed_hook(&machine).map(|(_, arguments)| hook_state_dir(arguments)) {
         Some(Ok(Some(dir))) => machine.with_state_dir(&dir, StateDirFrom::Hook),
         _ => machine,
     }
@@ -484,7 +484,7 @@ fn execute(args: &[String], machine: &Machine, color: bool, stdin_is_terminal: b
 }
 
 fn in_agent_session(machine: &Machine) -> bool {
-    HOSTS.iter().any(|host| host.in_session(machine))
+    HARNESSES.iter().any(|harness| harness.in_session(machine))
 }
 
 fn parse<'a>(
@@ -605,13 +605,10 @@ fn install(typed: &Typed) -> Answer {
     let replaced = broken_hook_note(typed.machine).filter(|_| !managed);
     let mut out = String::new();
     let mut backups = String::new();
-    for host in HOSTS {
-        let installed = match host.install(typed.machine, managed) {
-            Ok(Some(installed)) => installed,
-            Ok(None) => continue,
+    for harness in HARNESSES {
+        let installed = match harness.install(typed.machine, managed) {
+            Ok(installed) => installed,
             Err(why) => {
-                // A host written before this one keeps its backup line.
-                out.push_str(&backups);
                 return Answer {
                     out,
                     ..Answer::failed(why)
@@ -645,32 +642,21 @@ fn install(typed: &Typed) -> Answer {
 fn uninstall(typed: &Typed) -> Answer {
     let managed = typed.option(MANAGED).is_some();
     let mut said = Vec::new();
-    for host in HOSTS {
-        said.push(match host.uninstall(typed.machine, managed) {
+    for harness in HARNESSES {
+        said.push(match harness.uninstall(typed.machine, managed) {
             Err(why) => {
                 return Answer {
                     out: said.join("\n"),
                     ..Answer::failed(why)
                 };
             }
-            Ok(None) => continue,
-            Ok(Some(done)) if done.removed == 0 => format!("Not installed ({})", done.settings),
-            Ok(Some(done)) => {
-                let entries = if done.removed == 1 {
-                    "entry"
-                } else {
-                    "entries"
-                };
-                format!(
-                    "Removed {} hook {entries} from {}",
-                    done.removed, done.settings
-                )
-            }
+            Ok(done) if done.removed == 0 => format!("Not installed ({})", done.settings),
+            Ok(done) => format!("Removed {} hook entry from {}", done.removed, done.settings),
         });
     }
     let mut out = said.join("\n");
     let cwd = machine::canonical(&typed.machine.process_dir);
-    let left = host::claude_code_status(typed.machine, &cwd);
+    let left = harness::claude_code_status(typed.machine, &cwd);
     // Under `sudo` the user's settings may not be the ones read here, so that hint is not checked.
     let other = match managed {
         true => Some("A hook in your user settings stays.".to_owned()),
@@ -695,7 +681,7 @@ fn broken_hook_note(machine: &Machine) -> Option<String> {
     if machine.given_state_dir().is_some() {
         return None;
     }
-    let (_, arguments) = host::installed_hook(machine)?;
+    let (_, arguments) = harness::installed_hook(machine)?;
     let problem = hook_state_dir(arguments.clone()).err()?;
     let mut note = format!(
         "State dir: {}, as the old hook command had {problem}.\n",
@@ -716,8 +702,21 @@ fn status(typed: &Typed) -> Answer {
     let machine = typed.machine;
     // Claude Code sees the directory with its symlinks resolved, so the files are named so.
     let cwd = machine::canonical(&machine.process_dir);
-    let status = host::claude_code_status(machine, &cwd);
-    let runs = hook_runs(machine, &status.hook, "Claude Code");
+    let status = harness::claude_code_status(machine, &cwd);
+    let runs = match &status.hook {
+        None => "nothing".to_owned(),
+        Some((program, Binary::This)) => format!("{program} (this binary)"),
+        Some((program, Binary::Other)) => format!(
+            "{program} (not this binary, which is {})",
+            machine.executable.as_deref().unwrap_or("unknown")
+        ),
+        Some((program, Binary::Missing)) => format!("{program} (no such file)"),
+        Some((program, Binary::Unknown)) => {
+            format!(
+                "{program} (not checked: its place depends on Claude Code's own directory and PATH)"
+            )
+        }
+    };
     let off = &status.hooks_off;
     let switch = typed.project().switch();
     let broken = hook_state_dir(status.hook_arguments.clone()).err();
@@ -801,7 +800,7 @@ fn status(typed: &Typed) -> Answer {
         );
         lines.push(("hook command", warning));
     }
-    let hooks = host::installed_hooks(machine);
+    let hooks = harness::installed_hooks(machine);
     let dirs: Vec<_> = hooks.iter().map(|(_, a)| named_state_dir(a)).collect();
     if dirs.windows(2).any(|pair| pair[0] != pair[1]) {
         let fix = "grants go to the first one's folder and the others never see them. \
@@ -814,28 +813,6 @@ fn status(typed: &Typed) -> Answer {
         ("guard state", state),
         ("guard running", running),
     ]);
-    let cursor = host::cursor_status(machine);
-    if let Some(cursor) = &cursor {
-        let install = "Run: glance-guard guard install";
-        let running = match &cursor.hook {
-            None => format!("NO. The hook is not in {}. {install}", cursor.file),
-            Some((_, Binary::Missing)) => {
-                format!("NO. The file the hook runs does not exist. {install}")
-            }
-            _ if !cursor.missing.is_empty() => format!(
-                "NO. {} has no guard hook for {}. {install}",
-                cursor.file,
-                cursor.missing.join(", ")
-            ),
-            _ if switch != Switch::On => format!("NO. The guard is {}.", switch.name()),
-            _ => "yes".to_owned(),
-        };
-        lines.extend([
-            ("cursor hooks", cursor.file.clone()),
-            ("cursor runs", hook_runs(machine, &cursor.hook, "Cursor")),
-            ("cursor running", running),
-        ]);
-    }
     if machine.var("GLANCE_DISABLE").is_some() {
         let note = "GLANCE_DISABLE is set, and the guard ignores it.\n\
             To switch the guard off, run glance-guard disable,\n\
@@ -871,7 +848,7 @@ fn status(typed: &Typed) -> Answer {
         let note = format!(
             "{} sets {count} more guard-related {variables}. Status lists up to {} per file, and skips names it cannot print safely.",
             file.relative_to(&cwd),
-            host::MOST_NAMES
+            harness::MOST_NAMES
         );
         lines.push(("project env", note));
     }
@@ -884,7 +861,7 @@ fn status(typed: &Typed) -> Answer {
         };
         lines.push(("note", format!("{} {why}", file.path)));
     }
-    lines.push(("not checked", host::NOT_CHECKED.to_owned()));
+    lines.push(("not checked", harness::NOT_CHECKED.to_owned()));
     let lines: Vec<String> = lines
         .iter()
         .map(|(label, value)| {
@@ -893,9 +870,7 @@ fn status(typed: &Typed) -> Answer {
             format!("{label:<LABEL_WIDTH$}: {value}")
         })
         .collect();
-    let running = status.is_running()
-        && broken.is_none()
-        && cursor.as_ref().is_none_or(|cursor| cursor.is_running());
+    let running = status.is_running() && broken.is_none();
     Answer {
         status: if running && switch == Switch::On {
             0
@@ -903,22 +878,6 @@ fn status(typed: &Typed) -> Answer {
             NOT_RUNNING
         },
         ..Answer::done(lines.join("\n"))
-    }
-}
-
-/// What a host's guard hook runs, for `guard status`.
-fn hook_runs(machine: &Machine, hook: &Option<(String, Binary)>, host: &str) -> String {
-    match hook {
-        None => "nothing".to_owned(),
-        Some((program, Binary::This)) => format!("{program} (this binary)"),
-        Some((program, Binary::Other)) => format!(
-            "{program} (not this binary, which is {})",
-            machine.executable.as_deref().unwrap_or("unknown")
-        ),
-        Some((program, Binary::Missing)) => format!("{program} (no such file)"),
-        Some((program, Binary::Unknown)) => {
-            format!("{program} (not checked: its place depends on {host}'s own directory and PATH)")
-        }
     }
 }
 
@@ -1021,7 +980,7 @@ fn time_limit(config: &Config) -> String {
     let why = match set.as_f64() {
         None => "is not a number of milliseconds, so it was ignored",
         Some(ms) if (ms as u64) < limit => "raised to what the checks that are on need",
-        Some(ms) if (ms as u64) > limit => "lowered to end before the host stops the hook",
+        Some(ms) if (ms as u64) > limit => "lowered to end before the harness stops the hook",
         Some(_) => return in_force,
     };
     format!("{in_force} (hook_timeout_ms: {set}, {why})")

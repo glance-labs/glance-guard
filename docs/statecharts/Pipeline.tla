@@ -24,7 +24,7 @@ WavedThrough == phase = "arrived" /\ phase' = "allowed"
 TooLarge == phase = "arrived" /\ phase' = "asked" /\ large' = TRUE
             /\ UNCHANGED <<mode, key, objection, d5, matters, judged>>
 \* A panic caught in core with fail_open_on_guard_error (the default) is an
-\* allow from Source::Error, which defers to the host; so is run() printing
+\* allow from Source::Error, which defers to the harness; so is run() printing
 \* nothing after hook_timeout_ms (8 s by default).
 GuardStops == phase = "arrived" /\ phase' = "noanswer"
               /\ UNCHANGED <<mode, key, objection, d5, matters, judged, large>>

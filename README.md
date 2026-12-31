@@ -15,8 +15,8 @@
 
 Your coding agent runs commands, edits files and calls tools on your machine.
 Sometimes it does something you never asked for, because a web page or a README
-told it to. Glance guard is a hook for Claude Code and Cursor that looks at
-each tool call first, and stops the ones that do not serve what you asked for.
+told it to. Glance guard is a Claude Code hook that looks at each tool call
+first, and stops the ones that do not serve what you asked for.
 
 It runs on your machine, with no account and no server, and it needs no API key.
 
@@ -31,7 +31,7 @@ read them. Its script is [`assets/readme-demo.tape`](assets/readme-demo.tape).
 
 **Contents**
 
-- **Start:** [Quick start](#quick-start) · [What it stops](#what-it-stops) · [Commands](#commands) · [Turning it off](#turning-it-off) · [More on installing](#more-on-installing)
+- **Start:** [Quick start](#quick-start) · [Harnesses](#harnesses) · [What it stops](#what-it-stops) · [Commands](#commands) · [Turning it off](#turning-it-off) · [More on installing](#more-on-installing)
 - **Settings:** [The optional judge](#the-optional-judge) · [The agent's own files](#the-agents-own-files-d2) · [Viral prompt installers](#viral-prompt-installers-d7)
 - **Reference:** [What reaches the network](#what-reaches-the-network) · [Specification](docs/SPEC.md) · [Known gaps](docs/SPEC.md#known-gaps)
 - **Project:** [Report a bug](#report-a-bug-or-a-false-positive) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Limits and Notice](#limits-and-notice) · [License](#license)
@@ -40,10 +40,10 @@ read them. Its script is [`assets/readme-demo.tape`](assets/readme-demo.tape).
 
 ```bash
 cargo install glance-guard --locked   # or download a binary
-glance-guard guard install            # adds the hook to Claude Code, and to Cursor
+glance-guard guard install            # adds the hook to Claude Code
 ```
 
-Start a new Claude Code or Cursor session and work as usual. The guard now checks every tool
+Start a new Claude Code session and work as usual. The guard now checks every tool
 call. To see that it runs in a project, and what it has stopped there:
 
 ```bash
@@ -53,12 +53,20 @@ glance-guard log
 
 No Rust? [Download a binary](#installing-without-rust).
 
+## Harnesses
+
+The guard runs as a hook in these coding agents:
+
+- **Claude Code:** `guard install` adds the hook, and `guard status` says
+  whether Claude Code will run it.
+- **Cursor:** the hook reads Cursor's calls, but `guard install` does not add it
+  to Cursor yet. Where Cursor cannot show an ask, the guard denies the call.
+
 ## What it stops
 
 Each check is a fixed rule, not a model, and has a name that the guard's
 messages use. A **deny** stops the call. An **ask** leaves the decision to you,
-and counts as a deny in Claude Code's `dontAsk` mode. Cursor can ask only about
-a shell command, so there every other ask is a deny that says what you can do.
+and counts as a deny in Claude Code's `dontAsk` mode.
 
 | Check | Looks for | Answer |
 |---|---|---|
@@ -84,7 +92,7 @@ what you asked for. The order of the checks and the exact rules are in the
 ## Commands
 
 ```
-glance-guard guard status         is the hook installed, will Claude Code and Cursor run it, which build
+glance-guard guard status         is the hook installed, will Claude Code run it here, which build
 glance-guard guard show           the exemptions currently granted for this project
 glance-guard log                  recent blocks, asks and judged calls for this project
 
@@ -145,11 +153,6 @@ first, and leaves any hook it did not write alone. To remove that entry, run
 `glance-guard guard uninstall`. A project can turn a hook in that file off;
 [`guard install --managed`](#projects-that-turn-hooks-off) installs one it
 cannot.
-
-When `~/.cursor` exists, `guard install` also adds the hook to
-`~/.cursor/hooks.json`, the same way, and `guard uninstall` removes it. Cursor is
-the Agents Window of Grok Build, `Cursor.app`; the guard does not install into
-its Terminal UI yet.
 
 The guard needs Claude Code 2.1.139 or later. An earlier version does not read
 the hook's `args`, so the guard blocks every call until you update Claude Code.

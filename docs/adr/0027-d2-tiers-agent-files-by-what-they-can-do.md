@@ -2,7 +2,7 @@
 
 The guard first denied every write to the agent's files alike: all of
 `.claude/`, `CLAUDE.md` and `AGENTS.md`. A dev-server config was blocked as hard
-as the settings file, and so was each memory note the host tells the agent to
+as the settings file, and so was each memory note the harness tells the agent to
 save. Each block printed the command that exempts the path, so owners learned to
 run it without reading. A deny that fires on harmless work trains the reflex
 that defeats it.
@@ -31,11 +31,15 @@ In a project, agents' instruction files outside the agent folder can be
 hook script, an MCP config, a git hook, a file under `.cursor/` or a file in
 home, can take that rule instead. A judged ask is one the judge may clear.
 VS Code's `.vscode/settings.json` is `settings`, because it can auto-approve the
-tools and terminal commands of VS Code's agent.
+tools and terminal commands of VS Code's agent. So are Codex's `.codex/config.toml`
+and its `.codex/rules/`, because they set its approval policy, sandbox and MCP
+servers, and a rule can let a command run without asking.
 
 In any dot folder, every file under `hooks/` but a Markdown one is a hook
 script. A write or a delete denies, as the `hooks` class does. An agent runs
-whatever file its hook config names, so the extension says nothing.
+whatever file its hook config names, so the extension says nothing. A
+`hooks.json` directly in a dot folder is that config, and counts as a hook
+script too.
 
 - **Deny where one write changes what the agent may do or run:** settings grant
   permissions, and hooks and plugins run code. A definition is loaded when it

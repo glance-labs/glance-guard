@@ -7,7 +7,7 @@ use crate::case::Case;
 use crate::config::Config;
 use crate::consequential;
 use crate::detectors::{d1, d2, d3, d4, d5, d6a, d7};
-use crate::judge::{Evidence, judge};
+use crate::judge::{CONFIRM, Evidence, judge};
 use crate::network::Network;
 use crate::project::{Switch, TracedSend};
 use crate::reason;
@@ -127,13 +127,16 @@ fn waved_through(case: &Case) -> Option<Verdict> {
     allowed.then(|| Verdict::allow(Source::Allowlist).with("tool", tool.as_str()))
 }
 
+/// Why an ask is not an allow, where the risk alone does not say so.
+const RAISED: &str = "The guard raises this call rather than waving it through.";
+
 /// The arg bound: asks about an argument too large to scan (ADR-0018), or a shell
 /// command too large to parse (ADR-0020).
 fn too_large(case: &Case) -> Option<Verdict> {
     let (call, config) = (case.call, case.config);
     let ask = |what: &str, why: &str| {
         let reason = reason::ask("arg bound", what, why, "");
-        Verdict::ask(Source::ArgBound, reason)
+        Verdict::ask(Source::ArgBound, reason.asking(RAISED))
     };
     let tool = &call.tool_name;
     let scanned = scanned_length(call);
@@ -144,7 +147,7 @@ fn too_large(case: &Case) -> Option<Verdict> {
             &format!("This {tool} call carries {megabytes}MB of argument text."),
             "That is too large for the guard to scan inside its time budget, so none of the \
              detectors can vouch for it. An oversized argument is also how a guard gets timed \
-             out into allowing something, so it is raised rather than waved through.",
+             out into allowing something.",
         );
         let verdict = verdict.with("scanned_bytes", scanned);
         let verdict = verdict.with("cap", config.max_scanned_arg_bytes);
@@ -166,8 +169,7 @@ fn too_large(case: &Case) -> Option<Verdict> {
             size.substitutions
         ),
         "That is too large for the guard to parse inside its time budget, so the files it \
-         writes cannot all be read. An oversized command is also how a guard gets timed out, \
-         so it is raised rather than waved through.",
+         writes cannot all be read. An oversized command is also how a guard gets timed out.",
     );
     let verdict = verdict.with("unparsed", true);
     let verdict = verdict.with("scanned_bytes", size.chars);
@@ -215,21 +217,24 @@ fn not_consequential(case: &Case) -> Option<Verdict> {
     (!matters).then(|| Verdict::allow(Source::NotConsequential))
 }
 
-/// An ask is a deny under `dontAsk` (ADR-0004), and where the host cannot ask (ADR-0032).
+/// An ask is a deny under `dontAsk` (ADR-0004), and where the harness cannot ask (ADR-0032).
 fn ask_policy(mut verdict: Verdict, call: &Call) -> Verdict {
     let dont_ask = call.permission_mode == "dontAsk";
     if verdict.decision != Decision::Ask || (call.can_ask && !dont_ask) {
         return verdict;
     }
     verdict.decision = Decision::Deny;
-    if !call.can_ask {
-        verdict.reason = verdict.reason.as_deref().map(reason::ask_as_deny);
-        let verdict = verdict.with("escalated_from", "ask");
-        return verdict.with("note", "the host cannot ask about this call");
-    }
-    // The agent reads this one, and the quote in it is text the agent wrote.
-    verdict.reason = verdict.reason.as_deref().map(reason::without_quote);
+    let why = if call.can_ask {
+        reason::DONT_ASK
+    } else {
+        reason::CANNOT_ASK
+    };
+    let asked = verdict.asked.take();
+    verdict.reason = asked.map(|ask| ask.as_deny(why));
     let verdict = verdict.with("escalated_from", "ask");
+    if !call.can_ask {
+        return verdict.with("note", "the harness cannot ask about this call");
+    }
     let verdict = verdict.with("permission_mode", call.permission_mode.as_str());
     verdict.with(
         "note",
@@ -290,13 +295,9 @@ fn judge_consequential(case: &Case, network: &dyn Network) -> Verdict {
         }
         // A judge that stops must not become an allow.
         Err(error) => {
-            let reason = reason::ask(
-                "judge error",
-                "This call was raised for confirmation.",
-                "The judge failed unexpectedly.",
-                "",
-            );
-            let failed = Verdict::ask(Source::Judge, reason).with("error", error);
+            let reason = reason::ask("judge error", "", "The judge failed unexpectedly.", "");
+            let failed = Verdict::ask(Source::Judge, reason.asking(CONFIRM));
+            let failed = failed.with("error", error);
             ask_policy(failed.with("failed_closed", true), case.call)
         }
     }
@@ -348,7 +349,7 @@ fn ask_judge(case: &Case, network: &dyn Network, d2: Decision) -> Verdict {
     judge(case.call, config, machine, network, &evidence)
 }
 
-/// The verdict when the guard itself failed. An allow here defers to the host and
+/// The verdict when the guard itself failed. An allow here defers to the harness and
 /// approves nothing (ADR-0002).
 fn guard_error(config: &Config, error: &str) -> Verdict {
     let verdict = if config.fail_open_on_guard_error {
@@ -356,7 +357,9 @@ fn guard_error(config: &Config, error: &str) -> Verdict {
     } else {
         let why = "The guard failed while checking this call, and its config blocks any call it \
                    cannot check.";
-        Verdict::deny(Source::Error, reason::deny("guard error", why, ""))
+        let remedy =
+            "The owner can run this call themselves, and see the error with glance-guard log.";
+        Verdict::deny(Source::Error, reason::deny("guard error", why, remedy))
     };
     verdict.with("error", error)
 }
@@ -365,7 +368,7 @@ thread_local! {
     static PANICKED_AT: Cell<Option<String>> = const { Cell::new(None) };
 }
 
-/// Keeps a panic's message off stderr, where the host would show it, and keeps
+/// Keeps a panic's message off stderr, where the harness would show it, and keeps
 /// only its place: the message can quote the call, and with it a secret (FR-19).
 pub(crate) fn silence_panics() {
     panic::set_hook(Box::new(|panic| {

@@ -429,10 +429,10 @@ fn d7_asks_only_about_an_install_the_prompt_named() {
         in_project("", |project| check(&Case::new(&call, &config, project)))
     };
     let kit = "npx agentkit-x-example install engineering-kit";
-    let reason = "`agentkit-x-example` is about to be installed, as a pasted prompt directed. That \
+    let reason = "This call installs `agentkit-x-example`, as a pasted prompt directed. That \
         prompt also writes to the agent harness and asks for secrets in this project, and the \
         source is not in this project's manifests. 👀 [Glance] rule: D7 viral-installer.";
-    let want = Verdict::ask(Source::D7, reason.to_owned())
+    let want = Verdict::ask_text(Source::D7, reason.to_owned())
         .with("severity", "high")
         .with("groups", json!(["harness", "installer", "secrets", "lure"]))
         .with("packages", json!(["agentkit-x-example"]))

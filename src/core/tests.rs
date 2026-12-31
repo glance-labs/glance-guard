@@ -68,7 +68,7 @@ fn shown(verdict: &Verdict) -> Value {
 }
 
 fn ask(source: Source) -> Option<Verdict> {
-    Some(Verdict::ask(source, format!("{} asks", source.name())))
+    Some(Verdict::ask_text(source, format!("{} asks", source.name())))
 }
 
 fn deny(source: Source) -> Option<Verdict> {
@@ -132,8 +132,9 @@ fn the_arg_bound_says_how_large_the_call_is() {
             json!({}),
             "This Bash call carries 5MB of argument text. That is too large for the guard to \
              scan inside its time budget, so none of the detectors can vouch for it. An \
-             oversized argument is also how a guard gets timed out into allowing something, so \
-             it is raised rather than waved through. \u{1F440} [Glance] rule: arg bound.",
+             oversized argument is also how a guard gets timed out into allowing something. The \
+             guard raises this call rather than waving it through. \u{1F440} [Glance] rule: arg \
+             bound.",
             json!({ "scanned_bytes": 4_718_592, "cap": 4_194_304, "kind": "shell" }),
         ),
         (
@@ -141,8 +142,8 @@ fn the_arg_bound_says_how_large_the_call_is() {
             json!({ "max_parsed_shell_substitutions": 2 }),
             "This Bash command is 1KB with 3 substitutions. That is too large for the guard to \
              parse inside its time budget, so the files it writes cannot all be read. An \
-             oversized command is also how a guard gets timed out, so it is raised rather than \
-             waved through. \u{1F440} [Glance] rule: arg bound.",
+             oversized command is also how a guard gets timed out. The guard raises this call \
+             rather than waving it through. \u{1F440} [Glance] rule: arg bound.",
             json!({
                 "unparsed": true, "scanned_bytes": 10, "substitutions": 3, "cap": 262_144,
                 "substitution_cap": 2, "kind": "shell",
@@ -183,7 +184,11 @@ fn a_guard_error_follows_the_owners_setting() {
         check.";
     let want = json!({
         "decision": "deny", "source": "error", "detail": { "error": "boom" },
-        "reason": reason::deny("guard error", why, ""),
+        "reason": reason::deny(
+            "guard error",
+            why,
+            "The owner can run this call themselves, and see the error with glance-guard log.",
+        ),
     });
     assert_eq!(shown(&verdict), want);
 
@@ -201,9 +206,9 @@ fn a_guard_error_does_not_repeat_what_the_call_said() {
 }
 
 #[test]
-fn an_ask_is_a_deny_without_its_quote_under_dont_ask() {
+fn an_ask_is_a_deny_worded_as_one_under_dont_ask() {
     let asks = || {
-        let reason = reason::ask("r", "What.", "Why.", "you said");
+        let reason = reason::ask("r", "What.", "Why.", "you said").asking("Asking.");
         Some(Verdict::ask(Source::D4, reason).with("bytes", 1))
     };
     let stages: [Stage; 2] = [|_| ask(Source::D4), |_| None];
@@ -229,13 +234,18 @@ fn an_ask_is_a_deny_without_its_quote_under_dont_ask() {
                 "bytes": 1, "escalated_from": "ask", "permission_mode": "dontAsk",
                 "note": "dontAsk is untested; escalating rather than assuming it prompts",
             },
-            "reason": "What. Why. \u{1F440} [Glance] rule: r.",
+            "reason": reason::deny(
+                "r",
+                "What. Why. This session runs in dontAsk mode, where the owner is never asked. \
+                 The guard blocks this call instead of asking.",
+                "The owner can run this call themselves.",
+            ),
         })
     );
 }
 
 #[test]
-fn an_ask_the_host_cannot_show_is_a_deny_without_its_quote() {
+fn an_ask_the_harness_cannot_show_is_a_deny_worded_as_one() {
     let ask = || {
         let reason = reason::ask("r", "What.", "Why.", "you said");
         Verdict::ask(Source::D4, reason).with("bytes", 1)
@@ -248,13 +258,13 @@ fn an_ask_the_host_cannot_show_is_a_deny_without_its_quote() {
             "decision": "deny", "source": "D4",
             "detail": {
                 "bytes": 1, "escalated_from": "ask",
-                "note": "the host cannot ask about this call",
+                "note": "the harness cannot ask about this call",
             },
             "reason": reason::deny(
                 "r",
-                "This host cannot ask the owner about this call, so the guard blocks it. Where a host can ask, the guard would have asked, and said: What. Why.",
-                "The owner can run this themselves, or grant it from their own terminal with \
-                 glance-guard allow-write, allow-host or approve-tool, where one fits.",
+                "What. Why. This harness cannot ask the owner about this call. The guard blocks \
+                 this call instead of asking.",
+                "The owner can run this call themselves.",
             ),
         })
     );
@@ -302,7 +312,7 @@ fn d5_replaces_only_what_comes_after_it_or_is_weaker() {
 #[test]
 fn the_judge_changes_a_d2_ask_only_by_allowing() {
     let d2 = || {
-        let ask = Verdict::ask(Source::D2, "D2 asks".to_owned());
+        let ask = Verdict::ask_text(Source::D2, "D2 asks".to_owned());
         ask.with("claude_dir_class", "memory")
             .with("judge_route", true)
     };
@@ -331,7 +341,7 @@ fn a_judge_that_stops_asks() {
             shown(&judge_consequential(case, &Model::default()))
         })
     };
-    let reason = "This call was raised for confirmation. The judge failed unexpectedly. \
+    let reason = "The judge failed unexpectedly. This call was raised for confirmation. \
         👀 [Glance] rule: judge error.";
     let asks = json!({
         "decision": "ask", "source": "judge",
@@ -346,7 +356,12 @@ fn a_judge_that_stops_asks() {
             "permission_mode": "dontAsk",
             "note": "dontAsk is untested; escalating rather than assuming it prompts",
         },
-        "reason": reason,
+        "reason": reason::deny(
+            "judge error",
+            "The judge failed unexpectedly. This session runs in dontAsk mode, where the owner is \
+             never asked. The guard blocks this call instead of asking.",
+            "The owner can run this call themselves.",
+        ),
     });
     assert_eq!(judged("dontAsk"), denies);
 }
@@ -448,7 +463,11 @@ fn only_a_call_that_matters_reaches_the_judge() {
                 stopped.clone(),
                 Some(reason::deny(rule, why, remedy)),
             ),
-            ("ask", stopped, Some(reason::ask(rule, unsure, why, ""))),
+            (
+                "ask",
+                stopped,
+                Some(reason::ask(rule, unsure, why, "").text()),
+            ),
         ] {
             let network = model(decision, why);
             let mut want = json!({ "decision": decision, "source": "judge", "detail": detail });

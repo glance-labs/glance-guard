@@ -1,11 +1,11 @@
 # The guard runs as one fresh process per call
 
-The host spawns the hook for every call. We kept it that way rather than adding
-a daemon or watcher that holds state between calls. Each run loads config,
-exemptions and candidate secrets from disk before it decides anything, keeps
-candidate secrets in memory only, and exits. A long-lived process would avoid
-paying that load on every call and could hold state across a session. It would
-also be one more thing to keep alive, to secure and to stop, and the guard
+The harness spawns the hook for every call. We kept it that way rather than
+adding a daemon or watcher that holds state between calls. Each run loads
+config, exemptions and candidate secrets from disk before it decides anything,
+keeps candidate secrets in memory only, and exits. A long-lived process would
+avoid paying that load on every call and could hold state across a session. It
+would also be one more thing to keep alive, to secure and to stop, and the guard
 would have to wait for it to finish starting before it could judge a call.
 
 ## Consequences

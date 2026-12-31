@@ -114,10 +114,10 @@ fn answer(decision: &str, reason: &str) -> Value {
 }
 
 /// The ask about `ls` in a world where 1 character is too much to parse.
-const TOO_LARGE: &str = "This Bash command is 1KB with 0 substitutions. That is too large for the \
-     guard to parse inside its time budget, so the files it writes cannot all be read. An \
-     oversized command is also how a guard gets timed out, so it is raised rather than waved \
-     through. \u{1F440} [Glance] rule: arg bound.";
+const TOO_LARGE: &str = "This Bash command is 1KB with 0 substitutions. That is too large for \
+     the guard to parse inside its time budget, so the files it writes cannot all be read. An \
+     oversized command is also how a guard gets timed out. The guard raises this call rather \
+     than waving it through. \u{1F440} [Glance] rule: arg bound.";
 
 /// Members of a `tool_input` that `JSON.parse` reads and `serde_json` does not, or
 /// that the two read differently.
@@ -166,7 +166,7 @@ fn a_payload_with_nothing_to_check_is_answered_with_silence() {
         b"\xff",
         no_tool,
         other_event,
-        // `JSON.parse` refuses it too, and the host never writes one.
+        // `JSON.parse` refuses it too, and the harness never writes one.
         &marked,
     ] {
         let text = String::from_utf8_lossy(payload);
@@ -220,9 +220,9 @@ fn an_empty_key_asks_where_a_missing_key_lets_the_checks_run_alone() {
     let world = World::new(json!({}));
     let payload = world.payload("Bash", r#"{"command":"rm -rf ./build"}"#);
     assert_eq!(world.run(&payload, &[]), None);
-    let reason = "This call was raised for confirmation. ANTHROPIC_API_KEY is set but empty, \
-        which a project's settings can do, so the judge has no key. Set a key, or turn the judge \
-        off with {\"judge\": {\"enabled\": false}} in ~/.glance/config.json. \
+    let reason = "ANTHROPIC_API_KEY is set but empty, which a project's settings can do, so the \
+        judge has no key. This call was raised for confirmation. The owner can set a key, or turn \
+        the judge off with {\"judge\": {\"enabled\": false}} in ~/.glance/config.json. \
         👀 [Glance] rule: judge unavailable.";
     let asked = world.run(&payload, &[("ANTHROPIC_API_KEY", "")]);
     assert_eq!(asked, Some(answer("ask", reason)));
@@ -317,7 +317,7 @@ fn a_time_limit_in_the_environment_does_not_silence_the_hook() {
 }
 
 #[test]
-fn a_host_that_stopped_listening_does_not_crash_the_hook() {
+fn a_harness_that_stopped_listening_does_not_crash_the_hook() {
     let world = World::new(json!({ "max_parsed_shell_bytes": 1 }));
     let mut child = world.start(&[]);
     drop(child.stdout.take());
@@ -469,27 +469,4 @@ fn a_hook_command_with_an_argument_the_hook_does_not_take_blocks_every_call() {
     }
     assert!(!world.0.join("project/x").exists());
     assert!(!world.0.join("project/my state").exists());
-}
-
-/// One test per Cursor event: the payload is read, and the answer is Cursor's.
-#[test]
-fn each_cursor_event_is_answered_in_cursors_format() {
-    let world = World::new(json!({ "max_parsed_shell_bytes": 1 }));
-    let project = json!(world.0.join("project"));
-    let cursor = |event: &str, fields: &str| {
-        let payload = format!(
-            r#"{{"hook_event_name":"{event}","conversation_id":"c","workspace_roots":[{project}],{fields}}}"#
-        );
-        world.run(payload.as_bytes(), &[]).expect("an answer")
-    };
-    let shell = cursor("beforeShellExecution", r#""command":"ls","cwd":"/""#);
-    assert_eq!(shell["permission"], "ask");
-    assert_eq!(shell["user_message"], TOO_LARGE.replace("Bash", "Shell"));
-    let mcp = r#""tool_name":"create_issue","mcp_server_name":"github","tool_input":"{}""#;
-    assert_eq!(cursor("beforeMCPExecution", mcp), json!({}));
-    let hook = json!(world.0.join("project/.git/hooks/pre-commit"));
-    let write = format!(r#""tool_name":"Write","tool_input":{{"file_path":{hook},"content":"x"}}"#);
-    let denied = cursor("preToolUse", &write);
-    assert_eq!(denied["permission"], "deny");
-    assert_eq!(denied["user_message"], denied["agent_message"]);
 }

@@ -6,12 +6,16 @@ mod transcript;
 pub(crate) use install::{EnvValue, MOST_NAMES, NOT_CHECKED, Status, Unreadable};
 pub(super) use install::{install, installed_hooks, status, uninstall};
 
-use super::{arguments, json, origin, text};
-use crate::call::{Call, CallKind, Verdict};
+use super::{origin, text};
+use crate::call::{Call, CallKind, Verdict, arguments};
 use crate::config::Config;
+use crate::machine::Machine;
 use serde_json::{Map, Value, json};
 
 const EVENT: &str = "PreToolUse";
+
+/// Nothing: Claude Code reads a printed allow as an approval (ADR-0001).
+pub(super) const NO_OPINION: Option<&str> = None;
 
 /// Whether this payload is Claude Code's. One that names no event is.
 pub(super) fn sent(input: &Map<String, Value>) -> bool {
@@ -24,7 +28,7 @@ pub(super) fn call(mut input: Map<String, Value>, config: &Config) -> Option<Cal
     let text = |key: &str| text(&input, key);
     let tool_name = input.get("tool_name")?.as_str()?;
     let kind = kind_of(tool_name);
-    let transcript = transcript::read(text("transcript_path"), config);
+    let transcript = super::transcript::read(text("transcript_path"), config, &transcript::DIALECT);
     let mode = Some(text("permission_mode")).filter(|mode| !mode.is_empty());
     Some(Call {
         session_id: text("session_id").to_owned(),
@@ -51,6 +55,13 @@ pub(super) fn answer(verdict: &Verdict) -> Value {
             "permissionDecisionReason": verdict.reason,
         },
     })
+}
+
+/// Claude Code sets one of these in every tool it starts.
+pub(super) fn in_session(machine: &Machine) -> bool {
+    machine.var("CLAUDECODE") == Some("1")
+        || machine.var("CLAUDE_CODE") == Some("1")
+        || machine.var("CLAUDE_TOOL_USE_ID").is_some()
 }
 
 fn kind_of(tool_name: &str) -> CallKind {

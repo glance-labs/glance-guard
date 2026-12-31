@@ -27,6 +27,10 @@ pub(super) const HUSKY_DIR: &str = ".husky";
 /// Windsurf loads its rules and workflows from here.
 pub(super) const WINDSURF_DIR: &str = ".windsurf";
 pub(super) const VSCODE_DIR: &str = ".vscode";
+/// Codex reads a project's copy only when the owner trusts the project.
+pub(super) const CODEX_DIR: &str = ".codex";
+/// Codex's rules, which can let a command run outside its sandbox without asking.
+pub(super) const RULES_DIR: &str = "rules";
 pub(super) const GIT_DIR: &str = ".git";
 pub(super) const GLANCE_DIR: &str = ".glance";
 pub(super) const HOOKS_DIR: &str = "hooks";
@@ -40,7 +44,8 @@ const GUARD_PROGRAMS: [&str; 2] = ["glance-guard", "glance-guard.exe"];
 pub(super) const SURFACE_DIRS: [&str; 4] = [CURSOR_DIR, CLAUDE_DIR, HUSKY_DIR, WINDSURF_DIR];
 
 /// Agent config files that count only in home, where their agent reads them.
-pub(super) const HOME_CONFIG_FILES: [&str; 2] = [".claude.json", ".codex/config.toml"];
+pub(super) const HOME_CONFIG_FILES: [&str; 3] =
+    [".claude.json", ".codex/config.toml", ".codex/hooks.json"];
 
 /// Folders whose files define what an agent can do.
 pub(super) const DEFINITION_DIRS: [&str; 4] = ["agents", "commands", SKILL_DIR, "output-styles"];
@@ -166,7 +171,7 @@ pub(super) fn has_extension(name: &str, extensions: &[&str]) -> bool {
         .is_some_and(|(_, extension)| is_one_of(extension, extensions))
 }
 
-/// Hosts can't be listed (`.agents`, `.codex`, …), so `.cache` counts too.
+/// Harnesses can't be listed (`.agents`, `.codex`, …), so `.cache` counts too.
 pub(super) fn is_dot_folder(name: &str) -> bool {
     name.starts_with('.') && name != "." && name != ".." && !same(name, GIT_DIR)
 }

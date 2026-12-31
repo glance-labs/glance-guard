@@ -20,7 +20,7 @@ fn machine(scratch: &Scratch) -> Machine {
 /// `install`, with the checks on where the binary is left to their own tests.
 fn registers(settings: &str, program: &str) -> Result<String, String> {
     let mut settings: Map<String, Value> = serde_json::from_str(settings).expect("JSON");
-    let entries = hook_list(&mut settings, "PreToolUse", "the file")?;
+    let entries = pre_tool_use(&mut settings, "the file")?;
     remove_ours(entries, program);
     Ok(Value::Object(settings).to_string())
 }
@@ -354,7 +354,7 @@ fn a_managed_install_writes_only_the_guards_own_file_and_uninstall_removes_it() 
         "matcher": "*",
         "hooks": [{
             "type": "command", "command": for_shell(&this_program(&machine)), "args": ["hook"],
-            "timeout": HOST_HOOK_TIMEOUT_S,
+            "timeout": HARNESS_HOOK_TIMEOUT_S,
         }],
     }] } });
     assert_eq!(written, want);

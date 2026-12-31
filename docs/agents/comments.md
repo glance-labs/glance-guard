@@ -36,7 +36,7 @@ pull request. A comment edit stays comment-only.
 From `src/cli.rs`, a constraint the code cannot show:
 
 ```rust
-// Not 2: Claude Code reads a hook's exit 2 as a block.
+// Not 2: a harness reads a hook's exit 2 as a block.
 const FAILED: u8 = 1;
 ```
 

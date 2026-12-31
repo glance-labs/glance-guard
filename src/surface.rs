@@ -19,9 +19,10 @@ pub(crate) use risk::{IS_GIT_CONFIG, Risk, name_risk};
 use crate::config::DirClass;
 use crate::machine::{self, Machine};
 use names::{
-    CLAUDE_DIR, CURSOR_DIR, CURSOR_MANAGED_DIR, DEFINITION_DIRS, GIT_DIR, HOME_CONFIG_FILES,
-    HOOKS_DIR, HUSKY_DIR, NameKind, SCRIPTS, VSCODE_DIR, WINDSURF_DIR, WORKTREES_DIR, below,
-    has_extension, is_dot_folder, is_skill_dir, is_under, same, segments,
+    CLAUDE_DIR, CODEX_DIR, CURSOR_DIR, CURSOR_MANAGED_DIR, DEFINITION_DIRS, GIT_DIR,
+    HOME_CONFIG_FILES, HOOKS_DIR, HUSKY_DIR, NameKind, RULES_DIR, SCRIPTS, VSCODE_DIR,
+    WINDSURF_DIR, WORKTREES_DIR, below, has_extension, is_dot_folder, is_skill_dir, is_under, same,
+    segments,
 };
 use std::path::Path;
 
@@ -32,10 +33,14 @@ pub(crate) enum Surface {
     GuardInstall,
     GuardState,
     Cursor,
+    /// Cursor's hooks for every user of the machine.
+    CursorManaged,
     /// A file under `.claude/`, or a standing instruction file anywhere.
     AgentDir(DirClass),
     /// `.vscode/settings.json`, which D2 treats as the `settings` class.
     VsCodeSettings,
+    /// Codex's `config.toml` or a file in its `rules/`, which D2 treats as the `settings` class.
+    CodexSettings,
     /// Git's own hooks, a submodule's or `.husky/`.
     GitHook,
     /// Git runs these only when `core.hooksPath` points there.
@@ -60,9 +65,15 @@ impl Surface {
             Self::GuardInstall => "the Glance guard's own program",
             Self::GuardState => "the Glance guard's own state directory",
             Self::Cursor => ".cursor/, which controls what the agent may do",
+            Self::CursorManaged => {
+                "Cursor's hooks for every user of the machine, which run on every matching tool call"
+            }
             Self::AgentDir(class) => describe_class(class),
             Self::VsCodeSettings => {
                 "VS Code's settings file, which can auto-approve its agent's tools and terminal commands"
+            }
+            Self::CodexSettings => {
+                "Codex's config or rules, which set its approval policy, sandbox and MCP servers, and can let a command run without asking"
             }
             Self::GitHook => {
                 "git hooks (.git/hooks, a submodule's, or .husky), which run on the owner's next commit"
@@ -110,7 +121,7 @@ fn describe_class(class: DirClass) -> &'static str {
 /// The folders every path is compared with are resolved once, here.
 pub(crate) struct Surfaces<'a> {
     machine: &'a Machine,
-    /// As the host wrote it.
+    /// As the harness wrote it.
     cwd: &'a str,
     real_cwd: String,
     home: String,
@@ -172,7 +183,7 @@ impl<'a> Surfaces<'a> {
             return Some(Surface::AgentDir(DirClass::Settings));
         }
         if is_under(&names, &self.cursor_managed) {
-            return Some(Surface::Cursor);
+            return Some(Surface::CursorManaged);
         }
         // A checkout in a home agent folder is a project, so it skips the home rules.
         let checkout = self.below_home_checkout(&names);
@@ -205,7 +216,11 @@ impl<'a> Surfaces<'a> {
         let surface = (self.in_its_project(path, &names, checkout, in_project))
             .or_else(instructions)
             .or_else(remotes)?;
-        if matches!(from_home, [dir, skills, ..] if is_dot_folder(dir) && is_skill_dir(skills)) {
+        let home_rules = matches!(from_home, [dir, rules, ..]
+            if same(dir, CODEX_DIR) && same(rules, RULES_DIR));
+        if home_rules
+            || matches!(from_home, [dir, skills, ..] if is_dot_folder(dir) && is_skill_dir(skills))
+        {
             return Some(Surface::HomeConfig);
         }
         let is_git = matches!(surface, Surface::GitHook | Surface::GitConfig);
@@ -326,6 +341,9 @@ impl<'a> Surfaces<'a> {
         if vscode_settings {
             return Some(Surface::VsCodeSettings);
         }
+        if is_codex_settings(in_checkout) {
+            return Some(Surface::CodexSettings);
+        }
         let base = names.last().copied().unwrap_or_default();
         match names::surface_file(base) {
             Some((_, NameKind::Mcp)) => return Some(Surface::Mcp),
@@ -339,6 +357,12 @@ impl<'a> Surfaces<'a> {
         }
         if names::under_git_hooks(names) || holds(HUSKY_DIR) {
             return Some(Surface::GitHook);
+        }
+        // A hooks config names the files its agent runs, so it counts as one of them.
+        let hooks_config = matches!(in_checkout, [.., dir, base]
+            if is_dot_folder(dir) && same(base, "hooks.json"));
+        if hooks_config {
+            return Some(Surface::HookScript);
         }
 
         let has_skills = names.iter().any(|name| is_skill_dir(name));
@@ -415,6 +439,16 @@ fn is_home_config_file(from_home: &[&str]) -> bool {
     // Names of a resolved path, not shell text: compared name by name.
     (HOME_CONFIG_FILES.iter()).any(|file| below(from_home, file).is_some_and(<[_]>::is_empty))
         || names::kind_in_any_case(name).is_some_and(|kind| kind != NameKind::Settings)
+}
+
+/// Is this Codex's `config.toml`, its `rules/` or a file in it, in any `.codex/`?
+fn is_codex_settings(names: &[&str]) -> bool {
+    let codex = names.iter().rposition(|name| same(name, CODEX_DIR));
+    codex.is_some_and(|at| match &names[at + 1..] {
+        [base] => same(base, "config.toml") || same(base, RULES_DIR),
+        [rules, ..] => same(rules, RULES_DIR),
+        [] => false,
+    })
 }
 
 fn has_git(dir: &Path) -> bool {

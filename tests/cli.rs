@@ -21,7 +21,7 @@ fn version_is_the_crate_version() {
 }
 
 #[test]
-fn an_unknown_argument_fails_without_blocking_the_host() {
+fn an_unknown_argument_fails_without_blocking_the_harness() {
     let out = run(&["no-such-command"]);
     assert_eq!(out.status.code(), Some(1));
     assert!(out.stdout.is_empty());
@@ -445,69 +445,6 @@ mod owner {
             assert!(stdout(&out.expect("the binary runs")).starts_with("Removed 1 hook entry"));
             assert!(hook_commands(&scratch).is_empty());
         }
-    }
-
-    /// Cursor runs its hook's command in a shell, and status reads each event's hook.
-    #[test]
-    fn cursor_gets_a_hook_its_shell_runs_and_status_names_a_missing_one() {
-        let scratch = Scratch::new("cursor");
-        fs::create_dir_all(scratch.path("home/.cursor")).expect("a directory");
-        let binary = installed_at(&scratch, "my apps");
-        let run = |args: &[&str]| {
-            let out = scratch.command(&binary).args(args).output();
-            let out = out.expect("the binary runs");
-            (out.status.code(), stdout(&out))
-        };
-        let hooks = scratch.path("home/.cursor/hooks.json");
-        let (status, out) = run(&["guard", "install"]);
-        assert_eq!(status, Some(0));
-        assert!(
-            out.contains(&format!("Installed. settings: {hooks}\n")),
-            "{out}"
-        );
-        let read = || -> Value {
-            serde_json::from_str(&fs::read_to_string(&hooks).expect("the hooks")).expect("JSON")
-        };
-        let command = text(&read()["hooks"]["beforeShellExecution"][0]["command"]).to_owned();
-        let mut shell = scratch.command("sh");
-        let started = shell.args(["-c", &command]).stdin(Stdio::null()).output();
-        assert_eq!(
-            started.expect("sh runs").status.code(),
-            Some(0),
-            "{command}"
-        );
-
-        let (status, out) = run(&["guard", "status"]);
-        assert!(out.contains("cursor running : yes\n"), "{out}");
-        assert_eq!(status, Some(0));
-        let mut settings = read();
-        settings["hooks"]["beforeShellExecution"] = Value::Array(Vec::new());
-        fs::write(&hooks, settings.to_string()).expect("the hooks");
-        let (status, out) = run(&["guard", "status"]);
-        let missing = format!("{hooks} has no guard hook for beforeShellExecution.");
-        assert!(out.contains(&missing), "{out}");
-        assert_eq!(status, Some(3));
-    }
-
-    /// A Cursor file the guard cannot change fails the install after Claude Code's is
-    /// written, and the owner still learns where that backup went.
-    #[test]
-    fn a_failed_cursor_install_keeps_claude_codes_backup_line() {
-        let scratch = Scratch::new("cursor-broken");
-        let binary = installed_at(&scratch, "bin");
-        fs::create_dir_all(scratch.path("home/.claude")).expect("a directory");
-        fs::write(scratch.path("home/.claude/settings.json"), "{}").expect("the settings");
-        fs::create_dir_all(scratch.path("home/.cursor")).expect("a directory");
-        let hooks = scratch.path("home/.cursor/hooks.json");
-        fs::write(&hooks, r#"{"hooks":[]}"#).expect("the hooks");
-        let out = scratch.command(&binary).args(["guard", "install"]).output();
-        let out = out.expect("the binary runs");
-        assert_eq!(out.status.code(), Some(1));
-        assert!(stdout(&out).contains("Backup:    "), "{}", stdout(&out));
-        assert_eq!(
-            fs::read_to_string(&hooks).expect("the hooks"),
-            r#"{"hooks":[]}"#
-        );
     }
 
     /// A test setup keeps its state apart. Every command finds it with the same flag,

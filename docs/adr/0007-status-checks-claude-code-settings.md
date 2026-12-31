@@ -72,7 +72,7 @@ Read on 23 November 2026.
   other sessions. The first avoids it for the session it starts.
 - We decided against a `glance-guard` command that starts Claude Code with
   these flags. The owner would have to start Claude Code through the guard, and
-  the command would work for one host only.
+  the command would work for one harness only.
 - When both keys stop the hook, status names `allowManagedHooksOnly`, because
   the command line cannot override it.
 - Installing the guard as a managed hook keeps `disableAllHooks` from stopping
@@ -84,6 +84,7 @@ Read on 23 November 2026.
 
 ## Evidence
 
-- `src/host/claude_code/install/hooks_off.rs`, and `status()` in `src/cli.rs`.
+- `src/harness/claude_code/install/hooks_off.rs`, and `status()` in
+  `src/cli.rs`.
 - `status_says_whether_the_hook_runs_and_which_file_stops_it()` in `tests/cli.rs`, and
-  `src/host/claude_code/install/hooks_off/tests.rs`.
+  `src/harness/claude_code/install/hooks_off/tests.rs`.

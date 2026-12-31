@@ -550,7 +550,7 @@ fn the_wait_for_the_model_is_the_configured_one_whatever_it_is() {
 
 /// The steps before the judge used up the hook's time, as a huge transcript, a slow
 /// disk or a slow `git` can. The judge then asks at once rather than wait past the
-/// hook's deadline, where the hook would say nothing and the host would decide.
+/// hook's deadline, where the hook would say nothing and the harness would decide.
 #[test]
 fn a_judge_with_no_time_left_in_the_hook_asks_without_sending() {
     use crate::call::{Source, Verdict};
@@ -572,9 +572,9 @@ fn a_judge_with_no_time_left_in_the_hook_asks_without_sending() {
     };
     let online = Online::new(&machine, &config);
     let verdict = judge(&call, &config.judge, &machine, &online, &evidence);
-    let why = "This call was raised for confirmation. The judge could not be reached. \
+    let why = "The judge could not be reached. This call was raised for confirmation. \
                👀 [Glance] rule: judge unavailable.";
-    let want = Verdict::ask(Source::Judge, why.to_owned())
+    let want = Verdict::ask_text(Source::Judge, why.to_owned())
         .with("error", "The operation was aborted due to timeout")
         .with("failed_closed", true);
     assert_eq!(verdict, want);

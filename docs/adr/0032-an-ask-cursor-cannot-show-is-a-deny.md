@@ -7,12 +7,12 @@ says an ask from `preToolUse` is accepted but not enforced. In practice Cursor
 refuses the call from either hook with its own message, and the guard's reason
 is dropped.
 
-We decided that an ask the host cannot show becomes a deny, with the guard's
+We decided that an ask the harness cannot show becomes a deny, with the guard's
 reason, as an ask under `dontAsk` does
 ([ADR-0004](0004-an-ask-stays-an-ask.md)). A shell command comes through its
 own hook, where an ask stays an ask. Cursor sends a shell command to
-`preToolUse` too, and there the guard answers that it has no opinion. We rejected two
-alternatives:
+`preToolUse` too, and there the guard answers that it has no opinion. We
+rejected two alternatives:
 
 - **Sending the ask anyway.** It ends in the same refusal, without the reason,
   so neither the owner nor the agent learns which rule stopped the call. A
@@ -29,9 +29,14 @@ alternatives:
   ([ADR-0013](0013-a-git-hook-write-asks.md)) and an argument too large to scan
   ([ADR-0018](0018-an-argument-too-large-to-scan-asks.md)). The owner can make
   the change themselves, or grant it with `allow-write`.
-- Cursor shows the deny's reason to the owner and gives it to the agent, so
-  it opens as a deny, says that the host could not ask, and names what the
-  owner can do. It leaves out the quote from the call, as under `dontAsk`.
+- The agent reads the deny's reason, so it is built as under `dontAsk`: it
+  opens as a deny, gives what the call does and why that is a risk, and says
+  that the harness could not ask. The owner does not see that reason: Cursor
+  folds the blocked call into a line that does not open, so the owner learns of
+  the block only from the agent's reply.
+- A shell ask shows in Cursor's own approval card as plain text on one line,
+  after "Hook requested approval:". The card renders no Markdown and drops line
+  breaks.
 - When Cursor shows an ask from `preToolUse`, the adapter can mark those calls
   as able to ask, and this conversion stops for them.
 
@@ -49,9 +54,13 @@ alternatives:
 - The same bundle shows a deny's `user_message` in the call's result and hands
   the agent "<action> was blocked by a hook: <user_message>", followed by "Agent
   note: Do not suggest workarounds to the blocked tool."
-- `ask_policy()` in `src/core.rs` and `ask_as_deny()` in `src/reason.rs`.
-- `call()` in `src/host/cursor.rs` sets `can_ask`.
-- `an_ask_the_host_cannot_show_is_a_deny_without_its_quote()` in
+- A run in Cursor 3.36.4 on 28 December 2026: a shell write to `AGENTS.md`
+  showed the guard's ask in the approval card, and a file-edit write to it and
+  one under `.cursor/rules/` were blocked, with the reason only in the agent's
+  reply.
+- `ask_policy()` in `src/core.rs` and `Ask::as_deny()` in `src/reason.rs`.
+- `call()` in `src/harness/cursor.rs` sets `can_ask`.
+- `an_ask_the_harness_cannot_show_is_a_deny_worded_as_one()` in
   `src/core/tests.rs`, and
   `every_other_tool_comes_through_pre_tool_use_where_cursor_cannot_ask()` in
-  `src/host/tests/cursor.rs`.
+  `src/harness/tests/cursor.rs`.
