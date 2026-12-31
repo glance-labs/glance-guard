@@ -31,7 +31,7 @@ read them. Its script is [`assets/readme-demo.tape`](assets/readme-demo.tape).
 
 **Contents**
 
-- **Start:** [Quick start](#quick-start) · [What it stops](#what-it-stops) · [Commands](#commands) · [Turning it off](#turning-it-off) · [More on installing](#more-on-installing)
+- **Start:** [Quick start](#quick-start) · [Harnesses](#harnesses) · [What it stops](#what-it-stops) · [Commands](#commands) · [Turning it off](#turning-it-off) · [More on installing](#more-on-installing)
 - **Settings:** [The optional judge](#the-optional-judge) · [The agent's own files](#the-agents-own-files-d2) · [Viral prompt installers](#viral-prompt-installers-d7)
 - **Reference:** [What reaches the network](#what-reaches-the-network) · [Specification](docs/SPEC.md) · [Known gaps](docs/SPEC.md#known-gaps)
 - **Project:** [Report a bug](#report-a-bug-or-a-false-positive) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Limits and Notice](#limits-and-notice) · [License](#license)
@@ -52,6 +52,15 @@ glance-guard log
 ```
 
 No Rust? [Download a binary](#installing-without-rust).
+
+## Harnesses
+
+The guard runs as a hook in these coding agents:
+
+- **Claude Code:** `guard install` adds the hook, and `guard status` says
+  whether Claude Code will run it.
+- **Cursor:** the hook reads Cursor's calls, but `guard install` does not add it
+  to Cursor yet. Where Cursor cannot show an ask, the guard denies the call.
 
 ## What it stops
 

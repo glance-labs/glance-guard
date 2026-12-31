@@ -607,7 +607,7 @@ fn the_managed_settings_are_settings_from_anywhere() {
 }
 
 #[test]
-fn cursors_enterprise_hooks_are_cursors_config_from_anywhere() {
+fn cursors_hooks_for_every_user_are_their_own_surface_from_anywhere() {
     let place = Place::new();
     let path = machine::resolve(names::CURSOR_MANAGED_DIR, "hooks.json");
     assert_eq!(
