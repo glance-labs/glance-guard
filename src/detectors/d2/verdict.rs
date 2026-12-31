@@ -269,30 +269,27 @@ pub(super) fn class_ask(
 /// Asks where a block would land on real work (ADR-0013, ADR-0014).
 pub(super) fn surface_ask(surface: Surface, target: &str, channel: &str, verb: &str) -> Verdict {
     let what = surface.describe();
-    if surface == Surface::Link {
-        return unresolvable(target, what, channel, verb);
-    }
-    if surface == Surface::GitConfig {
-        return ask(
+    let (rule, why, asking) = match surface {
+        Surface::Link => return unresolvable(target, what, channel, verb),
+        Surface::GitConfig => (
             "D2 git remotes",
-            &format!("This command {verb} {target}, in {what}."),
             "The guard lets a send go to the host of a remote.",
             "This call is raised rather than blocked because adding a remote is ordinary work \
              when the owner asked for it.",
-            channel,
-        )
-        .with("target", target)
-        .with("surface", what);
-    }
-    if surface != Surface::OutsideCwd {
-        return hook_ask(what, target, channel, verb);
-    }
+        ),
+        Surface::OutsideCwd => (
+            "D2 config outside the working directory",
+            "Another project's agent config steers every session that loads it.",
+            "This call is raised rather than blocked because the guard cannot tell whether that \
+             project is the owner's own work.",
+        ),
+        _ => return hook_ask(what, target, channel, verb),
+    };
     ask(
-        "D2 config outside the working directory",
+        rule,
         &format!("This command {verb} {target}, in {what}."),
-        "Another project's agent config steers every session that loads it.",
-        "This call is raised rather than blocked because the guard cannot tell whether that \
-         project is the owner's own work.",
+        why,
+        asking,
         channel,
     )
     .with("target", target)
