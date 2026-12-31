@@ -446,7 +446,8 @@ fn execute(args: &[String], machine: &Machine, color: bool, stdin_is_terminal: b
             ));
         }
     };
-    if let Some(why) = command.agent_refusal.filter(|_| in_agent_session(machine)) {
+    let session = in_agent_session(machine);
+    if let (Some(why), Some(variable)) = (command.agent_refusal, session) {
         let name = command.full_name();
         return Answer {
             status: REFUSED,
@@ -454,8 +455,7 @@ fn execute(args: &[String], machine: &Machine, color: bool, stdin_is_terminal: b
                 "{name}: refusing to run inside an agent session.\n\n\
                  {why} Run it yourself from\n\
                  your own terminal, outside the agent, so the decision is a person's.\n\n\
-                 If you are the owner and this is your own shell, unset CLAUDECODE,\n\
-                 or CURSOR_AGENT under Cursor, first."
+                 If you are the owner and this is your own shell, unset {variable} first."
             ))
         };
     }
@@ -484,8 +484,11 @@ fn execute(args: &[String], machine: &Machine, color: bool, stdin_is_terminal: b
     (command.run)(&typed)
 }
 
-fn in_agent_session(machine: &Machine) -> bool {
-    HARNESSES.iter().any(|harness| harness.in_session(machine))
+/// The variable that marks this process as an agent's, when one does.
+fn in_agent_session(machine: &Machine) -> Option<&'static str> {
+    HARNESSES
+        .iter()
+        .find_map(|harness| harness.in_session(machine))
 }
 
 fn parse<'a>(

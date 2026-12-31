@@ -370,8 +370,7 @@ mod owner {
                 "glance-guard guard {verb}: refusing to run inside an agent session.\n\n\
                  This command {effect}. Run it yourself from\n\
                  your own terminal, outside the agent, so the decision is a person's.\n\n\
-                 If you are the owner and this is your own shell, unset CLAUDECODE,\n\
-                 or CURSOR_AGENT under Cursor, first.\n"
+                 If you are the owner and this is your own shell, unset CLAUDECODE first.\n"
             );
             assert_eq!(stderr(&out), says);
             assert_eq!(stdout(&out), "");
@@ -714,6 +713,10 @@ mod owner {
                 let out = out.expect("the binary runs");
                 assert_eq!(out.status.code(), Some(2), "{name} {key}");
                 assert!(stderr(&out).contains(&format!("{name}: refusing to run inside")));
+                assert!(
+                    stderr(&out).contains(&format!("unset {key} first")),
+                    "{key}"
+                );
                 assert!(
                     !Path::new(&scratch.path("home/.glance")).exists(),
                     "{name} wrote"

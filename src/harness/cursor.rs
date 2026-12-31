@@ -7,7 +7,7 @@
 
 mod install;
 
-pub(crate) use install::Status as CursorStatus;
+pub(super) use install::Status as CursorStatus;
 pub(super) use install::{install, installed_hooks, status, uninstall};
 
 use super::transcript::{self, Dialect, field};
@@ -25,8 +25,8 @@ const EVENTS: [&str; 3] = ["beforeShellExecution", "beforeMCPExecution", "preToo
 pub(super) const NO_OPINION: Option<&str> = Some("{}");
 
 /// Cursor sets this in every shell its agent starts.
-pub(super) fn in_session(machine: &Machine) -> bool {
-    machine.var("CURSOR_AGENT") == Some("1")
+pub(super) fn in_session(machine: &Machine) -> Option<&'static str> {
+    (machine.var("CURSOR_AGENT") == Some("1")).then_some("CURSOR_AGENT")
 }
 
 /// Whether this payload is one of Cursor's that the guard reads.

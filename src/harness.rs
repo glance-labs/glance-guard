@@ -1,7 +1,8 @@
 //! The harnesses the guard runs in: each one's payload, answer, install and status.
 //!
 //! Everything that is true of one harness lives in that harness's module. A new
-//! harness is a module and an entry in [`HARNESSES`]. Nothing here judges a call.
+//! harness is a module and an entry in [`HARNESSES`], and `guard status` reads
+//! each harness's status by name. Nothing here judges a call.
 
 mod claude_code;
 mod cursor;
@@ -9,7 +10,7 @@ mod json;
 mod transcript;
 
 pub(crate) use claude_code::{EnvValue, MOST_NAMES, NOT_CHECKED, Status, Unreadable};
-pub(crate) use cursor::CursorStatus;
+use cursor::CursorStatus;
 
 use crate::call::{Call, Decision, Origin, Verdict};
 use crate::config::Config;
@@ -56,9 +57,9 @@ impl Harness {
         }
     }
 
-    /// Whether this process runs inside one of the harness's sessions, by what the
-    /// harness sets in the tools it starts.
-    pub(crate) fn in_session(self, machine: &Machine) -> bool {
+    /// The variable that says this process runs inside one of the harness's
+    /// sessions, set by the harness in the tools it starts. `None` outside one.
+    pub(crate) fn in_session(self, machine: &Machine) -> Option<&'static str> {
         match self {
             Self::ClaudeCode => claude_code::in_session(machine),
             Self::Cursor => cursor::in_session(machine),

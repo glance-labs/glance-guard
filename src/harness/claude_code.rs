@@ -58,10 +58,14 @@ pub(super) fn answer(verdict: &Verdict) -> Value {
 }
 
 /// Claude Code sets one of these in every tool it starts.
-pub(super) fn in_session(machine: &Machine) -> bool {
-    machine.var("CLAUDECODE") == Some("1")
-        || machine.var("CLAUDE_CODE") == Some("1")
-        || machine.var("CLAUDE_TOOL_USE_ID").is_some()
+pub(super) fn in_session(machine: &Machine) -> Option<&'static str> {
+    let set = |name: &&str| match *name {
+        "CLAUDE_TOOL_USE_ID" => machine.var(name).is_some(),
+        _ => machine.var(name) == Some("1"),
+    };
+    ["CLAUDECODE", "CLAUDE_CODE", "CLAUDE_TOOL_USE_ID"]
+        .into_iter()
+        .find(set)
 }
 
 fn kind_of(tool_name: &str) -> CallKind {
