@@ -187,10 +187,15 @@ host. `E:name` is read both under the working directory and under `E:`'s root.
 
 ### Fixed
 
+**D3 stops a send of a folder that contains credentials.** For example
+`scp -r ~/ host:`, or `rsync -a ./ host:/srv` in a project with a `.env`. D3 lists
+the names in a folder that `scp -r`, `rsync`, or `tar` sends, up to 10,000. To send
+the rest of the folder, exclude the file.
+
 **D3 stops a send of `~/.ssh`, `~/.aws` or `~/.gnupg`, or of a file in one.** For
 example `scp -r ~/.ssh host:`. Before, it knew only a few files there by name.
 You can still send public keys, and `config`, `known_hosts`, and
-`authorized_keys` from `.ssh`.
+`authorized_keys` from `.ssh`, and a template such as `.env.example`.
 
 **D3 no longer stops a command that names a credentials file but does not send
 it.** For example `ssh -i ~/.ssh/id_rsa host`, `rsync --exclude .env` and a pull

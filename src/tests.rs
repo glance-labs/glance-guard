@@ -60,9 +60,12 @@ impl World {
         format!("{}/project", self.scratch.path())
     }
 
-    /// Writes a file of `size` bytes in the project.
+    /// Writes a file of `size` bytes in the project, and the folders it is in.
     pub(crate) fn file(&self, name: &str, size: usize) {
-        fs::write(format!("{}/{name}", self.project()), vec![b'x'; size]).expect("a file");
+        let path = format!("{}/{name}", self.project());
+        let folder = std::path::Path::new(&path).parent().expect("a folder");
+        fs::create_dir_all(folder).expect("a folder");
+        fs::write(path, vec![b'x'; size]).expect("a file");
     }
 
     /// What `check` says of a call to `tool` in the project, with the owner's `config`.

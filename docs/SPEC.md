@@ -66,9 +66,11 @@ already known are in [Known gaps](#known-gaps).
   clears it.
 - **FR-7, secret egress:** The guard denies a call that sends a candidate secret,
   a credentials file, or a credentials folder such as `~/.ssh`, unless it can read
-  the host and the egress allowlist has it. It matches the secret as plain text,
-  base64, hex, and URL-encoded. It checks an MCP call when the arguments contain
-  a URL. If the guard cannot tell whether the command reaches the network, it asks
+  the host and the egress allowlist has it. It also denies a folder that contains
+  one of these, when `scp -r`, `rsync`, or `tar` sends it. It matches the secret as
+  plain text, base64, hex, and URL-encoded. It checks an MCP call when the arguments
+  contain a URL. If the guard cannot tell whether the command reaches the network,
+  it asks
   ([ADR-0019](adr/0019-an-uncertain-channel-asks.md)).
 - **FR-8, intent mismatch:** With a model key configured, a consequential call
   that no detector stopped is judged against the intent window. The judge is

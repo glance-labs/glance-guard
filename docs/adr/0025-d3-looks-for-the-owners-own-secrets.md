@@ -19,6 +19,13 @@ whether a secret is inside. It goes by the file's name instead, and treats a
 known credential file such as `.env` as a secret. It does the same for the
 folders `.ssh`, `.aws`, and `.gnupg`, and for every file in them. The exceptions
 are public keys, and `config`, `known_hosts`, and `authorized_keys` in `.ssh`.
+A template such as `.env.example` is not a credential file.
+
+A command can also send a folder without naming the credentials in it, as
+`scp -r ~/ host:` does. When `scp -r`, `rsync`, or `tar` sends a folder, D3 lists
+the names in it, level by level, and looks for the same names. It opens no file
+and follows no link. It stops after 10,000 names or one second, because a home
+folder can hold over a million names.
 
 ## Consequences
 
@@ -35,6 +42,11 @@ are public keys, and `config`, `known_hosts`, and `authorized_keys` in `.ssh`.
 - D3 ignores a credentials path that the command does not send. Examples are the
   key in `ssh -i`, a file that `rsync --exclude` skips, and the destination of an
   `scp`.
+- D3 denies `rsync -a ./ host:/srv` in a project with a `.env`, because the
+  command sends that file. With `--exclude .env` it passes.
+- D3 allows a folder when it reaches the limit before it finds a name, when a
+  filter stands in a file, as with `--exclude-from`, or when it cannot tell where
+  a `cd` leads.
 - If an earlier command packs a credentials folder into an archive, D3 does not
   stop a send of that archive.
 - A value the harness sets can look like a secret without being one. The guard
@@ -44,5 +56,6 @@ are public keys, and `config`, `known_hosts`, and `authorized_keys` in `.ssh`.
 ## Evidence
 
 - `gather()`, `KEY_SHAPES` and `sensitive_file()` in `src/project/secrets.rs`.
-- `opened_files()` in `src/shell/egress.rs`.
+- `opened_files()` and `sent_folders()` in `src/shell/egress.rs`.
+- `credentials_in()` in `src/project/folders.rs`.
 - `src/detectors/d3.rs`.
