@@ -26,8 +26,10 @@ harness under Cursor as it does under Claude Code
   PowerShell needs before a quoted path. A path holding both `'` and `$` takes
   PowerShell's quoting there, so it runs twice, with the same answer.
 - A hook command the hook cannot read still blocks every call, as SPEC FR-1
-  says. Cursor lets a call through when the hook exits 2 with no answer, so
-  under Cursor the hook exits 0 and prints Cursor's deny.
+  says. Under Cursor the hook exits 0 and prints Cursor's deny, as it does for
+  any other call it blocks. Cursor 3.36.19 also blocks on exit 2, but we did not
+  check that in an earlier version, where a wrong guess would let the call
+  through.
 
 ## Evidence
 
@@ -46,6 +48,9 @@ harness under Cursor as it does under Claude Code
   not set.
 - `cursor_gets_a_hook_its_shell_runs_and_status_names_a_missing_or_broken_one()` in
   `tests/cli.rs`.
+- The bundled agent-host daemon of Cursor 3.36.19 and 3.37.9, and both windows of
+  3.37.9: a hook that exits 2 blocks the call, with stderr as the reason
+  (`HOOK_BLOCK_EXIT_CODE` and `getBlockReason` in the daemon).
 - `refusal()` in `src/harness/cursor.rs`, and
   `a_hook_command_with_an_argument_the_hook_does_not_take_blocks_every_call()`
   in `tests/hook.rs`.

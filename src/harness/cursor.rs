@@ -142,8 +142,8 @@ fn owner(entry: &Value) -> Option<String> {
     Some(crate::text::trim(query).to_owned())
 }
 
-/// The deny for a call when the hook's own command is broken. Cursor reads the
-/// hook's exit 2 as a failed run and lets the call through.
+/// The deny for a call when the hook's own command is broken. Cursor 3.36.19 also
+/// blocks on the hook's exit 2, but an earlier version may not (ADR-0033).
 pub(super) fn refusal(reason: String) -> String {
     answer(&Verdict::deny(Source::Prefilter, reason)).to_string()
 }

@@ -32,13 +32,13 @@ already known are in [Known gaps](#known-gaps).
   One exception: if the hook's command has an argument the hook does not take,
   such as a misspelt `--state-dir`, the guard blocks every call and names that
   argument. Deferring there would turn the guard off with nobody told. Each
-  harness needs a different answer to block the call:
+  harness gets the block in its own form:
 
   - **Claude Code:** blocks a call when the hook exits 2. The hook exits 2,
     with the reason on stderr.
-  - **Cursor:** lets a call through when the hook exits 2 with nothing on
-    stdout, as it reads that as a failed run. So the hook exits 0 and prints
-    Cursor's deny, with the same reason.
+  - **Cursor:** the hook exits 0 and prints Cursor's deny, with the same
+    reason. Cursor 3.36.19 also blocks on exit 2, but an earlier version may
+    not.
 
   The owner fixes it by running `glance-guard guard install` in their own
   terminal. If the broken command names a folder, the hook and `guard status`
