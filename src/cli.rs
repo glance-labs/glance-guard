@@ -78,7 +78,7 @@ const HARNESS_OPT: Opt = Opt {
     about: "Only claude-code or cursor; repeat it, or list them with commas",
 };
 
-const COMMANDS: [Command; 13] = [
+const COMMANDS: &[Command] = &[
     Command {
         name: "install",
         needs_guard: true,
@@ -126,6 +126,15 @@ const COMMANDS: [Command; 13] = [
         about: "Show the exemptions granted for this project",
         agent_refusal: None,
         run: show,
+    },
+    Command {
+        name: "config",
+        needs_guard: true,
+        takes: None,
+        options: &[Opt::flag("--json", "Print them as JSON")],
+        about: "Show the settings in force that decide which calls are stopped",
+        agent_refusal: None,
+        run: config,
     },
     Command {
         name: "log",
@@ -517,7 +526,7 @@ Checks each tool call an AI coding agent makes before it runs.
 
 Commands:"
         .to_owned();
-    for command in &COMMANDS {
+    for command in COMMANDS {
         let name = command.full_name();
         let name = name.trim_start_matches("glance-guard ");
         let left = format!("{name} {}", command.takes.unwrap_or_default());
@@ -1039,6 +1048,29 @@ fn show(typed: &Typed) -> Answer {
         let _ = write!(out, "\n\n{title} ({}):", granted.len());
         for one in granted {
             let _ = write!(out, "\n  {one}");
+        }
+    }
+    Answer::done(out)
+}
+
+fn config(typed: &Typed) -> Answer {
+    let file = machine::resolve(&typed.machine.glance_home, "config.json");
+    let policy = Config::load(typed.machine).policy();
+    if typed.option("--json").is_some() {
+        let shown = json!({ "config_file": file, "settings": policy });
+        return Answer::done(format!("{shown:#}"));
+    }
+    let mut out = format!("config file: {file}\n");
+    for (key, value) in policy.as_object().into_iter().flatten() {
+        match value.as_object() {
+            Some(part) => {
+                for (name, value) in part {
+                    let _ = write!(out, "\n{key}.{name}: {value}");
+                }
+            }
+            None => {
+                let _ = write!(out, "\n{key}: {value}");
+            }
         }
     }
     Answer::done(out)

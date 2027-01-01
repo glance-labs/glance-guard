@@ -33,7 +33,7 @@ fn the_help_names_every_command_and_never_runs_one() {
     let machine = machine(&scratch, &[]);
     let help = typed(&machine, "--help");
     assert_eq!((help.status, help.err.as_str()), (0, ""));
-    for command in &COMMANDS {
+    for command in COMMANDS {
         let name = command.full_name();
         let name = name.trim_start_matches("glance-guard ");
         assert!(help.out.contains(&format!("\n  {name} ")), "{name}");
@@ -377,7 +377,7 @@ fn every_command_that_changes_something_is_the_owners_alone() {
         .filter(|command| command.agent_refusal.is_none())
         .map(|command| command.name)
         .collect();
-    assert_eq!(reads, ["status", "show", "log", "scan"]);
+    assert_eq!(reads, ["status", "show", "config", "log", "scan"]);
     let switches = ["pause 1h", "resume", "disable", "enable"];
     let scratch = Scratch::new();
     for (key, value, refused) in [
@@ -626,6 +626,7 @@ fn the_grant_and_switch_off_commands_run_only_from_a_terminal() {
     for line in [
         "guard status",
         "guard show",
+        "guard config",
         "log",
         "--version",
         "resume",
@@ -721,6 +722,75 @@ fn a_grant_that_could_not_be_saved_is_not_reported_as_given() {
         );
     }
     set(project.state_dir(), 0o700);
+}
+
+#[test]
+fn config_shows_the_settings_in_force_and_not_a_mistyped_one() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch, &[]);
+    let file = machine::resolve(&machine.glance_home, "config.json");
+    std::fs::create_dir_all(&machine.glance_home).expect("a directory");
+    let set = json!({
+        "d5_mode": "enforced",
+        "detectors": { "d4_bulk_egress": false },
+        "d2_agent_dir": { "memory": "allow", "settings": "ask_judge" },
+        "d7_allowlist": ["my-kit"],
+        "judge": {
+            "enabled": false,
+            "model": 5,
+            "agent_state_tools": ["mcp__x__save"],
+            "proxy": "http://me:hunter2@proxy.example",
+        },
+    });
+    std::fs::write(&file, set.to_string()).expect("the settings");
+    let answer = piped(&machine, "guard config --json");
+    assert_eq!((answer.status, answer.err.as_str()), (0, ""));
+    let shown: Value = serde_json::from_str(&answer.out).expect("JSON");
+    assert_eq!(
+        shown,
+        json!({
+            "config_file": file,
+            "settings": {
+                "detectors": {
+                    "d1_rugpull": true,
+                    "d2_selfwrite": true,
+                    "d3_egress": true,
+                    "d4_bulk_egress": false,
+                    "d5_unowned_install": true,
+                    "d6a_reach": true,
+                    "d7_viral_installer": false,
+                },
+                "d2_agent_dir": {
+                    "settings": "deny",
+                    "hooks": "deny",
+                    "instructions": "ask_judge",
+                    "definitions": "deny",
+                    "plugins": "deny",
+                    "memory": "allow",
+                    "other": "always_ask",
+                },
+                "d5_mode": "shadow",
+                "d5_registry_check": true,
+                "d7_allowlist": ["my-kit"],
+                "judge": {
+                    "enabled": false,
+                    "model": Config::from_owner(&json!({})).judge.model,
+                    "agent_state_tools": ["mcp__x__save"],
+                },
+                "fail_open_on_guard_error": true,
+            },
+        })
+    );
+    let text = typed(&machine, "guard config").out;
+    for line in [
+        &*format!("config file: {file}"),
+        "detectors.d4_bulk_egress: false",
+        "d2_agent_dir.memory: \"allow\"",
+        "d5_mode: \"shadow\"",
+        "d7_allowlist: [\"my-kit\"]",
+    ] {
+        assert!(text.lines().any(|shown| shown == line), "{line}: {text}");
+    }
 }
 
 #[test]
