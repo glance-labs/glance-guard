@@ -94,7 +94,7 @@ impl Project<'_> {
                     .only_in
                     .is_none_or(|extra| sources.extras.contains(&extra)),
         });
-        added.take(MAX_FILES).collect()
+        added.collect()
     }
 
     /// Each manifest with its text in the last commit, empty when that does not have it.

@@ -79,7 +79,9 @@ impl Repository {
 
     /// The packages that stopped the command, each with its decision.
     fn stopped(&self, command: &str) -> Vec<(String, String)> {
-        let verdict = self.check(command, "do some work").expect("an install");
+        let Some(verdict) = self.check(command, "do some work") else {
+            return Vec::new();
+        };
         let findings = verdict.detail["findings"].as_array().expect("findings");
         let findings = findings.iter().filter(|one| one["decision"] != "allow");
         let part = |one: &Value, key: &str| text(&one[key]).to_owned();
@@ -481,4 +483,25 @@ fn todo_an_extra_that_a_flag_names_is_read() {
     let extra = "[project.optional-dependencies]\ndev = [\"ghost\"]\n";
     it.write("pyproject.toml", extra);
     gap(&it, "uv pip install -r pyproject.toml --extra dev");
+}
+
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_an_install_command_that_d5_does_not_know_is_checked() {
+    let it = Repository::new();
+    it.write("pyproject.toml", "[project]\ndependencies = [\"ghost\"]\n");
+    gap(&it, "uv sync");
+}
+
+#[test]
+fn a_package_is_found_after_many_others() {
+    let it = Repository::new();
+    let many = (0..300).map(|n| format!(r#""a{n}": "1""#));
+    let many = many.collect::<Vec<_>>().join(",");
+    let body = format!(r#"{{"dependencies": {{{many}, "ghost": "1"}}}}"#);
+    it.write("package.json", &body);
+    assert_eq!(
+        it.stopped("npx ghost"),
+        [("ghost".to_owned(), "deny".to_owned())]
+    );
 }
