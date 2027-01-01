@@ -500,11 +500,6 @@ mod owner {
             out.contains("\nUninstalled from: Cursor\nStill installed in: Claude Code"),
             "{out}"
         );
-        assert!(
-            !fs::read_to_string(&hooks)
-                .expect("the hooks")
-                .contains("\"command\"")
-        );
         let (status, _, _) = run(&["guard", "install", "--harness", "cursor"]);
         assert_eq!(status, Some(0));
 

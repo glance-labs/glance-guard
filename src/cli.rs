@@ -619,7 +619,8 @@ own terminal.",
 
 fn install(typed: &Typed) -> Answer {
     let managed = typed.option(MANAGED).is_some();
-    let (harnesses, named) = match chosen_harnesses(typed, managed) {
+    let named = typed.option(HARNESS).is_some();
+    let harnesses = match chosen_harnesses(typed, managed) {
         Ok(chosen) => chosen,
         Err(why) => return Answer::failed(why),
     };
@@ -675,9 +676,9 @@ fn install(typed: &Typed) -> Answer {
     Answer::done(out)
 }
 
-/// The harnesses `guard install` or `guard uninstall` works on, and whether the
-/// owner named them: the ones `--harness` names, else each on the machine.
-fn chosen_harnesses(typed: &Typed, managed: bool) -> Result<(Vec<Harness>, bool), String> {
+/// The harnesses `guard install` or `guard uninstall` works on: the ones
+/// `--harness` names, else each on the machine.
+fn chosen_harnesses(typed: &Typed, managed: bool) -> Result<Vec<Harness>, String> {
     let named = named_harnesses(typed)?;
     let unmanaged = named
         .iter()
@@ -699,22 +700,16 @@ fn chosen_harnesses(typed: &Typed, managed: bool) -> Result<(Vec<Harness>, bool)
         ));
     }
     Ok(match named {
-        Some(named) => (named, true),
+        Some(named) => named,
         // Under `sudo` the home is root's, so it says nothing of where Claude Code is.
-        None if managed => (
-            HARNESSES
-                .into_iter()
-                .filter(|harness| harness.takes_managed())
-                .collect(),
-            false,
-        ),
-        None => (
-            HARNESSES
-                .into_iter()
-                .filter(|harness| harness.found(typed.machine))
-                .collect(),
-            false,
-        ),
+        None if managed => HARNESSES
+            .into_iter()
+            .filter(|harness| harness.takes_managed())
+            .collect(),
+        None => HARNESSES
+            .into_iter()
+            .filter(|harness| harness.found(typed.machine))
+            .collect(),
     })
 }
 
@@ -740,7 +735,8 @@ fn named_harnesses(typed: &Typed) -> Result<Option<Vec<Harness>>, String> {
 
 fn uninstall(typed: &Typed) -> Answer {
     let managed = typed.option(MANAGED).is_some();
-    let (harnesses, named) = match chosen_harnesses(typed, managed) {
+    let named = typed.option(HARNESS).is_some();
+    let harnesses = match chosen_harnesses(typed, managed) {
         Ok(chosen) => chosen,
         Err(why) => return Answer::failed(why),
     };
@@ -903,6 +899,7 @@ fn status(typed: &Typed) -> Answer {
             or glance-guard pause <20m|1h|4h|8h>.";
         lines.push(("note", note.to_owned()));
     }
+    let cursor = harness::cursor_status(machine);
     if claude_code {
         lines.extend([("claude-code file", settings), ("claude-code runs", runs)]);
         if let Some(problem) = &broken {
@@ -970,7 +967,7 @@ fn status(typed: &Typed) -> Answer {
             lines.push(("note", format!("{} {why}", file.path)));
         }
         lines.push(("not checked", harness::NOT_CHECKED.to_owned()));
-    } else if !Harness::Cursor.found(machine) {
+    } else if cursor.is_none() {
         let start = "Start Claude Code or Cursor once, then run:";
         let running = format!(
             "NO. No harness is on this machine. {start} {}",
@@ -979,7 +976,7 @@ fn status(typed: &Typed) -> Answer {
         lines.push(("guard running", running));
     }
     let mut cursor_runs = None;
-    if let Some(cursor) = harness::cursor_status(machine) {
+    if let Some(cursor) = cursor {
         let install = format!("Run: {}", reinstall_hint(&cursor.arguments).command);
         let broken = hook_state_dir(cursor.arguments.clone()).err();
         cursor_runs = Some(cursor.is_running() && broken.is_none());
