@@ -10,14 +10,15 @@ pub(crate) use hooks_off::{EnvValue, HooksOff, MOST_NAMES, NOT_CHECKED, Unreadab
 
 use crate::config::HARNESS_HOOK_TIMEOUT_S;
 use crate::install::{
-    Binary, Installed, Start, Uninstalled, durable_program, for_shell, hook_list, identify, quote,
-    read_settings, read_settings_bytes, registered_program, save, start, this_program, write_whole,
+    Binary, Installed, Start, Uninstalled, durable_program, for_shell, hook_list, identify,
+    needs_admin, read_settings, read_settings_bytes, registered_program, registered_state_dir,
+    save, save_managed, start, this_program, write_whole,
 };
-use crate::machine::{self, Machine, StateDirFrom};
+use crate::machine::{self, Machine};
 use crate::surface::{self, MANAGED_DIR};
 use serde_json::{Map, Value, json};
 use std::fs;
-use std::io::{self, ErrorKind};
+use std::io::ErrorKind;
 use std::path::Path;
 
 /// Whether Claude Code will call the guard from one directory.
@@ -51,22 +52,14 @@ pub(crate) fn install(machine: &Machine, managed: bool) -> Result<Installed, Str
 
 /// [`install`] into `managed_dir`, which a test moves.
 fn install_from(machine: &Machine, managed_dir: Option<&str>) -> Result<Installed, String> {
-    if managed_dir.is_some() && machine.state_dir_from == Some(StateDirFrom::Flag) {
-        return Err(
-            "A managed hook runs for every user of this machine, and each keeps their \
-             state in their own ~/.glance, so --managed does not take --state-dir."
-                .to_owned(),
-        );
-    }
+    let state_dir = registered_state_dir(machine, managed_dir.is_some())?;
     let program = durable_program(machine)?;
-    // A managed hook is every user's, so it names no one's state directory.
-    let state_dir = machine.given_state_dir().filter(|_| managed_dir.is_none());
     let entry = json!({
         "matcher": "*",
         "hooks": [hook_entry(&program, state_dir)],
     });
     if let Some(dir) = managed_dir {
-        return install_managed(&managed_file(dir), &program, entry);
+        return install_managed(machine, &managed_file(dir), entry);
     }
     let file = settings_file(machine);
     let (bytes, settings) = read_settings_bytes(&file)?.unzip();
@@ -82,26 +75,14 @@ fn install_from(machine: &Machine, managed_dir: Option<&str>) -> Result<Installe
 }
 
 /// Writes the guard's own managed file whole. Nothing else is in it, so there is
-/// nothing to keep, and the state directory is left to the hook: under `sudo` it
-/// would be made as root's.
-fn install_managed(file: &str, program: &str, entry: Value) -> Result<Installed, String> {
-    let failed = |error: io::Error| {
-        let hint = needs_admin(&error, program, "install");
-        format!("Could not write {file}: {error}. It was not changed.{hint}")
-    };
-    // Made one by one, so that each new folder can be opened to its readers.
-    let dirs: Vec<&Path> = Path::new(file).ancestors().skip(1).collect();
-    for dir in dirs.into_iter().rev().filter(|dir| !dir.exists()) {
-        fs::create_dir(dir).map_err(failed)?;
-        readable_by_all(dir, 0o755).map_err(failed)?;
-    }
+/// nothing to keep.
+fn install_managed(machine: &Machine, file: &str, entry: Value) -> Result<Installed, String> {
     let mut settings = Map::new();
     settings.insert("hooks".to_owned(), json!({ "PreToolUse": [entry] }));
-    write_whole(file, settings).map_err(failed)?;
-    readable_by_all(Path::new(file), 0o644).map_err(failed)?;
+    let backup = save_managed(machine, file, None, settings)?;
     Ok(Installed {
         settings: file.to_owned(),
-        backup: None,
+        backup,
     })
 }
 
@@ -127,7 +108,7 @@ fn uninstall_managed(machine: &Machine, file: &str) -> Result<Uninstalled, Strin
         Ok(()) => 1,
         Err(error) if error.kind() == ErrorKind::NotFound => 0,
         Err(error) => {
-            let hint = needs_admin(&error, &this_program(machine), "uninstall");
+            let hint = needs_admin(machine, &error, "uninstall");
             return Err(format!("Could not remove {file}: {error}.{hint}"));
         }
     };
@@ -292,36 +273,6 @@ fn remove_ours(entries: &mut Vec<Value>, this: &str) -> usize {
         hooks.len() == before || !hooks.is_empty()
     });
     removed
-}
-
-/// Root writes the managed settings, under any umask, and the harness reads them
-/// as the owner.
-#[cfg_attr(not(unix), expect(unused_variables, clippy::unnecessary_wraps))]
-fn readable_by_all(path: &Path, mode: u32) -> io::Result<()> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(mode))?;
-    }
-    Ok(())
-}
-
-/// How to run a managed `command` again with the rights the managed folder needs,
-/// when `error` is the lack of them.
-fn needs_admin(error: &io::Error, program: &str, command: &str) -> String {
-    if error.kind() != ErrorKind::PermissionDenied {
-        return String::new();
-    }
-    match cfg!(windows) {
-        true => "\nManaged settings need administrator rights. Run this again from a \
-                 terminal you started as administrator."
-            .to_owned(),
-        false => format!(
-            "\nManaged settings need administrator rights. Run:\n\n\
-             \x20 sudo {} guard {command} --managed",
-            quote(program)
-        ),
-    }
 }
 
 #[cfg(test)]

@@ -5,7 +5,7 @@
 //! stays, a file it cannot read is never written, and a write is whole or does
 //! not happen. An `Err` is a message for the owner.
 
-use crate::machine::{self, Machine};
+use crate::machine::{self, Machine, StateDirFrom};
 use crate::{surface, text};
 use serde_json::{Map, Value};
 use std::borrow::Cow;
@@ -360,15 +360,92 @@ pub(crate) fn save(
         fs::create_dir_all(dir).map_err(failed)?;
     }
     make_state_dir(&machine.glance_home).map_err(failed)?;
-    let mut backup = None;
-    if let Some(bytes) = read {
-        let copy = format!("{file}.glance-backup-{}", machine.now_ms);
-        // Settings can hold keys, so only the owner may read the copy.
-        machine::write_private(Path::new(&copy), &bytes).map_err(failed)?;
-        backup = Some(copy);
-    }
+    let backup = back_up(machine, file, read).map_err(failed)?;
     write_whole(file, settings).map_err(failed)?;
     Ok(backup)
+}
+
+/// Copies `read`, the bytes of `file`, next to it, and returns the copy's path.
+fn back_up(machine: &Machine, file: &str, read: Option<Vec<u8>>) -> io::Result<Option<String>> {
+    let Some(bytes) = read else { return Ok(None) };
+    let copy = format!("{file}.glance-backup-{}", machine.now_ms);
+    // Settings can hold keys, so only the owner may read the copy.
+    machine::write_private(Path::new(&copy), &bytes)?;
+    Ok(Some(copy))
+}
+
+/// The state directory a hook's command names. A managed hook is every user's, so it
+/// names no one's, and a `--state-dir` typed for one is refused.
+pub(crate) fn registered_state_dir(
+    machine: &Machine,
+    managed: bool,
+) -> Result<Option<&str>, String> {
+    if managed && machine.state_dir_from == Some(StateDirFrom::Flag) {
+        return Err(
+            "A managed hook runs for every user of this machine, and each keeps their \
+             state in their own ~/.glance, so --managed does not take --state-dir."
+                .to_owned(),
+        );
+    }
+    Ok(machine.given_state_dir().filter(|_| !managed))
+}
+
+/// [`save`] for a file that every user of the machine reads. It makes no state
+/// directory: under `sudo` that would be root's.
+pub(crate) fn save_managed(
+    machine: &Machine,
+    file: &str,
+    read: Option<Vec<u8>>,
+    settings: Map<String, Value>,
+) -> Result<Option<String>, String> {
+    let failed = |error: io::Error| {
+        let hint = needs_admin(machine, &error, "install");
+        format!("Could not write {file}: {error}. It was not changed.{hint}")
+    };
+    // Made one by one, so that each new folder can be opened to its readers.
+    let dirs: Vec<&Path> = Path::new(file).ancestors().skip(1).collect();
+    for dir in dirs.into_iter().rev().filter(|dir| !dir.exists()) {
+        fs::create_dir(dir).map_err(failed)?;
+        readable_by_all(dir, 0o755).map_err(failed)?;
+    }
+    // An administrator's own file keeps the permissions they gave it.
+    let is_ours = read.is_none();
+    let backup = back_up(machine, file, read).map_err(failed)?;
+    write_whole(file, settings).map_err(failed)?;
+    if is_ours {
+        readable_by_all(Path::new(file), 0o644).map_err(failed)?;
+    }
+    Ok(backup)
+}
+
+/// Root writes the managed settings, under any umask, and the harness reads them
+/// as the owner.
+#[cfg_attr(not(unix), expect(unused_variables, clippy::unnecessary_wraps))]
+fn readable_by_all(path: &Path, mode: u32) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(mode))?;
+    }
+    Ok(())
+}
+
+/// How to run a managed `command` again with the rights the managed folder needs,
+/// when `error` is the lack of them.
+pub(crate) fn needs_admin(machine: &Machine, error: &io::Error, command: &str) -> String {
+    if error.kind() != ErrorKind::PermissionDenied {
+        return String::new();
+    }
+    match cfg!(windows) {
+        true => "\nManaged settings need administrator rights. Run this again from a \
+                 terminal you started as administrator."
+            .to_owned(),
+        false => format!(
+            "\nManaged settings need administrator rights. Run, with any --harness you gave:\n\n\
+             \x20 sudo {} guard {command} --managed",
+            quote(&this_program(machine))
+        ),
+    }
 }
 
 /// Only the owner can read the guard's state.

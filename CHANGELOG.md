@@ -76,9 +76,10 @@ the variables a project sets for it.** It names up to 16 guard-related variables
 for each project settings file, says what each does, and counts the rest. It
 never prints a value.
 
-**`guard install --managed` registers the hook in Claude Code's managed
-settings, where no project can switch it off.** It needs `sudo`, or an
-administrator's terminal on Windows. `guard uninstall --managed` removes it.
+**`guard install --managed` registers the hook for every user of the machine, in
+Claude Code's managed settings and Cursor's machine-wide hooks file.** No project
+can switch Claude Code's managed hook off. It needs `sudo`, or an administrator's
+terminal on Windows. `guard uninstall --managed` removes it.
 
 **The hook reads Cursor's payloads.** Shell commands come from
 `beforeShellExecution`, where an ask stays an ask. MCP calls come from

@@ -522,9 +522,6 @@ mod owner {
         assert!(!out.contains("claude-code"), "{out}");
         assert!(out.contains("cursor running     : yes\n"), "{out}");
         assert_eq!(status, Some(0));
-        let (status, _, err) = run(&["guard", "install", "--managed", "--harness", "cursor"]);
-        assert_eq!(status, Some(1));
-        assert!(err.contains("Cursor has no managed settings."), "{err}");
 
         fs::remove_dir_all(scratch.path("home/.cursor")).expect("removed");
         let (status, out, _) = run(&["guard", "status"]);

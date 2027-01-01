@@ -267,8 +267,8 @@ that starts Claude Code with the guard on:
 Neither command overrides managed settings, and neither makes an untrusted
 project safe to open.
 
-To keep any project from turning the guard off, install the hook in Claude
-Code's managed settings instead:
+To keep any project from turning the guard off in Claude Code, install the hook
+in the managed settings instead, for every user of the machine:
 
 ```bash
 sudo "$(command -v glance-guard)" guard install --managed
@@ -282,8 +282,13 @@ switch a managed hook off. The hook goes in a file of its own,
 `C:\Program Files\ClaudeCode\` on Windows.
 `guard uninstall --managed` removes it.
 
-`--managed` installs into Claude Code alone. To add Cursor's hooks, run
-`glance-guard guard install --harness cursor`.
+`--managed` installs into Cursor too, or pass `--harness` to choose one. Cursor
+has one hooks file for every user of the machine, `hooks.json` in `/etc/cursor/`
+on Linux, `/Library/Application Support/Cursor/` on macOS and
+`C:\ProgramData\Cursor\` on Windows. The guard adds its hook there and leaves the
+others alone. If your own `~/.cursor/hooks.json` has the guard's hook as well,
+Cursor runs both: remove yours with
+`glance-guard guard uninstall --harness cursor`.
 
 A managed hook runs for every user of the machine. Each keeps their state in
 their own `~/.glance`, so `--managed` does not take `--state-dir`. Keep the

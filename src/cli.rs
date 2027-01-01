@@ -85,7 +85,7 @@ const COMMANDS: [Command; 13] = [
             HARNESS_OPT,
             Opt::flag(
                 MANAGED,
-                "Register it in the managed settings, where no project can switch it off",
+                "Register it for every user of this machine, in each harness's managed settings",
             ),
         ],
         about: "Register the hook in each harness on this machine",
@@ -624,6 +624,7 @@ fn install(typed: &Typed) -> Answer {
         Ok(chosen) => chosen,
         Err(why) => return Answer::failed(why),
     };
+    let claude_code = harnesses.contains(&Harness::ClaudeCode);
     let mut out = String::new();
     if !named && !managed {
         if harnesses.is_empty() {
@@ -658,9 +659,11 @@ fn install(typed: &Typed) -> Answer {
         }
     }
     if managed {
+        if claude_code {
+            out.push_str("No project's settings can switch Claude Code's hook off.\n");
+        }
         out.push_str(
-            "No project's settings can switch this hook off.\n\
-             It runs this copy of glance-guard for every user of this machine, so keep\n\
+            "It runs this copy of glance-guard for every user of this machine, so keep\n\
              the file where they can run it and only an administrator can change it.\n",
         );
     }
@@ -680,16 +683,6 @@ fn install(typed: &Typed) -> Answer {
 /// `--harness` names, else each on the machine.
 fn chosen_harnesses(typed: &Typed, managed: bool) -> Result<Vec<Harness>, String> {
     let named = named_harnesses(typed)?;
-    let unmanaged = named
-        .iter()
-        .flatten()
-        .find(|harness| !harness.takes_managed());
-    if let Some(harness) = unmanaged.filter(|_| managed) {
-        return Err(format!(
-            "{} has no managed settings. Run it without {MANAGED}.",
-            harness.title()
-        ));
-    }
     // Writing a harness's settings before its first start could change what it does then.
     let missing =
         (named.iter().flatten()).find(|harness| !managed && !harness.found(typed.machine));
@@ -701,11 +694,8 @@ fn chosen_harnesses(typed: &Typed, managed: bool) -> Result<Vec<Harness>, String
     }
     Ok(match named {
         Some(named) => named,
-        // Under `sudo` the home is root's, so it says nothing of where Claude Code is.
-        None if managed => HARNESSES
-            .into_iter()
-            .filter(|harness| harness.takes_managed())
-            .collect(),
+        // Under `sudo` the home is root's, so it says nothing of which harnesses are here.
+        None if managed => HARNESSES.to_vec(),
         None => HARNESSES
             .into_iter()
             .filter(|harness| harness.found(typed.machine))
@@ -783,8 +773,12 @@ fn uninstall(typed: &Typed) -> Answer {
     // or those in a folder that CLAUDE_CONFIG_DIR names.
     let moved = typed.machine.var("CLAUDE_CONFIG_DIR").is_some();
     let claude_codes = Harness::ClaudeCode.installed_hooks(typed.machine).len();
-    let managed_one = harness::claude_code_managed_hook(typed.machine).is_some();
-    if harnesses.contains(&Harness::Cursor) && !moved && claude_codes > usize::from(managed_one) {
+    let managed_one = Harness::ClaudeCode.managed_hook(typed.machine).is_some();
+    if !managed
+        && harnesses.contains(&Harness::Cursor)
+        && !moved
+        && claude_codes > usize::from(managed_one)
+    {
         said.push(format!(
             "Cursor also runs Claude Code's hook, so the guard still checks some calls there.\n\
              To stop that too, run: {} {HARNESS} {}",
@@ -796,8 +790,17 @@ fn uninstall(typed: &Typed) -> Answer {
     // Under `sudo` the user's settings may not be the ones read here, so that hint is not checked.
     let other = match managed {
         true => Some("A hook in your user settings stays.".to_owned()),
-        false => harness::claude_code_managed_hook(typed.machine)
-            .map(|file| format!("A hook is still in the managed settings ({file}).")),
+        false => {
+            let files = HARNESSES.iter();
+            let files: Vec<_> = files
+                .filter_map(|h| h.managed_hook(typed.machine))
+                .collect();
+            let still = format!(
+                "A hook is still in the managed settings ({}).",
+                files.join(", ")
+            );
+            (!files.is_empty()).then_some(still)
+        }
     };
     if let Some(other) = other {
         let flag = if managed { "" } else { " --managed" };
@@ -993,7 +996,7 @@ fn status(typed: &Typed) -> Answer {
     }
     let mut cursor_runs = None;
     if let Some(cursor) = cursor {
-        let (cursor_lines, runs) = cursor_lines(machine, &cursor, switch);
+        let (cursor_lines, runs) = cursor_lines(machine, &cursor, switch, status.managed);
         lines.extend(cursor_lines);
         cursor_runs = Some(runs);
     }
@@ -1020,18 +1023,23 @@ fn status(typed: &Typed) -> Answer {
 }
 
 /// Cursor's lines for `guard status`, and whether Cursor runs the hook.
+/// `claude_managed` says that Claude Code's hook is a managed one.
 fn cursor_lines(
     machine: &Machine,
     cursor: &CursorStatus,
     switch: Switch,
-) -> ([(&'static str, String); 3], bool) {
+    claude_managed: bool,
+) -> (Vec<(&'static str, String)>, bool) {
+    // A new hook goes where Claude Code's is, and a broken one is replaced where it is.
+    let managed = cursor.managed || (cursor.hook.is_none() && claude_managed);
+    let command = match managed {
+        true => format!("glance-guard guard install {MANAGED}"),
+        false => reinstall_hint(&cursor.arguments).command,
+    };
     // Cursor alone: a plain install would also write Claude Code's user hook, beside a
     // managed one or with Cursor's state folder.
-    let command = format!(
-        "{} {HARNESS} {}",
-        reinstall_hint(&cursor.arguments).command,
-        Harness::Cursor.name()
-    );
+    let only_cursor = format!("{HARNESS} {}", Harness::Cursor.name());
+    let command = format!("{command} {only_cursor}");
     let install = format!("Run: {command}");
     let broken = hook_state_dir(cursor.arguments.clone()).err();
     let running = match &cursor.hook {
@@ -1056,14 +1064,25 @@ fn cursor_lines(
         _ if switch != Switch::On => format!("NO. The guard is {}.", switch.name()),
         _ => "yes".to_owned(),
     };
-    let lines = [
-        ("cursor file", cursor.file.clone()),
+    let file = match cursor.managed {
+        true => format!("{} (managed, for every user of this machine)", cursor.file),
+        false => cursor.file.clone(),
+    };
+    let mut lines = vec![
+        ("cursor file", file),
         (
             "cursor runs",
             hook_runs(machine, &cursor.hook, Harness::Cursor),
         ),
         ("cursor running", running),
     ];
+    if let Some(user_file) = &cursor.also_in {
+        let note = format!(
+            "{user_file} has the guard's hook too, so Cursor runs the guard twice on a call.\n\
+             Run: glance-guard guard uninstall {only_cursor}"
+        );
+        lines.push(("note", note));
+    }
     (lines, cursor.is_running() && broken.is_none())
 }
 
