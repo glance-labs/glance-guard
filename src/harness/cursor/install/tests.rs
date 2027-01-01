@@ -49,6 +49,52 @@ fn install_writes_a_hook_for_each_event_and_uninstall_leaves_the_rest() {
 }
 
 #[test]
+fn a_hooks_file_is_read_as_cursor_reads_it_and_one_with_comments_is_never_written() {
+    let scratch = Scratch::new();
+    let path = |name: &str| machine::resolve(scratch.path(), name);
+    let binary = path("bin/glance-guard");
+    fs::create_dir_all(path("bin")).expect("a directory");
+    fs::create_dir_all(path("home/.cursor")).expect("a directory");
+    fs::write(&binary, "").expect("a file");
+    let mut machine = Machine::new(path("home"), path(""), Some(binary.clone()), Vec::new(), 1);
+    machine.temp_dir = "/nowhere".to_owned();
+    let file = path("home/.cursor/hooks.json");
+    let refused = |result: Result<(), String>, why: &str| {
+        let before = fs::read(&file).expect("the file");
+        let error = result.expect_err("refused");
+        assert!(error.contains(why), "{error}");
+        assert_eq!(fs::read(&file).expect("the file"), before);
+    };
+
+    install(&machine).expect("installed");
+    let hooks = fs::read_to_string(&file).expect("the file");
+    fs::write(&file, format!("// mine\n/* and\nthis */ {hooks}")).expect("a file");
+    assert!(status(&machine).expect("a status").is_running());
+    assert_eq!(installed_hooks(&machine).len(), 3);
+    refused(install(&machine).map(drop), "has comments");
+    refused(uninstall(&machine).map(drop), "has comments");
+
+    // With no guard hook there is nothing to write.
+    fs::write(&file, "{} // mine").expect("a file");
+    assert_eq!(uninstall(&machine).expect("nothing to do").removed, 0);
+
+    // Cursor cuts a string at `//`, so it reads none of this file.
+    let url = r#"{"version":1,"hooks":{"stop":[{"command":"curl https://a.test"}]}}"#;
+    fs::write(&file, url).expect("a file");
+    assert!(status(&machine).expect("a status").unreadable);
+    refused(install(&machine).map(drop), "even inside quotes");
+    fs::write(&file, format!("/* https://a.test */ {hooks}")).expect("a file");
+    refused(uninstall(&machine).map(drop), "inside another comment");
+
+    // A glob can hold a whole comment, and the file is still JSON to both.
+    let glob = r#"{"version":1,"hooks":{"stop":[{"command":"lint src/**/*.ts"}]}}"#;
+    fs::write(&file, glob).expect("a file");
+    install(&machine).expect("installed");
+    let written = fs::read_to_string(&file).expect("the file");
+    assert!(written.contains("lint src/**/*.ts"), "{written}");
+}
+
+#[test]
 #[cfg(not(windows))]
 fn the_command_is_the_one_cursor_makes_of_claude_codes_hook_so_the_guard_runs_once() {
     // Cursor 3.36.4 quotes Claude Code's `command` and `args` so, and drops that

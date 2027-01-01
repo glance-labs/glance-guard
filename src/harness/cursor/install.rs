@@ -8,12 +8,17 @@ use super::EVENTS;
 use crate::config::HARNESS_HOOK_TIMEOUT_S;
 use crate::install::{
     Binary, Installed, Uninstalled, durable_program, for_shell, hook_list, identify, read_settings,
-    read_settings_bytes, registered_program, save, this_program, write_whole,
+    read_settings_as, read_settings_bytes, registered_program, save, this_program, write_whole,
 };
 use crate::machine::{self, Machine};
 use crate::surface::CURSOR_DIR;
+use crate::text;
+use regex::Regex;
 use serde_json::{Map, Value, json};
+use std::borrow::Cow;
+use std::fs;
 use std::path::Path;
+use std::sync::LazyLock;
 
 /// Whether Cursor will call the guard.
 pub(crate) struct Status {
@@ -25,7 +30,7 @@ pub(crate) struct Status {
     pub(crate) arguments: Vec<String>,
     /// The events that have no guard hook.
     pub(crate) missing: Vec<&'static str>,
-    /// The file is there, and `install` cannot read it.
+    /// The file is there, and Cursor cannot read it.
     pub(crate) unreadable: bool,
 }
 
@@ -41,7 +46,10 @@ impl Status {
 pub(crate) fn install(machine: &Machine) -> Result<Installed, String> {
     let program = durable_program(machine)?;
     let file = hooks_file(machine);
-    let (bytes, settings) = read_settings_bytes(&file)?.unzip();
+    // Cursor has to read the file too, or it would never see the hook.
+    read_as_cursor(&file)?;
+    let read = read_settings_bytes(&file).map_err(|_| has_comments(&file))?;
+    let (bytes, settings) = read.unzip();
     let mut settings = settings.unwrap_or_default();
     settings.entry("version").or_insert(json!(1));
     let hook = json!({
@@ -64,7 +72,11 @@ pub(crate) fn install(machine: &Machine) -> Result<Installed, String> {
 pub(crate) fn uninstall(machine: &Machine) -> Result<Uninstalled, String> {
     let file = hooks_file(machine);
     let mut removed = 0;
-    if let Some(mut settings) = read_settings(&file)? {
+    let (read, commented) = match read_settings(&file) {
+        Ok(read) => (read, false),
+        Err(_) => (read_as_cursor(&file)?, true),
+    };
+    if let Some(mut settings) = read {
         let this = this_program(machine);
         let hooks = settings.get_mut("hooks").and_then(Value::as_object_mut);
         for entries in hooks.into_iter().flat_map(|hooks| hooks.values_mut()) {
@@ -73,6 +85,9 @@ pub(crate) fn uninstall(machine: &Machine) -> Result<Uninstalled, String> {
                 entries.retain(|entry| registered_program(entry, &this).is_none());
                 removed += before - entries.len();
             }
+        }
+        if removed > 0 && commented {
+            return Err(has_comments(&file));
         }
         if removed > 0 {
             write_whole(&file, settings)
@@ -91,7 +106,7 @@ pub(crate) fn status(machine: &Machine) -> Option<Status> {
         return None;
     }
     let file = hooks_file(machine);
-    let read = read_settings(&file);
+    let read = read_as_cursor(&file);
     let unreadable = read.is_err();
     let hooks = guard_hooks(machine, read.ok().flatten().as_ref());
     let missing = EVENTS
@@ -118,7 +133,7 @@ pub(crate) fn status(machine: &Machine) -> Option<Status> {
 /// The guard's hooks in Cursor's hooks file: each one's program, and what its
 /// command passes besides `hook`.
 pub(crate) fn installed_hooks(machine: &Machine) -> Vec<(String, Vec<String>)> {
-    let settings = read_settings(&hooks_file(machine)).ok().flatten();
+    let settings = read_as_cursor(&hooks_file(machine)).ok().flatten();
     let hooks = guard_hooks(machine, settings.as_ref()).into_iter();
     hooks.map(|(_, found)| found).collect()
 }
@@ -151,6 +166,39 @@ fn cursor_dir(machine: &Machine) -> String {
 /// Cursor reads the user's hooks from here, and `install` writes them here.
 fn hooks_file(machine: &Machine) -> String {
     machine::resolve(&cursor_dir(machine), "hooks.json")
+}
+
+/// The hooks file as Cursor reads it, comments and all.
+fn read_as_cursor(file: &str) -> Result<Option<Map<String, Value>>, String> {
+    let read = read_settings_as(file, without_comments);
+    let commented = || fs::read(file).is_ok_and(|bytes| *without_comments(&bytes) != *bytes);
+    let settings = read.map_err(|why| match commented() {
+        true => format!(
+            "{file} is not a JSON object once Cursor takes its comments out,\n\
+             so it was not changed. Cursor takes a // or /* as the start of a comment,\n\
+             even inside quotes, as in a URL, or inside another comment.\n\
+             Fix the file, then run this again."
+        ),
+        false => why,
+    })?;
+    Ok(settings.map(|(_, settings)| settings))
+}
+
+/// Takes comments out as Cursor does: line comments first, and inside strings too.
+fn without_comments(bytes: &[u8]) -> Cow<'_, [u8]> {
+    static LINE: LazyLock<Regex> = LazyLock::new(|| text::pattern(r"//[^\n\r\u{2028}\u{2029}]*"));
+    static BLOCK: LazyLock<Regex> = LazyLock::new(|| text::pattern(r"(?s)/\*.*?\*/"));
+    let text = String::from_utf8_lossy(bytes);
+    let text = LINE.replace_all(&text, "");
+    Cow::Owned(BLOCK.replace_all(&text, "").into_owned().into_bytes())
+}
+
+/// Why a file that only Cursor can read is not written: the comments would be lost.
+fn has_comments(file: &str) -> String {
+    format!(
+        "{file} has comments, which would be lost, so it was not changed.\n\
+         Take the comments out, then run this again."
+    )
 }
 
 /// The hook's command, as Cursor writes Claude Code's hook for the same program.
