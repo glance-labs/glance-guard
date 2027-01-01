@@ -93,9 +93,9 @@ already known are in [Known gaps](#known-gaps).
 - **FR-9, logging:** Every `deny`, every `ask` and every call the judge
   answered is a line in the near-miss log.
 - **FR-10, one command to override:** One grant command exempts a path from D2,
-  a host from the egress rules, or a tool. The exemption applies from the next
-  call, until the owner takes it back with `revoke`. Only the owner can run a
-  grant command, and only from their own terminal
+  a host from the egress rules, a package from D5's rule on installs, or a tool.
+  The exemption applies from the next call, until the owner takes it back with
+  `revoke`. Only the owner can run a grant command, and only from their own terminal
   ([ADR-0003](adr/0003-grant-commands-are-the-owners.md),
   [ADR-0029](adr/0029-an-agent-cannot-grant-itself-an-exemption.md)).
 
@@ -169,7 +169,7 @@ with `--state-dir <path>`:
 | `registry-cache.json` | D5's registry answers |
 | `<project>/tools.lock.json` | D1's baselines |
 | `<project>/egress-allow.json` | Hosts allowed with `allow-host`, and those taken away with `revoke` |
-| `<project>/session-allow.json` | Paths and tools the owner exempted |
+| `<project>/session-allow.json` | Paths, packages and tools the owner exempted |
 | `<project>/near-miss.log.jsonl` | The near-miss log |
 | `<project>/trace.jsonl` | The trace |
 

@@ -344,6 +344,66 @@ fn an_install_from_a_url_or_a_repository_asks_without_naming_it() {
 }
 
 #[test]
+fn a_package_the_owner_allowed_passes_from_its_own_registry_only() {
+    let scratch = Scratch::new();
+    let home = scratch.path().to_owned();
+    let machine = Machine::new(home.clone(), home.clone(), None, Vec::new(), NOW * 1000);
+    let mut project = Project::new(&machine, &home);
+    for id in ["npm:pkg", "pypi:my-lib", "apt:jq"] {
+        project.allow_package(id).expect("a grant");
+    }
+    let config = Config::from_owner(&json!({ "d5_mode": "enforce" }));
+    let absent = Fake::new(|_: &Package| Lookup::Absent);
+    let check = |command: &str| {
+        let call = call(&json!({ "kind": "shell", "cwd": home, "args": { "command": command } }));
+        let decided = decide(&Case::new(&call, &config, &project), &absent).expect("an install");
+        let gate = text(&decided.findings[0]["gate"]).to_owned();
+        (gate, decided.verdict)
+    };
+    for command in [
+        "npm i pkg",
+        "npm i pkg@2",
+        "pnpm dlx pkg",
+        "pnpx pkg",
+        "bunx pkg",
+        "pip install my_lib==1.0",
+        "uvx My.Lib",
+        "sudo apt-get install jq",
+    ] {
+        let (gate, verdict) = check(command);
+        assert_eq!(
+            (&*gate, verdict.decision),
+            ("gate1_allowed", Decision::Allow),
+            "{command}"
+        );
+    }
+    assert_eq!(absent.asked.take(), []);
+    for (command, decision, grant) in [
+        ("pip install pkg", Decision::Deny, None),
+        ("npm i pkg other", Decision::Deny, None),
+        ("npm i pkg@npm:evil", Decision::Deny, None),
+        ("npm i PKG", Decision::Deny, None),
+        ("brew install jq", Decision::Ask, Some("brew:jq")),
+        ("npm i owner/pkg", Decision::Ask, None),
+        (
+            "pip install -r https://h.invalid/r.txt",
+            Decision::Ask,
+            None,
+        ),
+        ("xargs npm i pkg", Decision::Ask, None),
+    ] {
+        let (_, verdict) = check(command);
+        assert_eq!(verdict.decision, decision, "{command}");
+        let reason = verdict.reason.unwrap_or_default();
+        let remedy = grant.map(|id| format!("glance-guard allow-package {id}"));
+        match remedy {
+            Some(remedy) => assert!(reason.contains(&remedy), "{reason}"),
+            None => assert!(!reason.contains("allow-package"), "{command}"),
+        }
+    }
+}
+
+#[test]
 fn an_install_that_xargs_runs_asks_whatever_the_command_names() {
     let scratch = Scratch::new();
     let home = scratch.path().to_owned();

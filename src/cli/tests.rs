@@ -615,6 +615,7 @@ fn the_grant_and_switch_off_commands_run_only_from_a_terminal() {
     for (line, does) in [
         ("allow-write a", grants),
         ("guard allow-host a.example", grants),
+        ("allow-package npm:a", grants),
         ("approve-tool --session t", grants),
         ("pause 8h", switches_off),
         ("guard disable", switches_off),
@@ -733,6 +734,39 @@ fn an_exemption_is_revoked_as_guard_show_prints_it_and_others_stay() {
 }
 
 #[test]
+fn a_package_is_allowed_shown_and_revoked_by_its_source_and_name() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch, &[]);
+    let show = || typed(&machine, "guard show").out;
+    for name in ["lodash", "npm:lodash@4", "rpm:lodash", "npm:"] {
+        let answer = typed(&machine, &format!("allow-package {name}"));
+        assert_eq!(answer.status, FAILED, "{name}");
+        let why = format!("Not a package: {name}\n");
+        assert!(answer.err.starts_with(&why), "{}", answer.err);
+    }
+    let answer = typed(&machine, "allow-package pypi:My_Lib");
+    assert_eq!(answer.status, 0, "{}", answer.err);
+    assert!(
+        answer
+            .out
+            .starts_with("Allowed pypi:my-lib, in any version, for this project."),
+        "{}",
+        answer.out
+    );
+    assert!(answer.out.ends_with("revoke pypi:my-lib"), "{}", answer.out);
+    let shown = show();
+    assert!(
+        shown.contains("\npackages (1):\n  pypi:my-lib\n"),
+        "{shown}"
+    );
+    assert_eq!(
+        piped(&machine, "revoke pypi:My.Lib"),
+        Answer::done("Revoked the package pypi:My.Lib for this project.".to_owned())
+    );
+    assert!(show().contains("\npackages (0)"), "{}", show());
+}
+
+#[test]
 fn a_built_in_host_is_revoked_shown_and_allowed_again() {
     let scratch = Scratch::new();
     let machine = machine(&scratch, &[]);
@@ -827,7 +861,12 @@ fn a_grant_that_could_not_be_saved_is_not_reported_as_given() {
     };
     set(&lock, 0o400);
     set(project.state_dir(), 0o500);
-    for line in ["approve-tool t", "allow-host a.example", "allow-write a"] {
+    for line in [
+        "approve-tool t",
+        "allow-host a.example",
+        "allow-package npm:a",
+        "allow-write a",
+    ] {
         let answer = typed(&machine, line);
         assert_eq!((answer.status, answer.out.as_str()), (1, ""), "{line}");
         assert!(
@@ -873,6 +912,7 @@ fn show_prints_each_exemption_as_json_with_where_a_host_comes_from() {
     assert_eq!(typed(&machine, "allow-write notes/a.md").status, 0);
     let mut project = Project::new(&machine, scratch.path());
     project.allow_tool("mcp__x__y").expect("a grant");
+    project.allow_package("npm:a").expect("a grant");
     assert_eq!(
         shown(),
         json!({
@@ -884,6 +924,7 @@ fn show_prints_each_exemption_as_json_with_where_a_host_comes_from() {
                 "revoked": [],
             },
             "write_paths": [machine::resolve(scratch.path(), "notes/a.md")],
+            "packages": ["npm:a"],
             "tools": ["mcp__x__y"],
         })
     );

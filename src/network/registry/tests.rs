@@ -170,7 +170,8 @@ fn d5_asks_about_a_package_whose_registry_starts_its_answer_and_never_finishes()
         Some(
             "This call has `npm` install `zq0`. The name is not in this project's manifests and \
              was not named by the owner: `zq0` could not be checked, because the registry did \
-             not answer in time. \u{1F440} [Glance] rule: D5 unowned-install."
+             not answer in time. The owner can allow that package by running `glance-guard \
+             allow-package npm:zq0` in a terminal. \u{1F440} [Glance] rule: D5 unowned-install."
         )
     );
     assert_eq!(server.requests().len(), 1);

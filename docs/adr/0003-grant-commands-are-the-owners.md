@@ -1,9 +1,9 @@
 # Only the owner can run a grant command
 
-An exemption excuses a path, host or tool from a rule. Granting one is the
+An exemption excuses a path, host, package or tool from a rule. Granting one is the
 quickest way to make every other rule optional. So the grant commands
-(`allow-write`, `allow-host`, `approve-tool`) belong to the owner. We stop an
-agent from running them in two independent ways:
+(`allow-write`, `allow-host`, `allow-package`, `approve-tool`) belong to the
+owner. We stop an agent from running them in two independent ways:
 
 1. **The CLI refuses.** It exits with an error when the environment says it was
    spawned inside an agent session. `guard install`

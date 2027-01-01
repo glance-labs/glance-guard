@@ -15,7 +15,7 @@ use crate::harness::{self, CursorStatus, EnvValue, HARNESSES, Harness, Unreadabl
 use crate::hook;
 use crate::install::{self, Binary};
 use crate::machine::{self, Machine, StateDirFrom};
-use crate::project::{PAUSES, Project, Switch};
+use crate::project::{PACKAGE_SOURCES, PAUSES, Project, Switch, package_id};
 use crate::{surface, text};
 use serde_json::{Value, json};
 use std::fmt::Write as _;
@@ -200,6 +200,15 @@ const COMMANDS: &[Command] = &[
         run: allow_host,
     },
     Command {
+        name: "allow-package",
+        needs_guard: false,
+        takes: Some("<source:name>"),
+        options: &[],
+        about: "Let the agent install a package, such as npm:lodash or pypi:requests (D5)",
+        agent_refusal: Some(GRANTS_EXEMPTION),
+        run: allow_package,
+    },
+    Command {
         name: "approve-tool",
         needs_guard: false,
         takes: Some("<name>"),
@@ -217,7 +226,7 @@ const COMMANDS: &[Command] = &[
         needs_guard: false,
         takes: Some("<exemption>"),
         options: &[],
-        about: "Stop allowing a host, path or tool that `guard show` lists",
+        about: "Stop allowing a host, path, package or tool that `guard show` lists",
         agent_refusal: Some(REVOKES),
         run: revoke,
     },
@@ -1263,6 +1272,7 @@ fn show(typed: &Typed) -> Answer {
                 "revoked": hosts.revoked,
             },
             "write_paths": project.allowed_write_paths(),
+            "packages": project.allowed_packages(),
             "tools": project.allowed_tools(),
         });
         return Answer::done(format!("{shown:#}"));
@@ -1279,6 +1289,7 @@ fn show(typed: &Typed) -> Answer {
     for (title, granted) in [
         ("revoked hosts", &*project.host_sources().revoked),
         ("write exemptions", project.allowed_write_paths()),
+        ("packages", project.allowed_packages()),
         ("tools allowlisted wholesale", project.allowed_tools()),
     ] {
         let _ = write!(out, "\n\n{title} ({}):", granted.len());
@@ -1371,6 +1382,30 @@ fn allow_write(typed: &Typed) -> Answer {
     ))
 }
 
+fn allow_package(typed: &Typed) -> Answer {
+    let name = typed.argument();
+    let Some(id) = named_package(name) else {
+        return Answer::failed(format!(
+            "Not a package: {name}\n\
+             Give where it comes from and its name with no version, such as npm:lodash or \
+             pypi:requests.\nIt can come from: {}.",
+            PACKAGE_SOURCES.join(", ")
+        ));
+    };
+    if let Err(error) = typed.project().allow_package(&id) {
+        return not_saved(&error);
+    }
+    Answer::done(format!(
+        "Allowed {id}, in any version, for this project. To take it back: {}",
+        suggest(typed.machine, &format!("revoke {id}"))
+    ))
+}
+
+fn named_package(text: &str) -> Option<String> {
+    let (source, name) = text.split_once(':')?;
+    package_id(source, name)
+}
+
 /// Takes back what `guard show` prints as `<exemption>`, from each list that has it.
 fn revoke(typed: &Typed) -> Answer {
     let name = typed.argument();
@@ -1378,11 +1413,19 @@ fn revoke(typed: &Typed) -> Answer {
     let resolved = surface::resolve(typed.machine, name, &typed.machine.process_dir);
     // A saved path no longer resolves to itself once a link on it changes.
     let paths = [Some(name.to_owned()), resolved.ok()];
+    let package = named_package(name);
     let mut project = typed.project();
     let revoked = (|| {
         Ok([
             (is_hostname(&host) && project.revoke_host(&host)?, "host"),
             (project.revoke_write_paths(&paths)?, "write path"),
+            (
+                match &package {
+                    Some(id) => project.revoke_package(id)?,
+                    None => false,
+                },
+                "package",
+            ),
             (project.revoke_tool(name)?, "tool"),
         ])
     })();

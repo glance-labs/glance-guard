@@ -14,7 +14,7 @@ or package, or passes it to the next gate.
 | Gate | Checks | If yes | If no |
 |---|---|---|---|
 | 0 | Does the install name no package, as in `npm ci` or `pip install -r requirements.txt`? | Allow | Check each package at gate 1 |
-| 1 | Did the owner name the package, or does the project already have it? | Allow | Go to gate 2 |
+| 1 | Did the owner name or allow the package, or does the project already have it? | Allow | Go to gate 2 |
 | 2 | Is the package missing from the registry? | Deny | Ask, unless the rule for new packages makes it a deny |
 
 An install whose `-r` target is a URL skips to gate 2 and asks, because D5
@@ -22,6 +22,16 @@ cannot read the names in that file. So does an install from a URL or a repositor
 as in `pip install git+https://…`, `npm i owner/repo` or `cargo install --git …`,
 because no registry vouches for it. The finding does not show the address, which can
 hold a token.
+
+The owner allows a package with `allow-package <source:name>`, as in
+`allow-package npm:lodash`. That lasts for the project, in any version, until
+`revoke`. The source is part of the grant, because a name that is safe in one
+registry can be anyone's in another. A grant covers one exact name, with no
+patterns: a scope or a prefix would let in names the owner has not seen. An
+install from a URL or a repository has no name to allow, so it always asks.
+An ask prints the command. A deny does not: nobody has published that name, or it
+is new and the agent just read about it. A lasting grant would cover whoever
+publishes the name next.
 
 A command that runs a package, such as `npx`, `uvx` or `npm exec`, brings in that
 package and the ones its flags name. The words after it are its own arguments. If the
@@ -132,6 +142,7 @@ The move changes `d5_mode` and no code.
   applies `d5_mode`.
 - What counts as running a download: `src/shell/tree/download.rs` and its tests.
 - Which commands install, and what: `src/shell/install.rs`.
+- What a package grant can name: `package_id()` in `src/project/grants.rs`.
 - The manifest and lockfile readers: `src/project/manifests.rs`.
 - The registry endpoints and lookup: `src/network/registry.rs`.
 - `with_d5()` in `src/core.rs`.

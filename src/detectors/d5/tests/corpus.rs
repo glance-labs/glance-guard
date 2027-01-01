@@ -158,10 +158,21 @@ fn verdict(found: &Value, fetched: bool) -> Verdict {
             let why = format!(
                 "The name is not in this project's manifests and was not named by the owner: {fact}."
             );
-            Verdict::ask(
-                Source::D5,
-                reason::ask("D5 unowned-install", &what, &why, ""),
-            )
+            let source = match manager {
+                "pip" | "pip3" | "pipx" | "uv" | "uvx" | "poetry" | "pdm" => "pypi",
+                "npm" | "npx" | "pnpm" | "pnpx" | "yarn" | "bun" | "bunx" => "npm",
+                "apt-get" => "apt",
+                other => other,
+            };
+            let remedy = match package.starts_with('(') {
+                true => String::new(),
+                false => format!(
+                    "The owner can allow that package by running `glance-guard allow-package \
+                     {source}:{package}` in a terminal."
+                ),
+            };
+            let ask = reason::ask("D5 unowned-install", &what, &why, "");
+            Verdict::ask(Source::D5, ask.remedy(&remedy))
         }
         _ => {
             let read = match fetched {

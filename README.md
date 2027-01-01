@@ -128,14 +128,15 @@ glance-guard enable               switch it back on
 
 glance-guard allow-write <path>   exempt a path from the self-write rule (D2)
 glance-guard allow-host <host>    allow an outbound destination (D3, D4, D5, D6a)
+glance-guard allow-package <name> let the agent install a package, such as npm:lodash (D5)
 glance-guard approve-tool <name>  accept a tool's changed definition (D1)
-glance-guard revoke <exemption>   stop allowing a host, path or tool that `guard show` lists
+glance-guard revoke <exemption>   stop allowing a host, path, package or tool that `guard show` lists
 
 glance-guard scan <files...>      check prompts or docs for a viral kit installer (D7), read-only
 ```
 
-The three grant commands (`allow-write`, `allow-host` and `approve-tool`), and
-`pause` and `disable`, are **yours, not the agent's**. They run only from your
+The four grant commands (`allow-write`, `allow-host`, `allow-package` and
+`approve-tool`), and `pause` and `disable`, are **yours, not the agent's**. They run only from your
 own terminal, and refuse when a script, a pipe or an agent session runs them.
 The guard also blocks any shell command from an agent whose text contains both
 `glance-guard` and one of these command names. It does not check whether the
@@ -147,6 +148,10 @@ runs from a script, because it can only make the guard stricter.
 The built-in hosts, such as `github.com`, and those of your git remotes are only
 defaults. `revoke` takes one away for this project, or a single host under it, and
 `allow-host` brings it back.
+
+`allow-package` covers one exact name from one source, in any version. The source
+is `npm`, `pypi`, `cargo`, `go`, `gem`, `apt`, `brew` or `dnf`, so `npm:lodash`
+covers `pnpm add lodash` and `npx lodash`, but not `pip install lodash`.
 
 `glance-guard log --trace` shows every call, allowed ones included, while the
 trace is on. It is off by default. Turn it on with `{"trace": true}` in

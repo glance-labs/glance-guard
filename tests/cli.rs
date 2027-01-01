@@ -778,6 +778,7 @@ mod owner {
                 grants,
             ),
             ("allow-host", &["allow-host", "evil.example"], grants),
+            ("allow-package", &["allow-package", "npm:evil"], grants),
             ("approve-tool", &["approve-tool", "--session", "t"], grants),
             ("pause", &["pause", "8h"], switches_off),
             ("disable", &["guard", "disable"], switches_off),
@@ -816,9 +817,10 @@ mod owner {
     #[test]
     fn every_command_that_changes_something_refuses_inside_an_agent_session() {
         let scratch = Scratch::new("agent");
-        let commands: [(&str, &[&str]); 5] = [
+        let commands: [(&str, &[&str]); 6] = [
             ("allow-write", &["allow-write", "x"]),
             ("allow-host", &["guard", "allow-host", "a.example"]),
+            ("allow-package", &["allow-package", "npm:evil"]),
             ("approve-tool", &["approve-tool", "--session", "t"]),
             ("install", &["guard", "install"]),
             ("uninstall", &["guard", "uninstall"]),

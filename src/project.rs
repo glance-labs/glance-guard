@@ -22,6 +22,7 @@ use std::io::{self, Write};
 use std::time::Instant;
 
 pub(crate) use baseline::Baseline;
+pub(crate) use grants::{PACKAGE_SOURCES, package_id};
 pub(crate) use log::TracedSend;
 pub(crate) use manifests::named_by_owner;
 pub(crate) use secrets::{Secrets, holds_credentials, sensitive_file};

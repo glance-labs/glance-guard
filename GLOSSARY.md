@@ -218,14 +218,14 @@ identifier that the harness sets is not one.
 ### Owner overrides
 
 **Exemption**:
-A path, host or tool the owner has excused with a grant command: a path from
-D2, a host onto the egress allowlist, or a tool onto the tool allowlist. Only
-the owner can grant one, from their own terminal. It lasts until the owner takes
+A path, host, package or tool the owner has excused with a grant command: a path
+from D2, a host onto the egress allowlist, a package from D5's gates, or a tool
+onto the tool allowlist. Only the owner can grant one, from their own terminal. It lasts until the owner takes
 it back with `revoke`. Also called a grant.
 
 **Grant command**:
-One of the owner's three CLI commands that grant an exemption: `allow-write`,
-`allow-host` and `approve-tool`. Each refuses to run inside an agent session or
+One of the owner's four CLI commands that grant an exemption: `allow-write`,
+`allow-host`, `allow-package` and `approve-tool`. Each refuses to run inside an agent session or
 without a terminal. D2 denies any shell command that names the guard and a grant
 command together. `pause` and `disable` get the same checks.
 _Avoid_: remedy command, grant verb
