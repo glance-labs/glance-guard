@@ -290,7 +290,8 @@ impl Config {
 
     /// The settings that decide which calls are stopped, under their keys in `config.json`.
     ///
-    /// Leaves out the limits, and the judge's endpoint and proxy, which can hold a password.
+    /// Leaves out the limits, `trace`, and the judge's endpoint and proxy, which can hold a
+    /// password.
     pub(crate) fn policy(&self) -> Value {
         // Named one by one, so that a new detector does not compile until it is shown.
         let Detectors {
@@ -320,7 +321,11 @@ impl Config {
             "d5_mode": self.d5_mode.name(),
             "d5_registry_check": self.d5_registry_check,
             "d7_allowlist": self.d7_allowlist,
-            "judge": { "enabled": self.judge.enabled },
+            "judge": {
+                "enabled": self.judge.enabled,
+                "model": self.judge.model,
+                "agent_state_tools": self.judge.agent_state_tools,
+            },
             "fail_open_on_guard_error": self.fail_open_on_guard_error,
         })
     }

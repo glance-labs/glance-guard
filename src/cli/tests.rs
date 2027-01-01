@@ -710,7 +710,12 @@ fn config_shows_the_settings_in_force_and_not_a_mistyped_one() {
         "detectors": { "d4_bulk_egress": false },
         "d2_agent_dir": { "memory": "allow", "settings": "ask_judge" },
         "d7_allowlist": ["my-kit"],
-        "judge": { "enabled": false, "proxy": "http://me:hunter2@proxy.example" },
+        "judge": {
+            "enabled": false,
+            "model": 5,
+            "agent_state_tools": ["mcp__x__save"],
+            "proxy": "http://me:hunter2@proxy.example",
+        },
     });
     std::fs::write(&file, set.to_string()).expect("the settings");
     let answer = piped(&machine, "guard config --json");
@@ -742,7 +747,11 @@ fn config_shows_the_settings_in_force_and_not_a_mistyped_one() {
                 "d5_mode": "shadow",
                 "d5_registry_check": true,
                 "d7_allowlist": ["my-kit"],
-                "judge": { "enabled": false },
+                "judge": {
+                    "enabled": false,
+                    "model": Config::from_owner(&json!({})).judge.model,
+                    "agent_state_tools": ["mcp__x__save"],
+                },
                 "fail_open_on_guard_error": true,
             },
         })

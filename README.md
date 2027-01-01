@@ -119,7 +119,7 @@ what you asked for. The order of the checks and the exact rules are in the
 ```
 glance-guard guard status         is the hook installed, will each agent run it, which build
 glance-guard guard show           the exemptions currently granted for this project
-glance-guard guard config         the settings in force: which checks are on, and what each does
+glance-guard guard config         the settings in force that decide which calls are stopped
 glance-guard log                  recent blocks, asks and judged calls for this project
 
 glance-guard pause <20m|1h|4h|8h> switch the guard off for a while

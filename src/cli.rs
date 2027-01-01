@@ -127,7 +127,7 @@ const COMMANDS: &[Command] = &[
         needs_guard: true,
         takes: None,
         options: &[Opt::flag("--json", "Print them as JSON")],
-        about: "Show the settings in force: the checks that are on, and what each does",
+        about: "Show the settings in force that decide which calls are stopped",
         agent_refusal: None,
         run: config,
     },

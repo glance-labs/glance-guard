@@ -92,10 +92,11 @@ install fails: start Claude Code or Cursor once first. `--harness cursor` takes
 Cursor alone, and fails, writing nothing, if Cursor is not set up. Named,
 `uninstall` also says which harnesses keep the hook.
 
-**`guard config` shows the settings in force.** It lists the checks that are on,
-D2's action for each class of agent file, D5's mode and D7's allowlist, as text
-or with `--json`. The guard ignores a mistyped value in
-`~/.glance/config.json`, and this shows the default it uses instead.
+**`guard config` shows the settings in force that decide which calls are
+stopped.** It lists the checks that are on, D2's action for each class of agent
+file, D5's mode, D7's allowlist and the judge, as text or with `--json`. A
+mistyped value in `~/.glance/config.json` shows as the default the guard uses
+instead. Limits, `trace` and the judge's endpoint and proxy are not listed.
 
 **Commands that change the guard refuse to run in a Cursor agent's shell.**
 Cursor marks those shells with `CURSOR_AGENT=1`, as Claude Code marks its own
