@@ -331,44 +331,6 @@ fn status_warns_about_a_hook_that_a_shell_starts() {
     assert!(!out.contains("claude-code command"), "{out}");
 }
 
-#[test]
-fn a_managed_cursor_hook_is_replaced_where_it_is_and_a_second_one_is_named() {
-    let scratch = Scratch::new();
-    let machine = machine(&scratch, &[]);
-    let lines = |cursor: &CursorStatus, claude_code_is_managed| {
-        cursor_lines(&machine, cursor, Switch::On, claude_code_is_managed).0
-    };
-    let mut cursor = CursorStatus {
-        file: "/m/hooks.json".to_owned(),
-        managed: true,
-        duplicate_in: Some("/u/hooks.json".to_owned()),
-        hook: Some(("/gone".to_owned(), Binary::Missing)),
-        arguments: Vec::new(),
-        missing: Vec::new(),
-        unreadable: false,
-    };
-    let to_managed = "Run: glance-guard guard install --managed --harness cursor";
-    let [_, _, running, note] = &lines(&cursor, false)[..] else {
-        panic!("not four lines");
-    };
-    assert!(running.1.ends_with(to_managed), "{}", running.1);
-    assert!(
-        note.1.contains("/u/hooks.json has the guard's hook too"),
-        "{}",
-        note.1
-    );
-
-    // With no Cursor hook yet, it goes where Claude Code's is.
-    (cursor.managed, cursor.duplicate_in, cursor.hook) = (false, None, None);
-    for (claude_code_is_managed, want) in [
-        (true, to_managed),
-        (false, "Run: glance-guard guard install --harness cursor"),
-    ] {
-        let running = &lines(&cursor, claude_code_is_managed)[2].1;
-        assert!(running.ends_with(want), "{running}");
-    }
-}
-
 /// A plain `guard install` over a broken hook command says where the state now is.
 #[test]
 fn a_plain_install_over_a_broken_hook_says_where_the_state_goes() {

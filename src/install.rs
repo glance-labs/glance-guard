@@ -237,6 +237,75 @@ pub(crate) fn state_dir_flag(words: &[String]) -> Option<(Option<&str>, usize)> 
     Some((Some(joined), 1))
 }
 
+/// The state directory in what the hook's command passes besides `hook`, or what
+/// in it the hook cannot take.
+pub(crate) fn hook_state_dir(arguments: Vec<String>) -> Result<Option<String>, String> {
+    let no_path = |_| "--state-dir without a <path>".to_owned();
+    let (state_dir, rest) = take_state_dir(arguments).map_err(no_path)?;
+    match rest.first() {
+        Some(extra) => Err(format!("{extra}, which the hook does not take")),
+        None => Ok(state_dir),
+    }
+}
+
+/// The state directory a hook command names, even one the hook cannot run.
+pub(crate) fn named_state_dir(arguments: &[String]) -> Option<String> {
+    take_state_dir(arguments.to_vec()).ok()?.0
+}
+
+/// The command that rewrites a broken hook command, and what it does to the state.
+pub(crate) struct ReinstallHint {
+    pub(crate) command: String,
+    pub(crate) effect: &'static str,
+    /// The folder the broken command names, which `command` keeps.
+    pub(crate) state_dir: Option<String>,
+}
+
+/// How to fix a broken hook command with these arguments, keeping the folder it names.
+pub(crate) fn reinstall_hint(arguments: &[String]) -> ReinstallHint {
+    let state_dir = named_state_dir(arguments);
+    let (command, effect) = match &state_dir {
+        Some(dir) => (
+            format!("glance-guard guard install --state-dir {}", quote(dir)),
+            "keeps the state where it is",
+        ),
+        None => (
+            "glance-guard guard install".to_owned(),
+            "puts the state back in ~/.glance",
+        ),
+    };
+    ReinstallHint {
+        command,
+        effect,
+        state_dir,
+    }
+}
+
+/// Takes `--state-dir <path>` out of the arguments, from anywhere before `--`.
+pub(crate) fn take_state_dir(args: Vec<String>) -> Result<(Option<String>, Vec<String>), String> {
+    let mut state_dir = None;
+    let mut rest = Vec::new();
+    let mut at = 0;
+    while let Some(arg) = args.get(at) {
+        let Some((path, taken)) = state_dir_flag(&args[at..]) else {
+            if arg == "--" {
+                rest.extend_from_slice(&args[at..]);
+                break;
+            }
+            rest.push(arg.clone());
+            at += 1;
+            continue;
+        };
+        at += taken;
+        // Another option in its place is a missing path, not a folder named `--json`.
+        let path = path.filter(|path| !path.is_empty() && !path.starts_with('-'));
+        let path =
+            path.ok_or("--state-dir needs <path>\nRun `glance-guard --help` to see the commands.")?;
+        state_dir = Some(path.to_owned());
+    }
+    Ok((state_dir, rest))
+}
+
 /// A shell command's words with their quotes taken off. The owner may have put a
 /// variable in front of the guard's program or a redirect behind it.
 fn words(command: &str) -> Vec<String> {
@@ -277,6 +346,29 @@ pub(crate) fn identify(machine: &Machine, program: &str, this: &str) -> Binary {
         Ok(path) if !Path::new(&path).is_file() => Binary::Missing,
         Ok(path) if machine::real_path(this).is_some_and(|this| this == path) => Binary::This,
         Ok(_) => Binary::Other,
+    }
+}
+
+/// What the guard hook of `harness` runs, for `guard status`.
+pub(crate) fn hook_runs(
+    machine: &Machine,
+    hook: &Option<(String, Binary)>,
+    harness: &str,
+) -> String {
+    match hook {
+        None => "nothing".to_owned(),
+        Some((program, Binary::This)) => format!("{program} (this binary)"),
+        Some((program, Binary::Other)) => format!(
+            "{program} (not this binary, which is {})",
+            machine.executable.as_deref().unwrap_or("unknown")
+        ),
+        Some((program, Binary::Missing)) => format!("{program} (no such file)"),
+        Some((program, Binary::Unknown)) => {
+            format!(
+                "{program} (not checked: its place depends on {}'s own directory and PATH)",
+                harness
+            )
+        }
     }
 }
 
