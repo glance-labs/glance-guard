@@ -75,6 +75,10 @@ the variables a project sets for it.** It names up to 16 guard-related variables
 for each project settings file, says what each does, and counts the rest. It
 never prints a value.
 
+**`guard status --json` prints whether the guard runs as JSON.** It has the
+guard's state, when a pause ends, and for each harness whether it runs the hook
+and why not. The exit status is the same as without the flag.
+
 **`guard install --managed` registers the hook for every user of the machine, in
 Claude Code's managed settings and Cursor's machine-wide hooks file.** No project
 can switch Claude Code's managed hook off. It needs `sudo`, or an administrator's
@@ -97,6 +101,12 @@ Found means `~/.claude` or `CLAUDE_CONFIG_DIR`, and `~/.cursor`. With neither,
 install fails: start Claude Code or Cursor once first. `--harness cursor` takes
 Cursor alone, and fails, writing nothing, if Cursor is not set up. Named,
 `uninstall` also says which harnesses keep the hook.
+
+**`guard config` shows the settings in force that decide which calls are
+stopped.** It lists the checks that are on, D2's action for each class of agent
+file, D5's mode, D7's allowlist and the judge, as text or with `--json`. A
+mistyped value in `~/.glance/config.json` shows as the default the guard uses
+instead. Limits, `trace` and the judge's endpoint and proxy are not listed.
 
 **Commands that change the guard refuse to run in a Cursor agent's shell.**
 Cursor marks those shells with `CURSOR_AGENT=1`, as Claude Code marks its own

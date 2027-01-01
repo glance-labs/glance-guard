@@ -584,6 +584,16 @@ mod owner {
         let (status, out) = run(&["guard", "status"]);
         assert!(out.contains("cursor running     : yes\n"), "{out}");
         assert_eq!(status, Some(0));
+        let (status, out) = run(&["guard", "status", "--json"]);
+        let shown: Value = serde_json::from_str(&out).expect("JSON");
+        assert_eq!((status, &shown["running"]), (Some(0), &Value::Bool(true)));
+        assert_eq!(
+            shown["harnesses"],
+            serde_json::json!([
+                { "name": "claude-code", "running": true, "why_not": null },
+                { "name": "cursor", "running": true, "why_not": null },
+            ])
+        );
         let mut settings = read();
         settings["hooks"]["beforeShellExecution"] = Value::Array(Vec::new());
         fs::write(&hooks, settings.to_string()).expect("the hooks");
