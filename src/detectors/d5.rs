@@ -259,18 +259,19 @@ fn check_offline(case: &Case, install: &Install) -> Vec<Finding> {
     }
     let project = case.project;
     let check = |name: &String| {
-        let (gate, fact) = if named_by_owner(name, &case.call.intent.user_turns) {
-            ("gate1_owner", "the owner named it".to_owned())
-        } else if project.pins_package(name) {
-            let fact = "it is already in this project's manifests";
-            ("gate1_project", fact.to_owned())
-        } else if matches!(manager.as_str(), "npx" | "bunx") && project.has_binary(name) {
-            let fact = format!("it is already installed locally as node_modules/.bin/{name}");
-            ("gate1_binary", fact)
-        } else {
-            let fact = "provenance unresolved".to_owned();
-            return finding(name, GATE_2, Decision::Ask, fact);
-        };
+        let (gate, fact) =
+            if named_by_owner(name, case.call.intent.turns(case.config.intent_char_cap)) {
+                ("gate1_owner", "the owner named it".to_owned())
+            } else if project.pins_package(name) {
+                let fact = "it is already in this project's manifests";
+                ("gate1_project", fact.to_owned())
+            } else if matches!(manager.as_str(), "npx" | "bunx") && project.has_binary(name) {
+                let fact = format!("it is already installed locally as node_modules/.bin/{name}");
+                ("gate1_binary", fact)
+            } else {
+                let fact = "provenance unresolved".to_owned();
+                return finding(name, GATE_2, Decision::Ask, fact);
+            };
         finding(name, gate, Decision::Allow, fact)
     };
     let names = install.packages.iter().take(MAX_CHECKED + 1);

@@ -187,6 +187,10 @@ host. `E:name` is read both under the working directory and under `E:`'s root.
 
 ### Fixed
 
+**No part of a secret that crosses a length limit reaches the judge.** The judge
+takes the secrets out of an owner message or an earlier call before it cuts
+either to length, so a secret across the cut is found and hidden.
+
 **The guard reads the host of `ssh`, `sftp`, `scp`, and `rsync` without a user in
 front.** For example `scp .env prod:/srv`. Before, D3 denied such a send even after
 `allow-host prod`. D4 and the judge now see these hosts too. `allow-host` also takes

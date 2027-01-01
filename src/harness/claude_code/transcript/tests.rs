@@ -144,7 +144,7 @@ fn history_is_what_the_agent_did_since_the_owner_spoke() {
         agent_turn(&[("Glob", Value::Null)]),
         agent_turn(&[("Bash", json!({ "command": "x".repeat(400) }))]),
     ]);
-    let long = format!("Bash: {}", "x".repeat(294));
+    let long = format!("Bash: {}", "x".repeat(400));
     assert_eq!(
         summaries(&found),
         [
