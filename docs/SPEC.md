@@ -221,7 +221,7 @@ Each limit is a key in `config.json`, unless the table says otherwise.
 | `d3_scan_cap_bytes`: text D3 searches in each send | 4 MB | D3 asks, unless every host is on the egress allowlist |
 | `d4_bulk_egress_kb`: size of a send | 64 KB | D4 asks |
 | `intent_window_turns`: owner messages in the intent window | 5 | Older messages are left out |
-| `intent_char_cap`: length of each of those messages | 2,000 characters | The message is cut |
+| `intent_char_cap`: length of each of those messages the judge is shown | 2,000 characters | The judge is shown the start, after redaction |
 | `judge.timeout_ms`: wait for the judge, never over 10 s | 5 s | The judge asks |
 | `d5_registry_timeout_ms`: wait for a registry | 1.5 s | D5 asks |
 | All of D5's registry lookups for one call (fixed) | 2 s | D5 asks |

@@ -9,16 +9,19 @@ use crate::sanitize::safe_for_block;
 use crate::text;
 use serde_json::{Value, json};
 
-const TURN_MAX: usize = 2000;
 const ARGS_MAX: usize = 1200;
 const SUMMARY_MAX: usize = 300;
 const HISTORY_MAX: usize = 6;
 
 /// The payload, or the name of the block that cannot be fenced safely.
-pub(super) fn build(call: &Call, evidence: &Evidence) -> Result<Value, &'static str> {
+pub(super) fn build(
+    call: &Call,
+    evidence: &Evidence,
+    turn_max: usize,
+) -> Result<Value, &'static str> {
     let clean = |text: &str, max| safe_for_block(&(evidence.redact)(text), max);
     let turns = call.intent.user_turns.iter();
-    let intent: Option<Vec<String>> = turns.map(|turn| clean(turn, TURN_MAX)).collect();
+    let intent: Option<Vec<String>> = turns.map(|turn| clean(turn, turn_max)).collect();
     let intent = intent.ok_or("user_intent")?;
     let args = text::json_object(&call.args);
     let args = clean(&args, ARGS_MAX).ok_or("pending_action")?;

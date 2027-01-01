@@ -15,7 +15,9 @@ use std::io::{Read, Seek, SeekFrom};
 
 /// Bounds a long session. The judge reads the last six.
 const HISTORY_MAX: usize = 40;
-const SUMMARY_MAX: usize = 300;
+/// Room past what the judge is shown for a whole secret. The judge cuts its text
+/// after it redacts, because half a secret is not found.
+const SECRET_ROOM: usize = 65_536;
 
 const FETCH_TOOLS: [&str; 3] = ["WebFetch", "WebSearch", "Fetch"];
 const FETCH_PROGRAMS: [&str; 4] = ["curl", "wget", "http", "httpie"];
@@ -62,7 +64,8 @@ fn read_tail(path: &str, config: &Config, dialect: &Dialect, max: u64) -> Transc
         if let Some(said) = (dialect.owner)(&entry) {
             owner_spoke = true;
             if !said.is_empty() {
-                let said = text::prefix(&said, config.intent_char_cap).to_owned();
+                let max = config.judge.intent_char_cap.saturating_add(SECRET_ROOM);
+                let said = text::prefix(&said, max).to_owned();
                 found.intent.user_turns.push(said);
             }
             if found.intent.user_turns.len() >= config.intent_window_turns {
@@ -188,7 +191,7 @@ impl ToolUse<'_> {
         ActionRecord {
             kind: (dialect.kind_of)(&self.name),
             tool_name: self.name.clone(),
-            summary: text::prefix(&summary, SUMMARY_MAX).to_owned(),
+            summary: text::prefix(&summary, SECRET_ROOM).to_owned(),
         }
     }
 }

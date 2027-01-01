@@ -58,7 +58,7 @@ pub(crate) fn judge(
         }
         return skipped("no model key configured; detectors-only");
     }
-    let payload = match payload::build(call, evidence) {
+    let payload = match payload::build(call, evidence, config.intent_char_cap) {
         Ok(payload) => payload,
         Err(block) => return unfenced("unsafe_block", block),
     };

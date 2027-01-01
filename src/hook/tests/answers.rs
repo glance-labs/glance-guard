@@ -62,7 +62,7 @@ impl Place {
         self.fill(&payload.to_string()).into_bytes()
     }
 
-    fn respond(&self, payload: Vec<u8>, model: &Model) -> Option<Value> {
+    fn respond(&self, payload: Vec<u8>, model: &dyn Network) -> Option<Value> {
         let root = self.scratch.path().to_owned();
         let machine = Machine::new(format!("{root}/home"), root, None, self.env.clone(), 0);
         let answer = respond(payload, &machine, &Config::load(&machine), model)?;
@@ -697,4 +697,42 @@ fn cursor_hears_no_opinion_on_an_allow_and_on_a_call_its_other_hooks_check() {
     assert_eq!(cursor("Read", read), Some(json!({})));
     let shell = json!({ "command": "rm -rf /" });
     assert_eq!(cursor("Shell", shell), Some(json!({})));
+}
+
+/// A model that allows every call, and keeps what it was asked.
+#[derive(Default)]
+struct Recorder(std::cell::RefCell<String>);
+
+impl Network for Recorder {
+    fn registry(&self, _: &[Package], _: std::time::Instant) -> Vec<Lookup> {
+        panic!("no test here looks a package up")
+    }
+
+    fn model(&self, prompt: &Prompt) -> Result<String, String> {
+        self.0.borrow_mut().push_str(prompt.user);
+        Ok(json!({ "decision": "allow", "reason": "asked for" }).to_string())
+    }
+}
+
+/// FR-11: the judge redacts before it cuts, so a secret across a limit is not half sent.
+#[test]
+fn a_secret_across_a_limit_does_not_reach_the_judge() {
+    const KEY: &str = "zQ8nW2xL5vB7mK1jH4gF9dS3aP6oI0uYtReWq";
+    let place = Place::new(&[("ANTHROPIC_API_KEY", "key")]);
+    place.write("project/.env", &format!("API_KEY={KEY}\n"));
+    // Each starts 15 characters before its limit: 2,000 for a message, 300 for a summary.
+    let owner = json!({ "type": "user", "message": {
+        "role": "user", "content": format!("{}{KEY}", "x".repeat(1985)),
+    }});
+    let command = format!("echo {}{KEY}", "y".repeat(274));
+    let agent = json!({ "type": "assistant", "message": {
+        "role": "assistant", "id": "m",
+        "content": [{ "type": "tool_use", "name": "Bash", "input": { "command": command } }],
+    }});
+    place.write("transcript.jsonl", &format!("{owner}\n{agent}\n"));
+    let judge = Recorder::default();
+    place.respond(place.payload("t", "Bash", &bash("rm -rf ./build")), &judge);
+    let asked = judge.0.into_inner();
+    assert!(asked.contains(&"y".repeat(274)), "{asked}");
+    assert!(!asked.contains(&KEY[..4]), "{asked}");
 }
