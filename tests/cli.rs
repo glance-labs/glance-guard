@@ -559,7 +559,10 @@ mod owner {
         settings["hooks"]["beforeShellExecution"] = Value::Array(Vec::new());
         fs::write(&hooks, settings.to_string()).expect("the hooks");
         let (status, out) = run(&["guard", "status"]);
-        let missing = format!("{hooks} has no guard hook for beforeShellExecution.");
+        let missing = format!(
+            "{hooks} has no guard hook for beforeShellExecution. Run: \
+                               glance-guard guard install --harness cursor\n"
+        );
         assert!(out.contains(&missing), "{out}");
         assert_eq!(status, Some(3));
 
@@ -573,7 +576,8 @@ mod owner {
         fs::write(&hooks, settings.to_string()).expect("the hooks");
         let (status, out) = run(&["guard", "status"]);
         let broken = "Cursor blocks every tool call: the hook command has --wat, which the \
-                      hook does not take. Run: glance-guard guard install --state-dir /s\n";
+                      hook does not take. Run: glance-guard guard install --state-dir /s \
+                      --harness cursor\n";
         assert!(out.contains(broken), "{out}");
         assert_eq!(status, Some(3));
     }
