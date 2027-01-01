@@ -433,6 +433,11 @@ fn a_hook_command_with_an_argument_the_hook_does_not_take_blocks_every_call() {
             .expect("the payload is written");
         child.wait_with_output().expect("the hook ends")
     };
+    let program = env!("CARGO_BIN_EXE_glance-guard").replace('\\', "/");
+    let cursor_hook = json!({ "command": format!("'{program}' hook --state-dir") });
+    let hooks = json!({ "version": 1, "hooks": { "beforeShellExecution": [cursor_hook] } });
+    fs::create_dir(world.0.join("home/.cursor")).expect("a directory");
+    fs::write(world.0.join("home/.cursor/hooks.json"), hooks.to_string()).expect("the hooks");
     for (args, has, (command, effect)) in [
         (
             &["hook", "--stat-dir", "x"][..],
@@ -473,12 +478,26 @@ fn a_hook_command_with_an_argument_the_hook_does_not_take_blocks_every_call() {
 
     // Cursor lets a call through on exit 2, so there the block is Cursor's deny.
     let shell = br#"{"hook_event_name":"beforeShellExecution","conversation_id":"c","workspace_roots":["/"],"command":"ls","cwd":"/"}"#;
-    let out = hook(&["hook", "--state-dir"], shell);
-    assert_eq!(out.status.code(), Some(0));
-    let answer: Value = serde_json::from_slice(&out.stdout).expect("JSON");
-    assert_eq!(answer["permission"], "deny");
-    let said = answer["user_message"].as_str().expect("a reason");
-    assert!(said.contains(no_path), "{said}");
+    for (args, has, command) in [
+        (
+            &["hook", "--state-dir"][..],
+            no_path,
+            "`glance-guard guard install --harness cursor`",
+        ),
+        // Not in Cursor's file, so it is Claude Code's hook, which Cursor runs too.
+        (
+            &["hook", "--stat-dir"],
+            "--stat-dir",
+            "`glance-guard guard install`",
+        ),
+    ] {
+        let out = hook(args, shell);
+        assert_eq!(out.status.code(), Some(0));
+        let answer: Value = serde_json::from_slice(&out.stdout).expect("JSON");
+        assert_eq!(answer["permission"], "deny");
+        let said = answer["user_message"].as_str().expect("a reason");
+        assert!(said.contains(has) && said.contains(command), "{said}");
+    }
 }
 
 /// One test per Cursor event: the payload is read, and the answer is Cursor's.
