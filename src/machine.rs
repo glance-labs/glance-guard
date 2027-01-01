@@ -260,7 +260,7 @@ impl BaseDir {
 
     /// [`with_links_resolved`], without looking up this directory's own names again for a
     /// path below it: on a slow file system each lookup is milliseconds.
-    pub(crate) fn with_links_resolved(&self, path: &str) -> String {
+    pub(crate) fn resolve_links(&self, path: &str) -> String {
         let found = self.existing.get_or_init(|| {
             let found = existing(&self.path).to_path_buf();
             real_path(&display(&found)).map(|real| (found, real))

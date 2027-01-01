@@ -107,7 +107,7 @@ fn join(scanned: Vec<String>, parsed: Vec<Found>, command: &str) -> Vec<Target> 
         }
         let same = by_name.get(raw.as_str()).map_or(&[][..], Vec::as_slice);
         targets.push(Target {
-            dirs: scan_target_dirs(&raw, same, command, &words),
+            dirs: scanned_target_dirs(&raw, same, command, &words),
             can_be: vec![Word(vec![Part::Literal(raw.clone())])],
             seen_by: match same {
                 [] => SeenBy::Scan,
@@ -126,7 +126,7 @@ fn join(scanned: Vec<String>, parsed: Vec<Found>, command: &str) -> Vec<Target> 
 /// The scan also finds writes the tree reads as data, as in
 /// `python -c "os.system('echo x > .mcp.json')"`. Those must not borrow the
 /// directory of another write with the same name.
-fn scan_target_dirs<'c>(
+fn scanned_target_dirs<'c>(
     raw: &str,
     same: &[&Found],
     command: &'c str,

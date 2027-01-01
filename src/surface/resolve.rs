@@ -40,7 +40,7 @@ pub(crate) fn resolve_from(
     // is read from there: `cd / && rm e/x` deletes on drive `e`.
     match is_git_bash(&read) {
         true => Ok(read),
-        false => Ok(base.with_links_resolved(&read)),
+        false => Ok(base.resolve_links(&read)),
     }
 }
 
