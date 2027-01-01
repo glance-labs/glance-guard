@@ -57,8 +57,8 @@ turns the guard itself into a risk. For example:
 - an agent gets a tool call past a rule whose default is `deny`, such as a
   write to `~/.claude/settings.json`, a hook, a skill, or the guard's own
   install and `~/.glance`
-- an agent runs a grant command (`allow-write`, `allow-host`, `approve-tool`),
-  or switches the guard off, without a person doing it
+- an agent runs a grant command (`allow-write`, `allow-host`, `allow-package`,
+  `approve-tool`), or switches the guard off, without a person doing it
 - a grant command, `pause` or `disable` runs when its input is not a terminal
 - a call the guard should `ask` about runs without asking
 - the guard makes a network call other than the two the README lists (the

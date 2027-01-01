@@ -1,6 +1,6 @@
 # An agent cannot grant itself an exemption
 
-A grant command excuses a path, host or tool from the guard's rules. An agent
+A grant command excuses a path, host, package or tool from the guard's rules. An agent
 that could run one could switch off every other rule.
 [ADR-0003](0003-grant-commands-are-the-owners.md) keeps the grant commands for
 the owner with two checks: the CLI refuses inside an agent session, and D2

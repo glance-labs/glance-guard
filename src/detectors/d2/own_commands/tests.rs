@@ -453,6 +453,10 @@ fn a_command_that_names_the_guard_and_a_grant_command_is_denied() {
             "deny owner_command allow-host",
         ),
         (
+            "glance-guard allow-package npm:evil",
+            "deny self_approval allow-package",
+        ),
+        (
             "script -qc 'glance-guard allow-write CLAUDE.md' /dev/null",
             "deny owner_command allow-write",
         ),

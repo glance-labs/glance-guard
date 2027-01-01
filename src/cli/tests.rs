@@ -76,6 +76,16 @@ fn a_mistake_is_explained_and_exits_1() {
             "approve-tool --session=1 t",
             "glance-guard approve-tool: --session takes no value",
         ),
+        ("revoke", "glance-guard revoke: missing <type>"),
+        ("revoke github.com", "glance-guard revoke: missing <name>"),
+        (
+            "revoke host a b",
+            "glance-guard revoke: unexpected argument b",
+        ),
+        (
+            "revoke github.com host",
+            "Not a type: github.com\nGive host, path, package or tool, then the name.",
+        ),
         ("log -n", "glance-guard log: --limit needs <n>"),
         (
             "log -n 0",
@@ -391,6 +401,9 @@ fn every_command_that_changes_something_is_the_owners_alone() {
         let answer = typed(&machine, "allow-host a.example");
         assert_eq!(answer.status == REFUSED, refused, "{key}={value}");
         assert_eq!(answer.err.contains(GRANTS_EXEMPTION), refused);
+        let answer = typed(&machine, "revoke host b.example");
+        assert_eq!(answer.status == REFUSED, refused, "revoke, {key}={value}");
+        assert_eq!(answer.err.contains(REVOKES), refused);
         for line in switches {
             let answer = typed(&machine, line);
             assert_eq!(answer.status == REFUSED, refused, "{line}, {key}={value}");
@@ -599,6 +612,7 @@ fn the_grant_and_switch_off_commands_run_only_from_a_terminal() {
     for (line, does) in [
         ("allow-write a", grants),
         ("guard allow-host a.example", grants),
+        ("allow-package npm:a", grants),
         ("approve-tool --session t", grants),
         ("pause 8h", switches_off),
         ("guard disable", switches_off),
@@ -631,6 +645,7 @@ fn the_grant_and_switch_off_commands_run_only_from_a_terminal() {
         "--version",
         "resume",
         "enable",
+        "revoke host a.example",
     ] {
         let answer = piped(&machine, line);
         assert_ne!(answer.status, REFUSED, "{line}: {}", answer.err);
@@ -667,12 +682,169 @@ fn a_grant_is_saved_and_shown() {
             .out
             .starts_with(&format!("Exempted {file} from D2 for this project.\n"))
     );
+    let revoke = format!(
+        "To take it back: glance-guard revoke path {}",
+        install::quote(&file)
+    );
+    assert!(answer.out.ends_with(&revoke), "{}", answer.out);
     let shown = typed(&machine, "guard show").out;
     assert!(shown.contains("\n  files.example.com\n"), "{shown}");
     assert!(
         shown.contains(&format!("\nwrite exemptions (1):\n  {file}")),
         "{shown}"
     );
+}
+
+#[test]
+fn an_exemption_is_revoked_as_guard_show_prints_it_and_others_stay() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch, &[]);
+    let file = |name: &str| machine::resolve(scratch.path(), name);
+    for line in [
+        "allow-host A.example",
+        "allow-host b.example",
+        "allow-write a.md",
+        "allow-write b.md",
+    ] {
+        assert_eq!(typed(&machine, line).status, 0, "{line}");
+    }
+    let project = || Project::new(&machine, scratch.path());
+    for tool in ["mcp__x__y", "mcp__x__z"] {
+        project().allow_tool(tool).expect("a grant");
+    }
+    for (name, kind) in [
+        ("A.EXAMPLE", "host"),
+        (&*file("a.md"), "path"),
+        ("mcp__x__y", "tool"),
+    ] {
+        let answer = piped(&machine, &format!("revoke {kind} {name}"));
+        let says = format!("Revoked the {kind} {name} for this project.");
+        assert_eq!(answer, Answer::done(says));
+        let again = piped(&machine, &format!("revoke {kind} {name}"));
+        assert_eq!(again.status, FAILED, "{name}");
+        let why = format!("The {kind} {name} is not allowed in this project, so");
+        assert!(again.err.starts_with(&why), "{}", again.err);
+    }
+    let left = project();
+    assert!(!left.allows_host("a.example") && left.allows_host("b.example"));
+    assert_eq!(left.allowed_write_paths(), [file("b.md")]);
+    assert_eq!(left.allowed_tools(), ["mcp__x__z"]);
+}
+
+#[test]
+fn a_package_is_allowed_shown_and_revoked_by_its_source_and_name() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch, &[]);
+    let show = || typed(&machine, "guard show").out;
+    for name in ["lodash", "npm:lodash@4", "rpm:lodash", "npm:"] {
+        let answer = typed(&machine, &format!("allow-package {name}"));
+        assert_eq!(answer.status, FAILED, "{name}");
+        let why = format!("Not a package: {name}\n");
+        assert!(answer.err.starts_with(&why), "{}", answer.err);
+    }
+    let answer = typed(&machine, "allow-package pypi:My_Lib");
+    assert_eq!(answer.status, 0, "{}", answer.err);
+    assert!(
+        answer
+            .out
+            .starts_with("Allowed pypi:my-lib, in any version, for this project."),
+        "{}",
+        answer.out
+    );
+    assert!(
+        answer.out.ends_with("revoke package pypi:my-lib"),
+        "{}",
+        answer.out
+    );
+    let shown = show();
+    assert!(
+        shown.contains("\npackages (1):\n  pypi:my-lib\n"),
+        "{shown}"
+    );
+    assert_eq!(
+        piped(&machine, "revoke package pypi:My.Lib"),
+        Answer::done("Revoked the package pypi:My.Lib for this project.".to_owned())
+    );
+    assert_eq!(typed(&machine, "revoke package lodash").status, FAILED);
+    assert!(show().contains("\npackages (0)"), "{}", show());
+}
+
+#[test]
+fn a_built_in_host_is_revoked_shown_and_allowed_again() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch, &[]);
+    let show = |list: &str| {
+        let shown = typed(&machine, "guard show --json").out;
+        let shown: Value = serde_json::from_str(&shown).expect("JSON");
+        shown["hosts"][list].clone()
+    };
+    assert_eq!(typed(&machine, "allow-host api.github.com").status, 0);
+    assert_eq!(
+        typed(&machine, "revoke host github.com"),
+        Answer::done(
+            "Revoked the host github.com for this project.\n\
+             Still allowed under it: api.github.com"
+                .to_owned()
+        )
+    );
+    assert_eq!(show("revoked"), json!(["github.com"]));
+    let built_in = show("built_in");
+    assert!(
+        !built_in
+            .as_array()
+            .expect("a list")
+            .contains(&json!("github.com"))
+    );
+    let text = typed(&machine, "guard show").out;
+    assert!(
+        text.contains("\nrevoked hosts (1):\n  github.com\n"),
+        "{text}"
+    );
+    assert_eq!(typed(&machine, "revoke host github.com").status, FAILED);
+    assert_eq!(typed(&machine, "allow-host github.com").status, 0);
+    assert_eq!(show("revoked"), json!([]));
+}
+
+#[test]
+fn a_git_remote_is_revoked_even_as_an_alias_and_one_left_is_named() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch, &[]);
+    let git = std::path::Path::new(scratch.path()).join(".git");
+    std::fs::create_dir_all(&git).expect("a repository");
+    std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").expect("a head");
+    let remotes = "[remote \"a\"]\n\turl = git@github_work:o/r.git\n\
+        [remote \"b\"]\n\turl = https://git.corp.example/o/r.git\n";
+    std::fs::write(git.join("config"), remotes).expect("a config");
+    // It also makes the home, whose owner has to own the repository.
+    assert_eq!(typed(&machine, "allow-host corp.example").status, 0);
+    assert_eq!(
+        typed(&machine, "revoke host github_work"),
+        Answer::done("Revoked the host github_work for this project.".to_owned())
+    );
+    assert_eq!(typed(&machine, "revoke host github_work").status, FAILED);
+    assert_eq!(
+        typed(&machine, "revoke host corp.example").out,
+        "Revoked the host corp.example for this project.\n\
+         Still allowed under it: git.corp.example"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn only_the_named_type_is_revoked_and_so_is_a_path_whose_link_changed() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch, &[]);
+    for line in ["allow-host notes.md", "allow-write notes.md"] {
+        assert_eq!(typed(&machine, line).status, 0, "{line}");
+    }
+    let answer = typed(&machine, "revoke path notes.md");
+    assert_eq!(answer.out, "Revoked the path notes.md for this project.");
+    let project = Project::new(&machine, scratch.path());
+    assert!(project.allowed_write_paths().is_empty() && project.allows_host("notes.md"));
+    let path = machine::resolve(scratch.path(), "later.md");
+    assert_eq!(typed(&machine, "allow-write later.md").status, 0);
+    std::os::unix::fs::symlink(scratch.path(), &path).expect("a link");
+    assert_eq!(typed(&machine, &format!("revoke path {path}")).status, 0);
 }
 
 #[test]
@@ -713,7 +885,12 @@ fn a_grant_that_could_not_be_saved_is_not_reported_as_given() {
     };
     set(&lock, 0o400);
     set(project.state_dir(), 0o500);
-    for line in ["approve-tool t", "allow-host a.example", "allow-write a"] {
+    for line in [
+        "approve-tool t",
+        "allow-host a.example",
+        "allow-package npm:a",
+        "allow-write a",
+    ] {
         let answer = typed(&machine, line);
         assert_eq!((answer.status, answer.out.as_str()), (1, ""), "{line}");
         assert!(
@@ -828,6 +1005,7 @@ fn show_prints_each_exemption_as_json_with_where_a_host_comes_from() {
     assert_eq!(typed(&machine, "allow-write notes/a.md").status, 0);
     let mut project = Project::new(&machine, scratch.path());
     project.allow_tool("mcp__x__y").expect("a grant");
+    project.allow_package("npm:a").expect("a grant");
     assert_eq!(
         shown(),
         json!({
@@ -836,8 +1014,10 @@ fn show_prints_each_exemption_as_json_with_where_a_host_comes_from() {
                 "built_in": before["hosts"]["built_in"],
                 "git_remotes": ["git.example"],
                 "granted": ["a.example", "b.example"],
+                "revoked": [],
             },
             "write_paths": [machine::resolve(scratch.path(), "notes/a.md")],
+            "packages": ["npm:a"],
             "tools": ["mcp__x__y"],
         })
     );

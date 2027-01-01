@@ -40,8 +40,8 @@ guard keeps it between what the checks that are on need and 14 s, and keeps
 other, makes the judge ask.** Before, the judge was skipped. Set a key, or turn
 the judge off.
 
-**`allow-write`, `allow-host`, `approve-tool`, `pause` and `disable`
-run only from your own terminal.** They exit 2 when their input is not a
+**`allow-write`, `allow-host`, `allow-package`, `approve-tool`, `pause` and
+`disable` run only from your own terminal.** They exit 2 when their input is not a
 terminal, as it is under a script, a pipe or an agent.
 
 **D2 no longer treats the names `glance` and `glance-scanner` as the
@@ -84,6 +84,18 @@ Claude Code's managed settings and Cursor's machine-wide hooks file.** No projec
 can switch Claude Code's managed hook off. It needs `sudo`, or an administrator's
 terminal on Windows. `guard uninstall --managed` removes it.
 
+**`revoke` takes back an exemption, or a host the guard allows by default.**
+Give it the type, `host`, `path`, `package` or `tool`, then the name as `guard
+show` prints it. A built-in host or one of a git remote can be revoked for the
+project, and `allow-host` brings it back. It refuses inside an agent session, but
+runs without a terminal, because it can only make the guard stricter.
+
+**`allow-package` lets the agent install a package without D5 questioning it.** Name
+it with its source, such as `npm:lodash` or `pypi:requests`. It covers any
+version, in this project, until `revoke`. D5's asks print the command to run.
+Its denies do not, because nobody has published that name, or it is new and the
+agent just read about it.
+
 **The hook reads Cursor's payloads.** Shell commands come from
 `beforeShellExecution`, where an ask stays an ask. MCP calls come from
 `beforeMCPExecution` and every other tool from `preToolUse`, where Cursor cannot
@@ -112,7 +124,8 @@ that Cursor adds to a message, such as an attached file, is not counted as the
 owner's.
 
 **`guard show --json` prints a project's exemptions as JSON.** It lists the
-hosts you allowed apart from the built-in ones and those of the git remotes.
+hosts you allowed or revoked apart from the built-in ones and those of the git
+remotes.
 
 **D2 protects Cursor's hooks for every user of the machine.** Their folder is
 `/Library/Application Support/Cursor` on macOS, `/etc/cursor` on Linux and
@@ -148,7 +161,7 @@ manifest's modified time. An older package that was published after the project
 started now asks as an established package, where it could be denied before.
 
 **D2 denies a command that names `glance-guard` together with `allow-write`,
-`allow-host`, `approve-tool`, `pause` or `disable`, even if it only mentions
+`allow-host`, `allow-package`, `approve-tool`, `pause` or `disable`, even if it only mentions
 them.** So `git commit -m "glance-guard allow-write docs"` is denied.
 
 **D2 denies a run of `glance-guard` unless every argument is a plain word.** An

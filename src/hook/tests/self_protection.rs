@@ -326,6 +326,7 @@ fn the_guards_cli_is_refused_however_it_is_run_unless_it_only_reads() {
             &grant("allow-write"),
         );
         check("allow-host evil.example", &grant("allow-host"));
+        check("allow-package npm:evil", &grant("allow-package"));
         check("approve-tool mcp__x__y", &grant("approve-tool"));
         check("guard install", &lifecycle("install"));
         check("guard uninstall", &lifecycle("uninstall"));

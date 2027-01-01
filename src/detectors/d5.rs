@@ -10,7 +10,7 @@ use crate::call::{Call, CallKind, Decision, Source, Verdict};
 use crate::case::Case;
 use crate::config::D5Mode;
 use crate::network::{Lookup, Network, Package, Registry};
-use crate::project::named_by_owner;
+use crate::project::{named_by_owner, package_id};
 use crate::shell::{self, Install, Scan, Size};
 use crate::{reason, text};
 use regex::Regex;
@@ -86,6 +86,8 @@ struct Finding {
     gate: &'static str,
     decision: Decision,
     fact: String,
+    /// The package as a grant names it. `None` when no grant can cover it.
+    id: Option<String>,
     /// What gate 2 found, as the trace has it.
     registry: Map<String, Value>,
 }
@@ -168,6 +170,7 @@ fn check_installs(case: &Case, network: &dyn Network, scan: &Scan) -> Option<Dec
         gate: GATE_2,
         decision: Decision::Ask,
         fact: format!("the command names more than the {MAX_CHECKED} packages checked at once"),
+        id: None,
         ..finding
     }));
     // After the cap, so that it never pushes a named package out of the lookup.
@@ -223,6 +226,7 @@ fn check_offline(case: &Case, install: &Install) -> Vec<Finding> {
         gate,
         decision,
         fact,
+        id: None,
         registry: Map::new(),
     };
     // Not gate 0: pip fetches a list of any names at all, and each would skip both gates.
@@ -259,8 +263,13 @@ fn check_offline(case: &Case, install: &Install) -> Vec<Finding> {
     }
     let project = case.project;
     let check = |name: &String| {
+        let id = package_id(source_of(manager), name).filter(|_| install.installs_what_it_names());
+        let is_allowed = |id| project.allowed_packages().contains(id);
         let (gate, fact) = if named_by_owner(name, &case.call.intent.user_turns) {
             ("gate1_owner", "the owner named it".to_owned())
+        } else if id.as_ref().is_some_and(is_allowed) {
+            let fact = "the owner allowed it for this project";
+            ("gate1_allowed", fact.to_owned())
         } else if project.pins_package(name) {
             let fact = "it is already in this project's manifests";
             ("gate1_project", fact.to_owned())
@@ -269,7 +278,10 @@ fn check_offline(case: &Case, install: &Install) -> Vec<Finding> {
             ("gate1_binary", fact)
         } else {
             let fact = "provenance unresolved".to_owned();
-            return finding(name, GATE_2, Decision::Ask, fact);
+            return Finding {
+                id,
+                ..finding(name, GATE_2, Decision::Ask, fact)
+            };
         };
         finding(name, gate, Decision::Allow, fact)
     };
@@ -291,6 +303,7 @@ fn xargs_ask(install: &Install) -> Finding {
              command and cannot be checked",
             text::trim(&command)
         ),
+        id: None,
         registry: Map::new(),
     }
 }
@@ -333,6 +346,17 @@ fn check_registry(case: &Case, network: &dyn Network, fetched: bool, findings: &
     };
     for ((finding, package), answer) in asked.into_iter().zip(&packages).zip(answers) {
         settle(case, finding, package, &answer, fetched);
+    }
+}
+
+/// Where this manager's packages come from, as a grant names it.
+fn source_of(manager: &str) -> &str {
+    match (registry_of(manager), manager) {
+        (Some(Registry::Npm), _) | (None, "pnpx") => "npm",
+        (Some(Registry::Pypi), _) => "pypi",
+        (None, "apt-get") => "apt",
+        (None, "yum") => "dnf",
+        (None, other) => other,
     }
 }
 
@@ -415,7 +439,14 @@ fn verdict(worst: &Finding, findings: &Value, fetched: bool) -> Verdict {
             let why = format!(
                 "The name is not in this project's manifests and was not named by the owner: {fact}."
             );
-            Verdict::ask(Source::D5, reason::ask(RULE, &worst.about(), &why, ""))
+            let mut reason = reason::ask(RULE, &worst.about(), &why, "");
+            if let Some(id) = &worst.id {
+                reason = reason.remedy(&format!(
+                    "The owner can allow that package by running `glance-guard allow-package {id}` \
+                     in a terminal."
+                ));
+            }
+            Verdict::ask(Source::D5, reason)
         }
         Decision::Deny => {
             let source = match fetched {
@@ -429,7 +460,8 @@ fn verdict(worst: &Finding, findings: &Value, fetched: bool) -> Verdict {
                 "This call installs `{package}`, and {fact}. It is not in this project's manifests \
                  or lockfiles, and the owner did not name it in the recent conversation.{source}"
             );
-            // No grant command: each one is another way for the agent to let itself through.
+            // It names no grant: nobody has published the name, or the agent just read about
+            // it and it is new. Neither is a name to trust for good.
             let remedy = "If the name is right, the owner can approve it by naming the package \
                           directly in their next message.";
             Verdict::deny(Source::D5, reason::deny(RULE, &explanation, remedy))

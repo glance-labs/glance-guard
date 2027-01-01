@@ -9,7 +9,7 @@ use crate::shell::{Invocation, Script};
 const GUARD: &str = "glance-guard";
 
 /// The grant commands, as `GLOSSARY.md` defines them.
-const GRANT_COMMANDS: [&str; 3] = ["allow-write", "allow-host", "approve-tool"];
+const GRANT_COMMANDS: [&str; 4] = ["allow-write", "allow-host", "allow-package", "approve-tool"];
 
 /// The commands that switch the guard off. Those that switch it on are harmless.
 pub(crate) const SWITCHES_OFF: [&str; 2] = ["pause", "disable"];
@@ -17,10 +17,17 @@ pub(crate) const SWITCHES_OFF: [&str; 2] = ["pause", "disable"];
 /// The grant commands and those that switch the guard off. The CLI refuses them
 /// without a terminal, and D2 denies a command whose text names one together
 /// with the guard.
-pub(crate) const OWNER_ONLY_COMMANDS: [&str; 5] = {
-    let [allow_write, allow_host, approve_tool] = GRANT_COMMANDS;
+pub(crate) const OWNER_ONLY_COMMANDS: [&str; 6] = {
+    let [allow_write, allow_host, allow_package, approve_tool] = GRANT_COMMANDS;
     let [pause, disable] = SWITCHES_OFF;
-    [allow_write, allow_host, approve_tool, pause, disable]
+    [
+        allow_write,
+        allow_host,
+        allow_package,
+        approve_tool,
+        pause,
+        disable,
+    ]
 };
 
 pub(super) fn check(judge: &Judge, script: &Script, visited: &Landing) -> Option<Verdict> {
