@@ -237,9 +237,9 @@ Each limit is a key in `config.json`, unless the table says otherwise.
 Where the guard falls short of a requirement.
 
 - **FR-1:** in a workspace the owner trusts, a project's `sessionStart` hook can set
-  variables such as `ZDOTDIR` or `BASH_ENV` for every later hook in Cursor. They
-  can stop the shell that starts the guard, and Cursor then lets the call
-  through.
+  variables such as `ZDOTDIR` or `BASH_ENV` for every later hook in the same
+  Cursor session. They can stop the shell that starts the guard, and Cursor then
+  lets the call through.
 - **FR-5:** a call that uses an optional argument for the first time looks like a
   changed tool, and D1 denies it.
 - **FR-7:** a secret inside a file the guard does not know by name is missed, as
