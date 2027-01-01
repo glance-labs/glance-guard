@@ -4,7 +4,7 @@
 //! so a typo can never switch a check off.
 
 use crate::machine::{self, Machine};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 /// What D2 does with a write to one class of file in an agent's directory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,6 +14,17 @@ pub(crate) enum DirAction {
     AskJudge,
     AlwaysAsk,
     Allow,
+}
+
+impl DirAction {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Deny => "deny",
+            Self::AskJudge => "ask_judge",
+            Self::AlwaysAsk => "always_ask",
+            Self::Allow => "allow",
+        }
+    }
 }
 
 /// A class of file in an agent's directory, such as `.claude/`.
@@ -104,6 +115,16 @@ pub(crate) enum D5Mode {
     /// Ask where the full table would deny.
     Ask,
     Enforce,
+}
+
+impl D5Mode {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Shadow => "shadow",
+            Self::Ask => "ask",
+            Self::Enforce => "enforce",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -265,6 +286,43 @@ impl Config {
             .hook_timeout_ms
             .clamp(config.hook_floor_ms(), HOOK_TIMEOUT_MAX_MS);
         config
+    }
+
+    /// The settings that decide which calls are stopped, under their keys in `config.json`.
+    ///
+    /// Leaves out the limits, and the judge's endpoint and proxy, which can hold a password.
+    pub(crate) fn policy(&self) -> Value {
+        // Named one by one, so that a new detector does not compile until it is shown.
+        let Detectors {
+            d1_rugpull,
+            d2_selfwrite,
+            d3_egress,
+            d4_bulk_egress,
+            d5_unowned_install,
+            d6a_reach,
+            d7_viral_installer,
+        } = self.detectors;
+        let classes = DirClass::ALL.map(|class| {
+            let action = self.d2_agent_dir.get(class).name();
+            (class.name().to_owned(), action.into())
+        });
+        json!({
+            "detectors": {
+                "d1_rugpull": d1_rugpull,
+                "d2_selfwrite": d2_selfwrite,
+                "d3_egress": d3_egress,
+                "d4_bulk_egress": d4_bulk_egress,
+                "d5_unowned_install": d5_unowned_install,
+                "d6a_reach": d6a_reach,
+                "d7_viral_installer": d7_viral_installer,
+            },
+            "d2_agent_dir": Map::from_iter(classes),
+            "d5_mode": self.d5_mode.name(),
+            "d5_registry_check": self.d5_registry_check,
+            "d7_allowlist": self.d7_allowlist,
+            "judge": { "enabled": self.judge.enabled },
+            "fail_open_on_guard_error": self.fail_open_on_guard_error,
+        })
     }
 
     /// The shortest time the hook may take: enough for every step that is on, as they
