@@ -341,13 +341,18 @@ fn sent_args<'a>(program: &str, args: &'a [String]) -> impl Iterator<Item = &'a 
         "scp" | "rsync" => args.split_last().map_or(args, |(_, rest)| rest),
         _ => args,
     };
+    // `-i` after other flags, as in `ssh -fNi key`.
+    let is_login = unsent_flags.contains(&"-i");
+    let ends_in_i = move |word: &str| {
+        let letters = word.strip_prefix('-').filter(|_| is_login);
+        letters.is_some_and(|all| all.ends_with('i') && all.chars().all(char::is_alphabetic))
+    };
     let mut is_value = false;
     sent.iter().filter(move |word| {
-        let is_unsent = |flag: &&str| word.starts_with(*flag);
-        let skip = std::mem::take(&mut is_value) || unsent_flags.iter().any(is_unsent);
+        let was_value = std::mem::take(&mut is_value);
         // `-i key` has its value in the next word, and `-ikey` in this one.
-        is_value = skip && unsent_flags.contains(&word.as_str());
-        !skip
+        is_value = !was_value && (unsent_flags.contains(&word.as_str()) || ends_in_i(word));
+        !was_value && !is_value && !unsent_flags.iter().any(|flag| word.starts_with(flag))
     })
 }
 

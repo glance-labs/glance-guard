@@ -94,6 +94,7 @@ fn a_send_of_a_credentials_folder_or_of_a_file_in_it_is_denied() {
 fn a_credentials_file_that_a_command_does_not_send_passes() {
     for command in [
         "ssh -i ~/.ssh/id_ed25519 host uptime",
+        "ssh -fNi ~/.ssh/login host",
         "scp -i~/.ssh/login -o IdentityFile=~/.ssh/work a host:",
         "rsync -a -e \"ssh -i $HOME/.ssh/login\" a/ host:/srv",
         "rsync -a --exclude .env --exclude=.ssh ./ host:/srv",
