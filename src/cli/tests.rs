@@ -746,7 +746,7 @@ fn a_built_in_host_is_revoked_shown_and_allowed_again() {
         typed(&machine, "revoke github.com"),
         Answer::done(
             "Revoked the host github.com for this project.\n\
-             Still allowed, because you allowed them by name: api.github.com"
+             Still allowed under it: api.github.com"
                 .to_owned()
         )
     );
@@ -766,6 +766,30 @@ fn a_built_in_host_is_revoked_shown_and_allowed_again() {
     assert_eq!(typed(&machine, "revoke github.com").status, FAILED);
     assert_eq!(typed(&machine, "allow-host github.com").status, 0);
     assert_eq!(show("revoked"), json!([]));
+}
+
+#[test]
+fn a_git_remote_is_revoked_even_as_an_alias_and_one_left_is_named() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch, &[]);
+    let git = std::path::Path::new(scratch.path()).join(".git");
+    std::fs::create_dir_all(&git).expect("a repository");
+    std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").expect("a head");
+    let remotes = "[remote \"a\"]\n\turl = git@github_work:o/r.git\n\
+        [remote \"b\"]\n\turl = https://git.corp.example/o/r.git\n";
+    std::fs::write(git.join("config"), remotes).expect("a config");
+    // It also makes the home, whose owner has to own the repository.
+    assert_eq!(typed(&machine, "allow-host corp.example").status, 0);
+    assert_eq!(
+        typed(&machine, "revoke github_work"),
+        Answer::done("Revoked the host github_work for this project.".to_owned())
+    );
+    assert_eq!(typed(&machine, "revoke github_work").status, FAILED);
+    assert_eq!(
+        typed(&machine, "revoke corp.example").out,
+        "Revoked the host corp.example for this project.\n\
+         Still allowed under it: git.corp.example"
+    );
 }
 
 /// A name can be a host and a file in the project. Both go, as that is the strict side.

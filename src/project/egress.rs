@@ -155,6 +155,14 @@ impl Project<'_> {
     }
 
     fn save_hosts(&mut self, saved: &Saved) -> io::Result<()> {
+        // A file the owner edited by hand can hold a slip. Writing over it would lose
+        // every decision in it.
+        let path = self.state_file(FILE);
+        if self.state_json(FILE).is_none() && std::fs::metadata(&path).is_ok_and(|at| at.len() > 0)
+        {
+            let why = format!("{path} is not valid JSON. Correct it or delete it, then try again.");
+            return Err(io::Error::other(why));
+        }
         self.hosts.take();
         let mut file = json!({ "hosts": saved.granted });
         if !saved.revoked.is_empty() {
