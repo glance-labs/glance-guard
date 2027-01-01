@@ -11,7 +11,7 @@ mod card;
 use crate::config::Config;
 use crate::detectors::d2::{OWNER_ONLY_COMMANDS, SWITCHES_OFF};
 use crate::detectors::d7;
-use crate::harness::{self, EnvValue, HARNESSES, Harness, Unreadable};
+use crate::harness::{self, CursorStatus, EnvValue, HARNESSES, Harness, Unreadable};
 use crate::hook;
 use crate::install::{self, Binary};
 use crate::machine::{self, Machine, StateDirFrom};
@@ -980,37 +980,9 @@ fn status(typed: &Typed) -> Answer {
     }
     let mut cursor_runs = None;
     if let Some(cursor) = cursor {
-        let install = format!("Run: {}", reinstall_hint(&cursor.arguments).command);
-        let broken = hook_state_dir(cursor.arguments.clone()).err();
-        cursor_runs = Some(cursor.is_running() && broken.is_none());
-        let running = match &cursor.hook {
-            None if cursor.unreadable => format!(
-                "NO. {} cannot be read. Fix it, then run: glance-guard guard install",
-                cursor.file
-            ),
-            None => format!("NO. The hook is not in {}. {install}", cursor.file),
-            Some((_, Binary::Missing)) => {
-                format!("NO. The file the hook runs does not exist. {install}")
-            }
-            _ if !cursor.missing.is_empty() => format!(
-                "NO. {} has no guard hook for {}. {install}",
-                cursor.file,
-                cursor.missing.join(", ")
-            ),
-            _ if let Some(problem) = &broken => format!(
-                "NO. Cursor blocks every tool call: the hook command has {problem}. {install}"
-            ),
-            _ if switch != Switch::On => format!("NO. The guard is {}.", switch.name()),
-            _ => "yes".to_owned(),
-        };
-        lines.extend([
-            ("cursor file", cursor.file.clone()),
-            (
-                "cursor runs",
-                hook_runs(machine, &cursor.hook, Harness::Cursor),
-            ),
-            ("cursor running", running),
-        ]);
+        let (cursor_lines, runs) = cursor_lines(machine, &cursor, switch);
+        lines.extend(cursor_lines);
+        cursor_runs = Some(runs);
     }
     let lines: Vec<String> = lines
         .iter()
@@ -1032,6 +1004,48 @@ fn status(typed: &Typed) -> Answer {
         },
         ..Answer::done(lines.join("\n"))
     }
+}
+
+/// Cursor's lines for `guard status`, and whether Cursor runs the hook.
+fn cursor_lines(
+    machine: &Machine,
+    cursor: &CursorStatus,
+    switch: Switch,
+) -> ([(&'static str, String); 3], bool) {
+    let command = reinstall_hint(&cursor.arguments).command;
+    let install = format!("Run: {command}");
+    let broken = hook_state_dir(cursor.arguments.clone()).err();
+    let running = match &cursor.hook {
+        None if cursor.unreadable => {
+            format!(
+                "NO. {} cannot be read. Fix it, then run: {command}",
+                cursor.file
+            )
+        }
+        None => format!("NO. The hook is not in {}. {install}", cursor.file),
+        Some((_, Binary::Missing)) => {
+            format!("NO. The file the hook runs does not exist. {install}")
+        }
+        _ if !cursor.missing.is_empty() => format!(
+            "NO. {} has no guard hook for {}. {install}",
+            cursor.file,
+            cursor.missing.join(", ")
+        ),
+        _ if let Some(problem) = &broken => {
+            format!("NO. Cursor blocks every tool call: the hook command has {problem}. {install}")
+        }
+        _ if switch != Switch::On => format!("NO. The guard is {}.", switch.name()),
+        _ => "yes".to_owned(),
+    };
+    let lines = [
+        ("cursor file", cursor.file.clone()),
+        (
+            "cursor runs",
+            hook_runs(machine, &cursor.hook, Harness::Cursor),
+        ),
+        ("cursor running", running),
+    ];
+    (lines, cursor.is_running() && broken.is_none())
 }
 
 /// What a harness's guard hook runs, for `guard status`.

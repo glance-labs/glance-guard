@@ -10,7 +10,7 @@ mod json;
 mod transcript;
 
 pub(crate) use claude_code::{EnvValue, MOST_NAMES, NOT_CHECKED, Status, Unreadable};
-use cursor::CursorStatus;
+pub(crate) use cursor::CursorStatus;
 
 use crate::call::{Call, Decision, Origin, Verdict};
 use crate::config::Config;
