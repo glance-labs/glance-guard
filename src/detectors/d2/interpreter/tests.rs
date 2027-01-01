@@ -39,13 +39,27 @@ fn code_that_writes_is_told_from_code_that_reads() {
     for code in [
         "open(x)",
         "File.write(x)",
+        "file_put_contents(x, y)",
+        "Deno.writeTextFileSync(x, y)",
+        "Deno.writeTextFile(x, y)",
+        "fs.appendFileSync(x, y)",
+        "Path(x).write_bytes(y)",
+        "Bun.write(x, y)",
         "f(x, 'w')",
         "f(x, \"a+\")",
         "a.replace(b)",
     ] {
         assert!(writes(code), "{code}");
     }
-    for code in ["print(x)", "reopened", "f('wa')", "f('r')"] {
+    for code in [
+        "print(x)",
+        "reopened",
+        "f('wa')",
+        "f('r')",
+        "file_get_contents(x)",
+        "Deno.readTextFileSync(x)",
+        "Bun.file(x).text()",
+    ] {
         assert!(!writes(code), "{code}");
     }
     assert!(takes_folders("fs.renameSync(a, b)") && !takes_folders("os.remove(a)"));
