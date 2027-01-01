@@ -91,11 +91,6 @@ install fails: start Claude Code or Cursor once first. `--harness cursor` takes
 Cursor alone, and fails, writing nothing, if Cursor is not set up. Named,
 `uninstall` also says which harnesses keep the hook.
 
-**`guard status` reports each harness on the machine, and fails if one of them
-will not run the hook.** The guard's own lines come first, then a block per
-harness: `claude-code file`, `runs` and `running`, and the same for `cursor`.
-`hook installed` is gone, as `runs : nothing` says it.
-
 **Commands that change the guard refuse to run in a Cursor agent's shell.**
 Cursor marks those shells with `CURSOR_AGENT=1`, as Claude Code marks its own
 with `CLAUDECODE=1`.
@@ -110,6 +105,11 @@ owner's.
 `C:\ProgramData\Cursor` on Windows.
 
 ### Changed
+
+**`guard status` reports each harness on the machine, and fails if one of them
+will not run the hook.** The guard's own lines come first, then a block per
+harness. `settings`, `hook runs` and `guard running` are now `claude-code file`,
+`runs` and `running`, with the same for `cursor`. `hook installed` is gone.
 
 **The help of `guard install` and `guard status` speaks of harnesses, not only
 Claude Code.** So do the note on a lowered time limit and the deny for removing
