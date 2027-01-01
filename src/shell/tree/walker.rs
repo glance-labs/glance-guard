@@ -52,6 +52,14 @@ pub(super) struct Walker<'a> {
     depth: usize,
 }
 
+/// Where the walk's findings end at one moment, so that what came after can be told apart.
+#[derive(Clone, Copy)]
+struct Marks {
+    writes: usize,
+    deletes: usize,
+    unread: usize,
+}
+
 impl<'a> Walker<'a> {
     pub(super) fn new(cwd: &'a str, budget: &'a mut Budget, depth: usize) -> Self {
         Self {
@@ -631,35 +639,40 @@ impl<'a> Walker<'a> {
     }
 
     /// Where the writes, deletes and unread parts found so far end.
-    fn marks(&self) -> [usize; 3] {
+    fn marks(&self) -> Marks {
         let out = &self.out;
-        [out.writes.len(), out.deletes.len(), out.unread.len()]
+        Marks {
+            writes: out.writes.len(),
+            deletes: out.deletes.len(),
+            unread: out.unread.len(),
+        }
     }
 
-    /// Folds what one read of a function body found, from `first` on, into what
-    /// the second read, from `second` on, found for the same words. Each word
-    /// is then one target, with the values and directories of both.
-    fn fold(&mut self, first: [usize; 3], second: [usize; 3]) {
-        for (found, (first, second)) in [
-            (&mut self.out.writes, (first[0], second[0])),
-            (&mut self.out.deletes, (first[1], second[1])),
+    /// Folds what the first read of a function body found into what the second
+    /// found for the same words, so each word is one target with the values and
+    /// directories of both. When the two reads found other words, both are kept.
+    fn fold(&mut self, first: Marks, second: Marks) {
+        for (found, start, end) in [
+            (&mut self.out.writes, first.writes, second.writes),
+            (&mut self.out.deletes, first.deletes, second.deletes),
         ] {
-            let (one, two) = found[first..].split_at_mut(second - first);
-            if one.len() != two.len() || one.iter().zip(two.iter()).any(|(a, b)| a.at != b.at) {
+            let (early, late) = found[start..].split_at_mut(end - start);
+            let same = |(a, b): (&Found, &Found)| a.at == b.at;
+            if early.len() != late.len() || !early.iter().zip(late.iter()).all(same) {
                 continue;
             }
-            for (one, two) in one.iter().zip(two.iter_mut()) {
-                let (from, into) = (&one.target, &mut two.target);
+            for (early, late) in early.iter().zip(late.iter_mut()) {
+                let (from, into) = (&early.target, &mut late.target);
                 into.can_be = distinct([&into.can_be[..], &from.can_be].concat());
                 let known = [&into.dirs.known[..], &from.dirs.known].concat();
                 into.dirs.known = distinct(known);
                 into.dirs.visited |= from.dirs.visited;
             }
-            found.drain(first..second);
+            found.drain(start..end);
         }
-        let unread = self.out.unread.split_off(first[2]);
-        let (one, two) = unread.split_at(second[2] - first[2]);
-        let new = one.iter().filter(|it| !two.contains(it)).chain(two);
+        let unread = self.out.unread.split_off(first.unread);
+        let (early, late) = unread.split_at(second.unread - first.unread);
+        let new = early.iter().filter(|it| !late.contains(it)).chain(late);
         self.out.unread.extend(new.cloned());
     }
 
