@@ -134,8 +134,8 @@ impl<'a> Walker<'a> {
                 self.set(name, values);
                 self.script(body, false);
             }
-            // A function body runs where it is called, not here, so what it changes
-            // is unknown from the definition on and again at each call.
+            // What a function body changes is unknown from the definition on and
+            // again at each call.
             Command::Function { names, body } => {
                 let changed = changed_in(Node::Script(body), &self.functions);
                 // A call widens every name, so both kinds of change go in together.
@@ -146,8 +146,8 @@ impl<'a> Walker<'a> {
                     }
                     _ => None,
                 };
-                // The body is read from here, where it is most often called, and
-                // what it changes stays in it. After it, that is unknown.
+                // Its own commands are read from here, where it is most often called.
+                // What it changes stays inside.
                 let outer = self.expansions.take();
                 self.scoped(|walker| walker.children(Node::Command(command)));
                 self.expansions = outer;
@@ -257,7 +257,7 @@ impl<'a> Walker<'a> {
 
         let program = unwrapped(name, &command.after, &self.functions);
         let (args, in_child) = (&program.args[..], program.in_child);
-        let chdirs = program.chdirs;
+        let dir_words = program.dir_words;
         let heads = program
             .word
             .map_or_else(Vec::new, |word| self.command_names(word));
@@ -269,9 +269,10 @@ impl<'a> Walker<'a> {
         }
         let run = |walker: &mut Self| {
             // The wrapper runs nothing when it cannot move, so the move is certain.
-            for (word, skip) in &chdirs {
-                let to = walker.wrapper_dir(word, *skip);
-                walker.move_to(to);
+            // `$PWD` was expanded before it, so it stays.
+            for (word, value_from) in &dir_words {
+                let to = walker.wrapper_dir(word, *value_from);
+                walker.set(CWD, to);
             }
             for head in &heads {
                 // A call runs the body of a function defined on the line, and the
@@ -361,27 +362,17 @@ impl<'a> Walker<'a> {
         self.dir_from_here(operand)
     }
 
-    /// Where `env -C` or `sudo -D` goes: the word from its byte `skip` on. A value
-    /// glued to its option is followed only when it is plain text.
-    fn wrapper_dir(&mut self, word: &Token, skip: usize) -> Value {
-        if skip == 0 {
+    /// Where `env -C` or `sudo -D` goes: the word from its byte `value_from` on.
+    /// A value glued to its option is followed only when it is plain text.
+    fn wrapper_dir(&mut self, word: &Token, value_from: usize) -> Value {
+        if value_from == 0 {
             return self.dir_from_here(word);
         }
         let [Piece::Literal { value, .. }] = word.pieces.as_slice() else {
             return None;
         };
-        let rest = value.get(skip..)?.to_owned();
-        let pieces = vec![Piece::Literal {
-            text: rest.clone(),
-            value: rest.clone(),
-        }];
-        let word = Token {
-            text: rest.clone(),
-            value: rest,
-            pieces,
-            at: None,
-        };
-        self.dir_from_here(&word)
+        let value = lower::plain(value.get(value_from..)?, None);
+        self.dir_from_here(&value)
     }
 
     /// The directory `operand` names, read from the current one.
@@ -569,7 +560,7 @@ impl<'a> Walker<'a> {
         }
         let cwd = self.lookup(CWD);
         let mut walker = Walker::new(self.cwd, self.budget, self.depth + 1);
-        walker.set(CWD, cwd);
+        walker.move_to(cwd);
         walker.script(&syntax.script, true);
         let out = walker.out;
         self.out.writes.extend(out.writes);

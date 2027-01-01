@@ -477,6 +477,14 @@ fn a_target_comes_with_the_directories_it_can_be_in() {
 }
 
 #[test]
+fn pwd_follows_a_cd_and_not_a_wrappers_move() {
+    assert_eq!(writes("cd b && tee \"$PWD/a\""), ["/repo/b/a"]);
+    // `$PWD` is expanded before `env` moves.
+    assert_eq!(writes("env -C b tee \"$PWD/a\""), ["/repo/a"]);
+    assert_eq!(writes("cd b && bash -c 'tee \"$PWD/a\"'"), ["/repo/b/a"]);
+}
+
+#[test]
 fn what_zsh_reads_otherwise_is_reported() {
     let cases = [
         (

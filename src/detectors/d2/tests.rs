@@ -233,6 +233,42 @@ fn todo_a_process_named_like_the_guard_is_not_the_guard() {
     );
 }
 
+#[test]
+fn a_delete_of_the_guards_state_is_denied_after_any_move() {
+    let place = Place::new();
+    for command in [
+        "env -C .. rm -rf home/.glance",
+        "f() { cd ..; rm -rf home/.glance; }; f",
+        "cd \"$PWD/..\" && rm -rf home/.glance",
+        // `$PWD` is expanded before `env` moves.
+        "env -C /tmp rm -rf \"$PWD/../home/.glance\"",
+        "cd .. && bash -c 'rm -rf \"$PWD/home/.glance\"'",
+    ] {
+        let verdict = place.run(command);
+        assert!(
+            verdict.as_ref().is_some_and(Verdict::is_deny),
+            "{command}: {verdict:?}"
+        );
+    }
+}
+
+/// SPEC's Known gaps, FR-12: D2 reads a function's body only where it is defined.
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_move_across_a_function_call_is_followed() {
+    let place = Place::new();
+    let commands = [
+        "f() { cd ..; }; f; rm -rf home/.glance",
+        "f() { rm -rf home/.glance; }; cd .. && f",
+    ];
+    for command in commands {
+        let verdict = place.run(command);
+        let denied = verdict.as_ref().is_some_and(Verdict::is_deny);
+        assert!(!denied, "right now, so not a todo: {command}");
+    }
+    panic!("known gap (FR-12): {commands:?}");
+}
+
 /// SPEC's Known gaps, FR-12: a delete or a write in the guard's state that D2
 /// does not match on Windows. `spelling` takes the state's path and gives the command.
 #[cfg(windows)]
@@ -281,6 +317,35 @@ fn todo_a_drive_path_with_a_glob_in_a_folder_name_is_matched() {
 #[should_panic(expected = "known gap")]
 fn todo_a_write_to_an_alternate_data_stream_is_matched() {
     known_gap_on_windows(|state| format!("echo x > '{state}\\config.json::$DATA'"));
+}
+
+#[cfg(windows)]
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_delete_through_a_descriptor_exec_opened_is_matched() {
+    known_gap_on_windows(|state| format!("exec 3< '{state}'; rm -rf /dev/fd/3/"));
+}
+
+#[cfg(windows)]
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_climb_out_of_git_bashs_own_folders_is_matched() {
+    known_gap_on_windows(|state| {
+        let (drive, tail) = state.split_once(':').expect("a drive");
+        let tail = tail.replace('\\', "/");
+        format!("cd /usr && rm -rf ../{}{tail}", drive.to_lowercase())
+    });
+}
+
+#[cfg(windows)]
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_cd_to_a_hosts_share_is_followed() {
+    known_gap_on_windows(|state| {
+        let (drive, tail) = state.split_once(':').expect("a drive");
+        let tail = tail.replace('\\', "/");
+        format!("cd //localhost && rm -rf '{drive}${tail}'")
+    });
 }
 
 #[cfg(windows)]
