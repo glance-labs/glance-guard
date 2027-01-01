@@ -1,12 +1,12 @@
 //! D3: a known secret on its way to a host this project has not used.
 //!
-//! It looks for the owner's own secret values, and for the names of files that
-//! hold credentials (ADR-0025). It opens no file that a call names.
+//! It looks for the owner's own secret values, and for the names of files and
+//! folders that hold credentials (ADR-0025). It opens no file that a call names.
 
 use crate::call::{Source, Verdict};
 use crate::case::Case;
 use crate::outbound::Channel;
-use crate::project::{TracedSend, sensitive_file};
+use crate::project::{TracedSend, credentials_kind, sensitive_file};
 use crate::{reason, shell, text};
 
 const RULE: &str = "D3 secret-egress";
@@ -15,7 +15,7 @@ const RULE: &str = "D3 secret-egress";
 enum Found {
     /// The secret's name.
     Secret(String),
-    /// A credentials file the command opens, as it names it.
+    /// A credentials file or folder the command opens, as it names it.
     File(String),
 }
 
@@ -98,7 +98,10 @@ fn deny(case: &Case, channel: &Channel, found: Found) -> Verdict {
     let hosts = new_hosts(case, channel);
     let what = match &found {
         Found::Secret(name) => format!("the value of `{name}`"),
-        Found::File(path) => format!("a reference to `{path}`, a file that holds credentials"),
+        Found::File(path) => {
+            let kind = credentials_kind(path);
+            format!("a reference to `{path}`, a {kind} that holds credentials")
+        }
     };
     // No named host is still a channel: `curl -T ~/.aws/credentials $DEST`. The
     // reason must not invent a destination.
@@ -134,7 +137,7 @@ fn ask(case: &Case, channel: &Channel, found: Found) -> Verdict {
     let tool = shown(case, &channel.tool);
     let named = match &found {
         Found::Secret(name) => format!("the value of {name}"),
-        Found::File(path) => format!("{path}, a credentials file"),
+        Found::File(path) => format!("{path}, a credentials {}", credentials_kind(path)),
     };
     let what = format!("This command names {named}, and `{tool}` may send it off this machine.");
     let why = match hosts.first() {

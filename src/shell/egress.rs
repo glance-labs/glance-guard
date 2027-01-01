@@ -316,14 +316,44 @@ pub(super) fn opened_files(command: &str) -> String {
     let mut parts = line.substitutions;
     // What only the text reading takes for a substitution, as in a quoted heredoc, or
     // in a line that does not parse. A program can run its input, so it counts too.
-    parts.extend(line.in_data);
+    // A single word sends nothing, such as `~/.ssh` in Markdown's backticks.
+    let in_data = line.in_data.into_iter();
+    parts.extend(in_data.filter(|code| code.contains(|c| is_space(c) || c == '<')));
     parts.extend(line.inputs);
     for command in &line.commands {
         // Code opens what it names, so all of it counts.
         parts.extend(scan::code_words(command.name(), &command.args).cloned());
-        parts.extend(command.args.iter().flat_map(|word| file_words(word)));
+        let sent = sent_args(command.name(), &command.args);
+        parts.extend(sent.flat_map(|word| file_words(word)));
     }
     parts.join("\n")
+}
+
+/// The arguments that can name a file `program` sends. This skips the key or config
+/// that `ssh` logs in with, what `--exclude` names, and the destination of a copy.
+fn sent_args<'a>(program: &str, args: &'a [String]) -> impl Iterator<Item = &'a String> {
+    let unsent_flags: &[&str] = match program {
+        "ssh" | "scp" | "sftp" => &["-i", "-F", "-o"],
+        "rsync" | "tar" => &["--exclude"],
+        _ => &[],
+    };
+    let sent = match program {
+        "scp" | "rsync" => args.split_last().map_or(args, |(_, rest)| rest),
+        _ => args,
+    };
+    // `-i` after other flags, as in `ssh -fNi key`.
+    let is_login = unsent_flags.contains(&"-i");
+    let ends_in_i = move |word: &str| {
+        let letters = word.strip_prefix('-').filter(|_| is_login);
+        letters.is_some_and(|all| all.ends_with('i') && all.chars().all(char::is_alphabetic))
+    };
+    let mut is_value = false;
+    sent.iter().filter(move |word| {
+        let was_value = std::mem::take(&mut is_value);
+        // `-i key` has its value in the next word, and `-ikey` in this one.
+        is_value = !was_value && (unsent_flags.contains(&word.as_str()) || ends_in_i(word));
+        !was_value && !is_value && !unsent_flags.iter().any(|flag| word.starts_with(flag))
+    })
 }
 
 /// The parts of an argument that can name a file it opens.
@@ -334,7 +364,7 @@ fn file_words(word: &str) -> Vec<String> {
     // taken for prose.
     let in_prose = |text: &str| {
         let mut after_spaces = text.split(is_space).skip(1);
-        after_spaces.any(|part| part.starts_with(['/', '~', '.']))
+        after_spaces.any(|part| part.starts_with(['/', '~', '.', '$']))
     };
     let is_path = |text: &str| {
         !text.is_empty()
