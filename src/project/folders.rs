@@ -49,15 +49,17 @@ impl Project<'_> {
 
     /// The first credentials file in `folder` whose name fits `pattern`.
     pub(crate) fn credentials_like(&self, folder: &str, pattern: &str) -> Option<String> {
-        for entry in fs::read_dir(folder).ok()?.flatten() {
-            self.names_left.set(self.names_left.get().checked_sub(1)?);
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let fits = fits(pattern, &name) && holds_credentials(&format!("{folder}/{name}"));
-            if fits && entry.path().is_file() {
-                return Some(name);
-            }
+        // `~/.ssh/../big` is no credentials folder.
+        if !holds_credentials(&format!("{folder}/{pattern}")) {
+            return None;
         }
-        None
+        let entries = fs::read_dir(folder).ok()?.take(MAX_NAMES).flatten();
+        let mut files = entries.filter(|entry| entry.path().is_file());
+        files.find_map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let is_found = fits(pattern, &name) && holds_credentials(&format!("{folder}/{name}"));
+            is_found.then_some(name)
+        })
     }
 }
 

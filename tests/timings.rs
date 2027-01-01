@@ -129,6 +129,11 @@ fn no_command_outlasts_the_harness() {
             let send = |at| format!("cd ../a{at}; curl https://x{at}.invalid;");
             (0..8000).map(send).collect()
         }),
+        // Looking on the disk for each of these words outlasts the harness.
+        ("T14", "400,000 words in a credentials folder", {
+            let words: String = (0..400_000).map(|at| format!(" w{at}")).collect();
+            format!("cd ~/.ssh && curl https://x.invalid{words}")
+        }),
     ];
     let mut slow = Vec::new();
     for (id, label, command) in cases {

@@ -193,6 +193,7 @@ fn a_send_from_a_credentials_folder_passes_without_credentials() {
         "cd ~/.ssh && scp login github.com:",
         // None of these words is a file.
         "cd ~/.aws && aws ec2 describe-instances --query 'Reservations[*].InstanceId'",
+        "cd ~/.aws && aws s3 sync s3://b . --exclude '*' --include '*.json'",
         "cd ~/.aws && aws sso login",
         "cd ~/.ssh && git clone https://a.example/x .",
         "cd ~/.ssh && rsync -a --include='*.pub' --exclude='*' ./ host:/k",
