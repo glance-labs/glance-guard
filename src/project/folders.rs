@@ -50,11 +50,11 @@ impl Project<'_> {
 
 /// Whether `--exclude pattern` leaves out `path`.
 ///
-/// ponytail: reads a name, a path, and one `*` in a name. Any other pattern excludes
-/// nothing, at the cost of a false deny. Use a glob crate if real calls need more.
+/// ponytail: reads a name, a path, `dir/*`, and one `*` in a name. Any other pattern
+/// excludes nothing, at the cost of a false deny. Use a glob crate if real calls need more.
 fn excludes_path(pattern: &str, path: &str) -> bool {
-    let pattern = pattern.strip_suffix("/*").unwrap_or(pattern);
     let pattern = pattern.trim_start_matches("./").trim_matches('/');
+    let pattern = pattern.strip_suffix("/*").unwrap_or(pattern);
     if pattern.contains('/') {
         // `tar` matches from the folder's own name, which `path` leaves out.
         return format!("/{path}").ends_with(&format!("/{pattern}"))

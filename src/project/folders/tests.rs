@@ -27,7 +27,9 @@ fn the_credentials_nearest_the_top_are_found_by_name() {
 
 #[test]
 fn an_exclude_leaves_out_a_name_a_path_or_a_simple_pattern() {
-    for exclude in [".env", "/.env", "./a/.env", "a", "a/", "a/*", ".env*", "*"] {
+    for exclude in [
+        ".env", "/.env", "./a/.env", "a", "a/", "a/*", ".env*", "*", "/*", "./*",
+    ] {
         let files = match exclude {
             "/.env" => &[".env"],
             _ => &["a/.env"],

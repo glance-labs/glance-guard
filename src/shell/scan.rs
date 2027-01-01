@@ -210,6 +210,8 @@ fn collect_cds(command: &str, depth: usize, cds: &mut Cds) {
             continue;
         }
         match args.iter().find(|word| !word.starts_with('-')) {
+            // The folder before the last `cd`.
+            None if args.iter().any(|word| word == "-") => cds.unresolved = true,
             None => cds.directories.push("~".to_owned()),
             Some(word) => {
                 let directory = strip_quotes(word);

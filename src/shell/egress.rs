@@ -374,7 +374,10 @@ pub(super) fn sent_folders(command: &str) -> Vec<SentFolder> {
         let mut cds = Vec::new();
         for command in &line.commands {
             if matches!(command.name(), "cd" | "pushd") {
-                let to = command.args.iter().find(|word| !word.starts_with('-'));
+                let to = command
+                    .args
+                    .iter()
+                    .find(|word| *word == "-" || !word.starts_with('-'));
                 cds.push(to.map_or("~", String::as_str).to_owned());
             }
             folders.extend(copied_folders(command.name(), &command.args, &cds));
@@ -427,7 +430,8 @@ fn copied_folders(program: &str, args: &[String], cds: &[String]) -> Vec<SentFol
     let moves = |at: usize, word: &str| {
         let letters = word.strip_prefix('-').or((at == 0).then_some(word));
         let is_group = |letters: &str| letters.chars().all(|c| c.is_ascii_alphabetic());
-        word == "--directory" || letters.is_some_and(|all| all.ends_with('C') && is_group(all))
+        word == "--directory"
+            || letters.is_some_and(|all| all.ends_with('C') && !all.contains('f') && is_group(all))
     };
     let mut args = args.iter().enumerate();
     while let Some((at, word)) = args.next() {

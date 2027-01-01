@@ -154,6 +154,8 @@ fn a_folder_sent_without_its_credentials_passes() {
         "rsync -a --exclude-from=.gitignore ./ host:/srv",
         "cd site && rsync -a ./ host:/srv",
         "cd $SITE && rsync -a ./ host:/srv",
+        "cd site && make && cd - && rsync -a --exclude .env ./ host:/srv",
+        "(cd site; cd -; tar cz --exclude .env .) | ssh host tar xz",
         "cd site && rsync -a \"$PWD/\" host:/srv",
         "if [ -d site ]; then cd site && scp -r . host:/srv; fi",
         "for d in site; do cd \"$d\" && scp -r . host:/srv; done",
