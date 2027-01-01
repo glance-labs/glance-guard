@@ -335,13 +335,13 @@ fn status_warns_about_a_hook_that_a_shell_starts() {
 fn a_managed_cursor_hook_is_replaced_where_it_is_and_a_second_one_is_named() {
     let scratch = Scratch::new();
     let machine = machine(&scratch, &[]);
-    let lines = |cursor: &CursorStatus, claude_managed| {
-        cursor_lines(&machine, cursor, Switch::On, claude_managed).0
+    let lines = |cursor: &CursorStatus, claude_code_is_managed| {
+        cursor_lines(&machine, cursor, Switch::On, claude_code_is_managed).0
     };
     let mut cursor = CursorStatus {
         file: "/m/hooks.json".to_owned(),
         managed: true,
-        also_in: Some("/u/hooks.json".to_owned()),
+        duplicate_in: Some("/u/hooks.json".to_owned()),
         hook: Some(("/gone".to_owned(), Binary::Missing)),
         arguments: Vec::new(),
         missing: Vec::new(),
@@ -359,12 +359,12 @@ fn a_managed_cursor_hook_is_replaced_where_it_is_and_a_second_one_is_named() {
     );
 
     // With no Cursor hook yet, it goes where Claude Code's is.
-    (cursor.managed, cursor.also_in, cursor.hook) = (false, None, None);
-    for (claude_managed, want) in [
+    (cursor.managed, cursor.duplicate_in, cursor.hook) = (false, None, None);
+    for (claude_code_is_managed, want) in [
         (true, to_managed),
         (false, "Run: glance-guard guard install --harness cursor"),
     ] {
-        let running = &lines(&cursor, claude_managed)[2].1;
+        let running = &lines(&cursor, claude_code_is_managed)[2].1;
         assert!(running.ends_with(want), "{running}");
     }
 }

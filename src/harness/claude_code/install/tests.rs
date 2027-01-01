@@ -292,14 +292,14 @@ fn install_and_uninstall_change_only_the_settings_claude_code_reads() {
         fs::create_dir_all(Path::new(&used).parent().expect("a folder")).expect("a directory");
         fs::write(&used, other).expect("a file");
 
-        let installed = install_from(&machine, None).expect("installed");
+        let installed = install_in(&machine, None).expect("installed");
         assert_eq!(
             installed.settings, used,
             "CLAUDE_CONFIG_DIR set: {config_dir}"
         );
         let backup = installed.backup.expect("a backup");
         assert_eq!(fs::read_to_string(backup).expect("the backup"), other);
-        install_from(&machine, None).expect("installed again");
+        install_in(&machine, None).expect("installed again");
 
         let uninstalled = uninstall(&machine, false).expect("uninstalled");
         assert_eq!(
@@ -319,7 +319,7 @@ fn install_with_a_state_dir_gives_the_hook_that_dir() {
     let scratch = Scratch::new();
     let path = |name: &str| machine::resolve(scratch.path(), name);
     let machine = machine(&scratch).with_state_dir("test-state", StateDirFrom::Flag);
-    let installed = install_from(&machine, None).expect("installed");
+    let installed = install_in(&machine, None).expect("installed");
     let settings = fs::read_to_string(&installed.settings).expect("the settings");
     let settings: Value = serde_json::from_str(&settings).expect("JSON");
     let hook = &settings["hooks"]["PreToolUse"][0]["hooks"][0];
@@ -345,7 +345,7 @@ fn a_managed_install_writes_only_the_guards_own_file_and_uninstall_removes_it() 
     let managed = path("managed");
     let file = path("managed/managed-settings.d/glance-guard.json");
 
-    let installed = install_from(&machine, Some(&managed)).expect("installed");
+    let installed = install_in(&machine, Some(&managed)).expect("installed");
     assert_eq!(
         (installed.settings.as_str(), installed.backup),
         (&*file, None)
@@ -375,7 +375,7 @@ fn a_managed_install_writes_only_the_guards_own_file_and_uninstall_removes_it() 
     assert_eq!(fs::read_to_string(&user).expect("the file"), "{}");
     assert!(!Path::new(&path("home/.glance")).exists());
 
-    install_from(&machine, Some(&managed)).expect("installed again");
+    install_in(&machine, Some(&managed)).expect("installed again");
     assert_eq!(installed_hooks_in(&machine, &managed).len(), 1);
     let removed = |()| {
         uninstall_managed(&machine, &file)
@@ -394,9 +394,9 @@ fn a_managed_hook_counts_before_the_users_and_no_project_can_stop_it() {
     // The state directory an earlier hook gave is one user's, and stays out of the managed hook.
     let machine = machine(&scratch).with_state_dir("user-state", StateDirFrom::Hook);
     let managed = path("managed");
-    let refused = install_from(&typed, Some(&managed));
+    let refused = install_in(&typed, Some(&managed));
     assert!(refused.is_err_and(|why| why.contains("--state-dir")));
-    install_from(&machine, Some(&managed)).expect("installed");
+    install_in(&machine, Some(&managed)).expect("installed");
     let user =
         json!({ "hooks": { "PreToolUse": [{ "hooks": [{ "command": "glance-guard hook" }] }] } });
     settings(&machine, user.to_string());
@@ -448,7 +448,7 @@ fn the_backup_is_the_settings_install_read_and_only_the_owner_can_read_it() {
     let text = "{\"env\":{\"API_KEY\":\"k\"}}\n";
     fs::write(&file, text).expect("a file");
     fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).expect("a mode");
-    let installed = install_from(&machine, None).expect("installed");
+    let installed = install_in(&machine, None).expect("installed");
     let backup = installed.backup.expect("a backup");
     assert_eq!(fs::read_to_string(&backup).expect("the backup"), text);
     let mode = fs::metadata(&backup)

@@ -41,8 +41,9 @@ only the guard's hooks.
 
 ## Evidence
 
-- `install_from()`, `uninstall_from()` and `status_in()` in
-  `src/harness/cursor/install.rs`, and `save_managed()` in `src/install.rs`.
+- `install_in()`, `uninstall_from()` and `status_in()` in
+  `src/harness/cursor/install.rs`, and `save_managed_settings()` in
+  `src/install.rs`.
 - `a_managed_install_keeps_an_administrators_hooks_and_counts_before_the_users()`
   in `src/harness/cursor/install/tests.rs`.
 - Cursor 3.36.19, its bundled agent-host daemon: `getEnterpriseHooksPath` names

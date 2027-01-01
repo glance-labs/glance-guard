@@ -382,7 +382,7 @@ fn back_up_settings(
 
 /// The state directory a hook's command names. A managed hook is every user's, so it
 /// names no one's, and a `--state-dir` typed for one is refused.
-pub(crate) fn registered_state_dir(
+pub(crate) fn hook_command_state_dir(
     machine: &Machine,
     managed: bool,
 ) -> Result<Option<&str>, String> {
@@ -398,28 +398,28 @@ pub(crate) fn registered_state_dir(
 
 /// [`save`] for a file that every user of the machine reads. It makes no state
 /// directory: under `sudo` that would be root's.
-pub(crate) fn save_managed(
+pub(crate) fn save_managed_settings(
     machine: &Machine,
     file: &str,
     read: Option<Vec<u8>>,
     settings: Map<String, Value>,
 ) -> Result<Option<String>, String> {
     let failed = |error: io::Error| {
-        let hint = needs_admin(machine, &error);
+        let hint = admin_rights_hint(machine, &error);
         format!("Could not write {file}: {error}. It was not changed.{hint}")
     };
     // Made one by one, so that each new folder can be opened to its readers.
     let dirs: Vec<&Path> = Path::new(file).ancestors().skip(1).collect();
     for dir in dirs.into_iter().rev().filter(|dir| !dir.exists()) {
         fs::create_dir(dir).map_err(failed)?;
-        readable_by_all(dir, 0o755).map_err(failed)?;
+        make_readable_by_all(dir, 0o755).map_err(failed)?;
     }
     // An administrator's own file keeps the permissions they gave it.
-    let is_ours = read.is_none();
+    let is_new_file = read.is_none();
     let backup = back_up_settings(machine, file, read).map_err(failed)?;
     write_whole(file, settings).map_err(failed)?;
-    if is_ours {
-        readable_by_all(Path::new(file), 0o644).map_err(failed)?;
+    if is_new_file {
+        make_readable_by_all(Path::new(file), 0o644).map_err(failed)?;
     }
     Ok(backup)
 }
@@ -427,7 +427,7 @@ pub(crate) fn save_managed(
 /// Root writes the managed settings, under any umask, and the harness reads them
 /// as the owner.
 #[cfg_attr(not(unix), expect(unused_variables, clippy::unnecessary_wraps))]
-fn readable_by_all(path: &Path, mode: u32) -> io::Result<()> {
+fn make_readable_by_all(path: &Path, mode: u32) -> io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -438,7 +438,7 @@ fn readable_by_all(path: &Path, mode: u32) -> io::Result<()> {
 
 /// How to run this managed command again with the rights the managed folder needs,
 /// when `error` is the lack of them.
-pub(crate) fn needs_admin(machine: &Machine, error: &io::Error) -> String {
+pub(crate) fn admin_rights_hint(machine: &Machine, error: &io::Error) -> String {
     if error.kind() != ErrorKind::PermissionDenied {
         return String::new();
     }
@@ -447,13 +447,13 @@ pub(crate) fn needs_admin(machine: &Machine, error: &io::Error) -> String {
                  terminal you started as administrator."
             .to_owned(),
         false => {
-            let typed = std::env::args_os().skip(1);
-            let typed = typed.map(|arg| quote(&arg.to_string_lossy()));
-            let typed: Vec<String> = typed.collect();
+            let typed_arguments = std::env::args_os().skip(1);
+            let typed_arguments = typed_arguments.map(|arg| quote(&arg.to_string_lossy()));
+            let typed_arguments: Vec<String> = typed_arguments.collect();
             format!(
                 "\nManaged settings need administrator rights. Run:\n\n\x20 sudo {} {}",
                 quote(&this_program(machine)),
-                typed.join(" ")
+                typed_arguments.join(" ")
             )
         }
     }

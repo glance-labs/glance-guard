@@ -10,9 +10,9 @@ pub(crate) use hooks_off::{EnvValue, HooksOff, MOST_NAMES, NOT_CHECKED, Unreadab
 
 use crate::config::HARNESS_HOOK_TIMEOUT_S;
 use crate::install::{
-    Binary, Installed, Start, Uninstalled, durable_program, for_shell, hook_list, identify,
-    needs_admin, read_settings, read_settings_bytes, registered_program, registered_state_dir,
-    save, save_managed, start, this_program, write_whole,
+    Binary, Installed, Start, Uninstalled, admin_rights_hint, durable_program, for_shell,
+    hook_command_state_dir, hook_list, identify, read_settings, read_settings_bytes,
+    registered_program, save, save_managed_settings, start, this_program, write_whole,
 };
 use crate::machine::{self, Machine};
 use crate::surface::{self, MANAGED_DIR};
@@ -47,12 +47,12 @@ impl Status {
 /// state directory the owner gave goes in the hook's command. With `managed`, the
 /// hook goes in the managed settings and the user's file is left alone.
 pub(crate) fn install(machine: &Machine, managed: bool) -> Result<Installed, String> {
-    install_from(machine, managed.then_some(MANAGED_DIR))
+    install_in(machine, managed.then_some(MANAGED_DIR))
 }
 
 /// [`install`] into `managed_dir`, which a test moves.
-fn install_from(machine: &Machine, managed_dir: Option<&str>) -> Result<Installed, String> {
-    let state_dir = registered_state_dir(machine, managed_dir.is_some())?;
+fn install_in(machine: &Machine, managed_dir: Option<&str>) -> Result<Installed, String> {
+    let state_dir = hook_command_state_dir(machine, managed_dir.is_some())?;
     let program = durable_program(machine)?;
     let entry = json!({
         "matcher": "*",
@@ -79,7 +79,7 @@ fn install_from(machine: &Machine, managed_dir: Option<&str>) -> Result<Installe
 fn install_managed(machine: &Machine, file: &str, entry: Value) -> Result<Installed, String> {
     let mut settings = Map::new();
     settings.insert("hooks".to_owned(), json!({ "PreToolUse": [entry] }));
-    let backup = save_managed(machine, file, None, settings)?;
+    let backup = save_managed_settings(machine, file, None, settings)?;
     Ok(Installed {
         settings: file.to_owned(),
         backup,
@@ -108,7 +108,7 @@ fn uninstall_managed(machine: &Machine, file: &str) -> Result<Uninstalled, Strin
         Ok(()) => 1,
         Err(error) if error.kind() == ErrorKind::NotFound => 0,
         Err(error) => {
-            let hint = needs_admin(machine, &error);
+            let hint = admin_rights_hint(machine, &error);
             return Err(format!("Could not remove {file}: {error}.{hint}"));
         }
     };
@@ -140,7 +140,7 @@ fn uninstall_user(machine: &Machine) -> Result<Uninstalled, String> {
 }
 
 /// The managed file, when the guard's hook is still in it.
-pub(crate) fn managed_hook(machine: &Machine) -> Option<String> {
+pub(crate) fn managed_hook_file(machine: &Machine) -> Option<String> {
     let file = managed_file(MANAGED_DIR);
     (!guard_hooks(machine, &file).is_empty()).then_some(file)
 }

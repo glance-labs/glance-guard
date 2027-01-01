@@ -8,9 +8,10 @@
 use super::EVENTS;
 use crate::config::HARNESS_HOOK_TIMEOUT_S;
 use crate::install::{
-    Binary, Installed, Uninstalled, durable_program, for_shell, hook_list, identify, needs_admin,
-    read_settings, read_settings_as, read_settings_bytes, registered_program, registered_state_dir,
-    save, save_managed, this_program, write_whole,
+    Binary, Installed, Uninstalled, admin_rights_hint, durable_program, for_shell,
+    hook_command_state_dir, hook_list, identify, read_settings, read_settings_as,
+    read_settings_bytes, registered_program, save, save_managed_settings, this_program,
+    write_whole,
 };
 use crate::machine::{self, Machine};
 use crate::surface::{CURSOR_DIR, CURSOR_MANAGED_DIR};
@@ -29,7 +30,7 @@ pub(crate) struct Status {
     /// Whether that file is the one for every user of the machine.
     pub(crate) managed: bool,
     /// The user's hooks file, when it holds the guard's hook beside a managed one.
-    pub(crate) also_in: Option<String>,
+    pub(crate) duplicate_in: Option<String>,
     /// The program the first guard hook names, or `None` when there is none.
     pub(crate) hook: Option<(String, Binary)>,
     /// What that hook's command passes besides `hook`.
@@ -51,14 +52,14 @@ impl Status {
 /// registration. With `managed`, in the file for every user of the machine, and the
 /// user's own is left alone.
 pub(crate) fn install(machine: &Machine, managed: bool) -> Result<Installed, String> {
-    install_from(machine, managed.then_some(CURSOR_MANAGED_DIR))
+    install_in(machine, managed.then_some(CURSOR_MANAGED_DIR))
 }
 
 /// [`install`] into `managed_dir`, which a test moves.
-fn install_from(machine: &Machine, managed_dir: Option<&str>) -> Result<Installed, String> {
-    let state_dir = registered_state_dir(machine, managed_dir.is_some())?;
+fn install_in(machine: &Machine, managed_dir: Option<&str>) -> Result<Installed, String> {
+    let state_dir = hook_command_state_dir(machine, managed_dir.is_some())?;
     let program = durable_program(machine)?;
-    let file = managed_dir.map_or_else(|| hooks_file(machine), managed_file);
+    let file = managed_dir.map_or_else(|| user_hooks_file(machine), managed_hooks_file);
     // Cursor has to read the file too, or it would never see the hook.
     read_as_cursor(&file)?;
     let read = read_settings_bytes(&file).map_err(|_| has_comments(&file))?;
@@ -74,12 +75,12 @@ fn install_from(machine: &Machine, managed_dir: Option<&str>) -> Result<Installe
         entries.retain(|entry| registered_program(entry, &program).is_none());
         entries.push(hook.clone());
     }
-    let save = if managed_dir.is_some() {
-        save_managed
+    let save_hooks = if managed_dir.is_some() {
+        save_managed_settings
     } else {
         save
     };
-    let backup = save(machine, &file, bytes, settings)?;
+    let backup = save_hooks(machine, &file, bytes, settings)?;
     Ok(Installed {
         settings: file,
         backup,
@@ -93,7 +94,7 @@ pub(crate) fn uninstall(machine: &Machine, managed: bool) -> Result<Uninstalled,
 }
 
 fn uninstall_from(machine: &Machine, managed_dir: Option<&str>) -> Result<Uninstalled, String> {
-    let file = managed_dir.map_or_else(|| hooks_file(machine), managed_file);
+    let file = managed_dir.map_or_else(|| user_hooks_file(machine), managed_hooks_file);
     let mut removed = 0;
     let (read, commented) = match read_settings(&file) {
         Ok(read) => (read, false),
@@ -114,7 +115,7 @@ fn uninstall_from(machine: &Machine, managed_dir: Option<&str>) -> Result<Uninst
         }
         if removed > 0 {
             write_whole(&file, settings).map_err(|error| {
-                let hint = managed_dir.map(|_| needs_admin(machine, &error));
+                let hint = managed_dir.map(|_| admin_rights_hint(machine, &error));
                 let hint = hint.unwrap_or_default();
                 format!("Could not write {file}: {error}. It was not changed.{hint}")
             })?;
@@ -135,13 +136,13 @@ fn status_in(machine: &Machine, managed_dir: &str) -> Option<Status> {
     if !found(machine) {
         return None;
     }
-    let (managed_file, user_file) = (managed_file(managed_dir), hooks_file(machine));
-    let mut hooks = hooks_in(machine, &managed_file);
+    let (managed_file, user_file) = (managed_hooks_file(managed_dir), user_hooks_file(machine));
+    let mut hooks = guard_hooks_in(machine, &managed_file);
     let managed = !hooks.is_empty();
     let read = read_as_cursor(&user_file);
     let unreadable = !managed && read.is_err();
     let user_hooks = guard_hooks(machine, read.ok().flatten().as_ref());
-    let twice = managed && !user_hooks.is_empty();
+    let runs_twice = managed && !user_hooks.is_empty();
     hooks.extend(user_hooks);
     let missing = EVENTS
         .into_iter()
@@ -158,7 +159,7 @@ fn status_in(machine: &Machine, managed_dir: &str) -> Option<Status> {
     Some(Status {
         unreadable,
         managed,
-        also_in: twice.then(|| user_file.clone()),
+        duplicate_in: runs_twice.then(|| user_file.clone()),
         file: if managed { managed_file } else { user_file },
         hook,
         arguments,
@@ -167,16 +168,19 @@ fn status_in(machine: &Machine, managed_dir: &str) -> Option<Status> {
 }
 
 /// The machine's hooks file, when the guard's hook is in it.
-pub(crate) fn managed_hook(machine: &Machine) -> Option<String> {
-    let file = managed_file(CURSOR_MANAGED_DIR);
-    (!hooks_in(machine, &file).is_empty()).then_some(file)
+pub(crate) fn managed_hook_file(machine: &Machine) -> Option<String> {
+    let file = managed_hooks_file(CURSOR_MANAGED_DIR);
+    (!guard_hooks_in(machine, &file).is_empty()).then_some(file)
 }
 
 /// The guard's hooks in the two files `install` writes, the managed one first: each
 /// one's program, and what its command passes besides `hook`.
 pub(crate) fn installed_hooks(machine: &Machine) -> Vec<(String, Vec<String>)> {
-    let files = [managed_file(CURSOR_MANAGED_DIR), hooks_file(machine)];
-    let hooks = files.iter().flat_map(|file| hooks_in(machine, file));
+    let files = [
+        managed_hooks_file(CURSOR_MANAGED_DIR),
+        user_hooks_file(machine),
+    ];
+    let hooks = files.iter().flat_map(|file| guard_hooks_in(machine, file));
     hooks.map(|(_, found)| found).collect()
 }
 
@@ -184,7 +188,7 @@ pub(crate) fn installed_hooks(machine: &Machine) -> Vec<(String, Vec<String>)> {
 type GuardHook = (&'static str, (String, Vec<String>));
 
 /// The guard's hooks in one hooks file, none when Cursor cannot read it.
-fn hooks_in(machine: &Machine, file: &str) -> Vec<GuardHook> {
+fn guard_hooks_in(machine: &Machine, file: &str) -> Vec<GuardHook> {
     guard_hooks(machine, read_as_cursor(file).ok().flatten().as_ref())
 }
 
@@ -210,12 +214,12 @@ fn cursor_dir(machine: &Machine) -> String {
 }
 
 /// Cursor reads the user's hooks from here, and `install` writes them here.
-fn hooks_file(machine: &Machine) -> String {
+fn user_hooks_file(machine: &Machine) -> String {
     machine::resolve(&cursor_dir(machine), "hooks.json")
 }
 
 /// Cursor reads this one for every user of the machine, beside the user's own.
-fn managed_file(managed_dir: &str) -> String {
+fn managed_hooks_file(managed_dir: &str) -> String {
     machine::resolve(managed_dir, "hooks.json")
 }
 

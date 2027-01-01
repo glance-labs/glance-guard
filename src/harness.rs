@@ -73,10 +73,10 @@ impl Harness {
     }
 
     /// The harness's managed file, when the guard's hook is in it.
-    pub(crate) fn managed_hook(self, machine: &Machine) -> Option<String> {
+    pub(crate) fn managed_hook_file(self, machine: &Machine) -> Option<String> {
         match self {
-            Self::ClaudeCode => claude_code::managed_hook(machine),
-            Self::Cursor => cursor::managed_hook(machine),
+            Self::ClaudeCode => claude_code::managed_hook_file(machine),
+            Self::Cursor => cursor::managed_hook_file(machine),
         }
     }
 

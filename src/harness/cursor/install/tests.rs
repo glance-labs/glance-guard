@@ -114,23 +114,23 @@ fn a_managed_install_keeps_an_administrators_hooks_and_counts_before_the_users()
     let file = path("managed/hooks.json");
     let status = || status_in(&machine, &managed).expect("a status");
 
-    let installed = install_from(&machine, Some(&managed)).expect("installed");
+    let installed = install_in(&machine, Some(&managed)).expect("installed");
     assert_eq!((&installed.settings, installed.backup), (&file, None));
     // Under `sudo` these would be root's, or in root's home.
     assert!(!Path::new(&path("home/.cursor/hooks.json")).exists());
     assert!(!Path::new(&path("home/.glance")).exists());
     let now = status();
-    assert!(now.managed && now.is_running() && now.also_in.is_none());
+    assert!(now.managed && now.is_running() && now.duplicate_in.is_none());
     assert_eq!(now.file, file);
 
-    let other = r#"{"version":1,"hooks":{"preToolUse":[{"command":"lint"}]}}"#;
-    fs::write(&file, other).expect("a file");
-    let installed = install_from(&machine, Some(&managed)).expect("installed");
+    let admin_hooks = r#"{"version":1,"hooks":{"preToolUse":[{"command":"lint"}]}}"#;
+    fs::write(&file, admin_hooks).expect("a file");
+    let installed = install_in(&machine, Some(&managed)).expect("installed");
     assert!(installed.backup.is_some());
     // The user's hook runs as well, as Cursor drops no copy between these two files.
     install(&machine, false).expect("installed");
     let user_file = path("home/.cursor/hooks.json");
-    assert_eq!(status().also_in.as_ref(), Some(&user_file));
+    assert_eq!(status().duplicate_in.as_ref(), Some(&user_file));
 
     let uninstalled = uninstall_from(&machine, Some(&managed)).expect("uninstalled");
     assert_eq!(uninstalled.removed, 3);
