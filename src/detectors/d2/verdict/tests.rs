@@ -36,3 +36,47 @@ fn a_denied_write_names_an_exemption_only_for_one_known_place() {
         ));
     }
 }
+
+#[test]
+fn each_asked_surface_names_its_rule_target_and_reason() {
+    let cases = [
+        (
+            Surface::GitConfig,
+            "D2 git remotes",
+            "The guard lets a send go to the host of a remote.",
+            "This call is raised rather than blocked because adding a remote is ordinary work when the owner asked for it.",
+        ),
+        (
+            Surface::OutsideCwd,
+            "D2 config outside the working directory",
+            "Another project's agent config steers every session that loads it.",
+            "This call is raised rather than blocked because the guard cannot tell whether that project is the owner's own work.",
+        ),
+        (
+            Surface::GitHook,
+            "D2 hook surface",
+            "A hook runs later, outside this session.",
+            "This call is raised rather than blocked because scaffolding one is ordinary work when the owner asked for it.",
+        ),
+    ];
+    for (surface, rule, why, asking) in cases {
+        let what = surface.describe();
+        let expected = Verdict::ask(
+            Source::D2,
+            reason::ask(
+                rule,
+                &format!("This command writes to target, in {what}."),
+                why,
+                "",
+            )
+            .asking(asking),
+        )
+        .with("channel", "shell_write")
+        .with("target", "target")
+        .with("surface", what);
+        assert_eq!(
+            surface_ask(surface, "target", "shell_write", "writes to"),
+            expected
+        );
+    }
+}
