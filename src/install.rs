@@ -441,7 +441,8 @@ pub(crate) fn needs_admin(machine: &Machine, error: &io::Error) -> String {
                  terminal you started as administrator."
             .to_owned(),
         false => {
-            let typed = std::env::args().skip(1).map(|arg| quote(&arg));
+            let typed = std::env::args_os().skip(1);
+            let typed = typed.map(|arg| quote(&arg.to_string_lossy()));
             let typed: Vec<String> = typed.collect();
             format!(
                 "\nManaged settings need administrator rights. Run:\n\n\x20 sudo {} {}",

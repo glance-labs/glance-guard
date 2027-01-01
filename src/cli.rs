@@ -859,9 +859,13 @@ fn status(typed: &Typed) -> Answer {
         (None, _) => {
             format!("NO. The hook is not installed. Run: glance-guard guard install{only}")
         }
-        (Some((_, Binary::Missing)), _) => format!(
-            "NO. The file the hook runs does not exist. Run: glance-guard guard install{only}"
-        ),
+        (Some((_, Binary::Missing)), _) => {
+            let managed = if status.managed { " --managed" } else { "" };
+            format!(
+                "NO. The file the hook runs does not exist. \
+                 Run: glance-guard guard install{managed}{only}"
+            )
+        }
         (_, Some(by)) => {
             let mut why = format!(
                 "NO. Claude Code settings stop the hook in this directory.\n{} is true in {} ({} settings)",
