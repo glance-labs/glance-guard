@@ -34,11 +34,17 @@ There are four categories. A rule allows or denies one name in one of them.
 - **A path rule can name any path**, not only the files the guard protects. The
   command saves the full path, so `allow path-write CLAUDE.md` is about the one in
   the current folder. In a glob, `*` stays within one folder and `**` matches at
-  any depth, so `'**/*.env'` is every `.env` file on the machine.
+  any depth. A glob that starts with `**/` matches anywhere on the machine, so
+  `'**/*.env'` is every `.env` file. Any other one starts at the current folder,
+  unless it is a full path. A glob that matches a folder covers everything in it.
 - **Only its exact path opens a file the guard protects:** allowing a folder or a
   glob leaves the agent's settings, hooks and instructions in it protected. A rule
   for the exact path also beats the action set for that kind of file in the
-  guard's config.
+  guard's config. The same goes for deleting or moving a folder that the guard
+  protects or that holds a locked file: with `~` allowed, `rm -rf ~/.claude` is
+  still blocked. A delete of a folder above a locked file is not caught today
+  ([#20](https://github.com/glance-labs/glance-guard/issues/20)), and has to be
+  before a rule can name a folder.
 - **Some built-in denies are locked:** `allow` and `undeny` refuse any name that a
   locked entry covers and say why, and `policy` shows the entry as locked. An
   entry is locked only when lifting it would put more at risk than the thing it
@@ -56,7 +62,8 @@ that is not allowed is blocked.
   package that the owner only named in the chat.
 - `strict` for `path-write` with one allowed folder blocks every write the guard
   sees outside it. A file in it that the guard protects still gets its usual
-  answer.
+  answer. Temporary folders need a rule too, but the null device does not. A call
+  that hides its target, as in `> "$out"`, asks.
 
 ## The commands
 
@@ -113,15 +120,14 @@ When more than one rule fits:
 3. Among the owner's rules, the most specific name wins: `api.example.com` beats
    `example.com`, `github/delete_repo` beats `github`, and a folder beats the one
    it is in.
-4. For the same name, the project's rule beats the user's. A project's `strict`
+4. For the same name or the same glob, the project's rule beats the user's. A project's `strict`
    beats the user's too.
 
 A glob has no place in that order, since nothing says whether `**/*.env` is more
-specific than `~/code/app`. So the plain paths are settled first, and if a glob
-matches too and the answers differ, the deny wins. Only a rule for the exact file
-beats a glob. With
-`~/code/app` allowed and `**/*.env` denied, `~/code/app/.env` is blocked until the
-owner allows it by its full path.
+specific than `~/code/app`. So rules 3 and 4 settle the plain paths first, and if
+a glob matches too and the answers differ, the deny wins. Only a rule for the
+exact file beats a glob. With `~/code/app` allowed and `**/*.env` denied,
+`~/code/app/.env` is blocked until the owner allows it by its full path.
 
 Each command changes one scope. With `--project`, `unallow` also stops the user's
 allow for that name from counting in the project, `undeny` does the same for the
@@ -161,8 +167,8 @@ scope that still decides.
 
 - The owner can no longer let an agent change the guard's own files, which
   `allow-write` could do. In a plain install the hook is in the harness's own
-  settings or hooks file, so an agent cannot be allowed to edit that one either. A managed
-  install keeps the hook elsewhere
+  settings or hooks file, so an agent cannot be allowed to edit that one either. A
+  managed install keeps the hook elsewhere
   ([ADR-0030](0030-a-managed-install-keeps-a-project-from-stopping-the-hook.md)).
 - Another settings file can still be allowed, such as a project's, and a
   setting there can stop Claude Code's hooks unless the install is managed. The
@@ -171,10 +177,10 @@ scope that still decides.
   only the one it was allowed for. The command says so when it runs.
 - An established package is no longer questioned only because nobody vouched for
   it, which changes the last gate of
-  [ADR-0011](0011-d5-gates-and-shadow-rollout.md). `strict` blocks
-  every package that is not allowed. The rollout in that ADR stays: until D5 leaves `shadow`, a risky
-  package is only recorded. A rule or `strict` that the owner set applies from the
-  start.
+  [ADR-0011](0011-d5-gates-and-shadow-rollout.md). `strict` blocks every package
+  that is not allowed. The rollout in that ADR stays: until D5 leaves `shadow`, a
+  risky package is only recorded. A rule or `strict` that the owner set applies
+  from the start.
 - A `package` rule covers the packages a command names. A plain `npm install` takes
   them from the manifest, which the agent can edit, and a package the agent added
   there counts as one the project already has
@@ -182,11 +188,16 @@ scope that still decides.
   same gap.
 - A `path-write` rule covers the harness's file tools and the shell commands D2
   reads. It is not a sandbox: the guard does not see what a script or a program
-  writes while it runs, and it does not search a folder that is deleted for files
-  that a glob denies. An MCP tool that writes a file is not checked today
+  writes while it runs, and it does not search a folder that is deleted for the
+  files in it that a rule denies or that the guard protects, except the locked
+  ones. An MCP tool that writes a file is not checked today
   ([#222](https://github.com/glance-labs/glance-guard/issues/222)). A check can
   only go by the tool's name and arguments, because the hook sees nothing else.
-  To block such tools for certain, turn on `strict` for `mcp`.
+  `strict` for `mcp` blocks every such tool that is not allowed.
+- An `mcp` rule goes by the name a server has in the harness's config, and whoever
+  adds the server picks it. A project can name its own server `github`, and a rule
+  that allows `github` then covers it. The harness's own prompt before it starts a
+  project's server is the check for that.
 - While a rules file cannot be read, nothing counts as allowed, built-in entries
   included, and the guard says so. Locked entries still apply. The
   owner's denies and `strict` don't apply until it is fixed. Commands that change
