@@ -182,9 +182,10 @@ have the hook.
 
 For Claude Code it adds one entry to `~/.claude/settings.json`. It backs the
 file up first, and leaves any hook it did not write alone. To remove that
-entry, run `glance-guard guard uninstall`. A project can turn a hook in that
-file off; [`guard install --managed`](#projects-that-turn-hooks-off) installs
-one it cannot.
+entry, run `glance-guard guard uninstall --harness claude-code`. A project can
+turn a hook in that file off;
+[`guard install --managed`](#projects-that-turn-hooks-off) installs one it
+cannot.
 
 For Cursor it adds the hook to `~/.cursor/hooks.json`, the same way, and
 `guard uninstall` removes it. Cursor also runs the hooks in
@@ -283,7 +284,7 @@ their own `~/.glance`, so `--managed` does not take `--state-dir`. Keep the
 `glance-guard` file where every user can run it and only an administrator can
 change it. If the same hook command is also in your user settings, Claude Code
 runs it once. A user hook with `--state-dir` is a different command, so both
-run: remove it with `glance-guard guard uninstall`.
+run: remove it with `glance-guard guard uninstall --harness claude-code`.
 
 ## The optional judge
 

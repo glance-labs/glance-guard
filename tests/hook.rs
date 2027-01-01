@@ -400,9 +400,8 @@ fn the_state_goes_where_the_hooks_command_says_and_the_guard_protects_it_there()
     );
 }
 
-/// A harness runs a call when its hook fails, so a hook command the hook cannot
-/// read would switch the guard off unnoticed. It blocks instead: exit 2 under
-/// Claude Code, Cursor's deny under Cursor.
+/// A harness runs a call when its hook fails, so a broken hook command would switch the
+/// guard off unnoticed. It blocks instead, in each harness's own form (SPEC FR-1).
 /// Always this build: `HOOK_COMMAND` may be an older one.
 #[test]
 fn a_hook_command_with_an_argument_the_hook_does_not_take_blocks_every_call() {
