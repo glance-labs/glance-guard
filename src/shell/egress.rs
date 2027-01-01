@@ -25,7 +25,7 @@ pub(crate) struct Channel {
     pub(crate) certain: bool,
     /// The hosts this pipeline names, not those of the rest of the command.
     pub(crate) hosts: Vec<String>,
-    /// `ssh`, `sftp`, `scp` or `rsync` also connects to a host the text does not show.
+    /// It also connects to a host the text does not show.
     pub(crate) has_unread_host: bool,
 }
 
@@ -299,10 +299,11 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
 }
 
 fn channel(text: &str, masked: &str, (tool, certain): (String, bool)) -> Channel {
-    let destinations = ssh_hosts(text);
-    let has_unread_host = destinations.contains(&None);
-    let ssh_hosts = destinations.into_iter().flatten();
-    let hosts = scan::hosts(masked).into_iter().chain(ssh_hosts).collect();
+    let (destinations, others_connect) = ssh_destinations(text);
+    let mut hosts = scan::hosts(masked);
+    // In `ssh known cat .env | nc new 443`, the host of `ssh` says nothing about `nc`.
+    let has_unread_host = destinations.contains(&None) || (others_connect && hosts.is_empty());
+    hosts.extend(destinations.into_iter().flatten());
     Channel {
         text: text.to_owned(),
         tool,
@@ -312,16 +313,22 @@ fn channel(text: &str, masked: &str, (tool, certain): (String, bool)) -> Channel
     }
 }
 
-/// The hosts that `ssh`, `sftp`, `scp` and `rsync` connect to in `text`. They need no
-/// user in front, because `~/.ssh/config` can hold it. `None` when one cannot be read.
-fn ssh_hosts(text: &str) -> Vec<Option<String>> {
+/// The hosts that `ssh`, `sftp`, `scp` and `rsync` connect to in `text`, and whether
+/// another program connects too. The hosts need no user in front, because
+/// `~/.ssh/config` can hold it. `None` when one cannot be read.
+fn ssh_destinations(text: &str) -> (Vec<Option<String>>, bool) {
     let mut hosts = Vec::new();
+    let mut others_connect = false;
     line::walk(text, |_, line| {
         for command in &line.commands {
-            hosts.extend(connects_to(command.name(), &command.args));
+            let (program, args) = (command.name(), &command.args);
+            match program {
+                "ssh" | "sftp" | "scp" | "rsync" => hosts.extend(connects_to(program, args)),
+                _ => others_connect |= connects(program, args).is_some(),
+            }
         }
     });
-    hosts
+    (hosts, others_connect)
 }
 
 /// Each host in the arguments of one of those programs, `None` for one that cannot be read.
@@ -331,9 +338,19 @@ fn connects_to(program: &str, args: &[String]) -> Vec<Option<String>> {
         "ssh" => "BbcDEeFIiJLlmOoPpQRSWw",
         "sftp" => "BbcDFiJloPRSs",
         "scp" => "cDFiJloPSX",
-        "rsync" => "efBMT",
-        _ => return Vec::new(),
+        _ => "efBMT",
     };
+    const RSYNC_VALUED: [&str; 9] = [
+        "--bwlimit",
+        "--chown",
+        "--exclude",
+        "--exclude-from",
+        "--files-from",
+        "--filter",
+        "--include",
+        "--log-file",
+        "--rsh",
+    ];
     let takes_next = |word: &str| {
         let letters = word.strip_prefix('-').filter(|all| !all.starts_with('-'));
         let first = letters.and_then(|all| Some((all, all.find(|c| valued.contains(c))?)));
@@ -342,7 +359,7 @@ fn connects_to(program: &str, args: &[String]) -> Vec<Option<String>> {
     let mut operands = Vec::new();
     let mut args = args.iter();
     while let Some(word) = args.next() {
-        if takes_next(word) {
+        if takes_next(word) || RSYNC_VALUED.contains(&word.as_str()) {
             args.next();
         } else if !word.starts_with('-') {
             operands.push(strip_quotes(word));
@@ -354,8 +371,14 @@ fn connects_to(program: &str, args: &[String]) -> Vec<Option<String>> {
         _ => {
             // `$DEST` alone can hold a host and its path. These cannot.
             const LOCAL: [&str; 5] = ["$HOME", "$PWD", "$TMPDIR", "$(pwd", "$(mktemp"];
-            let is_local = |path: &str| LOCAL.iter().any(|start| path.starts_with(start));
-            let is_variable = |path: &str| path.starts_with('$') && !path.contains('/');
+            let in_name = |c: char| c.is_ascii_alphanumeric() || c == '_';
+            let is_local = |path: &str| {
+                let mut rest = LOCAL.iter().filter_map(|start| path.strip_prefix(start));
+                rest.any(|rest| !rest.starts_with(in_name))
+            };
+            let is_script = |path: &str| path.starts_with("$(") && path.ends_with(')');
+            let is_variable =
+                |path: &str| is_script(path) || (path.starts_with('$') && !path.contains('/'));
             let destination = operands.pop_if(|path| is_variable(path) && !is_local(path));
             operands.retain(|path| is_remote(path));
             operands.extend(destination);
@@ -545,8 +568,8 @@ fn copied_folders(program: &str, args: &[String], cds: &[String]) -> Vec<SentFol
 
 /// `host:path` or `rsync://host/path`. On Windows, `c:` is a drive.
 fn is_remote(path: &str) -> bool {
-    // The `/` in `$(cat /etc/host):/srv` is the script's.
-    if path.contains("):") || path.contains("`:") {
+    // The `/` in `$(cat /etc/host):/srv` and `${NEW%/}:/srv` is not the path's.
+    if ["):", "`:", "}:"].iter().any(|end| path.contains(end)) {
         return true;
     }
     let host = path.split('/').next().unwrap_or_default();
