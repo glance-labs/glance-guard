@@ -187,6 +187,12 @@ host. `E:name` is read both under the working directory and under `E:`'s root.
 
 ### Fixed
 
+**D2 follows a move made by `env -C`, by a `cd` inside a function, or by a `cd`
+to a path that starts with `$PWD`.** For example `env -C .. rm -rf .glance`,
+`f() { cd ..; rm -rf .glance; }; f` and `cd "$PWD/.." && rm -rf .glance`.
+Before, D2 did not see that each of these deletes the guard's state directory.
+`sudo -D` is followed too.
+
 **No part of a secret that crosses a length limit reaches the judge.** The judge
 takes the secrets out of an owner message or an earlier call before it cuts
 either to length, so a secret across the cut is found and hidden.

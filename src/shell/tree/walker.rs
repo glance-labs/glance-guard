@@ -146,10 +146,12 @@ impl<'a> Walker<'a> {
                     }
                     _ => None,
                 };
-                self.may_run(changed);
+                // The body is read from here, where it is most often called, and
+                // what it changes stays in it. After it, that is unknown.
                 let outer = self.expansions.take();
-                self.children(Node::Command(command));
+                self.scoped(|walker| walker.children(Node::Command(command)));
                 self.expansions = outer;
+                self.may_run(changed);
                 self.functions
                     .extend(names.iter().map(|name| name.value.clone()));
             }
@@ -179,9 +181,9 @@ impl<'a> Walker<'a> {
                 if !runs {
                     let here = self.lookup(CWD);
                     let either = self.widen(&start, &here);
-                    self.set(CWD, either);
+                    self.move_to(either);
                 } else if let Some(to) = moved.take() {
-                    self.set(CWD, to);
+                    self.move_to(to);
                 }
             }
             self.moved = None;
@@ -255,6 +257,7 @@ impl<'a> Walker<'a> {
 
         let program = unwrapped(name, &command.after, &self.functions);
         let (args, in_child) = (&program.args[..], program.in_child);
+        let chdirs = program.chdirs;
         let heads = program
             .word
             .map_or_else(Vec::new, |word| self.command_names(word));
@@ -265,6 +268,11 @@ impl<'a> Walker<'a> {
             words.for_each(|word| self.expand(word));
         }
         let run = |walker: &mut Self| {
+            // The wrapper runs nothing when it cannot move, so the move is certain.
+            for (word, skip) in &chdirs {
+                let to = walker.wrapper_dir(word, *skip);
+                walker.move_to(to);
+            }
             for head in &heads {
                 // A call runs the body of a function defined on the line, and the
                 // walk cannot tell which body that is.
@@ -321,11 +329,12 @@ impl<'a> Walker<'a> {
                 }
             }
         } else if CHANGES_DIR.contains(&head) {
-            self.forget(["PWD".to_owned(), "OLDPWD".to_owned()]);
+            // The operand can read `$PWD`, so it is read before the move changes it.
             let to = self.change_dir(head, args);
             let here = self.lookup(CWD);
             let either = self.widen(&here, &to);
-            self.set(CWD, either);
+            self.move_to(either);
+            self.forget(["OLDPWD".to_owned()]);
             self.moved = definite.then_some(to);
         }
     }
@@ -349,6 +358,34 @@ impl<'a> Walker<'a> {
         if operands.next().is_some() {
             return None;
         }
+        self.dir_from_here(operand)
+    }
+
+    /// Where `env -C` or `sudo -D` goes: the word from its byte `skip` on. A value
+    /// glued to its option is followed only when it is plain text.
+    fn wrapper_dir(&mut self, word: &Token, skip: usize) -> Value {
+        if skip == 0 {
+            return self.dir_from_here(word);
+        }
+        let [Piece::Literal { value, .. }] = word.pieces.as_slice() else {
+            return None;
+        };
+        let rest = value.get(skip..)?.to_owned();
+        let pieces = vec![Piece::Literal {
+            text: rest.clone(),
+            value: rest.clone(),
+        }];
+        let word = Token {
+            text: rest.clone(),
+            value: rest,
+            pieces,
+            at: None,
+        };
+        self.dir_from_here(&word)
+    }
+
+    /// The directory `operand` names, read from the current one.
+    fn dir_from_here(&mut self, operand: &Token) -> Value {
         let from = self.lookup(CWD)?;
         let mut to = Vec::new();
         for mut dir in self.resolve(operand, true) {
@@ -585,6 +622,12 @@ impl<'a> Walker<'a> {
             value = self.widen(&old, &value);
         }
         self.set(&assign.name, value);
+    }
+
+    /// Sets the directory, and `$PWD`, which a `cd` keeps equal to it.
+    fn move_to(&mut self, dir: Value) {
+        self.set("PWD", dir.clone());
+        self.set(CWD, dir);
     }
 
     fn set(&mut self, name: &str, value: Value) {

@@ -75,6 +75,8 @@ struct Wrapper {
     operands: usize,
     /// Options that start the user's shell, which then reads its input.
     shell_options: &'static [&'static str],
+    /// Options whose value is the directory the command runs in.
+    chdir: &'static [&'static str],
 }
 
 fn options(
@@ -88,6 +90,7 @@ fn options(
         glued,
         operands: 0,
         shell_options: &[],
+        chdir: &[],
     }
 }
 
@@ -95,6 +98,7 @@ fn wrapper(name: &str) -> Option<Wrapper> {
     Some(match name {
         "sudo" => Wrapper {
             shell_options: &["-s", "-i", "--shell", "--login"],
+            chdir: &["-D", "--chdir"],
             ..options(
                 &[
                     "-u",
@@ -128,21 +132,24 @@ fn wrapper(name: &str) -> Option<Wrapper> {
             shell_options: &["-s"],
             ..options(&["-u", "-C", "-a"], "nsL", "")
         },
-        "env" => options(
-            &[
-                "-a",
-                "--argv0",
-                "-u",
-                "--unset",
-                "-C",
-                "--chdir",
-                "-P",
-                "-S",
-                "--split-string",
-            ],
-            "i0v",
-            "",
-        ),
+        "env" => Wrapper {
+            chdir: &["-C", "--chdir"],
+            ..options(
+                &[
+                    "-a",
+                    "--argv0",
+                    "-u",
+                    "--unset",
+                    "-C",
+                    "--chdir",
+                    "-P",
+                    "-S",
+                    "--split-string",
+                ],
+                "i0v",
+                "",
+            )
+        },
         "command" | "builtin" | "busybox" | "nohup" => options(&[], "", ""),
         "time" => options(&["-f", "-o", "--format", "--output"], "apqv", ""),
         "exec" => options(&["-a"], "", ""),
@@ -197,6 +204,16 @@ pub(super) struct Unwrapped {
     /// A wrapper other than `command`, `builtin` or `exec` runs it in a process of
     /// its own, which cannot change this shell's variables.
     pub(super) in_child: bool,
+    /// Where the wrappers move before they run it, in order, as `env -C dir` does.
+    pub(super) chdirs: Vec<Chdir>,
+}
+
+/// A directory a wrapper moves to: the word at `at`, from its byte `skip` on.
+/// `skip` is past the option when the value is glued to it, as in `--chdir=dir`.
+#[derive(Clone, Copy)]
+pub(super) struct Chdir {
+    pub(super) at: usize,
+    pub(super) skip: usize,
 }
 
 /// Steps over the assignments and wrappers before the program. `sudo -u xargs` names a
@@ -206,6 +223,7 @@ pub(super) fn unwrap_wrappers(words: &[String]) -> Unwrapped {
     let mut at = 0;
     let mut from_xargs = false;
     let mut in_child = false;
+    let mut chdirs = Vec::new();
     while let Some(word) = words.get(at) {
         if is_assignment(word) {
             at += 1;
@@ -233,9 +251,11 @@ pub(super) fn unwrap_wrappers(words: &[String]) -> Unwrapped {
                         from_xargs,
                         starts_a_shell: false,
                         in_child,
+                        chdirs,
                     };
                 }
                 shell |= option_starts_a_shell(argument, &wrapper);
+                chdirs.extend(chdir(argument, next, &wrapper));
                 next += usize::from(takes_next(argument, &wrapper));
             } else if !is_assignment(argument) {
                 if operands == 0 {
@@ -258,7 +278,42 @@ pub(super) fn unwrap_wrappers(words: &[String]) -> Unwrapped {
         from_xargs,
         starts_a_shell,
         in_child,
+        chdirs,
     }
+}
+
+/// The directory that `option`, the word at `at`, moves to, if it is one of the
+/// wrapper's `chdir` options.
+fn chdir(option: &str, at: usize, wrapper: &Wrapper) -> Option<Chdir> {
+    let next = Chdir {
+        at: at + 1,
+        skip: 0,
+    };
+    for long in wrapper.chdir.iter().filter(|it| it.starts_with("--")) {
+        if option == *long {
+            return Some(next);
+        }
+        if option
+            .strip_prefix(long)
+            .is_some_and(|rest| rest.starts_with('='))
+        {
+            let skip = long.len() + 1;
+            return Some(Chdir { at, skip });
+        }
+    }
+    for (i, letter) in letters(option)?.char_indices() {
+        if names_letter(wrapper.chdir, letter) {
+            let skip = i + 2;
+            return Some(match skip == option.len() {
+                true => next,
+                false => Chdir { at, skip },
+            });
+        }
+        if takes_value(letter, wrapper) || !wrapper.switches.contains(letter) {
+            return None;
+        }
+    }
+    None
 }
 
 /// Whether `option` takes the next word as its value.

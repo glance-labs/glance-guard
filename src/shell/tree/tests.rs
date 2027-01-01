@@ -465,6 +465,15 @@ fn a_target_comes_with_the_directories_it_can_be_in() {
     // Bash goes to `c` under the root of `E:`.
     let drive = if cfg!(windows) { "E:/c" } else { "/repo/E:c" };
     assert_eq!(dirs("cd E:c && tee a"), [drive]);
+    // Other ways to move.
+    assert_eq!(dirs("env -C b tee a"), ["/repo/b"]);
+    assert_eq!(dirs("env --chdir=b tee a"), ["/repo/b"]);
+    assert_eq!(dirs("env -i -Cb tee a"), ["/repo/b"]);
+    assert_eq!(dirs("sudo -D /b tee a"), ["/b"]);
+    // The body may not run, so the old directory stays possible.
+    assert_eq!(dirs("f() { cd b && tee a; }; f"), ["/repo", "/repo/b"]);
+    assert_eq!(dirs("cd \"$PWD/b\" && tee a"), ["/repo/b"]);
+    assert_eq!(dirs("cd b && cd \"$PWD/c\" && tee a"), ["/repo/b/c"]);
 }
 
 #[test]
