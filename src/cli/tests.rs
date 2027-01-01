@@ -282,6 +282,17 @@ fn status_names_a_hook_argument_the_hook_does_not_take() {
         line("state dir"),
         format!("state dir          : {home} (the hook command is broken)")
     );
+    let shown = typed(&machine, "guard status --json").out;
+    let shown: Value = serde_json::from_str(&shown).expect("JSON");
+    assert_eq!(
+        shown["harnesses"],
+        json!([{
+            "name": "claude-code",
+            "running": false,
+            "why_not": "Claude Code blocks every tool call: the hook command has --stat-dir, \
+                        which the hook does not take. Run: glance-guard guard install",
+        }])
+    );
     // A folder the broken command names is kept, quoted for the shell.
     hook_in(&settings, "settings.json", "--state-dir '/my state' --wat");
     let status = typed(&machine, "guard status");

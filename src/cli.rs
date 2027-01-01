@@ -921,7 +921,16 @@ fn status(typed: &Typed) -> Answer {
     let cursor = harness::cursor_status(machine);
     let mut harnesses = Vec::new();
     if claude_code {
-        harnesses.push(harness_json(Harness::ClaudeCode, &running));
+        let runs_here = status.is_running() && broken.is_none() && switch == Switch::On;
+        let why = match &broken {
+            // The text has this problem and its fix on a line of their own.
+            Some(problem) if status.is_running() => format!(
+                "NO. Claude Code blocks every tool call: the hook command has {problem}. Run: {}",
+                hint.command
+            ),
+            _ => running.clone(),
+        };
+        harnesses.push(harness_json(Harness::ClaudeCode, runs_here, &why));
         lines.extend([("claude-code file", settings), ("claude-code runs", runs)]);
         if let Some(problem) = &broken {
             let fix = format!(
@@ -1000,7 +1009,8 @@ fn status(typed: &Typed) -> Answer {
     if let Some(cursor) = cursor {
         let (cursor_lines, runs) = cursor_lines(machine, &cursor, switch);
         let [.., (_, running)] = &cursor_lines;
-        harnesses.push(harness_json(Harness::Cursor, running));
+        let runs_here = runs && switch == Switch::On;
+        harnesses.push(harness_json(Harness::Cursor, runs_here, running));
         lines.extend(cursor_lines);
         cursor_runs = Some(runs);
     }
@@ -1040,11 +1050,11 @@ fn status(typed: &Typed) -> Answer {
     }
 }
 
-/// A harness in `guard status --json`. `running` is its line in the text: `yes`, or
-/// `NO.` and the reason.
-fn harness_json(harness: Harness, running: &str) -> Value {
-    let why_not = running.strip_prefix("NO. ");
-    json!({ "name": harness.name(), "running": why_not.is_none(), "why_not": why_not })
+/// A harness in `guard status --json`. `why` is what the text says: `NO.` and the
+/// reason when it does not run the hook.
+fn harness_json(harness: Harness, running: bool, why: &str) -> Value {
+    let why_not = (!running).then(|| why.trim_start_matches("NO. "));
+    json!({ "name": harness.name(), "running": running, "why_not": why_not })
 }
 
 /// Cursor's lines for `guard status`, and whether Cursor runs the hook.
