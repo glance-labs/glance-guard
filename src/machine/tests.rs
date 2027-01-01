@@ -18,7 +18,10 @@ fn a_missing_path_still_follows_a_linked_parent() {
     let link = format!("{}/link", scratch.path());
     std::os::unix::fs::symlink(&real, &link).expect("a link");
     assert_eq!(real_path(&format!("{link}/a/b")), None);
-    assert_eq!(canonical(&format!("{link}/a/b")), format!("{real}/a/b"));
+    assert_eq!(
+        with_links_resolved(&format!("{link}/a/b")),
+        format!("{real}/a/b")
+    );
 }
 
 #[test]

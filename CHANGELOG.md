@@ -246,6 +246,12 @@ it names.** So are `/cygdrive/c/…` and this machine's admin share,
 against a folder it protects by full path: the guard's state, its program and
 Claude Code's folder.
 
+**A command that writes many different files is checked in a fraction of the
+time.** On macOS, 256 KB of distinct targets took 3.1 s and takes 0.6 s, and
+240 long names took 6.5 s and take 0.02 s. On a slow file system, such as a
+Windows drive under WSL, such a command could take the hook past its time limit,
+so the call ran unchecked.
+
 **A very long install command is checked in about 40% less time.** On a slow
 machine, one close to the 4 MB limit on what is scanned could take the hook past
 its time limit, and the call then ran unchecked.

@@ -50,6 +50,16 @@ fn a_write_in_a_string_does_not_borrow_the_directory_of_another() {
     assert_eq!(writes[0], "a Both /repo/b");
 }
 
+/// `$F` holds a character no path word has, so it is placed by its text alone.
+#[test]
+fn a_name_with_a_character_no_path_has_is_placed_like_any_other() {
+    let command = "F=x; cd b && tee $F; python3 -c \"os.system('echo x > $F')\"";
+    let writes = shown(&script(command).writes);
+    assert!(writes.contains(&"$F Both visited".to_owned()), "{writes:?}");
+    let writes = shown(&script("F=x; cd b && tee $F; ls ./$F.txt").writes);
+    assert_eq!(writes[0], "$F Both /repo/b");
+}
+
 #[test]
 fn a_write_only_the_scan_sees_is_marked() {
     let writes = shown(&script("python3 -c \"os.system('echo x > a')\"").writes);
