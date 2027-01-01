@@ -8,7 +8,7 @@ use super::{Project, read};
 use crate::config::Config;
 use crate::text::{self, is_space};
 use regex::Regex;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 use std::path::Path;
 use std::sync::LazyLock;
@@ -19,10 +19,11 @@ const MIN_FORM: usize = 12;
 /// Values that are secrets whatever their entropy. A space is what JavaScript's `\s` matches.
 const KEY_SHAPES: &str = r"(?x)^(?:
     sk-[A-Za-z0-9_-]{16}
+  | [rs]k_live_[A-Za-z0-9]{16}
   | gh[po]_[A-Za-z0-9]{20}
   | github_pat_[A-Za-z0-9_]{20}
   | xox[baprs]-[A-Za-z0-9-]{10}
-  | AKIA[0-9A-Z]{16}$
+  | A[KS]IA[0-9A-Z]{16}$
   | AIza[0-9A-Za-z_-]{30}
   | ya29\.[A-Za-z0-9_-]
   | eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.
@@ -31,8 +32,8 @@ const KEY_SHAPES: &str = r"(?x)^(?:
   | redis://[[^\s\x{feff}]\x{85}]*:[[^\s\x{feff}]\x{85}]+@
 )";
 
-/// Names the host gives a session, which are not credentials. One is added only
-/// on the host's own documentation (ADR-0012).
+/// Names the harness gives a session, which are not credentials. One is added only
+/// on the harness's own documentation (ADR-0012).
 const SESSION_NAMES: [&str; 10] = [
     "CLAUDE_CODE_SESSION_ID",
     "CLAUDE_CODE_HOST_SESSION_ID",
@@ -72,18 +73,12 @@ impl Project<'_> {
     fn gather(&self, config: &Config) -> Vec<Secret> {
         let shapes = Regex::new(KEY_SHAPES).ok();
         let mut found: Vec<(String, String)> = Vec::new();
-        let mut places: HashMap<String, usize> = HashMap::new();
+        let mut seen: HashSet<(String, String)> = HashSet::new();
         let mut add = |name: &str, value: &str| {
-            if !is_secret(name, value, config, shapes.as_ref()) {
-                return;
-            }
-            // A later value replaces an earlier one of the same name, in its place.
-            match places.get(name) {
-                Some(&at) => found[at].1 = value.to_owned(),
-                None => {
-                    places.insert(name.to_owned(), found.len());
-                    found.push((name.to_owned(), value.to_owned()));
-                }
+            // Every value of a name stays: a placeholder read later must not hide the real one.
+            let pair = (name.to_owned(), value.to_owned());
+            if is_secret(name, value, config, shapes.as_ref()) && seen.insert(pair.clone()) {
+                found.push(pair);
             }
         };
         for (name, value) in &self.machine.env {

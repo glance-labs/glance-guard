@@ -20,7 +20,7 @@ use sha2::{Digest, Sha256};
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashSet;
 use std::fs::{self, DirBuilder, File, OpenOptions};
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::time::Instant;
 
 pub(crate) use baseline::Baseline;
@@ -34,8 +34,9 @@ const GUARD: &str = "glance-guard";
 
 pub(crate) struct Project<'a> {
     pub(crate) machine: &'a Machine,
-    /// The call's working directory, as the host wrote it.
+    /// The call's working directory, as the harness wrote it.
     pub(crate) cwd: String,
+    real_dir: OnceCell<String>,
     state_dir: OnceCell<String>,
     baselines: RefCell<Option<Value>>,
     hosts: OnceCell<HashSet<String>>,
@@ -50,6 +51,7 @@ impl<'a> Project<'a> {
         Self {
             machine,
             cwd: cwd.to_owned(),
+            real_dir: OnceCell::new(),
             state_dir: OnceCell::new(),
             baselines: RefCell::new(None),
             hosts: OnceCell::new(),
@@ -62,13 +64,19 @@ impl<'a> Project<'a> {
 
     /// Where this project's state lives.
     ///
-    /// Named by the real path, because the hook gets the host's spelling of it
+    /// Named by the real path, because the hook gets the harness's spelling of it
     /// and the CLI gets the system's, and both have to find the same directory.
     pub(crate) fn state_dir(&self) -> &str {
         self.state_dir.get_or_init(|| {
+            machine::resolve(&self.machine.glance_home, &short_hash(self.real_dir()))
+        })
+    }
+
+    /// The working directory with its symlinks resolved, as it was written when it does not exist.
+    pub(crate) fn real_dir(&self) -> &str {
+        self.real_dir.get_or_init(|| {
             let text = self.dir();
-            let real = machine::real_path(&text).unwrap_or(text);
-            machine::resolve(&self.machine.glance_home, &short_hash(&real))
+            machine::real_path(&text).unwrap_or(text)
         })
     }
 
@@ -79,12 +87,7 @@ impl<'a> Project<'a> {
     }
 
     pub(crate) fn is_guard_source(&self, dir: &str) -> bool {
-        // Only a small regular file: a pipe or a device would never end.
-        let file = |name| {
-            let path = machine::resolve(dir, name);
-            let size = self.file_size(&path).filter(|&size| size <= 1 << 20);
-            size.and_then(|_| read(&path)).unwrap_or_default()
-        };
+        let file = |name| read_at_most(&machine::resolve(dir, name), 1 << 20).unwrap_or_default();
         let npm: Value = serde_json::from_str(&file("package.json")).unwrap_or_default();
         npm["name"] == GUARD || cargo_package(&file("Cargo.toml")) == Some(GUARD)
     }
@@ -124,7 +127,7 @@ fn short_hash(text: &str) -> String {
     hash.iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
 
-/// Opens a file only the owner can read, and makes its directory.
+/// Opens a file only the owner can read, and makes its directory when it is missing.
 fn open_private(dir_path: &str, file: &str, options: &mut OpenOptions) -> io::Result<File> {
     let mut dir = DirBuilder::new();
     dir.recursive(true);
@@ -135,8 +138,13 @@ fn open_private(dir_path: &str, file: &str, options: &mut OpenOptions) -> io::Re
         dir.mode(0o700);
         options.mode(0o600);
     }
-    dir.create(dir_path)?;
-    options.open(file)
+    match options.open(file) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            dir.create(dir_path)?;
+            options.open(file)
+        }
+        opened => opened,
+    }
 }
 
 /// The `name` in the `[package]` section of a `Cargo.toml`.
@@ -152,19 +160,16 @@ fn cargo_package(text: &str) -> Option<&str> {
 }
 
 /// A file's text, with each byte that is not UTF-8 replaced, so that one bad
-/// byte cannot hide the secrets or the grants around it.
-///
-/// Only a regular file: a named pipe would hold the guard until something writes to it.
+/// byte cannot hide the secrets or the grants around it. Only a regular file.
 fn read(path: &str) -> Option<String> {
     /// A larger file is not read, so that it cannot fill the memory.
     const LIMIT: u64 = 2 << 30;
-    if !fs::metadata(path).ok()?.is_file() {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    let mut file = File::open(path).ok()?.take(LIMIT + 1);
-    file.read_to_end(&mut bytes).ok()?;
-    (bytes.len() as u64 <= LIMIT).then(|| String::from_utf8_lossy(&bytes).into_owned())
+    read_at_most(path, LIMIT)
+}
+
+fn read_at_most(path: &str, limit: u64) -> Option<String> {
+    let bytes = machine::read_regular(path, limit).ok()??;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 #[cfg(test)]

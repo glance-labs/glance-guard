@@ -46,8 +46,8 @@ fn a_forgotten_baseline_is_gone_and_the_others_keep_their_order() {
         project.record_baseline(tool, &baseline(tool));
     }
     let mut project = Project::new(&machine, scratch.path());
-    assert!(project.forget_baseline("a"));
-    assert!(!project.forget_baseline("a"));
+    assert!(project.forget_baseline("a").expect("saved"));
+    assert!(!project.forget_baseline("a").expect("saved"));
     let project = Project::new(&machine, scratch.path());
     assert_eq!(project.baseline("a"), None);
     assert_eq!(project.baseline("b"), Some(baseline("b")));

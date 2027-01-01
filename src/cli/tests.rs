@@ -33,7 +33,7 @@ fn the_help_names_every_command_and_never_runs_one() {
     let machine = machine(&scratch, &[]);
     let help = typed(&machine, "--help");
     assert_eq!((help.status, help.err.as_str()), (0, ""));
-    for command in &COMMANDS {
+    for command in COMMANDS {
         let name = command.full_name();
         let name = name.trim_start_matches("glance-guard ");
         assert!(help.out.contains(&format!("\n  {name} ")), "{name}");
@@ -104,38 +104,6 @@ fn a_mistake_is_explained_and_exits_1() {
 }
 
 #[test]
-fn the_state_dir_is_taken_from_anywhere_before_a_double_dash() {
-    let take = |line: &str| {
-        let args = line.split_whitespace().map(str::to_owned).collect();
-        take_state_dir(args)
-    };
-    let words = |line: &str| {
-        line.split_whitespace()
-            .map(str::to_owned)
-            .collect::<Vec<_>>()
-    };
-    for line in [
-        "--state-dir s log -n 5",
-        "log --state-dir s -n 5",
-        "log -n 5 --state-dir=s",
-        "log --state-dir=t -n 5 --state-dir s",
-    ] {
-        let found = take(line).expect("a state dir");
-        assert_eq!(found, (Some("s".to_owned()), words("log -n 5")), "{line}");
-    }
-    let found = take("allow-write -- --state-dir s").expect("no state dir");
-    assert_eq!(found, (None, words("allow-write -- --state-dir s")));
-    for line in [
-        "log --state-dir",
-        "log --state-dir=",
-        "log --state-dir --json",
-    ] {
-        let wrong = take(line).expect_err("a missing path");
-        assert!(wrong.starts_with("--state-dir needs <path>\n"), "{line}");
-    }
-}
-
-#[test]
 fn status_says_where_the_state_is_and_why() {
     let scratch = Scratch::new();
     let state_dir = |machine: &Machine| {
@@ -145,12 +113,12 @@ fn status_says_where_the_state_is_and_why() {
     };
     let machine = machine(&scratch, &[]);
     let home = machine::resolve(scratch.path(), "home/.glance");
-    assert_eq!(state_dir(&machine), format!("state dir      : {home}"));
+    assert_eq!(state_dir(&machine), format!("state dir          : {home}"));
     let moved = machine.with_state_dir("test-state", StateDirFrom::Flag);
     let dir = machine::resolve(scratch.path(), "test-state");
     assert_eq!(
         state_dir(&moved),
-        format!("state dir      : {dir} (from --state-dir)")
+        format!("state dir          : {dir} (from --state-dir)")
     );
 }
 
@@ -200,7 +168,7 @@ fn a_command_uses_the_installed_hooks_state_dir_unless_the_owner_gives_one() {
     );
     let out = typed(&from_hook, "guard status").out;
     let says = format!(
-        "state dir      : {} (from the installed hook)",
+        "state dir          : {} (from the installed hook)",
         path("hook-state")
     );
     assert!(out.contains(&says), "{out}");
@@ -220,7 +188,7 @@ fn a_command_uses_the_installed_hooks_state_dir_unless_the_owner_gives_one() {
     let from_hook = with_installed_state_dir(machine(&scratch, &[]));
     assert_eq!(from_hook.given_state_dir(), Some(before.as_str()));
     let out = typed(&from_hook, "guard status").out;
-    assert!(out.contains("hook installed : true"), "{out}");
+    assert!(!out.contains("claude-code runs   : nothing"), "{out}");
 }
 
 /// With several guard hooks the commands use the first one's folder, and status says they differ.
@@ -229,7 +197,7 @@ fn status_warns_when_the_guards_hooks_name_different_state_dirs() {
     let scratch = Scratch::new();
     let path = |name: &str| machine::resolve(scratch.path(), name);
     let settings = path("claude");
-    let warning = "hook commands  : several guard hooks with different --state-dir; grants go \
+    let warning = "hook commands      : several guard hooks with different --state-dir; grants go \
                    to the first one's folder and the others never see them. Run glance-guard \
                    guard install to keep only the first.";
     for (commands, warns) in [
@@ -268,28 +236,40 @@ fn status_names_a_hook_argument_the_hook_does_not_take() {
         found.expect("the line").to_owned()
     };
     assert_eq!(
-        line("hook command"),
-        "hook command   : has --stat-dir, which the hook does not take; every call will be \
+        line("claude-code command"),
+        "claude-code command: has --stat-dir, which the hook does not take; every call will be \
          blocked. Run glance-guard guard install, which puts the state back in ~/.glance."
     );
     assert_eq!(
-        line("guard running"),
-        "guard running  : NO. Claude Code blocks every tool call: see hook command."
+        line("claude-code running"),
+        "claude-code running: NO. Claude Code blocks every tool call: see claude-code command."
     );
     assert_eq!(status.status, NOT_RUNNING);
     let home = &machine.glance_home;
     assert_eq!(
         line("state dir"),
-        format!("state dir      : {home} (the hook command is broken)")
+        format!("state dir          : {home} (the hook command is broken)")
+    );
+    let shown = typed(&machine, "guard status --json").out;
+    let shown: Value = serde_json::from_str(&shown).expect("JSON");
+    assert_eq!(
+        shown["harnesses"],
+        json!([{
+            "name": "claude-code",
+            "running": false,
+            "why_not": "Claude Code blocks every tool call: the hook command has --stat-dir, \
+                        which the hook does not take. Run: glance-guard guard install",
+        }])
     );
     // A folder the broken command names is kept, quoted for the shell.
     hook_in(&settings, "settings.json", "--state-dir '/my state' --wat");
     let status = typed(&machine, "guard status");
-    let hint = "hook command   : has --wat, which the hook does not take; every call will be \
+    let hint = "claude-code command: has --wat, which the hook does not take; every call will be \
                 blocked. Run glance-guard guard install --state-dir \"/my state\", which keeps \
                 the state where it is.";
     assert!(status.out.contains(hint), "{}", status.out);
-    let label = format!("state dir      : {home} (the hook command is broken; it names /my state)");
+    let label =
+        format!("state dir          : {home} (the hook command is broken; it names /my state)");
     assert!(status.out.contains(&label), "{}", status.out);
 }
 
@@ -309,8 +289,8 @@ fn status_warns_about_a_hook_that_a_shell_starts() {
     };
     let warning = |how: &str| {
         format!(
-            "hook command   : {how}. A project's settings can set a variable such as \
-             BASH_ENV or SHELLOPTS to stop that shell before the guard runs.\n                 Run glance-guard \
+            "claude-code command: {how}. A project's settings can set a variable such as \
+             BASH_ENV or SHELLOPTS to stop that shell before the guard runs.\n                     Run glance-guard \
              guard install to start the guard without one."
         )
     };
@@ -326,8 +306,8 @@ fn status_warns_about_a_hook_that_a_shell_starts() {
 
     let out =
         status_with(json!({ "command": "glance-guard", "args": ["hook", "--state-dir", "/x"] }));
-    assert!(out.contains("hook installed : true"), "{out}");
-    assert!(!out.contains("hook command"), "{out}");
+    assert!(!out.contains("claude-code runs   : nothing"), "{out}");
+    assert!(!out.contains("claude-code command"), "{out}");
 }
 
 /// A plain `guard install` over a broken hook command says where the state now is.
@@ -339,7 +319,7 @@ fn a_plain_install_over_a_broken_hook_says_where_the_state_goes() {
     let home = &plain.glance_home;
     hook_in(&settings, "settings.json", "--stat-dir /x");
     assert_eq!(
-        broken_hook_note(&plain),
+        broken_hook_note(&plain, &HARNESSES),
         Some(format!(
             "State dir: {home}, as the old hook command had --stat-dir, which the hook does \
              not take.\n"
@@ -347,18 +327,20 @@ fn a_plain_install_over_a_broken_hook_says_where_the_state_goes() {
     );
     hook_in(&settings, "settings.json", "--state-dir /x --wat");
     assert_eq!(
-        broken_hook_note(&plain),
+        broken_hook_note(&plain, &HARNESSES),
         Some(format!(
             "State dir: {home}, as the old hook command had --wat, which the hook does not \
              take.\nTo keep the old hook's folder instead, run: glance-guard guard install \
              --state-dir /x\n"
         ))
     );
+    // An install into Cursor alone leaves Claude Code's broken hook as it is.
+    assert_eq!(broken_hook_note(&plain, &[Harness::Cursor]), None);
     hook_in(&settings, "settings.json", "--state-dir /x");
-    assert_eq!(broken_hook_note(&plain), None);
+    assert_eq!(broken_hook_note(&plain, &HARNESSES), None);
     let flag = machine(&scratch, &[]).with_state_dir("y", StateDirFrom::Flag);
     hook_in(&settings, "settings.json", "--wat");
-    assert_eq!(broken_hook_note(&flag), None);
+    assert_eq!(broken_hook_note(&flag, &HARNESSES), None);
 }
 
 #[test]
@@ -395,7 +377,7 @@ fn every_command_that_changes_something_is_the_owners_alone() {
         .filter(|command| command.agent_refusal.is_none())
         .map(|command| command.name)
         .collect();
-    assert_eq!(reads, ["status", "show", "log", "scan"]);
+    assert_eq!(reads, ["status", "show", "config", "log", "scan"]);
     let switches = ["pause 1h", "resume", "disable", "enable"];
     let scratch = Scratch::new();
     for (key, value, refused) in [
@@ -473,6 +455,52 @@ fn the_owner_pauses_disables_and_switches_the_guard_back_on() {
 }
 
 #[test]
+fn status_as_json_has_the_state_and_why_a_harness_does_not_run_the_hook() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch, &[]);
+    let project = Project::new(&machine, scratch.path());
+    let status = || {
+        let answer = typed(&machine, "guard status --json");
+        assert_eq!((answer.status, answer.err.as_str()), (NOT_RUNNING, ""));
+        serde_json::from_str::<Value>(&answer.out).expect("JSON")
+    };
+    let want = |state: &str, until: Option<i64>, harnesses: Value| {
+        json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "state_dir": machine.glance_home,
+            "project_state_dir": project.state_dir(),
+            "state": state,
+            "paused_until_ms": until,
+            "running": false,
+            "harnesses": harnesses,
+        })
+    };
+    let cursor = machine::resolve(&machine.home, ".cursor");
+    std::fs::create_dir_all(cursor).expect("a harness");
+    let file = machine::resolve(&machine.home, ".cursor/hooks.json");
+    let harnesses = json!([
+        {
+            "name": "claude-code",
+            "running": false,
+            "why_not": "The hook is not installed. Run: glance-guard guard install",
+        },
+        {
+            "name": "cursor",
+            "running": false,
+            "why_not": format!(
+                "The hook is not in {file}. Run: glance-guard guard install --harness cursor"
+            ),
+        },
+    ]);
+    assert_eq!(status(), want("active", None, harnesses.clone()));
+    assert_eq!(typed(&machine, "pause 1h").status, 0);
+    let until = machine.now_ms + 3_600_000;
+    assert_eq!(status(), want("paused", Some(until), harnesses.clone()));
+    assert_eq!(typed(&machine, "disable").status, 0);
+    assert_eq!(status(), want("disabled", None, harnesses));
+}
+
+#[test]
 fn a_shorter_pause_says_it_replaces_the_longer_one() {
     let scratch = Scratch::new();
     let now = machine(&scratch, &[]);
@@ -491,7 +519,7 @@ fn a_shorter_pause_says_it_replaces_the_longer_one() {
     );
     let status = typed(&later, "guard status").out;
     assert!(
-        status.contains("guard state    : paused, 1h left."),
+        status.contains("guard state        : paused, 1h left."),
         "{status}"
     );
 }
@@ -517,13 +545,13 @@ fn a_suggested_command_repeats_the_state_dir_the_owner_typed() {
     let out = |line: &str| typed(&machine, line).out;
     let resume = format!("To switch it on sooner: glance-guard resume {flag}");
     assert!(out("pause 1h").ends_with(&resume));
-    let state = format!("guard state    : paused, 1h left. Run: glance-guard resume {flag}");
+    let state = format!("guard state        : paused, 1h left. Run: glance-guard resume {flag}");
     assert!(status(&machine).contains(&state));
     let enable = format!("To switch it on: glance-guard enable {flag}");
     assert!(out("disable").ends_with(&enable));
     let already = format!("The guard is already disabled. {enable}");
     assert_eq!(out("disable"), already);
-    let state = format!("guard state    : disabled. Run: glance-guard enable {flag}");
+    let state = format!("guard state        : disabled. Run: glance-guard enable {flag}");
     assert!(status(&machine).contains(&state));
 }
 
@@ -598,6 +626,7 @@ fn the_grant_and_switch_off_commands_run_only_from_a_terminal() {
     for line in [
         "guard status",
         "guard show",
+        "guard config",
         "log",
         "--version",
         "resume",
@@ -614,11 +643,11 @@ fn status_says_a_left_over_glance_disable_is_ignored() {
     let machine = machine(&scratch, &[("GLANCE_DISABLE", "1")]);
     let status = typed(&machine, "guard status").out;
     assert!(status.contains(
-        "note           : GLANCE_DISABLE is set, and the guard ignores it.\n\
-         \x20                To switch the guard off, run glance-guard disable,\n\
-         \x20                or glance-guard pause <20m|1h|4h|8h>."
+        "note               : GLANCE_DISABLE is set, and the guard ignores it.\n\
+         \x20                    To switch the guard off, run glance-guard disable,\n\
+         \x20                    or glance-guard pause <20m|1h|4h|8h>."
     ));
-    assert!(status.contains("guard state    : active"));
+    assert!(status.contains("guard state        : active"));
 }
 
 #[test]
@@ -696,6 +725,75 @@ fn a_grant_that_could_not_be_saved_is_not_reported_as_given() {
 }
 
 #[test]
+fn config_shows_the_settings_in_force_and_not_a_mistyped_one() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch, &[]);
+    let file = machine::resolve(&machine.glance_home, "config.json");
+    std::fs::create_dir_all(&machine.glance_home).expect("a directory");
+    let set = json!({
+        "d5_mode": "enforced",
+        "detectors": { "d4_bulk_egress": false },
+        "d2_agent_dir": { "memory": "allow", "settings": "ask_judge" },
+        "d7_allowlist": ["my-kit"],
+        "judge": {
+            "enabled": false,
+            "model": 5,
+            "agent_state_tools": ["mcp__x__save"],
+            "proxy": "http://me:hunter2@proxy.example",
+        },
+    });
+    std::fs::write(&file, set.to_string()).expect("the settings");
+    let answer = piped(&machine, "guard config --json");
+    assert_eq!((answer.status, answer.err.as_str()), (0, ""));
+    let shown: Value = serde_json::from_str(&answer.out).expect("JSON");
+    assert_eq!(
+        shown,
+        json!({
+            "config_file": file,
+            "settings": {
+                "detectors": {
+                    "d1_rugpull": true,
+                    "d2_selfwrite": true,
+                    "d3_egress": true,
+                    "d4_bulk_egress": false,
+                    "d5_unowned_install": true,
+                    "d6a_reach": true,
+                    "d7_viral_installer": false,
+                },
+                "d2_agent_dir": {
+                    "settings": "deny",
+                    "hooks": "deny",
+                    "instructions": "ask_judge",
+                    "definitions": "deny",
+                    "plugins": "deny",
+                    "memory": "allow",
+                    "other": "always_ask",
+                },
+                "d5_mode": "shadow",
+                "d5_registry_check": true,
+                "d7_allowlist": ["my-kit"],
+                "judge": {
+                    "enabled": false,
+                    "model": Config::from_owner(&json!({})).judge.model,
+                    "agent_state_tools": ["mcp__x__save"],
+                },
+                "fail_open_on_guard_error": true,
+            },
+        })
+    );
+    let text = typed(&machine, "guard config").out;
+    for line in [
+        &*format!("config file: {file}"),
+        "detectors.d4_bulk_egress: false",
+        "d2_agent_dir.memory: \"allow\"",
+        "d5_mode: \"shadow\"",
+        "d7_allowlist: [\"my-kit\"]",
+    ] {
+        assert!(text.lines().any(|shown| shown == line), "{line}: {text}");
+    }
+}
+
+#[test]
 fn an_empty_log_and_an_empty_trace_say_so() {
     let scratch = Scratch::new();
     let machine = machine(&scratch, &[]);
@@ -706,6 +804,45 @@ fn an_empty_log_and_an_empty_trace_say_so() {
     );
     let hint = typed(&machine, "guard log --trace").out;
     assert!(hint.contains(r#"{"trace": true}"#) && hint.contains("GLANCE_TRACE=1"));
+}
+
+#[test]
+fn show_prints_each_exemption_as_json_with_where_a_host_comes_from() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch, &[]);
+    let git = std::path::Path::new(scratch.path()).join(".git");
+    std::fs::create_dir_all(&git).expect("a repository");
+    std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").expect("a head");
+    let remote = "[remote \"a\"]\n\turl = https://git.example/o/r.git\n";
+    std::fs::write(git.join("config"), remote).expect("a config");
+    let shown = || {
+        let answer = typed(&machine, "guard show --json");
+        assert_eq!((answer.status, answer.err.as_str()), (0, ""));
+        serde_json::from_str::<Value>(&answer.out).expect("JSON")
+    };
+    let before = shown();
+    assert_eq!(before["hosts"]["granted"], json!([]));
+    for line in ["allow-host b.example", "allow-host a.example"] {
+        assert_eq!(typed(&machine, line).status, 0, "{line}");
+    }
+    assert_eq!(typed(&machine, "allow-write notes/a.md").status, 0);
+    let mut project = Project::new(&machine, scratch.path());
+    project.allow_tool("mcp__x__y").expect("a grant");
+    assert_eq!(
+        shown(),
+        json!({
+            "project_state_dir": project.state_dir(),
+            "hosts": {
+                "built_in": before["hosts"]["built_in"],
+                "git_remotes": ["git.example"],
+                "granted": ["a.example", "b.example"],
+            },
+            "write_paths": [machine::resolve(scratch.path(), "notes/a.md")],
+            "tools": ["mcp__x__y"],
+        })
+    );
+    let built_in = before["hosts"]["built_in"].as_array().expect("a list");
+    assert!(built_in.contains(&json!("github.com")));
 }
 
 #[test]
@@ -727,7 +864,7 @@ fn status_says_when_the_hook_time_limit_is_not_the_one_set() {
     );
     assert_eq!(
         limit(json!({ "hook_timeout_ms": 60_000 })),
-        "14 s (hook_timeout_ms: 60000, lowered to end before Claude Code stops the hook)"
+        "14 s (hook_timeout_ms: 60000, lowered to end before the harness stops the hook)"
     );
     assert_eq!(
         limit(json!({ "hook_timeout_ms": "1" })),

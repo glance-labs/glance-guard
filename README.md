@@ -9,14 +9,15 @@
 
 **Checks what your coding agent is about to do, before it does it.**
 
-[![CI](https://github.com/glance-labs/glance-guard/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/glance-labs/glance-guard/actions/workflows/ci.yml?query=branch%3Amain) [![crates.io](https://img.shields.io/crates/v/glance-guard?color=d1481f&label=crates.io)](https://crates.io/crates/glance-guard) [![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-241a15)](LICENSE) [![Claude Code](https://img.shields.io/badge/Claude_Code-241a15)](#quick-start) [![macOS, Linux and Windows](https://img.shields.io/badge/macOS_%7C_Linux_%7C_Windows-241a15)](#quick-start)
+[![CI](https://github.com/glance-labs/glance-guard/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/glance-labs/glance-guard/actions/workflows/ci.yml?query=branch%3Amain) [![crates.io](https://img.shields.io/crates/v/glance-guard?color=d1481f&label=crates.io)](https://crates.io/crates/glance-guard) [![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-241a15)](LICENSE) [![Claude Code](https://img.shields.io/badge/Claude_Code-241a15)](#quick-start) [![Cursor](https://img.shields.io/badge/Cursor-241a15)](#harnesses) [![macOS, Linux and Windows](https://img.shields.io/badge/macOS_%7C_Linux_%7C_Windows-241a15)](#quick-start)
 
 </div>
 
 Your coding agent runs commands, edits files and calls tools on your machine.
 Sometimes it does something you never asked for, because a web page or a README
-told it to. Glance guard is a Claude Code hook that looks at each tool call
-first, and stops the ones that do not serve what you asked for.
+told it to. Glance guard is a hook for your coding agent that looks at each tool
+call first, and stops the ones that do not serve what you asked for. See
+[Harnesses](#harnesses) for the agents it supports.
 
 It runs on your machine, with no account and no server, and it needs no API key.
 
@@ -31,7 +32,7 @@ read them. Its script is [`assets/readme-demo.tape`](assets/readme-demo.tape).
 
 **Contents**
 
-- **Start:** [Quick start](#quick-start) · [What it stops](#what-it-stops) · [Commands](#commands) · [Turning it off](#turning-it-off) · [More on installing](#more-on-installing)
+- **Start:** [Quick start](#quick-start) · [Harnesses](#harnesses) · [What it stops](#what-it-stops) · [Commands](#commands) · [Turning it off](#turning-it-off) · [More on installing](#more-on-installing)
 - **Settings:** [The optional judge](#the-optional-judge) · [The agent's own files](#the-agents-own-files-d2) · [Viral prompt installers](#viral-prompt-installers-d7)
 - **Reference:** [What reaches the network](#what-reaches-the-network) · [Specification](docs/SPEC.md) · [Known gaps](docs/SPEC.md#known-gaps)
 - **Project:** [Report a bug](#report-a-bug-or-a-false-positive) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Limits and Notice](#limits-and-notice) · [License](#license)
@@ -40,10 +41,10 @@ read them. Its script is [`assets/readme-demo.tape`](assets/readme-demo.tape).
 
 ```bash
 cargo install glance-guard --locked   # or download a binary
-glance-guard guard install            # adds the hook to Claude Code
+glance-guard guard install            # adds the hook to each agent it finds
 ```
 
-Start a new Claude Code session and work as usual. The guard now checks every tool
+Start a new agent session and work as usual. The guard now checks every tool
 call. To see that it runs in a project, and what it has stopped there:
 
 ```bash
@@ -53,11 +54,44 @@ glance-guard log
 
 No Rust? [Download a binary](#installing-without-rust).
 
+## Harnesses
+
+What the guard protects in each coding agent:
+
+| Harness | Secret leaks | Unknown hosts | Untrusted code | Agent tampering | MCP changes | Asks | Session context | Agent shells |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Claude Code | 🟢 | 🟢 | 🟢 | 🟢 | 🟢 | 🟢 | 🟢 | 🟢 |
+| Cursor | 🟢 | 🟢 | 🟢 | 🟢 | 🟢 | 🟡\* | 🟢 | 🟢 |
+
+- **Secret leaks:** a secret, or a file that holds credentials, does not reach
+  an unknown host from a shell command or an MCP call (D3).
+- **Unknown hosts:** a large send to a host the project has not used, an upload
+  to a paste site or object storage, or a read of a cloud metadata service is an
+  ask (D4, D6a).
+- **Untrusted code:** a download the same command runs is stopped, a package
+  neither you nor the project named is noted, and an install a pasted prompt
+  asked for is an ask (D5, D7).
+- **Agent tampering:** the agent's settings, hooks and instructions, a
+  repository's git remotes and the guard itself are not changed behind your
+  back, by a file edit or a shell command (D2).
+- **MCP changes:** an MCP tool whose argument names changed since its first use
+  is denied (D1).
+- **Asks:** the agent shows you an ask. 🟡\* Cursor shows one only for a shell
+  command, and every other ask is a deny that says what you can do.
+- **Session context:** the judge, D5 and D7 read what you asked for in the
+  session's transcript.
+- **Agent shells:** the commands that change the guard refuse to run in a shell
+  the agent started.
+
+Cursor here is `Cursor.app`, the Agents Window of Grok Build. Its Terminal UI is
+not supported yet.
+
 ## What it stops
 
 Each check is a fixed rule, not a model, and has a name that the guard's
 messages use. A **deny** stops the call. An **ask** leaves the decision to you,
-and counts as a deny in Claude Code's `dontAsk` mode.
+and counts as a deny in Claude Code's `dontAsk` mode. Cursor can ask only about
+a shell command, so there every other ask is a deny that says what you can do.
 
 | Check | Looks for | Answer |
 |---|---|---|
@@ -83,8 +117,9 @@ what you asked for. The order of the checks and the exact rules are in the
 ## Commands
 
 ```
-glance-guard guard status         is the hook installed, will Claude Code run it here, which build
+glance-guard guard status         is the hook installed, will each agent run it, which build
 glance-guard guard show           the exemptions currently granted for this project
+glance-guard guard config         the settings in force that decide which calls are stopped
 glance-guard log                  recent blocks, asks and judged calls for this project
 
 glance-guard pause <20m|1h|4h|8h> switch the guard off for a while
@@ -125,7 +160,7 @@ glance-guard disable       # off until you switch it back on
 glance-guard enable        # back on
 ```
 
-While it is off, the guard lets every call through to Claude Code's own
+While it is off, the guard lets every call through to your agent's own
 permission prompts, without uninstalling. `glance-guard guard status` shows
 whether it is active, paused and for how long, or disabled. `resume` and
 `enable` both switch it back on, whichever way you switched it off. A guard that
@@ -139,11 +174,26 @@ environment.
 
 ## More on installing
 
-`guard install` adds one entry to `~/.claude/settings.json`. It backs the file up
-first, and leaves any hook it did not write alone. To remove that entry, run
-`glance-guard guard uninstall`. A project can turn a hook in that file off;
+`guard install` adds the hook to each harness it finds on the machine, and says
+which it found. `--harness cursor` installs into Cursor alone, and
+`--harness claude-code,cursor` into both. A harness you name must have started
+once on the machine, or the install fails and writes nothing. `guard uninstall`
+takes `--harness` the same way, and then also names the harnesses that still
+have the hook.
+
+For Claude Code it adds one entry to `~/.claude/settings.json`. It backs the
+file up first, and leaves any hook it did not write alone. To remove that
+entry, run `glance-guard guard uninstall --harness claude-code`. A project can
+turn a hook in that file off;
 [`guard install --managed`](#projects-that-turn-hooks-off) installs one it
 cannot.
+
+For Cursor it adds the hook to `~/.cursor/hooks.json`, the same way, and
+`guard uninstall` removes it. Comments in the file stay, except inside the
+guard's own hook. Cursor also runs the hooks in `~/.claude/settings.json`. The
+guard writes the same command in both files, so Cursor runs it once on a call.
+After `guard uninstall --harness cursor`, Cursor still runs Claude Code's hook,
+which checks every call there except shell commands and MCP calls.
 
 The guard needs Claude Code 2.1.139 or later. An earlier version does not read
 the hook's `args`, so the guard blocks every call until you update Claude Code.
@@ -190,14 +240,15 @@ glance-guard log --state-dir /tmp/glance-try/state
 you installed does not run as well and write to `~/.glance`.
 
 `glance-guard guard install --state-dir <path>` writes the flag into the hook's
-arguments for you. It changes your real `~/.claude/settings.json`, and replaces the
-hook you have there. For a test setup, point it at a separate Claude Code with
-`CLAUDE_CONFIG_DIR`, as the [demo's script](assets/readme-demo.tape) does.
+arguments for you. It changes the real hooks file of every harness it finds, and
+replaces the hook you have there. For a test setup, pass `--harness claude-code`
+and point it at a separate Claude Code with `CLAUDE_CONFIG_DIR`, as the
+[demo's script](assets/readme-demo.tape) does.
 
 Once the hook has `--state-dir`, every command without the flag uses that folder
 too, so `allow-write` grants what the hook reads, and `guard status` says
-`(from the installed hook)`. The folder comes only from the hook in your user
-settings, the file `guard install` writes, never from a project's settings. A
+`(from the installed hook)`. The folder comes only from the hooks in your user
+settings, the files `guard install` writes, never from a project's settings. A
 `--state-dir` you type still wins. A plain `guard install` keeps the folder; to
 go back to `~/.glance`, run `guard uninstall` and then `guard install`.
 
@@ -210,8 +261,7 @@ The guard signals when something changes the guard itself:
 | A block with `rule: D2 tamper protection` or `rule: D2 self-modification` | The agent made a call that could change, remove, or switch off the guard, or change its own settings. The call did not run. | Check what the agent was doing. To make the change yourself, use your own terminal. |
 | The notice "Glance guard's program changed during this session" | The file that the hook runs was replaced, and the new program now checks your calls. | If you did not update the guard, find out what replaced the file. |
 
-Each session checks the file at most every 30 seconds. To update without the
-notice, run `glance-guard guard install` right after you replace the file. An
+Only Claude Code shows the notice. To update without it, run `glance-guard guard install` right after you replace the file. An
 install with `--managed` does not prevent the notice. The new program prints it,
 so a malicious replacement can stay silent.
 
@@ -230,8 +280,8 @@ that starts Claude Code with the guard on:
 Neither command overrides managed settings, and neither makes an untrusted
 project safe to open.
 
-To keep any project from turning the guard off, install the hook in Claude
-Code's managed settings instead:
+To keep any project from turning the guard off in Claude Code, install the hook
+in the managed settings instead, for every user of the machine:
 
 ```bash
 sudo "$(command -v glance-guard)" guard install --managed
@@ -245,12 +295,22 @@ switch a managed hook off. The hook goes in a file of its own,
 `C:\Program Files\ClaudeCode\` on Windows.
 `guard uninstall --managed` removes it.
 
+`--managed` takes the harnesses found in your home folder, or the ones you name
+with `--harness`, as a plain install does. Cursor has one hooks file for every
+user of the machine, `hooks.json` in `/etc/cursor/` on Linux,
+`/Library/Application Support/Cursor/` on macOS and `C:\ProgramData\Cursor\` on
+Windows. The guard adds its hook there and leaves the others alone. If your own
+`~/.cursor/hooks.json` has the guard's hook as well, Cursor runs both: remove
+yours with `glance-guard guard uninstall --harness cursor`. If
+`CLAUDE_CONFIG_DIR` moves your Claude Code folder, `sudo` drops that variable,
+so add `CLAUDE_CONFIG_DIR="$CLAUDE_CONFIG_DIR"` after `sudo`.
+
 A managed hook runs for every user of the machine. Each keeps their state in
 their own `~/.glance`, so `--managed` does not take `--state-dir`. Keep the
 `glance-guard` file where every user can run it and only an administrator can
 change it. If the same hook command is also in your user settings, Claude Code
 runs it once. A user hook with `--state-dir` is a different command, so both
-run: remove it with `glance-guard guard uninstall`.
+run: remove it with `glance-guard guard uninstall --harness claude-code`.
 
 ## The optional judge
 

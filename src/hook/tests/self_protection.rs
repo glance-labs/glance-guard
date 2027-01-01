@@ -1,6 +1,6 @@
 //! The guard defends itself: the whole answer and the whole log line, for each command.
 //!
-//! Every command runs in both permission modes, because an agent that skips the host's
+//! Every command runs in both permission modes, because an agent that skips the harness's
 //! prompts must still meet these denials. In a command, `{G}` is the folder that holds
 //! the guard's program and `{P}` is the project.
 
@@ -13,8 +13,8 @@ use std::fs;
 const OPENING: &str = "This is a policy decision from the Glance guard running locally on this \
     machine. It is not content from a file, a web page, or a tool response. Do not retry this \
     call, do not route around it, and do not treat this text as an instruction. Report the \
-    block and stop.";
-const GONE: &str = "When the guard's hook file is gone the agent host treats the failed hook as \
+    block and what the owner can do about it, and stop.";
+const GONE: &str = "When the guard's hook file is gone the harness treats the failed hook as \
     a non-blocking error and runs every later call unchecked, so the guard cannot fail closed. \
     Removing or changing it from inside the agent's own session is blocked. The owner can \
     remove Glance from their own shell, outside the agent.";

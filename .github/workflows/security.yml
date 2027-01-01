@@ -48,7 +48,7 @@ jobs:
           persist-credentials: false
       # A pull request could add a .glance/ baseline or allowlist that hides its
       # own finding, so neither is read.
-      - uses: glance-labs/glance-scanner-action@v1.0.1
+      - uses: glance-labs/glance-scanner-action@v3.0.0
         with:
           ignore-tree-config: true
           # Only main's alerts: a pull request's findings fail its check instead.

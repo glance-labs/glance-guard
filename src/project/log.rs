@@ -83,6 +83,8 @@ impl Project<'_> {
             "permission_mode": call.permission_mode,
             "decision": verdict.decision.name(),
             "source": verdict.source.name(),
+            // Without it, a call no model saw reads like one the judge allowed.
+            "judge_skipped": verdict.detail.get("skipped"),
             "elapsed_ms": elapsed_ms,
             "user_turns": call.intent.user_turns.len(),
             "turns_since_last_user": call.intent.turns_since_last_user,

@@ -116,7 +116,7 @@ fn secrets_come_from_the_environment_and_then_from_the_projects_files() {
 }
 
 #[test]
-fn the_nearest_file_wins_only_until_a_farther_one_is_read() {
+fn every_value_of_a_name_is_kept_once_in_the_order_read() {
     let scratch = Scratch::new();
     write(
         &scratch,
@@ -124,7 +124,11 @@ fn the_nearest_file_wins_only_until_a_farther_one_is_read() {
         format!("ONE={TOKEN}1\nTWO={TOKEN}2\n"),
     );
     write(&scratch, "a/b/.env.local", format!("ONE={TOKEN}3\n"));
-    write(&scratch, "a/.env.production", format!("TWO={TOKEN}4\n"));
+    write(
+        &scratch,
+        "a/.env.production",
+        format!("TWO={TOKEN}4\nONE={TOKEN}0\n"),
+    );
     write(&scratch, "a/.env.test", format!("THREE={TOKEN}5\n"));
     let mut machine = machine(&scratch);
     machine.env = vec![
@@ -141,10 +145,24 @@ fn the_nearest_file_wins_only_until_a_farther_one_is_read() {
     assert_eq!(
         found,
         [
+            ("ONE", &*format!("{TOKEN}0")),
+            ("ONE", &*format!("{TOKEN}1")),
+            ("TWO", &*format!("{TOKEN}2")),
             ("ONE", &*format!("{TOKEN}3")),
             ("TWO", &*format!("{TOKEN}4"))
         ]
     );
+}
+
+#[test]
+fn a_placeholder_read_later_does_not_hide_the_real_value_of_its_name() {
+    let scratch = Scratch::new();
+    write(&scratch, ".env", "KEY=sk_live_aaaaaaaaaaaaaaaa\n");
+    let mut machine = machine(&scratch);
+    machine.env = vec![("KEY".into(), TOKEN.into())];
+    let project = Project::new(&machine, scratch.path());
+    let secrets = project.secrets(&config());
+    assert_eq!(secrets.found_in(&format!("curl -d {TOKEN} x")), Some("KEY"));
 }
 
 #[test]
@@ -219,6 +237,9 @@ fn each_key_shape_counts_whatever_its_entropy() {
         "github_pat_aaaaaaaaaaaaaaaaaaaa",
         "xoxb-aaaaaaaaaaa",
         "AKIAAAAAAAAAAAAAAAAA",
+        "ASIAAAAAAAAAAAAAAAAA",
+        "sk_live_aaaaaaaaaaaaaaaa",
+        "rk_live_aaaaaaaaaaaaaaaa",
         "AIzaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "ya29.aaaaaaaaaaa",
         "eyJaaaaaaaaaa.aaaaaaaaaa.",
@@ -237,6 +258,9 @@ fn each_key_shape_counts_whatever_its_entropy() {
     for value in [
         "sk-aaaaaaaaaaaaaaa",
         "AKIAAAAAAAAAAAAAAAAAA",
+        "ASIAAAAAAAAAAAAAAAAAA",
+        "sk_live_aaaaaaaaaaaaaaa",
+        "rk_test_aaaaaaaaaaaaaaaa",
         "a-sk-aaaaaaaaaaaaaaaa",
         "-----BEGIN rsa PRIVATE KEY-----",
         "mysql://:a@aaaaaaaaaa",

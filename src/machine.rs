@@ -1,8 +1,11 @@
 //! What the guard reads once about the machine: home, directories, variables, time.
 
+use std::fs::File;
+use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
+#[derive(Clone)]
 pub(crate) struct Machine {
     pub(crate) home: String,
     /// The guard process's own directory. `$PWD` in a tool's path argument means this one.
@@ -16,6 +19,8 @@ pub(crate) struct Machine {
     pub(crate) state_dir_typed: Option<String>,
     /// The running binary, which D2 protects.
     pub(crate) executable: Option<String>,
+    /// The system's temporary directory, where no hook's binary may live.
+    pub(crate) temp_dir: String,
     pub(crate) env: Vec<(String, String)>,
     /// Milliseconds since 1970.
     pub(crate) now_ms: i64,
@@ -79,6 +84,7 @@ impl Machine {
             home,
             process_dir,
             executable,
+            temp_dir: display(&std::env::temp_dir()),
             env,
             now_ms,
             answer_by: None,
@@ -105,6 +111,20 @@ impl Machine {
         self.answer_by.map_or(own, |by| own.min(by))
     }
 
+    /// This machine with the home of the person who typed `sudo`, which on Linux sets
+    /// `HOME` to root's. Without `sudo`, or when that home is not found, it is the same.
+    pub(crate) fn before_sudo(&self) -> Self {
+        // Only a newer `sudo` sets this.
+        let home = self.var("SUDO_HOME").map(str::to_owned).or_else(|| {
+            let uid = self.var("SUDO_UID")?;
+            home_in_passwd(&std::fs::read_to_string("/etc/passwd").ok()?, uid)
+        });
+        Self {
+            home: home.unwrap_or_else(|| self.home.clone()),
+            ..self.clone()
+        }
+    }
+
     /// A variable's value. One set to `""` counts as unset.
     pub(crate) fn var(&self, name: &str) -> Option<&str> {
         let found = self.env.iter().find(|(key, _)| key == name);
@@ -112,6 +132,15 @@ impl Machine {
             .map(|(_, value)| value.as_str())
             .filter(|value| !value.is_empty())
     }
+}
+
+/// The home folder of the user with this ID in the text of `/etc/passwd`.
+fn home_in_passwd(passwd: &str, uid: &str) -> Option<String> {
+    let mut users = passwd
+        .lines()
+        .map(|line| line.split(':').collect::<Vec<_>>());
+    let user = users.find(|fields| fields.get(2) == Some(&uid))?;
+    user.get(5).map(|home| (*home).to_owned())
 }
 
 /// The time from now to `until`, zero once it has passed.
@@ -125,8 +154,14 @@ pub(crate) fn left(until: Instant) -> Duration {
 /// on disk, and a `.Claude` there would hide that the call wrote `.claude`.
 #[cfg(unix)]
 pub(crate) fn real_path(path: &str) -> Option<String> {
-    // This fails on a link that goes in circles, so the walk below ends.
+    // This fails on a link that goes in circles, so the walk ends.
     std::fs::metadata(path).ok()?;
+    walk_links(path)
+}
+
+/// [`real_path`] for a path known to exist.
+#[cfg(unix)]
+fn walk_links(path: &str) -> Option<String> {
     let parts = |path: &Path| {
         let parts = path.components().rev();
         parts
@@ -171,7 +206,12 @@ pub(crate) fn real_path(path: &str) -> Option<String> {
 pub(crate) fn canonical(path: &str) -> String {
     let found = existing(path);
     let rest = Path::new(path).strip_prefix(found).ok();
-    match (real_path(&display(found)), rest) {
+    // `existing` has followed every link in `found`, so none goes in circles.
+    #[cfg(unix)]
+    let real = walk_links(&display(found));
+    #[cfg(windows)]
+    let real = real_path(&display(found));
+    match (real, rest) {
         (Some(real), Some(rest)) => {
             let mut out = PathBuf::from(real);
             out.extend(rest);
@@ -192,16 +232,58 @@ pub(crate) fn existing(path: &str) -> &Path {
     found.last().copied().unwrap_or(Path::new(""))
 }
 
+/// The bytes of the regular file at `path`, or `None` when it is something else
+/// or holds more than `limit`.
+///
+/// Checked on the open file, so the file checked is the file read. Opened without
+/// waiting, because opening a named pipe waits for a writer.
+pub(crate) fn read_regular(path: &str, limit: u64) -> io::Result<Option<Vec<u8>>> {
+    let mut options = File::options();
+    options.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NONBLOCK);
+    let file = options.open(path)?;
+    let found = file.metadata()?;
+    if !found.is_file() || found.len() > limit {
+        return Ok(None);
+    }
+    let mut bytes = Vec::new();
+    file.take(limit.saturating_add(1)).read_to_end(&mut bytes)?;
+    Ok((bytes.len() as u64 <= limit).then_some(bytes))
+}
+
+/// Writes a file that only the owner can read, and its directory.
+pub(crate) fn write_private(file: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut dir = std::fs::DirBuilder::new();
+    let mut open = File::options();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+        dir.mode(0o700);
+        open.mode(0o600);
+    }
+    if let Some(parent) = file.parent() {
+        dir.recursive(true).create(parent)?;
+    }
+    let mut file = open.write(true).create(true).truncate(true).open(file)?;
+    io::Write::write_all(&mut file, bytes)
+}
+
 /// The user who owns `path`. On Windows nothing cheap tells, so it is `None`.
 pub(crate) fn owner(path: &Path) -> Option<u32> {
+    owner_of(&std::fs::metadata(path).ok()?)
+}
+
+/// [`owner`], from what was already read about the file.
+pub(crate) fn owner_of(found: &std::fs::Metadata) -> Option<u32> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        std::fs::metadata(path).ok().map(|found| found.uid())
+        Some(found.uid())
     }
     #[cfg(not(unix))]
     {
-        let _ = path;
+        let _ = found;
         None
     }
 }
