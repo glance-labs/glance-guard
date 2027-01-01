@@ -12,7 +12,7 @@ What the guard must do is in the spec, under
 it does:
 
 - **Six resource types, each named for the thing itself:** `host`, `path`,
-  `protected-path`, `credential-file`, `package` and `mcp`. What is done to the thing
+  `protected-path`, `credential-path`, `package` and `mcp`. What is done to the thing
   is not part of the name: it is the `--write` option of `path`. A deny must promise
   no more than the guard does.
 - **The same verbs for each type**, and the verb comes first. Each undo names the
@@ -63,6 +63,8 @@ it does:
   rules in each project, and in each worktree of it.
 - **One type for every path:** allowing a folder would then open the agent's settings
   in it, unless a special rule said otherwise.
+- **The names `agent-file` and `credential-file`:** much of what they cover is
+  folders, such as `.claude/` and `~/.ssh`.
 - **A type for each access, as in `path-write`:** it reads like a kind of path. Deno,
   Node.js, AWS and Cedar all keep the operation apart from the thing it is done to.
   `write` is their usual word, and AWS's access level of that name also covers

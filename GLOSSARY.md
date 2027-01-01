@@ -226,7 +226,7 @@ Everything the owner has decided about what the agent may use: the rules and the
 
 **Resource type**:
 What kind of thing a rule is about: `host`, `path`, `protected-path`,
-`credential-file`, `package` or `mcp`.
+`credential-path`, `package` or `mcp`.
 _Avoid_: category, kind
 
 **Resource**:

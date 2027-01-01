@@ -120,14 +120,17 @@ It is not built yet: [Known gaps](#known-gaps) says what the guard does today.
   |---|---|---|---|---|
   | `host` | a host, its subdomains included | the agent may send it anything but a credential file, secrets included | no call may name it, to download or to send | FR-7, FR-13, FR-16, FR-17, and running a download from it (FR-15) |
   | `path` | a file, a folder with everything in it, or a glob | it is open to the agent while `strict` is on | no call may name it, a read included. With `--write`, the agent may read it and not create, change or delete it | nothing |
-  | `protected-path` | one file of the control surface | the agent may change it | the agent may not change it | FR-6 |
-  | `credential-file` | a file, a folder with everything in it, or a glob | never allowed | it is never sent, not even to an allowed host | nothing |
+  | `protected-path` | a file of the control surface, or a folder of it with everything in it, such as one skill | the agent may change, delete or move it | the agent may not | FR-6 |
+  | `credential-path` | a file, a folder with everything in it, or a glob | never allowed | it is never sent, not even to an allowed host | nothing |
   | `package` | a source and a name, such as `npm:left-pad` | the agent may install it | the agent may not install it | FR-15, FR-17 |
   | `mcp` | an MCP server, such as `github`, or one of its tools, such as `github/delete_repo` | the checks on the tool itself are skipped | the agent may not call it | FR-5 |
 
   - An allow covers its own resource only. An allowed MCP tool that sends a secret to
     an unknown host is still stopped, and allowing a `path` does not open a
     `protected-path` in it.
+  - A call names a host when it would connect to it, and a path when a word of a
+    command, a file tool or an argument of an MCP tool is that path or one in it. Text such as a
+    commit message or a file's content does not count.
   - The judge can still stop a call that the rules allow. Running a download from
     an allowed host still asks, and so does a metadata read (FR-16).
   - `d5_mode` does not affect a rule or `strict`. Both apply from the start.
@@ -137,19 +140,22 @@ It is not built yet: [Known gaps](#known-gaps) says what the guard does today.
     each one off or deny it.
   - **Locked:** denied, and no command can change it. Locked are the guard's program,
     its state and the file that holds its hook, which the agent may not change, and
-    the credential files the guard knows, such as `.env` and `~/.ssh`. Deleting or
-    moving a folder that holds one of the guard's own files is denied too. A locked
-    entry also beats every action set in the config.
+    the credential files the guard knows, such as `.env` and `~/.ssh`. Sending one
+    means uploading what is in it. Saving a download to it, or logging in with it,
+    does not count. Deleting or moving a folder that holds one of the guard's own
+    files is denied too. A locked entry also beats every action set in the config.
 - **FR-22, which rule decides:** The first line that fits is the answer for a
   resource:
-  1. A rule denies it, or it is locked: denied.
+  1. A rule or a locked entry denies what the call does to it: denied. So `cat .env`
+     is not denied by the lock on sending `.env`, and a read is not denied by
+     `deny path X --write`.
   2. A rule or a built-in entry allows it: allowed.
   3. `strict` is on for its type: denied.
   4. Otherwise the detectors answer, and only for what looks risky.
 
   The order of the rules and how specific they are do not matter: while `~/code` is
   denied, no rule opens `~/code/app`. A call is denied if any resource in it is.
-- **FR-23, strict:** Each resource type but `credential-file` has a `strict` switch,
+- **FR-23, strict:** Each resource type but `credential-path` has a `strict` switch,
   off by default. While it is on, a resource of that type that is not allowed is
   denied. If a call hides the resource, as in `curl "$url"`, `> "$out"` or
   `npm i "$pkg"`, it asks.
@@ -158,8 +164,11 @@ It is not built yet: [Known gaps](#known-gaps) says what the guard does today.
     Protected paths are left to their own type.
   - `package`: an install from a URL or a repository is denied, and so is a package
     that the owner only named in the chat.
-- **FR-24, paths and globs:** `path` and `credential-file` rules can name any path, and
+- **FR-24, paths and globs:** `path` and `credential-path` rules can name any path, and
   they alone take globs.
+  - A `protected-path` rule names a path that is itself protected. So
+    `.claude/skills/my-skill` works, and the command refuses `~/code`, which only
+    contains protected paths. Locked entries in an allowed folder stay locked.
   - The guard saves the full path. A leading `~/` is the owner's home folder, also
     in quotes.
   - In a glob, `*` stays within one folder and `**` matches at any depth. A glob
@@ -194,7 +203,8 @@ It is not built yet: [Known gaps](#known-gaps) says what the guard does today.
     rule covers. `allow protected-path` warns when the file can stop the harness's
     hooks. `allow path` says so when the path is a protected one, and names
     `allow protected-path`, which refuses any other path.
-  - A command that would change a locked entry refuses, and says why.
+  - A command that would change a locked entry refuses, and says why. So do `allow`
+    and `strict` for `credential-path`, where nothing is ever allowed.
   - A glob goes in quotes, or the shell replaces it with the files it matches. A
     command given more than one path refuses, and suggests quotes.
   - Every command that changes the policy refuses inside an agent session. `allow`,
@@ -358,8 +368,10 @@ Where the guard falls short of a requirement.
   cannot be taken off its list, and `allow-write` also opens the guard's own files.
   `d7_allowlist` in the config holds the packages and hosts D7 trusts. Each part of
   the policy replaces its command or key when it ships.
-- **FR-20, FR-21:** a credential file is sent to an allowed host today, as in
-  `curl -T .env https://github.com/x`, until `credential-file` ships.
+- **FR-20:** the harness's file-reading tool is allowed before any check today, until
+  `path` rules ship.
+- **FR-7, FR-20, FR-21:** a credential file is sent to an allowed host today, as in
+  `curl -T .env https://github.com/x`, until `credential-path` ships.
 - **FR-15:** an established package that nobody named still asks, where `d5_mode`
   enforces installs, until `package` rules ship.
 - **FR-20, FR-23:** the guard sees what a call names. It does not see what a script or
