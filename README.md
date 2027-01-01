@@ -280,6 +280,9 @@ switch a managed hook off. The hook goes in a file of its own,
 `C:\Program Files\ClaudeCode\` on Windows.
 `guard uninstall --managed` removes it.
 
+`--managed` installs into Claude Code alone. To add Cursor's hooks, run
+`glance-guard guard install --harness cursor`.
+
 A managed hook runs for every user of the machine. Each keeps their state in
 their own `~/.glance`, so `--managed` does not take `--state-dir`. Keep the
 `glance-guard` file where every user can run it and only an administrator can

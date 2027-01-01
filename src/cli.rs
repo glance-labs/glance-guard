@@ -1012,7 +1012,13 @@ fn cursor_lines(
     cursor: &CursorStatus,
     switch: Switch,
 ) -> ([(&'static str, String); 3], bool) {
-    let command = reinstall_hint(&cursor.arguments).command;
+    // Cursor alone: a plain install would also write Claude Code's user hook, beside a
+    // managed one or with Cursor's state folder.
+    let command = format!(
+        "{} {HARNESS} {}",
+        reinstall_hint(&cursor.arguments).command,
+        Harness::Cursor.name()
+    );
     let install = format!("Run: {command}");
     let broken = hook_state_dir(cursor.arguments.clone()).err();
     let running = match &cursor.hook {
