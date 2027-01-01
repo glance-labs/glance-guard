@@ -165,11 +165,11 @@ host. `E:name` is read both under the working directory and under `E:`'s root.
 
 ### Fixed
 
-**D5 checks a package that the agent wrote into a manifest itself.** `npm install`
-or `pip install -r requirements.txt` now checks what the manifest gained since the
-agent first wrote it in the session, unless a lockfile has it or you named it. A
-manifest that the installing command also changes asks. D5 also reads `uv.lock`,
-`pdm.lock`, `bun.lock` and `requirements/*.txt`. By default it only records installs.
+**D5 checks a package that was added to a manifest and not committed.** Before,
+`npm install` passed once the agent had written the package into `package.json`. Now
+`npm install` and `pip install -r` check what the manifests gained since the last
+commit, until it is installed or committed. An install from a manifest that the same
+command writes asks. By default D5 only records installs.
 
 **Under `dontAsk`, an ask that becomes a deny is worded as a deny.** Before, the
 agent got the ask's own text, such as "It is not blocked because…", which reads

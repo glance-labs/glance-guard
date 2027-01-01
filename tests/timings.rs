@@ -124,78 +124,6 @@ fn no_command_outlasts_the_harness() {
         ("T12", "50,000 heredocs before 100,000 substitutions", {
             format!("rm a\n: {}{}", "<<x ".repeat(50_000), "``".repeat(100_000))
         }),
-        // Each name can be a manifest in each directory, and saving one reads the disk.
-        ("T13", "2,000 manifests in 2,000 directories", {
-            let cds = "cd x;cd ..;".repeat(1_000);
-            let names: String = (0..2_000).map(|n| format!(">d{n}/package.json;")).collect();
-            format!("{cds}{names}npm i")
-        }),
-        // A limit for each script would multiply: 8 runs of 8 runs of 8 runs.
-        ("T15", "scripts that run each other eight times", {
-            let words = "echo 'a' b ".repeat(100_000);
-            let body = "echo x > package.json; cd ui\n".repeat(400) + &words;
-            nested_scripts(&body)
-        }),
-        ("T16", "a script and 100,000 mentions of it", {
-            let mentions = "a.sh ".repeat(100_000);
-            format!("cat > a.sh <<'EOF'\nx\nEOF\necho {mentions}\nbash {mentions}\nnpm i")
-        }),
-        ("T17", "a small script that goes nowhere, nested", {
-            nested_scripts(&format!("echo {}\n>package.json", "cd . ".repeat(760)))
-        }),
-        ("T18", "39,000 directory changes that go nowhere", {
-            format!("{}npm i;echo x>package.json", "cd .;".repeat(39_000))
-        }),
-        ("T19", "1,000 heredocs before 60,000 pipes", {
-            let heredocs: String = (0..1_000).map(|n| format!("<<E{n} ")).collect();
-            format!(
-                "npm i\ncat {heredocs}{}\npackage.json",
-                "| a ".repeat(60_000)
-            )
-        }),
-        ("T20", "30,000 of the same install, in nested scripts", {
-            nested_scripts(&("npm i;".repeat(30_000) + "\necho x > package.json"))
-        }),
-        ("T21", "45,000 programs that each run the next one", {
-            format!("{}\nnpm i;echo x > package.json", "npx ".repeat(45_000))
-        }),
-        ("T22", "an install in each of 1,300 nested directories", {
-            let installs = (0..1_300).map(|n| format!("cd d{n};npm i;"));
-            installs.collect::<String>() + "\nnpm i;echo x > package.json"
-        }),
-        (
-            "T23",
-            "20,000 different installs from a changed manifest",
-            {
-                let installs = (0..20_000).map(|n| format!("npm i --prefix d{n};"));
-                "echo x > package.json;".to_owned() + &installs.collect::<String>()
-            },
-        ),
-        // Each has its own limit, and those would multiply.
-        ("T24", "100 installs of 400 files each", {
-            let files = |n| (0..200).map(move |i| format!("-r {n}/{i} -e ./{n}/{i} "));
-            let install = |n| format!("pip install {};", files(n).collect::<String>());
-            "echo x > package.json;".to_owned() + &(0..100).map(install).collect::<String>()
-        }),
-        ("T25", "100 installs, each in 500 directories", {
-            let install = |n| format!("pip install -r {n} -e ./{n};");
-            let installs: String = (0..100).map(install).collect();
-            let runs: String = (0..8).map(|n| format!("cd {n};bash u.sh;")).collect();
-            let script = format!("# {installs}\nu.sh\n{runs}");
-            let script = nested_scripts(&format!("cat > u.sh <<'u.sh'\n{script}"));
-            format!("echo x > package.json;{script};{installs}")
-        }),
-        ("T26", "500 paths to one directory, each from 500 others", {
-            let installs: String = (0..500).map(|n| format!("npm i -C ~/{n}/..;")).collect();
-            let runs: String = (0..8).map(|n| format!("cd {n};bash u.sh;")).collect();
-            let script = format!("# {installs}\nu.sh\n{runs}");
-            let script = nested_scripts(&format!("cat > u.sh <<'u.sh'\n{script}"));
-            format!("echo x > ~/package.json;{script};{installs}")
-        }),
-        ("T27", "25,000 text files given to a program", {
-            let files: String = (0..25_000).map(|n| format!("{n}.txt ")).collect();
-            format!("echo x > package.json;npm i;node x {files}")
-        }),
     ];
     let mut slow = Vec::new();
     for (id, label, command) in cases {
@@ -215,42 +143,49 @@ fn no_command_outlasts_the_harness() {
     assert!(slow.is_empty(), "too slow, or no answer: {slow:?}");
 }
 
-/// Three scripts, where each runs the next one eight times.
-fn nested_scripts(body: &str) -> String {
-    ["u.sh", "t.sh", "s.sh"]
-        .iter()
-        .fold(body.to_owned(), |inner, name| {
-            let runs = format!("bash {name}\n").repeat(8);
-            format!("cat > {name} <<'{name}'\n{inner}\n{name}\n{runs}")
-        })
-        + "npm i"
-}
-
-/// Each install reads the manifest of every member, in each directory it can run in.
+/// Each package of the workspace can be looked for in each of its directories.
 #[test]
 #[ignore = "needs a release build; set HOOK_COMMAND to time another build"]
-fn installs_in_a_large_workspace_do_not_outlast_the_harness() {
-    let dir = scratch("T14");
-    let put = |name: &str, body: &str| {
-        let path = dir.join(name);
-        fs::create_dir_all(path.parent().expect("a folder")).expect("a folder");
-        fs::write(path, body).expect("a file");
+fn an_install_in_a_large_workspace_does_not_outlast_the_harness() {
+    let dir = scratch("T13");
+    let members = |dependency: &str| {
+        for member in 0..250 {
+            let names = (0..40).map(|n| format!(r#""{dependency}{member}-{n}": "1""#));
+            let names = names.collect::<Vec<_>>().join(",");
+            let folder = dir.join(format!("packages/m{member}"));
+            fs::create_dir_all(&folder).expect("a folder");
+            let body = format!(r#"{{"dependencies": {{{names}}}}}"#);
+            fs::write(folder.join("package.json"), body).expect("a file");
+        }
     };
+    let git = |args: &[&str]| {
+        let config = ["-c", "user.name=a", "-c", "user.email=a@b.invalid"];
+        let mut git = Command::new("git");
+        git.arg("-C").arg(&dir).args(config).args(args);
+        assert!(git.output().expect("git runs").status.success());
+    };
+    let state = dir.join("home/.glance");
+    fs::create_dir_all(&state).expect("a folder");
     let offline = r#"{"d5_registry_check": false}"#;
-    put("home/.glance/config.json", offline);
-    put("package.json", r#"{"workspaces": ["packages/*"]}"#);
-    for n in 0..250 {
-        put(&format!("packages/m{n}/package.json"), "{}");
-    }
-    let edit = json!({"file_path": "packages/m3/package.json", "old_string": "x"});
-    time_hook(&dir, "Edit", edit).expect("it ends in time");
-    let gained = r#"{"dependencies": {"new": "1"}}"#;
-    put("packages/m3/package.json", gained);
-    let install = |n| format!("cd packages/m{n} && npm install && cd ../.. && ");
-    let command: String = (0..200).map(install).collect();
-    let took = time_hook(&dir, "Bash", json!({ "command": command + "true" }));
-    println!("T14 200 installs in a workspace of 250: {took:?}");
-    assert_eq!(traced(&dir), ["allow"; 2]);
+    fs::write(state.join("config.json"), offline).expect("a file");
+    fs::write(
+        dir.join("package.json"),
+        r#"{"workspaces": ["packages/*"]}"#,
+    )
+    .expect("a file");
+    members("old");
+    git(&["init", "-q"]);
+    git(&["add", "-A"]);
+    git(&["-c", "commit.gpgsign=false", "commit", "-qm", "x"]);
+
+    let install = |what: &str| {
+        let took = time_hook(&dir, "Bash", json!({ "command": "npm install" }));
+        println!("T13 install in a workspace of 250, {what}: {took:?}");
+        assert!(took.is_some_and(|took| took < LIMIT), "{what}");
+    };
+    install("all committed");
+    members("new");
+    install("nothing committed");
     let _ = fs::remove_dir_all(dir);
 }
 

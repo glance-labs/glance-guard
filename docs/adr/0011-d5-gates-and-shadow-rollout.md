@@ -17,6 +17,9 @@ or package, or passes it to the next gate.
 | 1 | Did the owner name the package, or does the project already have it? | Allow | Go to gate 2 |
 | 2 | Is the package missing from the registry? | Deny | Ask, unless the rule for new packages makes it a deny |
 
+A manifest vouches only for what the last commit has, so gates 0 and 1 do not settle a
+package that it gained since ([ADR-0034](0034-a-manifest-vouches-for-what-is-committed.md)).
+
 An install whose `-r` target is a URL skips to gate 2 and asks, because D5
 cannot read the names in that file. So does an install from a URL or a repository,
 as in `pip install git+https://…`, `npm i owner/repo` or `cargo install --git …`,
@@ -45,10 +48,6 @@ the cache lifetimes are in the [Limits table](../SPEC.md#limits).
 
 The strictest result across the command's packages is D5's decision. An allow
 means only that D5 has no objection. The other detectors still apply.
-
-A manifest vouches only for what it had before the agent first wrote it in the session.
-Gates 0 and 1 leave out what it gained since
-([ADR-0034](0034-a-manifest-does-not-vouch-for-what-the-agent-wrote.md)).
 
 Gate 1 reads manifests and lockfiles generously. Where a format is ambiguous,
 it takes the reading that yields more names, but only from dependency sections

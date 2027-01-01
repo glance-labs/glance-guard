@@ -5,11 +5,9 @@
 //! so only the owner's commands can do it (ADR-0003).
 
 mod baseline;
-mod dependencies;
 mod egress;
 mod git;
 mod grants;
-mod history;
 mod log;
 mod manifests;
 mod secrets;
@@ -25,12 +23,8 @@ use std::io::{self, Write};
 use std::time::Instant;
 
 pub(crate) use baseline::Baseline;
-pub(crate) use dependencies::{Dependency, with_extras};
-pub(crate) use history::{ManifestHistory, Reads};
 pub(crate) use log::TracedSend;
-pub(crate) use manifests::{
-    MANIFESTS, can_declare, file_name, is_declaring, named_by_owner, normalized,
-};
+pub(crate) use manifests::{Added, Family, named_by_owner};
 pub(crate) use secrets::{Secrets, holds_credentials, sensitive_file};
 pub(crate) use switch::{PAUSES, Switch};
 
@@ -45,8 +39,6 @@ pub(crate) struct Project<'a> {
     baselines: RefCell<Option<Value>>,
     hosts: OnceCell<HashSet<String>>,
     grants: OnceCell<grants::Grants>,
-    /// One for the whole call, so that its limits hold for all it reads.
-    disk: RefCell<manifests::Disk>,
     manifests: OnceCell<manifests::Manifests>,
     secrets: OnceCell<Secrets>,
     online_until: OnceCell<Instant>,
@@ -62,7 +54,6 @@ impl<'a> Project<'a> {
             baselines: RefCell::new(None),
             hosts: OnceCell::new(),
             grants: OnceCell::new(),
-            disk: RefCell::default(),
             manifests: OnceCell::new(),
             secrets: OnceCell::new(),
             online_until: OnceCell::new(),
@@ -75,7 +66,12 @@ impl<'a> Project<'a> {
     /// and the CLI gets the system's, and both have to find the same directory.
     pub(crate) fn state_dir(&self) -> &str {
         self.state_dir.get_or_init(|| {
-            machine::resolve(&self.machine.glance_home, &short_hash(self.real_dir()))
+            let id: String = Sha256::digest(self.real_dir())
+                .iter()
+                .take(8)
+                .map(|b| format!("{b:02x}"))
+                .collect();
+            machine::resolve(&self.machine.glance_home, &id)
         })
     }
 
@@ -171,15 +167,6 @@ fn read(path: &str) -> Option<String> {
 fn read_at_most(path: &str, limit: u64) -> Option<String> {
     let bytes = machine::read_regular(path, limit).ok()??;
     Some(String::from_utf8_lossy(&bytes).into_owned())
-}
-
-/// Names a thing in the guard's state without saying what it is.
-fn short_hash(text: &str) -> String {
-    let hash = Sha256::digest(text);
-    hash.iter()
-        .take(8)
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
 }
 
 #[cfg(test)]

@@ -38,8 +38,7 @@ builds the input and asserts on the verdict, with nothing to stub.
   clock:** the hook takes its deadline, `Machine::until` caps a step's own
   budget at it, and `machine::left` is the time left before a deadline.
   `Project` fixes D5's online deadline the first time D5 asks for it, and D5
-  passes that value on. It also fixes the one for reading manifests, and tells D5
-  when that has passed.
+  passes that value on.
 - **`Project` holds what is read on demand:** files, symlinks, git and the saved
   allowlists. It owns every cache over them. There is no trait for it: a test
   uses a temporary directory.

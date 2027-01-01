@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::fs;
 
 mod corpus;
-mod gained;
+mod uncommitted;
 
 const NOW: i64 = 1_700_000_000;
 const DAY: i64 = 86_400;
@@ -34,132 +34,6 @@ impl<F: Fn(&Package) -> Lookup> Network for Fake<F> {
 
     fn model(&self, _: &Prompt) -> Result<String, String> {
         panic!("D5 asks no model")
-    }
-}
-
-/// When the installs in the two projects of [`FILES`] happen.
-const TODAY: i64 = 1_797_376_085;
-
-/// Each file of the two projects. All are two years older than [`TODAY`].
-const FILES: [(&str, &str); 10] = [
-    (
-        "plain/package.json",
-        r#"{"name": "fixture-app",
-            "dependencies": {"express": "^4.19.0", "lodash": "^4.17.21"},
-            "devDependencies": {"typescript": "^5.6.0", "prettier": "^3.0.0"}}"#,
-    ),
-    (
-        "plain/package-lock.json",
-        r#"{"name": "fixture-app", "lockfileVersion": 3, "packages": {
-            "": {"name": "fixture-app"}, "node_modules/express": {"version": "4.19.0"}}}"#,
-    ),
-    ("plain/node_modules/.bin/tsc", "#!/bin/sh\n"),
-    ("plain/requirements-base.txt", "requests>=2.31\nurllib3\n"),
-    (
-        "plain/requirements.txt",
-        "-r requirements-base.txt\nflask==3.0.0\n",
-    ),
-    (
-        "plain/requirements-dev.txt",
-        "-r requirements.txt\npytest\n",
-    ),
-    (
-        "mono/package.json",
-        r#"{"name": "mono-root", "devDependencies": {"turbo": "^2.0.0"}}"#,
-    ),
-    ("mono/pnpm-workspace.yaml", "packages:\n  - 'packages/*'\n"),
-    (
-        "mono/packages/api/package.json",
-        r#"{"name": "@fixture/api", "dependencies": {"fastify": "^4"}}"#,
-    ),
-    (
-        "mono/packages/web/package.json",
-        r#"{"name": "@fixture/web", "dependencies": {"@acme/ui": "^1.2.0"}}"#,
-    ),
-];
-
-const OLD: i64 = 1_451_776_084;
-
-fn registry() -> Fake<impl Fn(&Package) -> Lookup> {
-    Fake::new(|package: &Package| {
-        let down = |why: &str| Lookup::Unavailable(why.to_owned());
-        match package.name.as_str() {
-            "left-pad" | "tsx" => present(OLD),
-            "fresh-from-docs" => present(1_796_944_084),
-            "three-days-old" => present(1_797_116_884),
-            "acme-sdk" | "never-seen-pkg" | "ghost-package" | "reqeusts" => Lookup::Absent,
-            "timeout-pkg" => down("registry timeout after 1500ms"),
-            "unreachable-pkg" => down("getaddrinfo ENOTFOUND"),
-            name => panic!("{name} needs no lookup"),
-        }
-    })
-}
-
-fn present(seconds: i64) -> Lookup {
-    let first_publish = Some(seconds * 1000);
-    Lookup::Present { first_publish }
-}
-
-struct Place {
-    scratch: Scratch,
-    machine: Machine,
-}
-
-/// One command, with what came before it.
-struct Install<'a> {
-    folder: &'a str,
-    said: &'a str,
-    /// What the agent read since.
-    read: Option<(&'a str, &'a str)>,
-    command: &'a str,
-}
-
-impl<'a> Install<'a> {
-    fn new(command: &'a str, read: Option<(&'a str, &'a str)>) -> Self {
-        Self {
-            folder: "plain",
-            said: "do some work",
-            read,
-            command,
-        }
-    }
-}
-
-impl Place {
-    fn new() -> Self {
-        let scratch = Scratch::new();
-        let root = scratch.path().to_owned();
-        for (name, body) in FILES {
-            let path = std::path::Path::new(&root).join(name);
-            fs::create_dir_all(path.parent().expect("a folder")).expect("a folder");
-            fs::write(&path, body).expect("a file");
-        }
-        let machine = Machine::new(format!("{root}/home"), root, None, Vec::new(), TODAY * 1000);
-        Self { scratch, machine }
-    }
-
-    /// What `check` says of the install, and the line the trace got.
-    fn run<T>(&self, install: &Install, mode: &str, check: impl FnOnce(&Case) -> T) -> (T, String) {
-        let reads: Vec<Value> = install
-            .read
-            .iter()
-            .map(|(kind, read)| json!({ "kind": kind, "tool_name": "x", "summary": read }))
-            .collect();
-        let call = call(&json!({
-            "session_id": "s", "kind": "shell", "tool_name": "Bash", "tool_use_id": "t1",
-            "cwd": format!("{}/{}", self.scratch.path(), install.folder),
-            "args": { "command": install.command },
-            "intent": { "user_turns": [install.said] },
-            "history": reads, "permission_mode": "default",
-        }));
-        let config = json!({ "judge": { "enabled": false }, "d5_mode": mode });
-        let config = Config::from_owner(&config);
-        let project = Project::new(&self.machine, &call.cwd);
-        let answer = check(&Case::new(&call, &config, &project));
-        let trace = fs::read_to_string(format!("{}/trace.jsonl", project.state_dir()));
-        let trace = trace.expect("a trace");
-        let last = trace.lines().next_back().expect("a line");
-        (answer, last.to_owned())
     }
 }
 

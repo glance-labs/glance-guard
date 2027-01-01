@@ -27,16 +27,6 @@ pub(crate) struct Install {
     pub(crate) remote_source: bool,
     /// `xargs` runs it, so the packages can come from the input and not from the text.
     pub(crate) from_xargs: bool,
-    /// `--prefix app` and the like: a JavaScript package manager works there.
-    pub(crate) dir: Option<String>,
-    /// `npm i -g`, which reads no manifest.
-    pub(crate) global: bool,
-    /// The Python projects on this machine it installs, as in `pip install -e ./app[dev]`.
-    pub(crate) projects: Vec<String>,
-}
-
-pub(crate) fn is_installer(program: &str) -> bool {
-    install_subcommands(program).is_some()
 }
 
 /// The subcommands that install by name. `None` for any other program, so
@@ -194,7 +184,6 @@ fn read_one(program: &str, words: &mut Words) -> Option<(Install, Option<String>
         manager: program.to_owned(),
         ..Install::default()
     };
-    let all = words.clone();
     if !subcommands.is_empty() {
         // With no subcommand it installs from the lockfile, as a bare `yarn` does. A
         // flag before it can take a value, as in `npm --prefix d i x`.
@@ -220,7 +209,6 @@ fn read_one(program: &str, words: &mut Words) -> Option<(Install, Option<String>
             }
         }
         if subcommand.is_empty() {
-            read_place(&mut install, all);
             // The word taken for a value was the subcommand, as in `yarn -s build`.
             return (!took_value).then_some((install, None));
         }
@@ -242,43 +230,9 @@ fn read_one(program: &str, words: &mut Words) -> Option<(Install, Option<String>
             let runs = read_run(&mut install, words);
             return Some((install, runs));
         }
-        _ => {
-            read_place(&mut install, all);
-            read_names(&mut install, words);
-        }
+        _ => read_names(&mut install, words),
     }
     Some((install, None))
-}
-
-/// Where an install of `words` works. Not for a program that runs another, as `npx` does:
-/// each one in a chain would read all the words after it.
-fn read_place(install: &mut Install, mut words: Words) {
-    if !is_javascript(&install.manager) {
-        return;
-    }
-    while let Some(word) = words.next().filter(|word| *word != "--") {
-        let (flag, attached) = match word.split_once('=') {
-            Some((flag, value)) => (flag, Some(value)),
-            None => (word.as_str(), None),
-        };
-        match flag {
-            // To pnpm, `-C` and `--dir` are one flag. bun and yarn have `--cwd`.
-            "--prefix" | "-C" | "--dir" | "--cwd" => {
-                let value = attached.or_else(|| words.next().map(String::as_str));
-                install.dir = value.map(str::to_owned);
-            }
-            "-g" | "--global" => install.global = attached != Some("false"),
-            _ => {}
-        }
-    }
-}
-
-/// Short switches with `-r` as the last one, as in `pip install -Ur dev.txt`.
-fn ends_in_requirement(word: &str) -> bool {
-    let switches = word
-        .strip_prefix('-')
-        .and_then(|word| word.strip_suffix('r'));
-    switches.is_some_and(|all| !all.is_empty() && all.chars().all(|one| "UqvI".contains(one)))
 }
 
 /// The packages of `npm i a b`.
@@ -286,40 +240,22 @@ fn read_names(install: &mut Install, words: &mut Words) {
     while let Some(word) = words.next() {
         let requirement = match word.strip_prefix("--requirement=") {
             Some(file) => Some(file),
-            None if matches!(word.as_str(), "-r" | "--requirement")
-                || (is_python(&install.manager) && ends_in_requirement(word)) =>
-            {
-                match words.next() {
-                    Some(file) => Some(file.as_str()),
-                    None => break,
-                }
-            }
-            // `-rdev.txt`.
-            None if is_python(&install.manager) && !word.starts_with("--") => {
-                word.strip_prefix("-r")
-            }
+            None if matches!(word.as_str(), "-r" | "--requirement") => match words.next() {
+                Some(file) => Some(file.as_str()),
+                None => break,
+            },
             None => None,
         };
-        // To pip its value is a path, and to poetry and uv's `add` it is a switch.
-        let is_editable = matches!(word.as_str(), "-e" | "--editable")
-            && matches!(&*install.subcommand, "install" | "pip install")
-            && is_python(&install.manager);
         if let Some(file) = requirement {
             install.add_requirement(file);
-        } else if let Some(project) = words.next_if(|_| is_editable) {
-            match is_remote(project, &install.manager) {
-                true => install.remote_source = true,
-                false => install.projects.push(without_quotes(project).to_owned()),
-            }
         } else if word.starts_with('-') {
             // `--git=https://…`, `--editable=git+https://…` and uv's `--with=git+…`.
             let names_source = |flag: &str| match flag {
-                "--git" => true,
+                "--git" | "--editable" => true,
                 "--with" | "-w" | "--from" => is_python(&install.manager),
                 _ => false,
             };
             match word.split_once('=') {
-                Some(("--editable", value)) => install.add(value),
                 Some((flag, value)) if names_source(flag) && is_remote(value, &install.manager) => {
                     install.remote_source = true;
                 }
@@ -508,8 +444,6 @@ impl Install {
     fn add(&mut self, word: &str) {
         if is_remote(word, &self.manager) {
             self.remote_source = true;
-        } else if is_python(&self.manager) && is_directory(word) {
-            self.projects.push(without_quotes(word).to_owned());
         } else {
             self.packages.extend(package_name(word, &self.manager));
         }
@@ -524,15 +458,6 @@ impl Install {
             self.requirement_files.push(file.to_owned());
         }
     }
-}
-
-/// pip takes a word with a `/` for a path, and `.` for the current directory.
-fn is_directory(word: &str) -> bool {
-    let word = without_quotes(word);
-    let is_file = [".whl", ".zip", ".gz"]
-        .iter()
-        .any(|end| word.ends_with(end));
-    !is_file && (word.starts_with(['.', '~']) || word.contains('/'))
 }
 
 /// `>`, `2>&1` and the like, with or without a file.
