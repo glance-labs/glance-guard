@@ -231,6 +231,7 @@ Each limit is a key in `config.json`, unless the table says otherwise.
 | The repository's config file, read for the project's remotes (fixed) | 1 MB | The project's remotes are not known hosts |
 | Registry response size (fixed) | 5 MB | D5 asks |
 | Packages of one command that D5 checks (fixed) | 100 | D5 asks |
+| Directories of one command, and manifests, that D5 compares with the last commit (fixed) | 20 and 200 | D5 misses what the others gained |
 | `d5_registry_cache_ttl_days`: how long D5 trusts "this package exists" | 7 days | D5 looks it up again |
 | `d5_negative_cache_ttl_days`: how long D5 trusts "no such package" | 1 day | D5 looks it up again |
 | `d5_fresh_days`: age under which a package is new | 90 days | The package is not new |
@@ -294,8 +295,7 @@ Where the guard falls short of a requirement.
   `tar czf - . | curl --data-binary @- <url>`, so the guard does not ask.
 - **FR-14:** some slow commands outlast the hook's time limit, and the harness
   then decides without the guard.
-- **FR-15:** a package in a manifest is not noticed when it is committed, or in the other
-  cases that [ADR-0034](adr/0034-a-manifest-vouches-for-what-is-committed.md) lists.
+- **FR-15:** a package that a manifest gained is not noticed in the cases that [ADR-0034](adr/0034-a-manifest-vouches-for-what-is-committed.md) lists.
 - **FR-15:** the guard notices that a download is run only in the forms
   [ADR-0011](adr/0011-d5-gates-and-shadow-rollout.md) lists. It misses one that is
   renamed, unpacked or kept in a variable first, as in

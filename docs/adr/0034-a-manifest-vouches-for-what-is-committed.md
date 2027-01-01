@@ -15,9 +15,10 @@ existing project asks about nothing.
 
 - **Which installs:** `npm`, `pnpm`, `yarn` and `bun` read the nearest `package.json` and
   the ones of its workspace. `pip` and `uv pip` read the files that `-r` names and those
-  they include, and otherwise the nearest `pyproject.toml`. `npm ci` checks nothing more,
-  because it fails when the lockfile lacks a dependency, and neither does `npm i -g`. For a named package, D5 looks in
-  all of these manifests.
+  they include, and otherwise the nearest `pyproject.toml` with the extras that the
+  command names. `npm ci` checks nothing more, because it fails when the lockfile lacks
+  a dependency, and neither does `npm i -g`. For a named package, D5 looks in all of
+  these manifests.
 - **Which directories:** where the call starts, and where a `cd` or a flag such as
   `--prefix` goes.
 - **A package that is installed passes:** it is in `node_modules`, or in a virtual
@@ -57,10 +58,12 @@ only records by default. So the guard does start it, as `git cat-file --batch`:
 
 ## Consequences
 
+- A package passes once it is committed, also when the agent commits it.
+- A dependency moved to a file that is not committed yet counts as gained.
 - `git` cannot tell who added a package. One that the owner added asks too, until it is
   installed or committed.
 - npm skips an optional dependency that is not for this system, so that one asks until it is
-  committed.
+  committed. So does a Python package whose marker leaves this system out.
 - Without a virtual environment D5 cannot see that a Python package is installed, and
   with Yarn's Plug'n'Play there is no `node_modules`. Such a package asks until it is
   committed.
@@ -68,12 +71,12 @@ only records by default. So the guard does start it, as `git cat-file --batch`:
   `cd ui && npm install` also asks about what the first directory's manifest gained, and
   `npm install && echo '{}' > package.json` asks too.
 - Known gaps. D5 does not notice:
-  - a package the agent commits before it installs
   - a program that changes a manifest without naming it, as `npm pkg set` does
   - a change in a lockfile alone, or in the manifests of other managers, such as
     `Cargo.toml`
   - a project that `pip install ./app` names by its path
-  - a requirements file named by a variable
+  - a requirements file named by a substitution, as in `-r "$(ls req*.txt)"`
+  - what is past the [limits](../SPEC.md#limits) on directories and manifests
 
 ## Evidence
 

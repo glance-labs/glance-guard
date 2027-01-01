@@ -5,7 +5,7 @@
 
 use super::limit;
 use crate::case::Case;
-use crate::project::{Added, Family, file_name, is_same_package};
+use crate::project::{Added, Family, Sources, file_name, is_same_package};
 use crate::shell::{self, Install, Script};
 use std::cell::OnceCell;
 use std::path::Path;
@@ -27,6 +27,8 @@ struct Command {
     dirs: Vec<String>,
     /// The names of the files it writes, without those outside [`Self::dirs`].
     writes: Vec<String>,
+    /// As [`Sources::extras`].
+    extras: Vec<String>,
 }
 
 /// What an install takes from manifests.
@@ -38,8 +40,8 @@ pub(super) enum FromManifests {
 
 fn family(install: &Install) -> Option<Family> {
     match install.manager.as_str() {
-        "npm" | "pnpm" | "yarn" | "bun" => Some(Family::JavaScript),
-        "pip" | "pip3" | "uv" | "poetry" | "pdm" => Some(Family::Python),
+        "npm" | "pnpm" | "yarn" | "bun" | "npx" | "pnpx" | "bunx" => Some(Family::JavaScript),
+        "pip" | "pip3" | "uv" | "uvx" | "pipx" | "poetry" | "pdm" => Some(Family::Python),
         _ => None,
     }
 }
@@ -98,12 +100,17 @@ impl<'a> Additions<'a> {
             Family::Python => &self.python,
         };
         cell.get_or_init(|| {
-            let dirs = &self.command().dirs;
+            let Command { dirs, extras, .. } = self.command();
             let listed = self.listed().take(MAX_DIRS);
             let listed = listed.flat_map(|file| dirs.iter().map(move |dir| (file, dir)));
-            let listed = listed.filter_map(|(file, dir)| self.resolve(file, dir));
-            let listed: Vec<String> = listed.collect();
-            self.case.project.uncommitted(family, dirs, &listed)
+            let sources = Sources {
+                dirs: dirs.clone(),
+                requirements: listed
+                    .filter_map(|(file, dir)| self.resolve(file, dir))
+                    .collect(),
+                extras: extras.clone(),
+            };
+            self.case.project.uncommitted(family, &sources)
         })
     }
 
@@ -127,6 +134,7 @@ impl<'a> Additions<'a> {
             let mut command = Command {
                 dirs: self.resolve(".", &call.cwd).into_iter().collect(),
                 writes: Vec::new(),
+                extras: Vec::new(),
             };
             self.follow(&script, &mut command);
             command
@@ -144,15 +152,18 @@ impl<'a> Additions<'a> {
                 dir = next;
             }
         }
-        // `npm --prefix ui install`.
         for invocation in &script.commands {
-            let words = invocation.args.windows(2);
-            let place = |words: &&[String]| {
-                matches!(words[0].as_str(), "--prefix" | "-C" | "--dir" | "--cwd")
-            };
-            let places = words.filter(place);
-            let places = places.filter_map(|words| self.resolve(&words[1], &dir));
-            command.dirs.extend(places.take(MAX_DIRS));
+            if matches!(invocation.name(), "npm" | "pnpm" | "yarn" | "bun") {
+                let places = places(&invocation.args).take(MAX_DIRS);
+                let places = places.filter_map(|place| self.resolve(place, &dir));
+                command.dirs.extend(places);
+            }
+            let named = invocation.args.iter().filter_map(|word| {
+                let (_, extras) = word.split_once('[')?;
+                Some(extras.split(']').next().unwrap_or_default().split(','))
+            });
+            let named = named.flatten().map(|extra| extra.trim().to_owned());
+            command.extras.extend(named);
         }
         command.dirs.truncate(MAX_DIRS);
         for target in &script.writes {
@@ -172,6 +183,18 @@ impl<'a> Additions<'a> {
             self.follow(nested, command);
         }
     }
+}
+
+/// `ui` in `npm --prefix ui install` and `npm --prefix=ui install`.
+fn places(args: &[String]) -> impl Iterator<Item = &str> {
+    let is_place = |flag: &str| matches!(flag, "--prefix" | "-C" | "--dir" | "--cwd");
+    let next = args.iter().skip(1).map(Some).chain([None]);
+    args.iter()
+        .zip(next)
+        .filter_map(move |(word, next)| match word.split_once('=') {
+            Some((flag, place)) => is_place(flag).then_some(place),
+            None => next.filter(|_| is_place(word)).map(String::as_str),
+        })
 }
 
 /// It installs what a manifest declares, as well as what it names.

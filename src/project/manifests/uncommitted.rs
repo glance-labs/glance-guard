@@ -30,6 +30,16 @@ pub(crate) struct Added {
     pub(crate) is_read: bool,
 }
 
+/// Where a command installs, and from what.
+#[derive(Debug, Default)]
+pub(crate) struct Sources {
+    pub(crate) dirs: Vec<String>,
+    /// The requirements files that it names.
+    pub(crate) requirements: Vec<String>,
+    /// The extras that it names, as `dev` in `pip install '.[dev]'`.
+    pub(crate) extras: Vec<String>,
+}
+
 /// A manifest that an install can read, as [`Added::is_read`] says.
 struct Manifest {
     path: String,
@@ -37,18 +47,13 @@ struct Manifest {
 }
 
 impl Project<'_> {
-    /// What the manifests around `dirs` gained since the last commit, unless it is installed.
-    /// `listed` are the requirements files that a command names. A manifest that `git`
-    /// cannot tell about has gained nothing.
-    pub(crate) fn uncommitted(
-        &self,
-        family: Family,
-        dirs: &[String],
-        listed: &[String],
-    ) -> Vec<Added> {
+    /// What the manifests in and around `sources` gained since the last commit, unless it is
+    /// installed. A manifest that `git` cannot tell about has gained nothing.
+    pub(crate) fn uncommitted(&self, family: Family, sources: &Sources) -> Vec<Added> {
+        let dirs = &sources.dirs;
         let mut manifests = match family {
             Family::JavaScript => javascript_manifests(dirs),
-            Family::Python => python_manifests(dirs, listed),
+            Family::Python => python_manifests(dirs, &sources.requirements),
         };
         manifests.retain(|one| Path::new(&one.path).is_file());
         let mut seen = HashSet::new();
@@ -84,7 +89,10 @@ impl Project<'_> {
         });
         let added = added.map(|(one, manifest)| Added {
             package: one.package,
-            is_read: manifest.is_read,
+            is_read: manifest.is_read
+                && one
+                    .only_in
+                    .is_none_or(|extra| sources.extras.contains(&extra)),
         });
         added.take(MAX_FILES).collect()
     }
@@ -154,10 +162,10 @@ fn in_node_modules(file: &str, name: &str) -> bool {
 /// The nearest `package.json` of each directory, and those of its workspace.
 fn javascript_manifests(dirs: &[String]) -> Vec<Manifest> {
     let mut disk = Disk::default();
-    let mut found = Vec::new();
-    for file in dirs.iter().filter_map(|dir| nearest(dir, "package.json")) {
-        let own = parent(&file);
-        found.push(file);
+    let nearest = dirs.iter().filter_map(|dir| nearest(dir, "package.json"));
+    // Before the workspaces, which can use up the limit.
+    let mut found: Vec<String> = nearest.collect();
+    for own in found.iter().map(|file| parent(file)).collect::<Vec<_>>() {
         for root in disk.roots(&own) {
             if disk.is_workspace_root(&root) {
                 let members = disk.workspace_members(&root);
@@ -241,6 +249,8 @@ struct Dependency {
     /// The name it has once it is installed.
     installed_as: String,
     package: Option<String>,
+    /// The extra or the group that has it, which an install has to name.
+    only_in: Option<String>,
 }
 
 impl Dependency {
@@ -249,6 +259,7 @@ impl Dependency {
             key: package.to_lowercase(),
             installed_as: name.to_owned(),
             package: Some(package.to_owned()),
+            only_in: None,
         }
     }
 
@@ -257,6 +268,7 @@ impl Dependency {
             key: python_key(name),
             installed_as: python_key(name),
             package: Some(normalized(name)),
+            only_in: None,
         }
     }
 
@@ -265,6 +277,7 @@ impl Dependency {
             key: format!("{installed_as} {address}"),
             installed_as,
             package: None,
+            only_in: None,
         }
     }
 }
@@ -321,7 +334,12 @@ fn package_json(text: &str) -> Declared {
         let version = version.as_str().unwrap_or_default();
         dependencies.extend(match version.split_once(':') {
             Some(("workspace" | "file" | "link" | "portal", _)) => None,
-            // `npm:other@1` installs `other`.
+            // Yarn's `npm:^1` is only a version, and `npm:other@1` installs `other`.
+            Some(("npm", version))
+                if !version.starts_with(|c: char| c == '@' || c.is_alphabetic()) =>
+            {
+                Some(Dependency::npm(name, name))
+            }
             Some(("npm", other)) => {
                 let end = other.rfind('@').filter(|&at| at > 0);
                 Some(Dependency::npm(name, &other[..end.unwrap_or(other.len())]))
@@ -345,8 +363,11 @@ fn package_json(text: &str) -> Declared {
 fn requirement(line: &str) -> Option<Dependency> {
     let is_remote = line.contains(" @ ") || line.contains("git+");
     if is_remote || (line.contains("://") && !line.starts_with('-')) {
-        let (name, _) = line.split_once(" @ ").unwrap_or_default();
-        let name = python_key(name.split('[').next().unwrap_or_default());
+        let name = match line.split_once(" @ ") {
+            Some((name, _)) => name.split('[').next().unwrap_or_default(),
+            None => name_in_address(line),
+        };
+        let name = python_key(name);
         return (!line.contains("file:")).then(|| Dependency::remote(name, line));
     }
     if line.starts_with(['-', '.', '/', '#']) {
@@ -358,6 +379,23 @@ fn requirement(line: &str) -> Option<Dependency> {
     Some(Dependency::python(&name))
 }
 
+/// `foo` in `git+https://…/foo.git@v1`, `…#egg=foo` and `https://…/foo-1.0-py3-none-any.whl`.
+fn name_in_address(address: &str) -> &str {
+    if let Some((_, egg)) = address.split_once("#egg=") {
+        return egg.split(['[', '&']).next().unwrap_or_default();
+    }
+    let path = address.split('#').next().unwrap_or_default();
+    let file = file_name(path.trim_end_matches('/'));
+    match file.ends_with(".whl") || file.ends_with(".tar.gz") || file.ends_with(".zip") {
+        true => file.split('-').next().unwrap_or_default(),
+        false => file
+            .split('@')
+            .next()
+            .unwrap_or_default()
+            .trim_end_matches(".git"),
+    }
+}
+
 /// The lists of the standard and of uv, and the tables of Poetry.
 fn pyproject(text: &str) -> Declared {
     let mut own_name = None;
@@ -366,6 +404,7 @@ fn pyproject(text: &str) -> Declared {
     let mut elsewhere = HashSet::new();
     let mut section = String::new();
     let mut in_list = false;
+    let mut only_in = None;
     for line in text.lines().map(without_comment) {
         let mut items = line;
         if !in_list {
@@ -380,6 +419,8 @@ fn pyproject(text: &str) -> Declared {
             if key == "name" && matches!(&*section, "project" | "tool.poetry") {
                 own_name = first(&QUOTED, value).map(python_key);
             }
+            only_in = (section != "project" && section != "tool.poetry.dependencies")
+                .then(|| key.to_owned());
             in_list = match section.as_str() {
                 "project" => key == "dependencies",
                 "tool.uv" => key == "dev-dependencies",
@@ -395,9 +436,13 @@ fn pyproject(text: &str) -> Declared {
             let is_poetry = section.starts_with("tool.poetry") && section.ends_with("dependencies");
             if is_poetry && key != "python" && !value.contains("path") {
                 let is_remote = value.contains("git") || value.contains("url");
-                out.push(match is_remote {
+                let one = match is_remote {
                     true => Dependency::remote(python_key(key), value),
                     false => Dependency::python(key),
+                };
+                out.push(Dependency {
+                    only_in: only_in.clone(),
+                    ..one
                 });
             }
             items = value;
@@ -409,7 +454,10 @@ fn pyproject(text: &str) -> Declared {
                 _ => part.split_once('}').map_or("", |(_, after)| after),
             });
             let named = named.flat_map(|part| all(&QUOTED, part));
-            out.extend(named.filter_map(requirement));
+            out.extend(named.filter_map(requirement).map(|one| Dependency {
+                only_in: only_in.clone(),
+                ..one
+            }));
             // Past the items, whose extras have a `]` of their own.
             let end = items.rfind(['"', '\'']).map_or(0, |at| at + 1);
             in_list = !items[end..].contains(']');

@@ -133,6 +133,7 @@ fn only_an_uncommitted_package_is_asked_about() {
     for command in [
         "npm install",
         "npm i Left_pad",
+        "npx Left_pad",
         "yarn",
         "mkdir x; cd x && pnpm add react",
         "bash -c 'npm install'",
@@ -220,6 +221,12 @@ fn a_command_that_writes_the_manifest_it_installs_from_asks() {
     ] {
         it.asks_about(command, FROM_COMMAND);
     }
+    let verdict = it.check("echo > package.json; npm i", "do some work");
+    let what = "This call has `npm` install `(written by this command)`.";
+    let why = "The name is not in this project's last commit and was not named by the owner: the \
+        same command writes `package.json`, so what it installs cannot be read before it runs.";
+    let want = reason::ask(RULE, what, why, "").text();
+    assert_eq!(verdict.expect("a verdict").reason, Some(want));
     it.is_silent("echo x >> notes.txt && npm install");
     it.is_silent("cat package.json && npm install");
     it.is_silent("cp package.json ../package.json && npm install");
@@ -309,6 +316,18 @@ fn a_package_is_found_by_the_name_it_is_installed_under() {
         "",
     );
     it.is_silent("pip install -r requirements.txt");
+
+    let addresses = "-e git+https://h.invalid/o/foo.git@v1\nhttps://h.invalid/bar-1-py3-none-any.whl\n\
+        git+https://h.invalid/x#egg=baz\n";
+    it.write("requirements.txt", addresses);
+    assert_eq!(it.stopped("pip install -r requirements.txt").len(), 3);
+    for name in ["foo", "bar", "baz"] {
+        it.write(
+            &format!("venv/Lib/site-packages/{name}-1.dist-info/METADATA"),
+            "",
+        );
+    }
+    it.is_silent("pip install -r requirements.txt");
 }
 
 #[test]
@@ -324,7 +343,26 @@ fn a_package_that_the_command_does_not_install_is_not_asked_about() {
     it.write("package.json", PACKAGE);
     it.write("ex/package.json", r#"{"dependencies": {"c": "1"}}"#);
     it.is_silent("npm install");
-    it.asks_about("npm --prefix ex install", "c");
+    for command in [
+        "npm --prefix ex install",
+        "npm install --prefix=ex",
+        "pnpm --dir=ex i",
+    ] {
+        it.asks_about(command, "c");
+    }
+    it.is_silent("git -C ex status && npm install");
+}
+
+#[test]
+fn an_extra_counts_only_when_the_command_names_it() {
+    let it = Repository::new();
+    let text = "[project]\ndependencies = [\"flask\"]\n[project.optional-dependencies]\n\
+        docs = [\"sphinx\"]\n[dependency-groups]\ndev = [\"pytest\"]\n";
+    it.write("pyproject.toml", text);
+    it.is_silent("pip install -e .");
+    it.is_silent("pip install '.[other]'");
+    it.asks_about("pip install -e '.[other,docs]'", "sphinx");
+    it.asks_about("pip install pytest", "pytest");
 }
 
 #[test]
@@ -353,11 +391,55 @@ fn a_reason_about_a_named_package_lists_the_uncommitted_ones_too() {
     );
 }
 
-/// `npm pkg set` writes the file without naming it.
+/// A call that installs `ghost` with nothing in its text that says so.
+fn gap(it: &Repository, command: &str) {
+    let stopped = it.stopped(command);
+    assert!(!stopped.is_empty(), "known gap (FR-15): {command}");
+}
+
 #[test]
 #[should_panic(expected = "known gap")]
 fn todo_a_program_that_changes_the_manifest_unnamed_asks() {
+    gap(
+        &Repository::new(),
+        "npm pkg set dependencies.ghost=1 && npm install",
+    );
+}
+
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_package_that_only_a_lockfile_gained_asks() {
     let it = Repository::new();
-    let stopped = it.stopped("npm pkg set dependencies.ghost=1 && npm install");
-    assert!(!stopped.is_empty(), "known gap (FR-15): npm pkg set");
+    it.write(
+        "package-lock.json",
+        r#"{"packages": {"node_modules/ghost": {"version": "1"}}}"#,
+    );
+    gap(&it, "npm ci");
+}
+
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_package_that_another_managers_manifest_gained_asks() {
+    let it = Repository::new();
+    it.write("Cargo.toml", "[dependencies]\nghost = \"1\"\n");
+    gap(&it, "cargo add ghost");
+}
+
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_project_installed_by_its_path_is_read() {
+    let it = Repository::new();
+    it.write(
+        "lib/pyproject.toml",
+        "[project]\ndependencies = [\"ghost\"]\n",
+    );
+    gap(&it, "pip install ./lib");
+}
+
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_requirements_file_that_a_substitution_names_is_read() {
+    let it = Repository::new();
+    it.write("requirements.txt", "ghost\n");
+    gap(&it, "pip install -r \"$(ls req*.txt)\"");
 }

@@ -6,7 +6,7 @@
 
 mod uncommitted;
 
-pub(crate) use uncommitted::{Added, Family, file_name, is_same_package};
+pub(crate) use uncommitted::{Added, Family, Sources, file_name, is_same_package};
 
 use super::Project;
 use crate::config::D5_ONLINE_MS;
