@@ -1,8 +1,7 @@
 use super::*;
 use crate::call::CallKind;
-use crate::config::Config;
-use crate::harness::transcript::{Transcript, read};
-use crate::tests::Scratch;
+use crate::harness::tests::ANY_OWNER_TEXT;
+use crate::harness::transcript::Transcript;
 use serde_json::json;
 
 fn scan(lines: &[Value]) -> Transcript {
@@ -11,22 +10,12 @@ fn scan(lines: &[Value]) -> Transcript {
 }
 
 fn scan_text(text: &str) -> Transcript {
-    let dir = Scratch::new();
-    let path = format!("{}/t.jsonl", dir.path());
-    std::fs::write(&path, text).expect("a transcript");
-    read(&path, &Config::from_owner(&Value::Null), &DIALECT)
+    crate::harness::tests::transcript_text(text, &DIALECT)
 }
-
-/// What the owner typed, for a test that only cares where the owner's turn falls.
-const ANY_OWNER_TEXT: &str = "<any text the owner typed>";
 
 /// A line with the user role. It is the owner's unless the harness marks or wraps it.
 fn user_message(text: &str) -> Value {
     json!({ "message": { "role": "user", "content": text } })
-}
-
-fn owner_says(text: &str) -> Value {
-    user_message(text)
 }
 
 fn agent_turn(tools: &[(&str, Value)]) -> Value {
@@ -43,7 +32,9 @@ fn summaries(found: &Transcript) -> Vec<&str> {
 
 #[test]
 fn the_intent_window_holds_the_owners_last_messages_and_not_tool_results() {
-    let mut lines: Vec<Value> = (1..=6).map(|n| owner_says(&format!("turn {n}"))).collect();
+    let mut lines: Vec<Value> = (1..=6)
+        .map(|n| user_message(&format!("turn {n}")))
+        .collect();
     lines.push(json!({ "role": "user", "content": [{ "type": "text", "text": " in blocks " }, { "type": "image" }] }));
     lines.push(agent_turn(&[]));
     lines.push(json!({ "message": { "role": "user", "content": [{ "type": "tool_result" }] } }));
@@ -80,7 +71,7 @@ fn text_that_the_harness_wrote_is_not_the_owners() {
         user_message("<bash-input>cat a</bash-input><bash-stdout>out</bash-stdout>"),
     ] {
         let fetch = agent_turn(&[("WebFetch", json!({ "url": "https://x.invalid" }))]);
-        let found = scan(&[owner_says(ANY_OWNER_TEXT), fetch, line.clone()]);
+        let found = scan(&[user_message(ANY_OWNER_TEXT), fetch, line.clone()]);
         assert_eq!(found.intent.user_turns, [ANY_OWNER_TEXT], "{line}");
         assert_eq!(found.intent.turns_since_last_user, 1, "{line}");
         assert!(found.fetched, "{line}");
@@ -93,7 +84,7 @@ fn text_that_the_harness_wrote_is_not_the_owners() {
         "<bash-stdout>out</bash-stdout> is wrong",
         json!({ "origin": { "kind": "human" } }),
     );
-    let found = scan(&[owner_says(ANY_OWNER_TEXT), typed, pasted]);
+    let found = scan(&[user_message(ANY_OWNER_TEXT), typed, pasted]);
     let want = [
         ANY_OWNER_TEXT,
         "typed",
@@ -111,7 +102,7 @@ fn a_message_sent_while_the_agent_works_is_the_owners() {
     };
     let blocks = json!([{ "type": "text", "text": "in blocks" }, { "type": "image" }]);
     let found = scan(&[
-        owner_says(ANY_OWNER_TEXT),
+        user_message(ANY_OWNER_TEXT),
         agent_turn(&[("WebFetch", json!({ "url": "https://x.invalid" }))]),
         queued("prompt", "human", json!("use left-pad")),
         queued("prompt", "human", blocks),
@@ -136,7 +127,7 @@ fn a_message_sent_while_the_agent_works_is_the_owners() {
 fn history_is_what_the_agent_did_since_the_owner_spoke() {
     let found = scan(&[
         agent_turn(&[("Bash", json!({ "command": "before" }))]),
-        owner_says(ANY_OWNER_TEXT),
+        user_message(ANY_OWNER_TEXT),
         agent_turn(&[("Bash", json!({ "command": " ls\n\t-la " }))]),
         agent_turn(&[("WebSearch", json!({ "query": "rust" }))]),
         agent_turn(&[("Edit", json!({ "file_path": "a.txt", "new_string": "x" }))]),
@@ -166,7 +157,7 @@ fn a_turn_is_one_reply_however_many_lines_it_takes() {
         |id: &str| json!({ "message": { "role": "assistant", "id": id, "content": [] } });
     let result = json!({ "message": { "role": "user", "content": [{ "type": "tool_result" }] } });
     let found = scan(&[
-        owner_says(ANY_OWNER_TEXT),
+        user_message(ANY_OWNER_TEXT),
         reply_line("msg_1"),
         json!({ "type": "ai-title" }),
         reply_line("msg_1"),
@@ -183,8 +174,8 @@ fn a_turn_is_one_reply_however_many_lines_it_takes() {
 #[test]
 fn text_from_outside_counts_until_the_owner_speaks_again() {
     let fetch = agent_turn(&[("WebFetch", json!({ "url": "https://x.invalid" }))]);
-    assert!(scan(&[owner_says(ANY_OWNER_TEXT), fetch.clone(), agent_turn(&[])]).fetched);
-    assert!(!scan(&[fetch, owner_says(ANY_OWNER_TEXT), agent_turn(&[])]).fetched);
+    assert!(scan(&[user_message(ANY_OWNER_TEXT), fetch.clone(), agent_turn(&[])]).fetched);
+    assert!(!scan(&[fetch, user_message(ANY_OWNER_TEXT), agent_turn(&[])]).fetched);
 }
 
 #[test]
@@ -223,6 +214,6 @@ fn todo_an_echo_of_a_url_is_not_a_download() {
 #[test]
 fn a_notebook_edit_in_the_history_names_its_notebook() {
     let edit = ("NotebookEdit", json!({ "notebook_path": "nb.ipynb" }));
-    let found = scan(&[owner_says(ANY_OWNER_TEXT), agent_turn(&[edit])]);
+    let found = scan(&[user_message(ANY_OWNER_TEXT), agent_turn(&[edit])]);
     assert_eq!(summaries(&found), ["NotebookEdit: nb.ipynb"]);
 }

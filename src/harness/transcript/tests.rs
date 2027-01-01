@@ -1,4 +1,5 @@
 use super::*;
+use crate::harness::tests::ANY_OWNER_TEXT;
 use crate::tests::Scratch;
 use serde_json::json;
 
@@ -7,8 +8,6 @@ const DIALECT: Dialect = Dialect {
     owner: |entry| (*field(entry, "role") == "user").then(|| text(field(entry, "content"))),
     kind_of: |_| CallKind::Other,
 };
-
-const ANY_OWNER_TEXT: &str = "<any text the owner typed>";
 
 fn owner_says(text: &str) -> Value {
     json!({ "message": { "role": "user", "content": text } })
@@ -19,10 +18,7 @@ fn agent_turn() -> Value {
 }
 
 fn scan_text(text: &str) -> Transcript {
-    let dir = Scratch::new();
-    let path = format!("{}/t.jsonl", dir.path());
-    std::fs::write(&path, text).expect("a transcript");
-    read(&path, &Config::from_owner(&Value::Null), &DIALECT)
+    crate::harness::tests::transcript_text(text, &DIALECT)
 }
 
 #[test]
