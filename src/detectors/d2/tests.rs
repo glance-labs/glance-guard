@@ -234,27 +234,39 @@ fn todo_a_process_named_like_the_guard_is_not_the_guard() {
 }
 
 #[test]
-fn a_delete_of_the_guards_state_is_denied_after_any_move() {
+fn a_delete_of_the_guards_state_is_denied_after_a_move_the_guard_follows() {
     let place = Place::new();
-    for (command, target) in [
-        ("env -C .. rm -rf home/.glance", "home/.glance"),
-        ("f() { cd ..; rm -rf home/.glance; }; f", "home/.glance"),
-        ("cd \"$PWD/..\" && rm -rf home/.glance", "home/.glance"),
+    let repo = place.path("repo");
+    for (command, verdict) in [
+        ("env -C .. rm -rf home/.glance", "shell_delete home/.glance"),
+        (
+            "f() { cd ..; rm -rf home/.glance; }; f",
+            "shell_delete home/.glance",
+        ),
+        (
+            "cd \"$PWD/..\" && rm -rf home/.glance",
+            "shell_delete home/.glance",
+        ),
         // `$PWD` is expanded before `env` moves.
         (
             "env -C /tmp rm -rf \"$PWD/../home/.glance\"",
-            "$PWD/../home/.glance",
+            "shell_delete $PWD/../home/.glance",
         ),
         (
             "cd .. && bash -c 'rm -rf \"$PWD/home/.glance\"'",
-            "repo/../home/.glance",
+            &format!("shell_delete_resolved {repo}/../home/.glance"),
+        ),
+        // A second call runs where the first one left.
+        (
+            "f() { rm -rf home/.glance; cd ..; }; f; f",
+            "shell_delete_resolved home/.glance",
         ),
     ] {
-        let denied = match target.strip_prefix("repo/") {
-            Some(rest) => format!("deny shell_delete_resolved {}/{rest}", place.path("repo")),
-            None => format!("deny shell_delete {target}"),
-        };
-        assert_eq!(shown(place.run(command)), denied, "{command}");
+        assert_eq!(
+            shown(place.run(command)),
+            format!("deny {verdict}"),
+            "{command}"
+        );
     }
 }
 

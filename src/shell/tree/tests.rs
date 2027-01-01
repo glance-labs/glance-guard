@@ -470,8 +470,14 @@ fn a_target_comes_with_the_directories_it_can_be_in() {
     assert_eq!(dirs("env --chdir=b tee a"), ["/repo/b"]);
     assert_eq!(dirs("env -i -Cb tee a"), ["/repo/b"]);
     assert_eq!(dirs("sudo -D /b tee a"), ["/b"]);
-    // The body may not run, so the old directory stays possible.
-    assert_eq!(dirs("f() { cd b && tee a; }; f"), ["/repo", "/repo/b"]);
+    // The body is read from its definition and again from anywhere a call runs.
+    let known = &reading("f() { cd b && tee a; }; f").writes[0]
+        .target
+        .dirs
+        .known;
+    let known: Vec<_> = known.iter().map(Word::render).collect();
+    assert_eq!(known, ["/repo", "/repo/b"]);
+    assert_eq!(dirs("f() { cd b && tee a; }; f"), ["any"]);
     assert_eq!(dirs("cd \"$PWD/b\" && tee a"), ["/repo/b"]);
     assert_eq!(dirs("cd b && cd \"$PWD/c\" && tee a"), ["/repo/b/c"]);
 }

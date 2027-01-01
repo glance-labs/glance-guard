@@ -38,6 +38,8 @@ pub(super) struct Walker<'a> {
     references: bool,
     /// The names of the functions defined so far.
     functions: HashSet<String>,
+    /// It is reading a function's body, where a nested body is read only once.
+    in_body: bool,
     /// What their bodies change, since a call can run any of them. None: one of
     /// them can change any name.
     changed_by_calls: Option<Vec<String>>,
@@ -60,6 +62,7 @@ impl<'a> Walker<'a> {
             moved: None,
             references: false,
             functions: HashSet::new(),
+            in_body: false,
             changed_by_calls: Some(Vec::new()),
             expansions: None,
             cwd,
@@ -146,12 +149,23 @@ impl<'a> Walker<'a> {
                     }
                     _ => None,
                 };
-                // Its own commands are read from here, where it is most often called.
-                // What it changes stays inside.
+                // Its commands are read twice: from here, where it is most often
+                // called, so its own `cd` holds, and then with what a call changes.
+                // A nested body is read once, or each level would double the work.
                 let outer = self.expansions.take();
-                self.scoped(|walker| walker.children(Node::Command(command)));
-                self.expansions = outer;
+                let twice = !std::mem::replace(&mut self.in_body, true);
+                let first = self.marks();
+                if twice {
+                    self.scoped(|walker| walker.children(Node::Command(command)));
+                }
+                let second = self.marks();
                 self.may_run(changed);
+                self.children(Node::Command(command));
+                if twice {
+                    self.fold(first, second);
+                    self.in_body = false;
+                }
+                self.expansions = outer;
                 self.functions
                     .extend(names.iter().map(|name| name.value.clone()));
             }
@@ -614,6 +628,39 @@ impl<'a> Walker<'a> {
             value = self.widen(&old, &value);
         }
         self.set(&assign.name, value);
+    }
+
+    /// Where the writes, deletes and unread parts found so far end.
+    fn marks(&self) -> [usize; 3] {
+        let out = &self.out;
+        [out.writes.len(), out.deletes.len(), out.unread.len()]
+    }
+
+    /// Folds what one read of a function body found, from `first` on, into what
+    /// the second read, from `second` on, found for the same words. Each word
+    /// is then one target, with the values and directories of both.
+    fn fold(&mut self, first: [usize; 3], second: [usize; 3]) {
+        for (found, (first, second)) in [
+            (&mut self.out.writes, (first[0], second[0])),
+            (&mut self.out.deletes, (first[1], second[1])),
+        ] {
+            let (one, two) = found[first..].split_at_mut(second - first);
+            if one.len() != two.len() || one.iter().zip(two.iter()).any(|(a, b)| a.at != b.at) {
+                continue;
+            }
+            for (one, two) in one.iter().zip(two.iter_mut()) {
+                let (from, into) = (&one.target, &mut two.target);
+                into.can_be = distinct([&into.can_be[..], &from.can_be].concat());
+                let known = [&into.dirs.known[..], &from.dirs.known].concat();
+                into.dirs.known = distinct(known);
+                into.dirs.visited |= from.dirs.visited;
+            }
+            found.drain(first..second);
+        }
+        let unread = self.out.unread.split_off(first[2]);
+        let (one, two) = unread.split_at(second[2] - first[2]);
+        let new = one.iter().filter(|it| !two.contains(it)).chain(two);
+        self.out.unread.extend(new.cloned());
     }
 
     /// Sets the directory, and `$PWD`, which a `cd` keeps equal to it.
