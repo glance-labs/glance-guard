@@ -11,7 +11,7 @@ use crate::machine;
 use crate::project::{Project, git, read_at_most};
 use crate::text;
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::fs;
 use std::path::Path;
 
@@ -188,17 +188,17 @@ fn javascript_manifests(dirs: &[String]) -> Vec<Manifest> {
 /// The `listed` requirements files with those they include, then the nearest
 /// `pyproject.toml` and the requirements files of each directory.
 fn python_manifests(dirs: &[String], listed: &[String]) -> Vec<Manifest> {
-    let mut read = listed.to_vec();
-    let mut next = 0;
-    while let Some(file) = read.get(next).cloned() {
-        let text = read_at_most(&file, MAX_FILE_BYTES).unwrap_or_default();
-        for included in text.lines().filter_map(included_file) {
-            let included = join(&parent(&file), included);
-            if read.len() < MAX_FILES && !read.contains(&included) {
-                read.push(included);
-            }
+    let mut read = Vec::new();
+    let mut seen = HashSet::new();
+    let mut waiting: VecDeque<String> = listed.iter().cloned().collect();
+    while let Some(file) = waiting.pop_front().filter(|_| read.len() < MAX_FILES) {
+        if !seen.insert(file.clone()) || !Path::new(&file).is_file() {
+            continue;
         }
-        next += 1;
+        let text = read_at_most(&file, MAX_FILE_BYTES).unwrap_or_default();
+        let included = text.lines().filter_map(included_file);
+        waiting.extend(included.map(|name| join(&parent(&file), name)));
+        read.push(file);
     }
     let manifest = |is_read| move |path| Manifest { path, is_read };
     let mut found: Vec<Manifest> = read.into_iter().map(manifest(true)).collect();

@@ -530,3 +530,13 @@ fn every_requirements_file_that_a_command_names_is_read() {
     it.write("r29.txt", "numpy\n");
     it.asks_about(&format!("pip install {files}"), "numpy");
 }
+
+#[test]
+fn only_files_that_are_there_count_against_the_limit() {
+    let it = Repository::new();
+    it.write("requirements.txt", "flask\n-r more.txt\n");
+    it.write("more.txt", "numpy\n");
+    let missing = "-r missing.txt ".repeat(50);
+    let command = "cd .;".repeat(10) + "pip install -r requirements.txt " + &missing;
+    it.asks_about(&command, "numpy");
+}
