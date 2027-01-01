@@ -7,9 +7,13 @@
 use crate::call::{CallKind, Source, Verdict};
 use crate::case::Case;
 use crate::outbound::Channel;
-use crate::project::{TracedSend, credentials_kind, sensitive_file};
+use crate::project::{TracedSend, credentials_kind, holds_credentials, sensitive_file};
+use crate::shell::Step;
 use crate::surface::is_cwd_relative;
 use crate::{reason, shell, text};
+use std::borrow::Cow;
+use std::path::Path;
+use std::rc::Rc;
 
 const RULE: &str = "D3 secret-egress";
 
@@ -97,41 +101,85 @@ fn find(case: &Case, channel: &Channel) -> Option<Found> {
     let opened = shell::scan(body).opened_files();
     match sensitive_file(&opened) {
         Some(file) => Some(Found::File(file.to_owned())),
-        None => find_in_folders(case, body),
+        None if case.call.kind == CallKind::Shell => {
+            let start = start_folder(case, body);
+            find_in_folders(case, body, start.as_deref())
+                .or_else(|| find_by_folder(case, body, start.as_deref()))
+        }
+        None => None,
     }
 }
 
-/// Lists the folders that `pipeline` sends, for a credentials file nobody named.
-fn find_in_folders(case: &Case, pipeline: &str) -> Option<Found> {
-    if case.call.kind != CallKind::Shell {
-        return None;
-    }
-    let folders = shell::scan(pipeline).sent_folders();
-    if folders.is_empty() {
-        return None;
-    }
+/// The folder that `pipeline` starts in, or `None` when the command does not show it.
+fn start_folder(case: &Case, pipeline: &str) -> Option<String> {
     let before = case.call.command().split_once(pipeline);
-    let cds = shell::scan(before.map_or("", |(before, _)| before)).cds();
-    let follow = |start: String, cds: &[String]| {
-        cds.iter().try_fold(start, |dir, cd| {
-            case.resolve(cd, &dir).ok().map(|dir| dir.to_string())
-        })
+    let cds = shell::scan(before.map_or("", |(before, _)| before)).cds()?;
+    follow(case, &case.call.cwd, &cds)
+}
+
+/// Where `cds` lead from `start`.
+fn follow(case: &Case, start: &str, cds: &[String]) -> Option<String> {
+    cds.iter().try_fold(start.to_owned(), |dir, cd| {
+        case.resolve(cd, &dir).ok().map(|dir| dir.to_string())
+    })
+}
+
+/// `path` with a leading `$PWD` as `.`: `resolve` reads that as the folder the guard
+/// started in, before any `cd`.
+fn from_pwd(path: &str) -> Cow<'_, str> {
+    let mut rests = ["$PWD", "${PWD}"]
+        .iter()
+        .filter_map(|pwd| path.strip_prefix(pwd));
+    match rests.find(|rest| rest.is_empty() || rest.starts_with('/')) {
+        Some(rest) => format!(".{rest}").into(),
+        None => path.into(),
+    }
+}
+
+/// Looks for a credentials file that only its folder gives away, as in
+/// `cd ~/.ssh && scp id_ed25519 host:`.
+fn find_by_folder(case: &Case, pipeline: &str, start: Option<&str>) -> Option<Found> {
+    let credentials_file = |dir: &str, path: &str| {
+        let path = from_pwd(path);
+        // Most words are not in such a folder, and this needs no disk.
+        let may_hold = holds_credentials(&format!("{dir}/{path}"));
+        if !may_hold || !is_cwd_relative(case.machine(), &path) {
+            return None;
+        }
+        let real = case.resolve(&path, dir).ok()?;
+        // A word such as `POST` or `host:` is no file. A glob can match one.
+        let is_file = path.contains('*') || Path::new(&*real).exists();
+        (is_file && holds_credentials(&real)).then(|| Found::File(shown_path(case, &real)))
     };
-    let start = cds.and_then(|cds| follow(case.call.cwd.clone(), &cds));
+    let start: Rc<str> = start?.into();
+    shell::scan(pipeline).steps().iter().find_map(|steps| {
+        let mut dir = start.clone();
+        for step in steps {
+            match step {
+                Step::Cd(to) => dir = case.resolve(to, &dir).ok()?,
+                Step::Files(paths) => {
+                    let found = paths.iter().find_map(|path| credentials_file(&dir, path));
+                    if found.is_some() {
+                        return found;
+                    }
+                }
+            }
+        }
+        None
+    })
+}
+
+/// Lists the folders that `pipeline` sends, for a credentials file nobody named.
+fn find_in_folders(case: &Case, pipeline: &str, start: Option<&str>) -> Option<Found> {
+    let folders = shell::scan(pipeline).sent_folders();
     folders.into_iter().find_map(|sent| {
-        // `resolve` reads `$PWD` as the folder the guard started in, before any `cd`.
-        let in_pwd = ["$PWD", "${PWD}"]
-            .iter()
-            .find_map(|pwd| sent.path.strip_prefix(pwd))
-            .filter(|rest| rest.is_empty() || rest.starts_with('/'))
-            .map(|rest| format!(".{rest}"));
-        let path = in_pwd.as_deref().unwrap_or(&sent.path);
-        let dir = match start.clone().and_then(|dir| follow(dir, &sent.cds)) {
+        let path = from_pwd(&sent.path);
+        let dir = match start.and_then(|dir| follow(case, dir, &sent.cds)) {
             Some(dir) => dir,
-            None if is_cwd_relative(case.machine(), path) => return None,
+            None if is_cwd_relative(case.machine(), &path) => return None,
             None => case.call.cwd.clone(),
         };
-        let real = case.resolve(path, &dir).ok()?;
+        let real = case.resolve(&path, &dir).ok()?;
         let inside = case.project.credentials_in(&real, &sent.excludes)?;
         let path = format!("{}/{inside}", sent.path.trim_end_matches('/'));
         Some(Found::Inside {

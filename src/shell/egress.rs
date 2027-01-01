@@ -5,6 +5,7 @@
 //! https://x"` are no channels. A channel is a pipeline with a program that
 //! opens a connection, and what that pipeline carries is what can leave.
 
+use super::invocation::Invocation;
 use super::scan::{self, NETWORK_PROGRAMS};
 use super::tree::{WHOLE_COPIES, line};
 use super::words::{
@@ -481,17 +482,49 @@ pub(super) fn sent_folders(command: &str) -> Vec<SentFolder> {
     line::walk(command, |_, line| {
         let mut cds = Vec::new();
         for command in &line.commands {
-            if matches!(command.name(), "cd" | "pushd") {
-                let to = command
-                    .args
-                    .iter()
-                    .find(|word| *word == "-" || !word.starts_with('-'));
-                cds.push(to.map_or("~", String::as_str).to_owned());
-            }
+            cds.extend(cd_target(command));
             folders.extend(copied_folders(command.name(), &command.args, &cds));
         }
     });
     folders
+}
+
+/// What one command does, for a search that follows each `cd`.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Step {
+    Cd(String),
+    /// The words that can name a file the command reads or sends.
+    Files(Vec<String>),
+}
+
+/// The steps of `command`, and of each command line nested in it, in order.
+pub(super) fn steps(command: &str) -> Vec<Vec<Step>> {
+    let mut lines = Vec::new();
+    line::walk(command, |_, line| {
+        let step = |command: &Invocation| match command.name() {
+            "cd" | "pushd" => cd_target(command).map(Step::Cd),
+            // Their arguments are a host and what runs there. A key can have its name.
+            "ssh" | "sftp" => None,
+            program => {
+                let words = sent_args(program, &command.args);
+                Some(Step::Files(
+                    words.flat_map(|word| file_words(word)).collect(),
+                ))
+            }
+        };
+        let mut steps: Vec<Step> = line.commands.iter().filter_map(step).collect();
+        steps.push(Step::Files(line.inputs.clone()));
+        lines.push(steps);
+    });
+    lines
+}
+
+/// Where `command` goes, if it is a `cd`.
+fn cd_target(command: &Invocation) -> Option<String> {
+    let mut args = command.args.iter();
+    let to = args.find(|word| *word == "-" || !word.starts_with('-'));
+    let is_cd = matches!(command.name(), "cd" | "pushd");
+    is_cd.then(|| to.map_or("~", String::as_str).to_owned())
 }
 
 fn copied_folders(program: &str, args: &[String], cds: &[String]) -> Vec<SentFolder> {
