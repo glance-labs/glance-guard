@@ -85,10 +85,10 @@ can switch Claude Code's managed hook off. It needs `sudo`, or an administrator'
 terminal on Windows. `guard uninstall --managed` removes it.
 
 **`revoke` takes back an exemption, or a host the guard allows by default.**
-Give it a host, path or tool as `guard show` prints it. A built-in host or one of
-a git remote can be revoked for the project, and `allow-host` brings it back. It
-refuses inside an agent session, but runs without a terminal, because it can
-only make the guard stricter.
+Give it the type, `host`, `path` or `tool`, then the name as `guard show` prints
+it. A built-in host or one of a git remote can be revoked for the project, and
+`allow-host` brings it back. It refuses inside an agent session, but runs without
+a terminal, because it can only make the guard stricter.
 
 **The hook reads Cursor's payloads.** Shell commands come from
 `beforeShellExecution`, where an ask stays an ask. MCP calls come from

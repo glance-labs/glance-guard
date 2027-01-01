@@ -42,7 +42,7 @@ struct Command {
     /// `guard <name>`. A command that does not need `guard` runs with it too.
     name: &'static str,
     needs_guard: bool,
-    /// What its argument is, when it takes one. With `...` in it, one or more.
+    /// Its arguments, with a space between two. With `...` in it, one or more.
     takes: Option<&'static str>,
     options: &'static [Opt],
     about: &'static str,
@@ -229,7 +229,7 @@ const COMMANDS: &[Command] = &[
     Command {
         name: "revoke",
         needs_guard: false,
-        takes: Some("<exemption>"),
+        takes: Some("<type> <name>"),
         options: &[],
         about: "Stop allowing a host, path or tool that `guard show` lists",
         agent_refusal: Some(REVOKES),
@@ -488,16 +488,20 @@ fn parse<'a>(
             options.push((option.name, value));
         }
     }
-    let most = match command.takes {
-        None => 0,
-        Some(takes) if takes.contains("...") => usize::MAX,
-        Some(_) => 1,
+    let takes: Vec<&str> = command
+        .takes
+        .unwrap_or_default()
+        .split_whitespace()
+        .collect();
+    let most = match takes.as_slice() {
+        [files] if files.contains("...") => usize::MAX,
+        _ => takes.len(),
     };
     if let Some(extra) = arguments.get(most) {
         return Err(format!("unexpected argument {extra}"));
     }
-    if let Some(takes) = command.takes.filter(|_| arguments.is_empty()) {
-        return Err(format!("missing {takes}"));
+    if let Some(missing) = takes.get(arguments.len()) {
+        return Err(format!("missing {missing}"));
     }
     Ok(Typed {
         machine,
@@ -1167,49 +1171,61 @@ fn allow_write(typed: &Typed) -> Answer {
     Answer::done(format!(
         "Exempted {path} from D2 for this project.\n\
          The agent may now write it. To take it back: {}",
-        suggest(typed.machine, &format!("revoke {}", install::quote(&path)))
+        suggest(
+            typed.machine,
+            &format!("revoke path {}", install::quote(&path))
+        )
     ))
 }
 
-/// Takes back what `guard show` prints as `<exemption>`, from each list that has it.
+/// Takes back one thing that `guard show` lists. Its type comes first, because one name
+/// can be a host and a file.
 fn revoke(typed: &Typed) -> Answer {
-    let name = typed.argument();
-    let host = name.to_lowercase();
-    let resolved = surface::resolve(typed.machine, name, &typed.machine.process_dir);
-    // A saved path no longer resolves to itself once a link on it changes.
-    let paths = [Some(name.to_owned()), resolved.ok()];
-    let mut project = typed.project();
-    // An SSH alias of a git remote can have a `_`, which no hostname has.
-    let is_host = is_hostname(&host) || project.allowed_hosts().contains(&host.as_str());
-    let revoked = (|| {
-        Ok([
-            (is_host && project.revoke_host(&host)?, "host"),
-            (project.revoke_write_paths(&paths)?, "write path"),
-            (project.revoke_tool(name)?, "tool"),
-        ])
-    })();
-    let revoked = match revoked {
-        Ok(revoked) => revoked,
-        Err(error) => return not_saved(&error),
+    let [kind, name] = typed.arguments.as_slice() else {
+        return Answer::failed("Give the type, then the name.");
     };
-    let kinds = revoked.iter().filter(|(was_allowed, _)| *was_allowed);
-    let mut out: Vec<String> = kinds
-        .map(|(_, kind)| format!("Revoked the {kind} {name} for this project."))
-        .collect();
-    if out.is_empty() {
-        return Answer::failed(format!(
-            "{name} is not allowed in this project, so there is nothing to revoke.\n\
-             To see what is: {}",
-            suggest(typed.machine, "guard show")
-        ));
+    let mut project = typed.project();
+    let host = name.to_lowercase();
+    let was_allowed = match kind.as_str() {
+        // An SSH alias of a git remote can have a `_`, which no hostname has.
+        "host" if !is_hostname(&host) && !project.allowed_hosts().contains(&host.as_str()) => {
+            Ok(false)
+        }
+        "host" => project.revoke_host(&host),
+        "path" => {
+            let resolved = surface::resolve(typed.machine, name, &typed.machine.process_dir);
+            // A saved path no longer resolves to itself once a link on it changes.
+            project.revoke_write_paths(&[Some(name.clone()), resolved.ok()])
+        }
+        "tool" => project.revoke_tool(name),
+        _ => {
+            return Answer::failed(format!(
+                "Not a type: {kind}\nGive host, path or tool, then the name. For example: {}",
+                suggest(typed.machine, "revoke host example.com")
+            ));
+        }
+    };
+    match was_allowed {
+        Ok(true) => {}
+        Ok(false) => {
+            return Answer::failed(format!(
+                "The {kind} {name} is not allowed in this project, so there is nothing to revoke.\n\
+                 To see what is: {}",
+                suggest(typed.machine, "guard show")
+            ));
+        }
+        Err(error) => return not_saved(&error),
     }
-    let under = format!(".{host}");
-    let mut kept = project.allowed_hosts();
-    kept.retain(|allowed| allowed.ends_with(&under));
-    if revoked[0].0 && !kept.is_empty() {
-        out.push(format!("Still allowed under it: {}", kept.join(", ")));
+    let mut out = format!("Revoked the {kind} {name} for this project.");
+    if kind == "host" {
+        let under = format!(".{host}");
+        let mut kept = project.allowed_hosts();
+        kept.retain(|allowed| allowed.ends_with(&under));
+        if !kept.is_empty() {
+            let _ = write!(out, "\nStill allowed under it: {}", kept.join(", "));
+        }
     }
-    Answer::done(out.join("\n"))
+    Answer::done(out)
 }
 
 fn is_hostname(text: &str) -> bool {
@@ -1236,7 +1252,10 @@ fn approve_tool(typed: &Typed) -> Answer {
         if let Err(error) = project.allow_tool(name) {
             return not_saved(&error);
         }
-        let revoke = suggest(typed.machine, &format!("revoke {}", install::quote(name)));
+        let revoke = suggest(
+            typed.machine,
+            &format!("revoke tool {}", install::quote(name)),
+        );
         let _ = write!(
             out,
             "\nAlso allowlisted {name} wholesale for this project. To take it back: {revoke}"

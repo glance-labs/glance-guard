@@ -76,6 +76,16 @@ fn a_mistake_is_explained_and_exits_1() {
             "approve-tool --session=1 t",
             "glance-guard approve-tool: --session takes no value",
         ),
+        ("revoke", "glance-guard revoke: missing <type>"),
+        ("revoke github.com", "glance-guard revoke: missing <name>"),
+        (
+            "revoke host a b",
+            "glance-guard revoke: unexpected argument b",
+        ),
+        (
+            "revoke github.com host",
+            "Not a type: github.com\nGive host, path or tool, then the name.",
+        ),
         ("log -n", "glance-guard log: --limit needs <n>"),
         (
             "log -n 0",
@@ -391,7 +401,7 @@ fn every_command_that_changes_something_is_the_owners_alone() {
         let answer = typed(&machine, "allow-host a.example");
         assert_eq!(answer.status == REFUSED, refused, "{key}={value}");
         assert_eq!(answer.err.contains(GRANTS_EXEMPTION), refused);
-        let answer = typed(&machine, "revoke b.example");
+        let answer = typed(&machine, "revoke host b.example");
         assert_eq!(answer.status == REFUSED, refused, "revoke, {key}={value}");
         assert_eq!(answer.err.contains(REVOKES), refused);
         for line in switches {
@@ -634,7 +644,7 @@ fn the_grant_and_switch_off_commands_run_only_from_a_terminal() {
         "--version",
         "resume",
         "enable",
-        "revoke a.example",
+        "revoke host a.example",
     ] {
         let answer = piped(&machine, line);
         assert_ne!(answer.status, REFUSED, "{line}: {}", answer.err);
@@ -672,7 +682,7 @@ fn a_grant_is_saved_and_shown() {
             .starts_with(&format!("Exempted {file} from D2 for this project.\n"))
     );
     let revoke = format!(
-        "To take it back: glance-guard revoke {}",
+        "To take it back: glance-guard revoke path {}",
         install::quote(&file)
     );
     assert!(answer.out.ends_with(&revoke), "{}", answer.out);
@@ -703,15 +713,15 @@ fn an_exemption_is_revoked_as_guard_show_prints_it_and_others_stay() {
     }
     for (name, kind) in [
         ("A.EXAMPLE", "host"),
-        (&*file("a.md"), "write path"),
+        (&*file("a.md"), "path"),
         ("mcp__x__y", "tool"),
     ] {
-        let answer = piped(&machine, &format!("revoke {name}"));
+        let answer = piped(&machine, &format!("revoke {kind} {name}"));
         let says = format!("Revoked the {kind} {name} for this project.");
         assert_eq!(answer, Answer::done(says));
-        let again = piped(&machine, &format!("revoke {name}"));
+        let again = piped(&machine, &format!("revoke {kind} {name}"));
         assert_eq!(again.status, FAILED, "{name}");
-        let why = format!("{name} is not allowed in this project, so there is nothing to revoke.");
+        let why = format!("The {kind} {name} is not allowed in this project, so");
         assert!(again.err.starts_with(&why), "{}", again.err);
     }
     let left = project();
@@ -731,7 +741,7 @@ fn a_built_in_host_is_revoked_shown_and_allowed_again() {
     };
     assert_eq!(typed(&machine, "allow-host api.github.com").status, 0);
     assert_eq!(
-        typed(&machine, "revoke github.com"),
+        typed(&machine, "revoke host github.com"),
         Answer::done(
             "Revoked the host github.com for this project.\n\
              Still allowed under it: api.github.com"
@@ -751,7 +761,7 @@ fn a_built_in_host_is_revoked_shown_and_allowed_again() {
         text.contains("\nrevoked hosts (1):\n  github.com\n"),
         "{text}"
     );
-    assert_eq!(typed(&machine, "revoke github.com").status, FAILED);
+    assert_eq!(typed(&machine, "revoke host github.com").status, FAILED);
     assert_eq!(typed(&machine, "allow-host github.com").status, 0);
     assert_eq!(show("revoked"), json!([]));
 }
@@ -769,36 +779,33 @@ fn a_git_remote_is_revoked_even_as_an_alias_and_one_left_is_named() {
     // It also makes the home, whose owner has to own the repository.
     assert_eq!(typed(&machine, "allow-host corp.example").status, 0);
     assert_eq!(
-        typed(&machine, "revoke github_work"),
+        typed(&machine, "revoke host github_work"),
         Answer::done("Revoked the host github_work for this project.".to_owned())
     );
-    assert_eq!(typed(&machine, "revoke github_work").status, FAILED);
+    assert_eq!(typed(&machine, "revoke host github_work").status, FAILED);
     assert_eq!(
-        typed(&machine, "revoke corp.example").out,
+        typed(&machine, "revoke host corp.example").out,
         "Revoked the host corp.example for this project.\n\
          Still allowed under it: git.corp.example"
     );
 }
 
-/// A name can be a host and a file in the project. Both go, as that is the strict side.
 #[cfg(unix)]
 #[test]
-fn a_name_in_two_lists_and_a_path_whose_link_changed_are_revoked() {
+fn only_the_named_type_is_revoked_and_so_is_a_path_whose_link_changed() {
     let scratch = Scratch::new();
     let machine = machine(&scratch, &[]);
     for line in ["allow-host notes.md", "allow-write notes.md"] {
         assert_eq!(typed(&machine, line).status, 0, "{line}");
     }
-    let answer = typed(&machine, "revoke notes.md");
-    assert_eq!(
-        answer.out,
-        "Revoked the host notes.md for this project.\n\
-         Revoked the write path notes.md for this project."
-    );
+    let answer = typed(&machine, "revoke path notes.md");
+    assert_eq!(answer.out, "Revoked the path notes.md for this project.");
+    let project = Project::new(&machine, scratch.path());
+    assert!(project.allowed_write_paths().is_empty() && project.allows_host("notes.md"));
     let path = machine::resolve(scratch.path(), "later.md");
     assert_eq!(typed(&machine, "allow-write later.md").status, 0);
     std::os::unix::fs::symlink(scratch.path(), &path).expect("a link");
-    assert_eq!(typed(&machine, &format!("revoke {path}")).status, 0);
+    assert_eq!(typed(&machine, &format!("revoke path {path}")).status, 0);
 }
 
 #[test]
