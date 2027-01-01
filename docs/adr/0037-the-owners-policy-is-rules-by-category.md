@@ -16,20 +16,27 @@ There are four categories. A rule allows or denies one name in one of them.
 
 | Category | A name is | Allowed means | What looks risky when there is no rule |
 |---|---|---|---|
-| `host` | a host, its subdomains included | the agent may send it anything, secrets included | a secret or a large upload sent to it |
-| `write` | a file | the agent may change it | a file that controls the agent, such as its settings, hooks or instructions |
-| `package` | a source and a name, such as `npm:left-pad` | the agent may install it | a package that is new or that its registry doesn't have |
+| `host` | a host, its subdomains included | the agent may send it anything, secrets included | a secret or a large upload sent to it, any upload to a host the project never used, or a download from it that is run |
+| `write` | a file | the agent may change it | a file that controls the agent, such as its settings, hooks or instructions ([ADR-0027](0027-d2-tiers-agent-files-by-what-they-can-do.md)) |
+| `package` | a source and a name, such as `npm:left-pad` | the agent may install it | a package that is new, that its registry doesn't have, or that the guard can't look up |
 | `tool` | an MCP tool's name | the checks on the tool itself are skipped | a tool that changed since its first use |
 
 - **Built-in entries are defaults:** the guard ships with names already on the
   lists, and the owner can change each one. The hosts of a project's git remotes
-  and the packages it already has count as built-in entries too.
+  and the packages it already has count as built-in entries too, and so does
+  this machine, as in `localhost`.
 - **Allowing covers its own category only:** an allowed tool that sends a secret
   to an unlisted host is still stopped, and a deny in any category blocks the
-  call.
-- **The guard protects itself whatever the rules say:** no rule lets an agent
-  change the guard's program or its state, because that would let it write the
-  rules.
+  call. The judge, when the owner has turned it on, still reads the whole call.
+- **Two checks stay on for an allowed host:** running a download from it asks,
+  and so does a call to a cloud machine's metadata address, which hands out
+  credentials.
+- **A rule for a file beats the action set for its kind** in the guard's config.
+  The command saves the full path, so `write allow CLAUDE.md` is about the one in
+  the current folder.
+- **The guard's own program and state are never open to an agent:** no rule can
+  allow it, because the agent could then write the rules. The harness's settings
+  file can be allowed, and the command warns that it also holds the guard's hook.
 
 Each category also has a `strict` switch, off by default. When it is on, anything
 that is not allowed is blocked.
@@ -37,6 +44,8 @@ that is not allowed is blocked.
 - `strict` for `tool` covers MCP tools, not the harness's own.
 - `strict` for `host` covers the hosts that a call names. It is not a firewall. A
   call that hides its host, as in `curl "$url"`, asks.
+- `strict` for `package` blocks an install from a URL or a repository too, and a
+  package that the owner only named in the chat.
 - `write` gets `strict` only once a rule can name a folder. Until then every
   file would need its own rule.
 
@@ -46,7 +55,8 @@ that is not allowed is blocked.
 glance-guard host                       show the rules
 glance-guard host allow github.com
 glance-guard host deny pastebin.com
-glance-guard host remove github.com     take it off both lists
+glance-guard host unallow github.com    undo an allow
+glance-guard host undeny pastebin.com   undo a deny
 glance-guard host strict on
 glance-guard host restore-defaults      undo every change to this category
 glance-guard policy                     show every category
@@ -56,13 +66,19 @@ The other categories take the same commands. They replace `allow-host`,
 `allow-write` and `approve-tool --session`. `approve-tool` without the flag
 stays, because it accepts a tool's new definition and is not a rule.
 
-`remove` leaves the name with no rule, also when it is a built-in entry.
+`unallow` and `undeny` leave the name with no rule, also when it is a built-in
+entry. Each undoes only its own kind of rule, for exactly that name. If the name
+has no such rule, nothing changes and the command says what decides instead. So
+`host unallow api.example.com` points to the rule for `example.com` if that one
+covers it, and suggests `host deny api.example.com`.
 
 Only the owner changes the policy. Every command that changes it refuses inside
-an agent session. Those that can loosen it also need a terminal, and D2 denies a
-shell command that names them, as for the grant commands
-([ADR-0029](0029-an-agent-cannot-grant-itself-an-exemption.md)). `deny` and
-`strict on` can only tighten it, so a script may run them.
+an agent session. `allow`, `undeny`, `strict off` and `restore-defaults` can loosen
+it. They also need a terminal, and D2 denies a shell command that names them, as
+for the grant commands
+([ADR-0029](0029-an-agent-cannot-grant-itself-an-exemption.md)). These are everyday
+words, so D2 looks for the guard, the category and the verb together. `deny`,
+`unallow` and `strict on` only tighten the policy, so a script may run them.
 
 ## Where a rule applies
 
@@ -73,14 +89,16 @@ uses `--user` for the other.
 
 When more than one rule fits:
 
-1. For a host, the most specific name wins: a rule for `api.example.com` beats
-   one for `example.com`.
-2. For the same name, the project's rule beats the user's, and the user's beats
-   the built-in entry. `strict` follows the same order.
+1. The owner's rules beat the built-in entries. After `host deny github.com`, the
+   built-in `api.github.com` is blocked too.
+2. Among the owner's rules for a host, the most specific name wins: a rule for
+   `api.example.com` beats one for `example.com`.
+3. For the same name, the project's rule beats the user's. A project's `strict`
+   beats the user's too.
 
-`remove` and `restore-defaults` change one scope. With `--project`, `remove` makes
-a name unlisted in that project even if the user's rules list it, and
-`restore-defaults` makes the project follow the user's rules again. Every command
+Each command changes one scope. With `--project`, `unallow` also stops the user's
+allow for that name from counting in the project, `undeny` does the same for the
+user's deny, and `restore-defaults` makes the project follow the user's rules again. Every command
 says where its change applies, and names a rule in the other scope that still
 decides.
 
@@ -89,9 +107,9 @@ decides.
 - **A "default allow" mode:** it promises that everything goes through, and the
   risk checks would still stop some of it.
 - **A `check` rule, which hands a name back to the risk checks:** it asks the
-  owner to know what a detector is. `remove` does the same and needs no
-  explanation.
-- **`reset` for one name:** for a built-in entry it could mean "take it off" or
+  owner to know what a detector is. `unallow` and `undeny` say what they undo.
+- **`remove` or `reset` for one name:** `remove` doesn't say from which list, and
+  can sound like a deny. For a built-in entry, `reset` could mean "take it off" or
   "put it back".
 - **The verb first, as in `allow host`:** `strict` and `restore-defaults` act on
   a category, so the category comes first in every command, and `glance-guard
@@ -112,16 +130,24 @@ decides.
   only the one it was allowed for. The command says so when it runs.
 - An established package is no longer questioned only because nobody vouched for
   it, which changes the last gate of
-  [ADR-0011](0011-d5-gates-and-shadow-rollout.md). The owner who wants that turns
-  on `strict`. The rollout in that ADR stays: until D5 leaves `shadow`, a risky
-  package is only recorded. A rule the owner wrote applies from the start.
+  [ADR-0011](0011-d5-gates-and-shadow-rollout.md). `strict` blocks
+  every package that is not allowed. The rollout in that ADR stays: until D5 leaves `shadow`, a risky
+  package is only recorded. A rule or `strict` that the owner set applies from the
+  start.
+- A `package` rule covers the packages a command names. A plain `npm install` takes
+  them from the manifest, which the agent can edit, and a package the agent added
+  there counts as one the project already has
+  ([#169](https://github.com/glance-labs/glance-guard/issues/169)). `strict` has the
+  same gap.
 - A `write` rule covers the harness's file tools and the shell commands D2
   reads. An MCP tool that writes a file is not checked today
   ([#222](https://github.com/glance-labs/glance-guard/issues/222)). A check can
   only go by the tool's name and arguments, because the hook sees nothing else.
   To block such tools for certain, turn on `strict` for `tool`.
-- A rules file that cannot be read allows nothing, and the guard says so. Its
-  denies are lost too until the owner fixes it.
+- While a rules file cannot be read, nothing counts as allowed, built-in entries
+  included, and the guard says so. The owner's denies and `strict` don't apply
+  until it is fixed. Commands that change the policy refuse, so that they don't
+  overwrite it.
 
 ## Evidence
 
