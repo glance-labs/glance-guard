@@ -134,8 +134,6 @@ pub(crate) struct JudgeConfig {
     /// Never over [`JUDGE_TIMEOUT_MAX_MS`].
     pub(crate) timeout_ms: u64,
     pub(crate) consequential_turns_threshold: u64,
-    /// How much of each of the owner's messages the judge is shown.
-    pub(crate) intent_char_cap: usize,
     /// More MCP tool names that hold durable agent state.
     pub(crate) agent_state_tools: Vec<String>,
     /// Only this file sets it, never the environment (ADR-0016).
@@ -157,6 +155,9 @@ pub(crate) struct Detectors {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Config {
     pub(crate) intent_window_turns: usize,
+    /// How much of each of the owner's messages the guard reads, after redaction for
+    /// the judge.
+    pub(crate) intent_char_cap: usize,
     pub(crate) judge: JudgeConfig,
     pub(crate) detectors: Detectors,
     /// Packages and hosts D7 trusts. Edited by hand only: an agent could run a grant command.
@@ -236,8 +237,8 @@ impl Config {
         let detectors = part("detectors");
         let mut config = Self {
             intent_window_turns: top.count("intent_window_turns", 5),
+            intent_char_cap: top.count("intent_char_cap", 2000),
             judge: JudgeConfig {
-                intent_char_cap: top.count("intent_char_cap", 2000),
                 enabled: judge.flag("enabled", true),
                 model: judge
                     .text("model")

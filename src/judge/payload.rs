@@ -17,11 +17,11 @@ const HISTORY_MAX: usize = 6;
 pub(super) fn build(
     call: &Call,
     evidence: &Evidence,
-    turn_max: usize,
+    intent_char_cap: usize,
 ) -> Result<Value, &'static str> {
     let clean = |text: &str, max| safe_for_block(&(evidence.redact)(text), max);
     let turns = call.intent.user_turns.iter();
-    let intent: Option<Vec<String>> = turns.map(|turn| clean(turn, turn_max)).collect();
+    let intent: Option<Vec<String>> = turns.map(|turn| clean(turn, intent_char_cap)).collect();
     let intent = intent.ok_or("user_intent")?;
     let args = text::json_object(&call.args);
     let args = clean(&args, ARGS_MAX).ok_or("pending_action")?;

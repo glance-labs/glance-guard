@@ -737,3 +737,21 @@ fn a_secret_across_a_limit_does_not_reach_the_judge() {
     assert!(asked.contains(&"y".repeat(274)), "{asked}");
     assert!(!asked.contains(&KEY[..4]), "{asked}");
 }
+
+/// D5 and D7 read the owner's words only as far as `intent_char_cap`, though the
+/// judge's copy runs on, so a pasted text cannot name a package past it.
+#[test]
+fn a_package_named_past_the_cap_is_not_the_owners() {
+    let place = Place::new(&[]);
+    let config = json!({ "d5_mode": "enforce", "d5_registry_check": false });
+    place.write("home/.glance/config.json", &config.to_string());
+    let install = bash("npm install lefft-pad");
+    for (pad, asked) in [(1900, false), (2000, true)] {
+        let said = format!("{} npm install lefft-pad", "x".repeat(pad));
+        let owner = json!({ "type": "user", "message": { "role": "user", "content": said }});
+        place.write("transcript.jsonl", &format!("{owner}\n"));
+        let (answer, _) = place.call("Bash", &install, &Model(None));
+        let decision = &answer.unwrap_or_default()["hookSpecificOutput"]["permissionDecision"];
+        assert_eq!(decision == "ask", asked, "{pad}: {decision}");
+    }
+}

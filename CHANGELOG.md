@@ -189,8 +189,7 @@ host. `E:name` is read both under the working directory and under `E:`'s root.
 
 **No part of a secret that crosses a length limit reaches the judge.** A secret
 across the end of what the judge is shown of an owner message or an earlier
-call was not found, and its start was sent to the model. D5 and D7 now read
-each owner message up to 65,536 characters past `intent_char_cap`.
+call was not found, and its start was sent to the model.
 
 **Under `dontAsk`, an ask that becomes a deny is worded as a deny.** Before, the
 agent got the ask's own text, such as "It is not blocked because…", which reads

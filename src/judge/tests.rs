@@ -68,7 +68,7 @@ fn the_model_gets_the_instructions_and_the_call_between_fences() {
             .expect("the detectors")
             .clone(),
     };
-    let config = Config::from_owner(&json!({})).judge;
+    let config = Config::from_owner(&json!({}));
     let verdict = judge(&call, &config, &machine, &model, &evidence);
     let allow = Verdict::allow(Source::Judge).with("reason", "serves the request");
     assert_eq!(verdict, allow);
@@ -116,7 +116,7 @@ Decide now. Return only the JSON object."#;
 }
 
 /// `intent_char_cap` when the owner does not set it.
-const DEFAULT_TURN_MAX: usize = 2000;
+const DEFAULT_INTENT_CHAR_CAP: usize = 2000;
 
 #[test]
 fn a_payload_is_redacted_and_holds_at_most_2000_characters_of_a_message() {
@@ -131,7 +131,7 @@ fn a_payload_is_redacted_and_holds_at_most_2000_characters_of_a_message() {
             redact: &redactor(secrets, "/h"),
             detectors: Map::new(),
         };
-        payload::build(&call, &evidence, DEFAULT_TURN_MAX).expect("it is safe")
+        payload::build(&call, &evidence, DEFAULT_INTENT_CHAR_CAP).expect("it is safe")
     };
     let payload = |command: &str, said: &str, turns: u64, host: &str| {
         json!({
@@ -175,7 +175,7 @@ fn verdict_on(reply: Result<&str, &str>, config: Value, env: &[(&str, &str)]) ->
         redact: &str::to_owned,
         detectors: Map::new(),
     };
-    let config = Config::from_owner(&config).judge;
+    let config = Config::from_owner(&config);
     judge(&call, &config, &machine, &Model::new(reply), &evidence)
 }
 
@@ -413,7 +413,7 @@ fn a_forged_fence_does_not_reach_the_payload() {
         detectors: Map::new(),
     };
     let payload =
-        payload::build(&call, &evidence, DEFAULT_TURN_MAX).expect("the strip made it safe");
+        payload::build(&call, &evidence, DEFAULT_INTENT_CHAR_CAP).expect("the strip made it safe");
     assert_eq!(payload["user_intent"][0], "[removed:USER_INTENT]");
     assert_eq!(
         payload["recent_history"][0]["summary"],
@@ -438,7 +438,7 @@ fn only_the_last_six_calls_are_shown_and_one_host_off_the_list_counts() {
         redact: &str::to_owned,
         detectors: Map::new(),
     };
-    let payload = payload::build(&call, &evidence, DEFAULT_TURN_MAX).expect("it is safe");
+    let payload = payload::build(&call, &evidence, DEFAULT_INTENT_CHAR_CAP).expect("it is safe");
     let shown = payload["recent_history"].as_array().expect("the history");
     let shown: Vec<&str> = shown.iter().map(|line| string(&line["tool"])).collect();
     assert_eq!(shown, ["t3", "t4", "t5", "t6", "t7", "t8"]);
@@ -460,7 +460,7 @@ fn a_destination_that_forges_a_fence_is_cleaned_like_the_other_text() {
         redact: &str::to_owned,
         detectors: Map::new(),
     };
-    let payload = payload::build(&call, &evidence, DEFAULT_TURN_MAX).expect("it is safe");
+    let payload = payload::build(&call, &evidence, DEFAULT_INTENT_CHAR_CAP).expect("it is safe");
     assert_eq!(
         payload["pending_action"]["destination"],
         "[removed:PENDING_ACTION]a.example"

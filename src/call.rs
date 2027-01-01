@@ -119,6 +119,16 @@ pub(crate) struct IntentWindow {
     pub(crate) turns_since_last_user: u64,
 }
 
+impl IntentWindow {
+    /// The owner's messages, each cut at `cap`. The harness keeps more, so that the
+    /// judge can redact a secret before it cuts.
+    pub(crate) fn turns(&self, cap: usize) -> impl Iterator<Item = &str> {
+        self.user_turns
+            .iter()
+            .map(move |turn| text::prefix(turn, cap))
+    }
+}
+
 /// One earlier call, for the judge. It says what the agent did, never what came back.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ActionRecord {

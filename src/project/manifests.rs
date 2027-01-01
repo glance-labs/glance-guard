@@ -96,14 +96,17 @@ impl Project<'_> {
 }
 
 /// One of the owner's messages names `name`, as a whole name.
-pub(crate) fn named_by_owner(name: &str, user_turns: &[String]) -> bool {
+pub(crate) fn named_by_owner<'t>(
+    name: &str,
+    user_turns: impl IntoIterator<Item = &'t str>,
+) -> bool {
     let name = normalized(name);
     let Some(first) = name.chars().next() else {
         return false;
     };
     // By hand, because `\b` is wrong at both ends of a name such as `@acme/ui`.
     let in_name = |c: char| c.is_ascii_alphanumeric() || "@/_-".contains(c);
-    user_turns.iter().any(|turn| {
+    user_turns.into_iter().any(|turn| {
         let turn = normalized(turn);
         let mut from = 0;
         while let Some(found) = turn[from..].find(&name) {
