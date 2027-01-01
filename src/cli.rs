@@ -1415,9 +1415,11 @@ fn revoke(typed: &Typed) -> Answer {
     let paths = [Some(name.to_owned()), resolved.ok()];
     let package = named_package(name);
     let mut project = typed.project();
+    // An SSH alias of a git remote can have a `_`, which no hostname has.
+    let is_host = is_hostname(&host) || project.allowed_hosts().contains(&host.as_str());
     let revoked = (|| {
         Ok([
-            (is_hostname(&host) && project.revoke_host(&host)?, "host"),
+            (is_host && project.revoke_host(&host)?, "host"),
             (project.revoke_write_paths(&paths)?, "write path"),
             (
                 match &package {
@@ -1445,16 +1447,10 @@ fn revoke(typed: &Typed) -> Answer {
         ));
     }
     let under = format!(".{host}");
-    let granted = project.host_sources().granted.iter();
-    let kept: Vec<&str> = granted
-        .filter(|granted| granted.ends_with(&under))
-        .map(String::as_str)
-        .collect();
+    let mut kept = project.allowed_hosts();
+    kept.retain(|allowed| allowed.ends_with(&under));
     if revoked[0].0 && !kept.is_empty() {
-        out.push(format!(
-            "Still allowed, because you allowed them by name: {}",
-            kept.join(", ")
-        ));
+        out.push(format!("Still allowed under it: {}", kept.join(", ")));
     }
     Answer::done(out.join("\n"))
 }

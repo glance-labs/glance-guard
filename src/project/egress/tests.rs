@@ -165,6 +165,22 @@ fn a_revoked_grant_leaves_nothing_behind() {
 }
 
 #[test]
+fn a_file_with_a_slip_in_it_is_not_written_over() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch);
+    let mut project = Project::new(&machine, scratch.path());
+    project.revoke_host("github.com").expect("a change");
+    let file = project.state_file(FILE);
+    let slip = r#"{"hosts": [], "revoked": ["github.com",]}"#;
+    std::fs::write(&file, slip).expect("a file");
+    let mut project = Project::new(&machine, scratch.path());
+    let why = project.revoke_host("gitlab.com").expect_err("a refusal");
+    assert!(why.to_string().contains("is not valid JSON"), "{why}");
+    assert!(project.allow_host("a.example").is_err());
+    assert_eq!(std::fs::read_to_string(&file).expect("the file"), slip);
+}
+
+#[test]
 fn a_file_that_cannot_be_read_allows_no_host() {
     let scratch = Scratch::new();
     let machine = machine(&scratch);
