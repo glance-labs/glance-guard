@@ -237,7 +237,12 @@ fn add_uncommitted(case: &Case, additions: &Additions, findings: &mut Vec<Findin
                 continue;
             }
         };
-        for one in added.into_iter().take(MAX_CHECKED + 1) {
+        let most = findings.len() + MAX_CHECKED + 1;
+        for one in added {
+            // Counts what is left to check, not what the owner named.
+            if findings.len() >= most {
+                break;
+            }
             let Some(package) = one.package else {
                 let fact = "a manifest has an uncommitted dependency from a URL or a repository, \
                             which no registry vouches for";
