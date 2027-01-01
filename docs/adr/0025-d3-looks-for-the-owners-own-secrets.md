@@ -57,7 +57,8 @@ folder can hold over a million names.
   takes a `cd` in a finished subshell for the current folder, as in
   `(cd site && npm run build) && rsync -a ./ host:/srv`, and then looks in `site`.
 - D3 misses a credentials path that comes from a variable, from `find -exec`, or
-  from a loop, as in `cd ~/.ssh && for f in id_*; do scp "$f" host:; done`.
+  from a loop, as in `cd ~/.ssh && for f in id_*; do scp "$f" host:; done`. It also
+  stops following `cd`s for such a file in a call with thousands of sends.
 - If an earlier command packs a credentials folder into an archive, D3 does not
   stop a send of that archive.
 - A value the harness sets can look like a secret without being one. The guard
