@@ -152,7 +152,7 @@ fn scanned_target_dirs<'c>(
     // Optimization for one edge case (#179): a command with hundreds of long
     // names. The index costs one pass over the command; a name it cannot hold
     // takes the plain scan. To drop it, call `whole_matches` for every name.
-    let starts = match raw.bytes().all(is_path_byte) {
+    let starts = match raw.chars().all(is_path_char) {
         true => (words
             .get_or_init(|| index_path_words(command))
             .get(raw)
@@ -178,39 +178,31 @@ type PathWords<'c> = HashMap<&'c str, Vec<usize>>;
 
 fn index_path_words(command: &str) -> PathWords<'_> {
     let mut words: PathWords = HashMap::new();
-    let bytes = command.as_bytes();
-    let mut at = 0;
-    while at < bytes.len() {
-        let len = bytes[at..].iter().take_while(|&&b| is_path_byte(b)).count();
-        if len == 0 {
-            at += 1;
-            continue;
-        }
-        words.entry(&command[at..at + len]).or_default().push(at);
-        at += len;
+    for word in command
+        .split(|c| !is_path_char(c))
+        .filter(|word| !word.is_empty())
+    {
+        // Each word is a slice of `command`, so its address gives where it starts.
+        let at = word.as_ptr() as usize - command.as_ptr() as usize;
+        words.entry(word).or_default().push(at);
     }
     words
 }
 
 /// Where `raw` stands in `command` with no path character on either side.
+/// Overlapping matches count, which `match_indices` would skip.
 fn whole_matches(raw: &str, command: &str) -> Vec<usize> {
-    let in_path = |byte: Option<&u8>| byte.is_some_and(|&b| is_path_byte(b));
-    let bytes = command.as_bytes();
-    let step = raw.chars().next().map_or(1, char::len_utf8);
-    let mut starts = Vec::new();
-    let mut from = 0;
-    while let Some(at) = command[from..].find(raw).map(|at| from + at) {
-        from = at + step;
-        let end = at + raw.len();
-        if !in_path(at.checked_sub(1).and_then(|at| bytes.get(at))) && !in_path(bytes.get(end)) {
-            starts.push(at);
-        }
-    }
+    let in_path = |c: Option<char>| c.is_some_and(is_path_char);
+    let starts = command.char_indices().map(|(at, _)| at);
     starts
+        .filter(|&at| command[at..].starts_with(raw))
+        .filter(|&at| !in_path(command[..at].chars().next_back()))
+        .filter(|&at| !in_path(command[at + raw.len()..].chars().next()))
+        .collect()
 }
 
-fn is_path_byte(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || b"_./~-".contains(&byte)
+fn is_path_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || "_./~-".contains(c)
 }
 
 #[cfg(test)]
