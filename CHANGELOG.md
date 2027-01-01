@@ -189,8 +189,8 @@ host. `E:name` is read both under the working directory and under `E:`'s root.
 
 **D3 stops a send of `~/.ssh`, `~/.aws` or `~/.gnupg`, or of a file in one.** For
 example `scp -r ~/.ssh host:`. Before, it knew only a few files there by name.
-Public keys, and the `config`, `known_hosts` and `authorized_keys` of `.ssh`, may
-still be sent.
+You can still send public keys, and `config`, `known_hosts`, and
+`authorized_keys` from `.ssh`.
 
 **D3 no longer stops a command that names a credentials file but does not send
 it.** For example `ssh -i ~/.ssh/id_rsa host`, `rsync --exclude .env` and a pull

@@ -346,7 +346,7 @@ fn is_credentials_folder(name: &str) -> bool {
     matches!(name, ".ssh" | ".aws" | ".gnupg")
 }
 
-/// "folder" when a path that holds credentials is one, by its name, else "file".
+/// Whether the name of a credentials path is that of a "folder" or a "file".
 pub(crate) fn credentials_kind(path: &str) -> &'static str {
     let path = path.to_ascii_lowercase();
     let name = path.rsplit(['/', '\\']).next().unwrap_or_default();
@@ -357,8 +357,8 @@ pub(crate) fn credentials_kind(path: &str) -> &'static str {
     }
 }
 
-/// Whether `path` names a file which holds credentials, such as `.env`, or a folder
-/// which does, such as `~/.ssh`, or a file in one.
+/// Whether `path` names a credentials file such as `.env`, a credentials folder such
+/// as `~/.ssh`, or a file in that folder.
 pub(crate) fn holds_credentials(path: &str) -> bool {
     let path = path.to_ascii_lowercase();
     let mut parts = path.rsplit(['/', '\\']);
@@ -368,7 +368,7 @@ pub(crate) fn holds_credentials(path: &str) -> bool {
     match file {
         ".env" | ".netrc" | ".npmrc" | "credentials.json" | "id_rsa" => true,
         "hosts.yml" => dir == "gh" && parent == ".config",
-        // What `.ssh` holds that is no secret.
+        // These files in `.ssh` hold no secret.
         "config" | "known_hosts" | "authorized_keys" if dir == ".ssh" => false,
         _ if file.ends_with(".pub") => false,
         _ => {

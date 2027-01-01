@@ -316,7 +316,7 @@ pub(super) fn opened_files(command: &str) -> String {
     let mut parts = line.substitutions;
     // What only the text reading takes for a substitution, as in a quoted heredoc, or
     // in a line that does not parse. A program can run its input, so it counts too.
-    // One word alone only names a program, as `~/.ssh` in Markdown's backticks does.
+    // A single word sends nothing, such as `~/.ssh` in Markdown's backticks.
     let in_data = line.in_data.into_iter();
     parts.extend(in_data.filter(|code| code.contains(|c| is_space(c) || c == '<')));
     parts.extend(line.inputs);
@@ -329,8 +329,8 @@ pub(super) fn opened_files(command: &str) -> String {
     parts.join("\n")
 }
 
-/// The arguments that can name a file `program` sends. Left out are the key or config
-/// that `ssh` logs in with, what `--exclude` skips, and where a copy goes.
+/// The arguments that can name a file `program` sends. This skips the key or config
+/// that `ssh` logs in with, what `--exclude` names, and the destination of a copy.
 fn sent_args<'a>(program: &str, args: &'a [String]) -> impl Iterator<Item = &'a String> {
     let unsent_flags: &[&str] = match program {
         "ssh" | "scp" | "sftp" => &["-i", "-F", "-o"],
