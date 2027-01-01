@@ -117,7 +117,7 @@ const COMMANDS: [Command; 13] = [
         name: "show",
         needs_guard: true,
         takes: None,
-        options: &[],
+        options: &[Opt::flag("--json", "Print them as JSON")],
         about: "Show the exemptions granted for this project",
         agent_refusal: None,
         run: show,
@@ -1193,6 +1193,20 @@ fn time_limit(config: &Config) -> String {
 
 fn show(typed: &Typed) -> Answer {
     let project = typed.project();
+    if typed.option("--json").is_some() {
+        let hosts = project.host_sources();
+        let shown = json!({
+            "project_state_dir": project.state_dir(),
+            "hosts": {
+                "built_in": hosts.built_in,
+                "git_remotes": hosts.git_remotes,
+                "granted": hosts.granted,
+            },
+            "write_paths": project.allowed_write_paths(),
+            "tools": project.allowed_tools(),
+        });
+        return Answer::done(format!("{shown:#}"));
+    }
     let hosts = project.allowed_hosts();
     let mut out = format!(
         "project: {}\n\negress hosts ({}, includes built-ins):",
