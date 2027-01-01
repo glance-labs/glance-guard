@@ -243,6 +243,7 @@ A resource the guard allows, or denies for good, before the owner has made any r
 
 **Locked entry**:
 A built-in deny that no command can change, such as the one on the guard's own files.
+It belongs to a resource type like any other entry.
 
 **Strict**:
 A resource type's switch that denies every resource of it that is not allowed.

