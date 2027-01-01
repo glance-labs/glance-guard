@@ -17,23 +17,28 @@ There are four categories. A rule allows or denies one name in one of them.
 | Category | A name is | Allowed means | What looks risky when there is no rule |
 |---|---|---|---|
 | `host` | a host, its subdomains included | the agent may send it anything, secrets included | a secret or a large upload sent to it, any upload to a host the project never used, or a download from it that is run |
-| `write` | a file | the agent may change it | a file that controls the agent, such as its settings, hooks or instructions ([ADR-0027](0027-d2-tiers-agent-files-by-what-they-can-do.md)) |
+| `path-write` | a file, a folder with everything in it, or a glob | the agent may create, change and delete it | a file that controls the agent, such as its settings, hooks or instructions ([ADR-0027](0027-d2-tiers-agent-files-by-what-they-can-do.md)) |
 | `package` | a source and a name, such as `npm:left-pad` | the agent may install it | a package that is new, that its registry doesn't have, or that the guard can't look up |
-| `tool` | an MCP tool's name | the checks on the tool itself are skipped | a tool that changed since its first use |
+| `mcp` | an MCP server, such as `github`, or one of its tools, such as `github/delete_repo` | the checks on the tool itself are skipped | a tool that changed since its first use |
 
 - **Built-in entries are defaults:** the guard ships with names already on the
   lists, and the owner can change each one that is not locked. The hosts of a
   project's git remotes and the packages it already has count as built-in entries
   too, and so does this machine, as in `localhost`.
-- **Allowing covers its own category only:** an allowed tool that sends a secret
+- **Allowing covers its own category only:** an allowed MCP tool that sends a secret
   to an unlisted host is still stopped, and a deny in any category blocks the
   call. The judge, when it is set up, can still stop a call that the rules allow.
 - **Two checks stay on for an allowed host:** running a download from it asks,
   and so does a call to a cloud machine's metadata address, which hands out
   credentials.
-- **A rule for a file beats the action set for its kind** in the guard's config.
-  The command saves the full path, so `allow write CLAUDE.md` is about the one in
-  the current folder.
+- **A path rule can name any path**, not only the files the guard protects. The
+  command saves the full path, so `allow path-write CLAUDE.md` is about the one in
+  the current folder. In a glob, `*` stays within one folder and `**` matches at
+  any depth, so `'**/*.env'` is every `.env` file on the machine.
+- **Only its exact path opens a file the guard protects:** allowing a folder or a
+  glob leaves the agent's settings, hooks and instructions in it protected. A rule
+  for the exact path also beats the action set for that kind of file in the
+  guard's config.
 - **Some built-in denies are locked:** `allow` and `undeny` refuse any name that a
   locked entry covers and say why, and `policy` shows the entry as locked. An
   entry is locked only when lifting it would put more at risk than the thing it
@@ -45,13 +50,13 @@ There are four categories. A rule allows or denies one name in one of them.
 Each category also has a `strict` switch, off by default. When it is on, anything
 that is not allowed is blocked.
 
-- `strict` for `tool` covers MCP tools, not the harness's own.
 - `strict` for `host` covers the hosts that a call names. It is not a firewall. A
   call that hides its host, as in `curl "$url"`, asks.
 - `strict` for `package` blocks an install from a URL or a repository too, and a
   package that the owner only named in the chat.
-- `write` gets `strict` only once a rule can name a folder. Until then every
-  file would need its own rule.
+- `strict` for `path-write` with one allowed folder blocks every write the guard
+  sees outside it. A file in it that the guard protects still gets its usual
+  answer.
 
 ## The commands
 
@@ -60,6 +65,7 @@ glance-guard policy                     show every category
 glance-guard policy host                show one
 glance-guard allow host github.com
 glance-guard deny host pastebin.com
+glance-guard deny path-write '**/*.env'
 glance-guard unallow host github.com    undo an allow
 glance-guard undeny host pastebin.com   undo a deny
 glance-guard strict host on
@@ -68,7 +74,13 @@ glance-guard restore-defaults host      undo every change to this category
 
 The other categories take the same verbs. They replace `allow-host`,
 `allow-write` and `approve-tool --session`. `approve-tool` without the flag
-stays, because it accepts a tool's new definition and is not a rule.
+stays, because it accepts a tool's new definition and is not a rule. `host` and
+`package` rules also replace the `d7_allowlist` setting, so that the owner never
+allows one thing in two places.
+
+A glob goes in quotes, or the shell replaces it with the files it matches. The
+command shows what it saved, and refuses more than one path with a hint to add
+quotes.
 
 `unallow` and `undeny` leave the name with no rule, also when it is a built-in
 entry. So after `deny host github.com` and `undeny host github.com`, the host is
@@ -98,16 +110,24 @@ When more than one rule fits:
 1. A locked entry beats every rule, and every action set in the guard's config.
 2. The owner's rules beat the other built-in entries. After `deny host github.com`, the
    built-in `api.github.com` is blocked too.
-3. Among the owner's rules for a host, the most specific name wins: a rule for
-   `api.example.com` beats one for `example.com`.
+3. Among the owner's rules, the most specific name wins: `api.example.com` beats
+   `example.com`, `github/delete_repo` beats `github`, and a folder beats the one
+   it is in.
 4. For the same name, the project's rule beats the user's. A project's `strict`
    beats the user's too.
 
+A glob has no place in that order, since nothing says whether `**/*.env` is more
+specific than `~/code/app`. So the plain paths are settled first, and if a glob
+matches too and the answers differ, the deny wins. Only a rule for the exact file
+beats a glob. With
+`~/code/app` allowed and `**/*.env` denied, `~/code/app/.env` is blocked until the
+owner allows it by its full path.
+
 Each command changes one scope. With `--project`, `unallow` also stops the user's
 allow for that name from counting in the project, `undeny` does the same for the
-user's deny, and `restore-defaults` makes the project follow the user's rules again. Every command
-says where its change applies, and names a rule in the other scope that still
-decides.
+user's deny, and `restore-defaults` makes the project follow the user's rules
+again. Every command says where its change applies, and names a rule in the other
+scope that still decides.
 
 ## Considered and rejected
 
@@ -123,13 +143,19 @@ decides.
   comes first, as in `kubectl get pods`.
 - **Saving rules for one project by default:** the owner would repeat the same
   rules in each project, and in each worktree of it.
-- **The name `path` for files:** reading a file is always allowed
-  ([ADR-0024](0024-a-file-read-is-always-allowed.md)), so a rule is only about
-  writing.
+- **The names `path` and `file`:** the harness's file-reading tool is always
+  allowed ([ADR-0024](0024-a-file-read-is-always-allowed.md)), and `deny file .env`
+  would promise that the agent cannot read it. `modify` instead of `write` would
+  leave out creating a file.
+- **The name `tool`:** it promises the harness's own tools too, such as its shell,
+  and these checks are only about MCP tools.
+- **A category for shell commands:** one command can be written in too many ways
+  for a deny to hold, and the harnesses have permission rules for them.
 - **Every built-in entry open to change:** one rule could then switch off all the
   others.
-- **Patterns, groups and priorities:** they make it hard to say which rule
-  decided. Rules for a folder are the one likely addition.
+- **Regular expressions, groups and priorities:** they make it hard to say which
+  rule decided. Globs are for paths only: a host covers its subdomains, and an
+  `mcp` server covers its tools.
 
 ## Consequences
 
@@ -154,11 +180,13 @@ decides.
   there counts as one the project already has
   ([#169](https://github.com/glance-labs/glance-guard/issues/169)). `strict` has the
   same gap.
-- A `write` rule covers the harness's file tools and the shell commands D2
-  reads. An MCP tool that writes a file is not checked today
+- A `path-write` rule covers the harness's file tools and the shell commands D2
+  reads. It is not a sandbox: the guard does not see what a script or a program
+  writes while it runs, and it does not search a folder that is deleted for files
+  that a glob denies. An MCP tool that writes a file is not checked today
   ([#222](https://github.com/glance-labs/glance-guard/issues/222)). A check can
   only go by the tool's name and arguments, because the hook sees nothing else.
-  To block such tools for certain, turn on `strict` for `tool`.
+  To block such tools for certain, turn on `strict` for `mcp`.
 - While a rules file cannot be read, nothing counts as allowed, built-in entries
   included, and the guard says so. Locked entries still apply. The
   owner's denies and `strict` don't apply until it is fixed. Commands that change
