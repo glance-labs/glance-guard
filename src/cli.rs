@@ -108,7 +108,10 @@ const COMMANDS: [Command; 13] = [
         name: "status",
         needs_guard: true,
         takes: None,
-        options: &[],
+        options: &[Opt::flag(
+            "--json",
+            "Print the guard's state, and whether each harness runs the hook, as JSON",
+        )],
         about: "Show whether the hook is installed, and whether each harness will run it here",
         agent_refusal: None,
         run: status,
@@ -916,7 +919,9 @@ fn status(typed: &Typed) -> Answer {
         lines.push(("note", note.to_owned()));
     }
     let cursor = harness::cursor_status(machine);
+    let mut harnesses = Vec::new();
     if claude_code {
+        harnesses.push(harness_json(Harness::ClaudeCode, &running));
         lines.extend([("claude-code file", settings), ("claude-code runs", runs)]);
         if let Some(problem) = &broken {
             let fix = format!(
@@ -994,29 +999,52 @@ fn status(typed: &Typed) -> Answer {
     let mut cursor_runs = None;
     if let Some(cursor) = cursor {
         let (cursor_lines, runs) = cursor_lines(machine, &cursor, switch);
+        let [.., (_, running)] = &cursor_lines;
+        harnesses.push(harness_json(Harness::Cursor, running));
         lines.extend(cursor_lines);
         cursor_runs = Some(runs);
     }
-    let lines: Vec<String> = lines
-        .iter()
-        .map(|(label, value)| {
-            // So that a value's later lines start under its first line.
-            let value = value.replace('\n', &format!("\n{:1$}", "", LABEL_WIDTH + 2));
-            format!("{label:<LABEL_WIDTH$}: {value}")
-        })
-        .collect();
     let claude_code_runs = claude_code.then(|| status.is_running() && broken.is_none());
     // Each harness on the machine runs the hook, and there is at least one.
-    let harnesses = [claude_code_runs, cursor_runs].into_iter().flatten();
-    let running = harnesses.clone().all(|runs| runs) && harnesses.count() > 0;
+    let runs = [claude_code_runs, cursor_runs].into_iter().flatten();
+    let running = runs.clone().all(|runs| runs) && runs.count() > 0 && switch == Switch::On;
+    let out = if typed.option("--json").is_some() {
+        let paused_until_ms = match switch {
+            Switch::Paused { until_ms } => Some(until_ms),
+            Switch::On | Switch::Disabled => None,
+        };
+        let shown = json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "state_dir": machine.glance_home,
+            "project_state_dir": project.state_dir(),
+            "state": switch.name(),
+            "paused_until_ms": paused_until_ms,
+            "running": running,
+            "harnesses": harnesses,
+        });
+        format!("{shown:#}")
+    } else {
+        let lines: Vec<String> = lines
+            .iter()
+            .map(|(label, value)| {
+                // So that a value's later lines start under its first line.
+                let value = value.replace('\n', &format!("\n{:1$}", "", LABEL_WIDTH + 2));
+                format!("{label:<LABEL_WIDTH$}: {value}")
+            })
+            .collect();
+        lines.join("\n")
+    };
     Answer {
-        status: if running && switch == Switch::On {
-            0
-        } else {
-            NOT_RUNNING
-        },
-        ..Answer::done(lines.join("\n"))
+        status: if running { 0 } else { NOT_RUNNING },
+        ..Answer::done(out)
     }
+}
+
+/// A harness in `guard status --json`. `running` is its line in the text: `yes`, or
+/// `NO.` and the reason.
+fn harness_json(harness: Harness, running: &str) -> Value {
+    let why_not = running.strip_prefix("NO. ");
+    json!({ "name": harness.name(), "running": why_not.is_none(), "why_not": why_not })
 }
 
 /// Cursor's lines for `guard status`, and whether Cursor runs the hook.

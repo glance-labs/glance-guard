@@ -76,6 +76,10 @@ the variables a project sets for it.** It names up to 16 guard-related variables
 for each project settings file, says what each does, and counts the rest. It
 never prints a value.
 
+**`guard status --json` prints whether the guard runs as JSON.** It has the
+guard's state, when a pause ends, and for each harness whether it runs the hook
+and why not. The exit status is the same as without the flag.
+
 **`guard install --managed` registers the hook in Claude Code's managed
 settings, where no project can switch it off.** It needs `sudo`, or an
 administrator's terminal on Windows. `guard uninstall --managed` removes it.

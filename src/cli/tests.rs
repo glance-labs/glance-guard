@@ -476,6 +476,52 @@ fn the_owner_pauses_disables_and_switches_the_guard_back_on() {
 }
 
 #[test]
+fn status_as_json_has_the_state_and_why_a_harness_does_not_run_the_hook() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch, &[]);
+    let project = Project::new(&machine, scratch.path());
+    let status = || {
+        let answer = typed(&machine, "guard status --json");
+        assert_eq!((answer.status, answer.err.as_str()), (NOT_RUNNING, ""));
+        serde_json::from_str::<Value>(&answer.out).expect("JSON")
+    };
+    let want = |state: &str, until: Option<i64>, harnesses: Value| {
+        json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "state_dir": machine.glance_home,
+            "project_state_dir": project.state_dir(),
+            "state": state,
+            "paused_until_ms": until,
+            "running": false,
+            "harnesses": harnesses,
+        })
+    };
+    let cursor = machine::resolve(&machine.home, ".cursor");
+    std::fs::create_dir_all(cursor).expect("a harness");
+    let file = machine::resolve(&machine.home, ".cursor/hooks.json");
+    let harnesses = json!([
+        {
+            "name": "claude-code",
+            "running": false,
+            "why_not": "The hook is not installed. Run: glance-guard guard install",
+        },
+        {
+            "name": "cursor",
+            "running": false,
+            "why_not": format!(
+                "The hook is not in {file}. Run: glance-guard guard install --harness cursor"
+            ),
+        },
+    ]);
+    assert_eq!(status(), want("active", None, harnesses.clone()));
+    assert_eq!(typed(&machine, "pause 1h").status, 0);
+    let until = machine.now_ms + 3_600_000;
+    assert_eq!(status(), want("paused", Some(until), harnesses.clone()));
+    assert_eq!(typed(&machine, "disable").status, 0);
+    assert_eq!(status(), want("disabled", None, harnesses));
+}
+
+#[test]
 fn a_shorter_pause_says_it_replaces_the_longer_one() {
     let scratch = Scratch::new();
     let now = machine(&scratch, &[]);
