@@ -188,7 +188,7 @@ host. `E:name` is read both under the working directory and under `E:`'s root.
 ### Fixed
 
 **A write to a control surface from inline code is blocked under a versioned
-interpreter name, under `nodejs`, and after a joined flag such as `-Ic`.** For
+interpreter name, under `nodejs`, and after a joined Python flag such as `-Ic`.** For
 example `python3.12 -c`, `ruby3.2 -e`, `nodejs -e` or `python3 -Sc`. Before, the
 guard read the code only under names such as `python3`, and allowed the write.
 
