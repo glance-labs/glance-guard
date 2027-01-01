@@ -516,6 +516,14 @@ mod owner {
         let (status, _, _) = run(&["guard", "install", "--harness", "cursor"]);
         assert_eq!(status, Some(0));
 
+        // Under `sudo` the harnesses are looked for in the home of who typed it.
+        let mut with_sudo = scratch.command(&binary);
+        with_sudo.env_remove("CLAUDE_CONFIG_DIR");
+        with_sudo.env("SUDO_HOME", scratch.path("empty"));
+        let out = with_sudo.args(["guard", "install", "--managed"]).output();
+        let err = stderr(&out.expect("the binary runs"));
+        assert!(err.contains("Found no harness on this machine."), "{err}");
+
         // A machine with Cursor alone runs the guard there.
         fs::remove_dir_all(scratch.path("home/.claude")).expect("removed");
         let (status, out, _) = run(&["guard", "status"]);

@@ -17,7 +17,8 @@ uninstall --managed` takes out only the guard's hooks.
 - `--managed` takes the harnesses found on the machine, or the ones `--harness`
   names, and fails for one that is not there, as a plain install does. Under
   `sudo` it looks in the home of the person who typed the command, not root's.
-  So a machine where nobody has started a harness yet cannot be set up this way.
+  So someone who has not started a harness cannot install into it, even when
+  other users of the machine have.
 - `guard uninstall --managed` does not look for the harness, so a hook can still
   be removed once its harness is gone.
 - A tool that deploys Cursor's file can overwrite the guard's hook. `guard
