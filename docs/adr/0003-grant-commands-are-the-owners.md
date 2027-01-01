@@ -38,8 +38,8 @@ bypass.
 
 ## Evidence
 
-- `in_agent_session()` in `src/cli.rs` and `in_session()` in
-  `src/harness/claude_code.rs`, and the test
+- `in_agent_session()` in `src/cli.rs`, `in_session()` in
+  `src/harness/claude_code.rs` and `src/harness/cursor.rs`, and the test
   `every_command_that_changes_something_refuses_inside_an_agent_session()` in `tests/cli.rs`.
 - `check()` in `src/detectors/d2/own_commands.rs`.
 - `d7_allowlist` in `src/config.rs`.

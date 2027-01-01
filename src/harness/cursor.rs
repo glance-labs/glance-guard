@@ -1,14 +1,20 @@
-//! Cursor's payloads, and the answer it reads.
+//! Cursor: its payloads and the answer it reads, its hooks file, and its agent's shells.
 //!
 //! A shell command comes through `beforeShellExecution`, where Cursor shows an
 //! ask. An MCP call comes through `beforeMCPExecution`, and every other tool
 //! through `preToolUse`. There Cursor refuses an ask and drops its reason, so the
 //! core makes that ask a deny.
 
+mod install;
+
+pub(crate) use install::Status as CursorStatus;
+pub(super) use install::{found, install, installed_hooks, status, uninstall};
+
 use super::transcript::{self, Dialect, field};
 use super::{json, origin, text};
-use crate::call::{Call, CallKind, Verdict, arguments};
+use crate::call::{Call, CallKind, Source, Verdict, arguments};
 use crate::config::Config;
+use crate::machine::Machine;
 use serde_json::{Map, Value, json};
 use std::path::Path;
 
@@ -17,6 +23,11 @@ const EVENTS: [&str; 3] = ["beforeShellExecution", "beforeMCPExecution", "preToo
 
 /// `{}`, no decision: Cursor logs a hook that prints nothing as one that failed.
 pub(super) const NO_OPINION: Option<&str> = Some("{}");
+
+/// Cursor sets this in every shell its agent starts.
+pub(super) fn in_session(machine: &Machine) -> Option<&'static str> {
+    (machine.var("CURSOR_AGENT") == Some("1")).then_some("CURSOR_AGENT")
+}
 
 /// Whether this payload is one of Cursor's that the guard reads.
 pub(super) fn sent(input: &Map<String, Value>) -> bool {
@@ -117,6 +128,12 @@ fn owner(entry: &Value) -> Option<String> {
     let said = crate::text::trim(&said).strip_suffix("</user_query>")?;
     let (_, query) = said.rsplit_once("<user_query>")?;
     Some(crate::text::trim(query).to_owned())
+}
+
+/// The deny for a call when the hook's own command is broken. Cursor reads the
+/// hook's exit 2 as a failed run and lets the call through.
+pub(super) fn refusal(reason: String) -> String {
+    answer(&Verdict::deny(Source::Prefilter, reason)).to_string()
 }
 
 /// A deny or an ask, as Cursor reads it.

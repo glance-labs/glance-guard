@@ -18,6 +18,8 @@ pub(crate) struct Machine {
     pub(crate) state_dir_typed: Option<String>,
     /// The running binary, which D2 protects.
     pub(crate) executable: Option<String>,
+    /// The system's temporary directory, where no hook's binary may live.
+    pub(crate) temp_dir: String,
     pub(crate) env: Vec<(String, String)>,
     /// Milliseconds since 1970.
     pub(crate) now_ms: i64,
@@ -81,6 +83,7 @@ impl Machine {
             home,
             process_dir,
             executable,
+            temp_dir: display(&std::env::temp_dir()),
             env,
             now_ms,
             answer_by: None,

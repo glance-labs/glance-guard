@@ -5,7 +5,7 @@ What the guard must do, and how it is built. Terms are defined in
 [docs/adr/](adr/), and commands and settings are in the
 [README](../README.md).
 
-The guard runs on the owner's machine as a Claude Code `PreToolUse` hook. It
+The guard runs on the owner's machine as a hook in their coding agent. It
 sees each tool call before it runs and answers `allow`, `deny` or `ask`. It has
 no server and no account.
 
@@ -20,21 +20,30 @@ already known are in [Known gaps](#known-gaps).
 - **FR-1, interception:** The guard is registered for every tool call the
   harness makes, a subagent's included. If the guard fails, by default the call
   goes back to the harness's own permission flow with no approval from the guard
-  ([ADR-0002](adr/0002-failure-policy.md)). A project's settings can turn the
-  owner's hooks off, the guard's included, unless the owner installed it with
-  `guard install --managed`
+  ([ADR-0002](adr/0002-failure-policy.md)). Under Claude Code, a project's
+  settings can turn the owner's hooks off, the guard's included, unless the
+  owner installed it with `guard install --managed`
   ([ADR-0030](adr/0030-a-managed-install-keeps-a-project-from-stopping-the-hook.md)).
   Claude Code starts the guard with no shell in between, because a project can
   set `BASH_ENV` (Git Bash) or `SHELLOPTS` (where `sh` is bash) to stop a shell
-  before it runs the guard.
+  before it runs the guard. Cursor starts it in a shell, PowerShell on Windows
+  ([ADR-0033](adr/0033-cursors-hooks-go-in-the-users-hooks-file.md)).
 
   One exception: if the hook's command has an argument the hook does not take,
-  such as a misspelt `--state-dir`, the hook blocks every call (exit 2) and
-  names that argument. Deferring there would turn the guard off with nobody
-  told. The owner fixes it by running `glance-guard guard install` in their
-  own terminal. If the broken command names a folder, the hook and
-  `guard status` suggest `guard install --state-dir <that folder>` instead,
-  because a plain `guard install` moves the state back to `~/.glance`.
+  such as a misspelt `--state-dir`, the guard blocks every call and names that
+  argument. Deferring there would turn the guard off with nobody told. Each
+  harness needs a different answer to block the call:
+
+  - **Claude Code:** blocks a call when the hook exits 2. The hook exits 2,
+    with the reason on stderr.
+  - **Cursor:** lets a call through when the hook exits 2 with nothing on
+    stdout, as it reads that as a failed run. So the hook exits 0 and prints
+    Cursor's deny, with the same reason.
+
+  The owner fixes it by running `glance-guard guard install` in their own
+  terminal. If the broken command names a folder, the hook and `guard status`
+  suggest `guard install --state-dir <that folder>` instead, because a plain
+  `guard install` moves the state back to `~/.glance`.
 - **FR-2, a quiet allow:** An `allow` adds no output and no prompt, and never
   skips the harness's own prompt
   ([ADR-0001](adr/0001-allow-defers-to-the-harness.md)). Design target: the

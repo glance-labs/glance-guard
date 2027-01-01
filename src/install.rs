@@ -81,7 +81,7 @@ pub(crate) fn this_program(machine: &Machine) -> String {
 ///
 /// A harness lets every call through when the hook's file is gone, and says nothing
 /// the owner would notice (ADR-0002).
-pub(crate) fn durable_program(machine: &Machine, temp: &Path) -> Result<String, String> {
+pub(crate) fn durable_program(machine: &Machine) -> Result<String, String> {
     let program = this_program(machine);
     // A path that is not Unicode was changed on the way here, so it names no file.
     if !Path::new(&program).is_file() {
@@ -93,7 +93,7 @@ pub(crate) fn durable_program(machine: &Machine, temp: &Path) -> Result<String, 
         .given_state_dir()
         .map(|dir| format!(" --state-dir {}", quote(dir)));
     let state_dir = state_dir.unwrap_or_default();
-    match short_lived_place(&program, temp) {
+    match short_lived_place(&program, Path::new(&machine.temp_dir)) {
         None => Ok(program),
         Some(place) => Err(format!(
             "Refusing to install: this copy of glance-guard is running from {place},\n\
@@ -246,8 +246,9 @@ fn words(command: &str) -> Vec<String> {
     while let Some(c) = rest.next() {
         match c {
             '\\' if quote != Some('\'') => {
-                let next = rest
-                    .next_if(|next| ESCAPED.contains(next) || (quote.is_none() && *next == ' '));
+                // Outside quotes, `'\''` is how sh writes a `'` in a quoted word.
+                let bare = |next: &char| quote.is_none() && [' ', '\''].contains(next);
+                let next = rest.next_if(|next| ESCAPED.contains(next) || bare(next));
                 word.get_or_insert_default().push(next.unwrap_or(c));
             }
             '"' | '\'' if quote.is_none() => {
@@ -312,8 +313,56 @@ pub(crate) fn read_settings_bytes(file: &str) -> Result<Option<ReadSettings>, St
     Ok(Some((bytes, settings)))
 }
 
+/// The list of hooks for `event` in a settings file, made when there is none.
+pub(crate) fn hook_list<'a>(
+    settings: &'a mut Map<String, Value>,
+    event: &str,
+    file: &str,
+) -> Result<&'a mut Vec<Value>, String> {
+    let wrong = |key: &str, kind: &str| {
+        format!("{key} in {file} is not {kind}, so the file was not changed.")
+    };
+    let hooks = settings.entry("hooks").or_insert(Value::Null);
+    if hooks.is_null() {
+        *hooks = serde_json::json!({});
+    }
+    let hooks = hooks.as_object_mut();
+    let hooks = hooks.ok_or_else(|| wrong("`hooks`", "an object"))?;
+    let entries = hooks.entry(event).or_insert(Value::Null);
+    if entries.is_null() {
+        *entries = serde_json::json!([]);
+    }
+    let entries = entries.as_array_mut();
+    entries.ok_or_else(|| wrong(&format!("`hooks.{event}`"), "a list"))
+}
+
+/// Writes a user's settings file whole, after a backup of `read`, the bytes the
+/// settings came from, and makes the state directory the hook will need. Returns
+/// the backup's path.
+pub(crate) fn save(
+    machine: &Machine,
+    file: &str,
+    read: Option<Vec<u8>>,
+    settings: Map<String, Value>,
+) -> Result<Option<String>, String> {
+    let failed = |error| format!("Could not write {file}: {error}. It was not changed.");
+    if let Some(dir) = Path::new(file).parent() {
+        fs::create_dir_all(dir).map_err(failed)?;
+    }
+    make_state_dir(&machine.glance_home).map_err(failed)?;
+    let mut backup = None;
+    if let Some(bytes) = read {
+        let copy = format!("{file}.glance-backup-{}", machine.now_ms);
+        // Settings can hold keys, so only the owner may read the copy.
+        machine::write_private(Path::new(&copy), &bytes).map_err(failed)?;
+        backup = Some(copy);
+    }
+    write_whole(file, settings).map_err(failed)?;
+    Ok(backup)
+}
+
 /// Only the owner can read the guard's state.
-pub(crate) fn make_state_dir(dir: &str) -> io::Result<()> {
+fn make_state_dir(dir: &str) -> io::Result<()> {
     let mut builder = DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]

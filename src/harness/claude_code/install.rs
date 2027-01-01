@@ -10,9 +10,8 @@ pub(crate) use hooks_off::{EnvValue, HooksOff, MOST_NAMES, NOT_CHECKED, Unreadab
 
 use crate::config::HARNESS_HOOK_TIMEOUT_S;
 use crate::install::{
-    Binary, Installed, Start, Uninstalled, durable_program, for_shell, identify, make_state_dir,
-    quote, read_settings, read_settings_bytes, registered_program, start, this_program,
-    write_whole,
+    Binary, Installed, Start, Uninstalled, durable_program, for_shell, hook_list, identify, quote,
+    read_settings, read_settings_bytes, registered_program, save, start, this_program, write_whole,
 };
 use crate::machine::{self, Machine, StateDirFrom};
 use crate::surface::{self, MANAGED_DIR};
@@ -47,20 +46,11 @@ impl Status {
 /// state directory the owner gave goes in the hook's command. With `managed`, the
 /// hook goes in the managed settings and the user's file is left alone.
 pub(crate) fn install(machine: &Machine, managed: bool) -> Result<Installed, String> {
-    install_from(
-        machine,
-        &std::env::temp_dir(),
-        managed.then_some(MANAGED_DIR),
-    )
+    install_from(machine, managed.then_some(MANAGED_DIR))
 }
 
-/// [`install`], refusing a binary under `temp`. A test passes another folder, as its
-/// scratch folders are under the real temporary directory, and its own managed folder.
-fn install_from(
-    machine: &Machine,
-    temp: &Path,
-    managed_dir: Option<&str>,
-) -> Result<Installed, String> {
+/// [`install`] into `managed_dir`, which a test moves.
+fn install_from(machine: &Machine, managed_dir: Option<&str>) -> Result<Installed, String> {
     if managed_dir.is_some() && machine.state_dir_from == Some(StateDirFrom::Flag) {
         return Err(
             "A managed hook runs for every user of this machine, and each keeps their \
@@ -68,7 +58,7 @@ fn install_from(
                 .to_owned(),
         );
     }
-    let program = durable_program(machine, temp)?;
+    let program = durable_program(machine)?;
     // A managed hook is every user's, so it names no one's state directory.
     let state_dir = machine.given_state_dir().filter(|_| managed_dir.is_none());
     let entry = json!({
@@ -81,24 +71,10 @@ fn install_from(
     let file = settings_file(machine);
     let (bytes, settings) = read_settings_bytes(&file)?.unzip();
     let mut settings = settings.unwrap_or_default();
-    let entries = pre_tool_use(&mut settings, &file)?;
+    let entries = hook_list(&mut settings, "PreToolUse", &file)?;
     remove_ours(entries, &program);
     entries.push(entry);
-
-    let failed = |error| format!("Could not write {file}: {error}. It was not changed.");
-    if let Some(dir) = Path::new(&file).parent() {
-        fs::create_dir_all(dir).map_err(failed)?;
-    }
-    make_state_dir(&machine.glance_home).map_err(failed)?;
-    let mut backup = None;
-    // What was read, so the backup is the file this install changed.
-    if let Some(bytes) = bytes {
-        let copy = format!("{file}.glance-backup-{}", machine.now_ms);
-        // Settings can hold keys, so only the owner may read the copy.
-        machine::write_private(Path::new(&copy), &bytes).map_err(failed)?;
-        backup = Some(copy);
-    }
-    write_whole(&file, settings).map_err(failed)?;
+    let backup = save(machine, &file, bytes, settings)?;
     Ok(Installed {
         settings: file,
         backup,
@@ -279,6 +255,12 @@ fn guard_hooks(machine: &Machine, file: &str) -> Vec<GuardHook> {
         .collect()
 }
 
+/// Claude Code is on the machine: its config folder is there, or the owner named one.
+pub(crate) fn found(machine: &Machine) -> bool {
+    machine.var("CLAUDE_CONFIG_DIR").is_some()
+        || Path::new(&surface::claude_config_dir(machine)).is_dir()
+}
+
 /// Claude Code reads the user's settings from here, and `install` writes them here.
 fn settings_file(machine: &Machine) -> String {
     machine::resolve(&surface::claude_config_dir(machine), "settings.json")
@@ -310,28 +292,6 @@ fn remove_ours(entries: &mut Vec<Value>, this: &str) -> usize {
         hooks.len() == before || !hooks.is_empty()
     });
     removed
-}
-
-/// The list the hook goes in, made when the settings have none.
-fn pre_tool_use<'a>(
-    settings: &'a mut Map<String, Value>,
-    file: &str,
-) -> Result<&'a mut Vec<Value>, String> {
-    let wrong = |key: &str, kind: &str| {
-        format!("{key} in {file} is not {kind}, so the file was not changed.")
-    };
-    let hooks = settings.entry("hooks").or_insert(Value::Null);
-    if hooks.is_null() {
-        *hooks = json!({});
-    }
-    let hooks = hooks.as_object_mut();
-    let hooks = hooks.ok_or_else(|| wrong("`hooks`", "an object"))?;
-    let entries = hooks.entry("PreToolUse").or_insert(Value::Null);
-    if entries.is_null() {
-        *entries = json!([]);
-    }
-    let entries = entries.as_array_mut();
-    entries.ok_or_else(|| wrong("`hooks.PreToolUse`", "a list"))
 }
 
 /// Root writes the managed settings, under any umask, and the harness reads them

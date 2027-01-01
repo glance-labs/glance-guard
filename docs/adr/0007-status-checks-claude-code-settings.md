@@ -9,8 +9,9 @@ We decided that `guard status` reads every settings file Claude Code reads for
 the current directory, in Claude Code's order, and reports the key and file
 that stop the hook. We copied the file list, the order and the keys from
 Claude Code's documentation, and did not infer them. The check lives in one
-module, written for Claude Code only, because the guard supports no other agent
-yet.
+module, written for Claude Code only. Cursor has no setting that stops the
+hooks in the user's hooks file: workspace trust and its third-party switch drop
+only a project's hooks and the ones it imports from Claude Code (ADR-0033).
 
 ## What Claude Code's documentation says
 
