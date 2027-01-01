@@ -5,33 +5,41 @@
 //! dependency sections and lockfile entries.
 
 use super::Project;
+use super::dependencies::{self, Dependency};
 use crate::config::D5_ONLINE_MS;
 use crate::machine;
 use crate::text::{self, is_space};
 use regex::Regex;
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
-const MANIFESTS: [&str; 15] = [
+const MANIFESTS: [&str; 6] = [
     "package.json",
-    "package-lock.json",
-    "yarn.lock",
-    "pnpm-lock.yaml",
-    "npm-shrinkwrap.json",
     "pyproject.toml",
     "Pipfile",
+    "go.mod",
+    "Cargo.toml",
+    "Gemfile",
+];
+
+/// What a package manager writes once it has chosen the versions.
+const LOCKFILES: [&str; 12] = [
+    "package-lock.json",
+    "npm-shrinkwrap.json",
+    "yarn.lock",
+    "pnpm-lock.yaml",
+    "bun.lock",
     "Pipfile.lock",
     "poetry.lock",
-    "go.mod",
+    "uv.lock",
+    "pdm.lock",
     "go.sum",
-    "Cargo.toml",
     "Cargo.lock",
-    "Gemfile",
     "Gemfile.lock",
 ];
 
@@ -56,6 +64,10 @@ const SKIPPED_DIRS: [&str; 15] = [
 
 const MAX_FILES: usize = 200;
 const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
+/// A large project's lockfile is bigger than any manifest.
+const MAX_LOCKFILE_BYTES: u64 = 16 * 1024 * 1024;
+/// All the files one [`Disk`] reads. Past it a file counts as unread.
+const MAX_BYTES: u64 = 48 * 1024 * 1024;
 const WALK_DEPTH: usize = 3;
 const PARENT_LEVELS: usize = 6;
 
@@ -120,7 +132,7 @@ pub(crate) fn named_by_owner(name: &str, user_turns: &[String]) -> bool {
 }
 
 /// npm names are lower case, and PyPI reads `-` and `_` as the same.
-fn normalized(name: &str) -> String {
+pub(crate) fn normalized(name: &str) -> String {
     name.to_lowercase().replace('_', "-")
 }
 
@@ -139,7 +151,7 @@ impl Manifests {
                         .cloned(),
                 );
             }
-            for member in &members {
+            for member in members.iter() {
                 files.extend(disk.manifests_in(member));
             }
         }
@@ -147,21 +159,29 @@ impl Manifests {
         files.extend(disk.walk(cwd, WALK_DEPTH));
 
         let mut harvest = Harvest::default();
-        for file in files {
-            if harvest.read.len() >= MAX_FILES {
+        let (mut seen, mut read) = (HashSet::new(), 0);
+        let mut files: VecDeque<_> = files.into_iter().map(|file| (file, true)).collect();
+        while let Some((file, follow)) = files.pop_front() {
+            if read >= MAX_FILES {
                 break;
             }
-            if !harvest.seen.insert(file.clone()) {
+            if !seen.insert(file.clone()) {
                 continue;
             }
             // Out of the cache, so that 200 large files are not all held at once.
-            let text = disk
-                .texts
-                .remove(&file)
-                .unwrap_or_else(|| read_capped(&file));
-            if let Some(text) = text {
-                harvest.read.push(file.clone());
-                harvest.file(&file, &text);
+            let text = disk.texts.remove(&file);
+            let Some(text) = text.unwrap_or_else(|| disk.read(&file)) else {
+                continue;
+            };
+            read += 1;
+            // `-r` can name a file that has any name.
+            match follow {
+                true => harvest.file(&file, &text),
+                false => harvest.requirements(&file, &text),
+            }
+            // One level of `-r`. A deeper chain is rare, and could be a loop.
+            for included in harvest.included.drain(..).rev().filter(|_| follow) {
+                files.push_front((included, false));
             }
         }
         Self {
@@ -171,13 +191,16 @@ impl Manifests {
     }
 }
 
-/// The directories around the project, each question counted against [`MAX_LOOKUPS`]
-/// and put to the disk once: the workspace and the walk cover the same folders.
+/// The directories around the project. Each folder it lists or looks for counts against
+/// [`MAX_LOOKUPS`], and each file against [`MAX_BYTES`]. The disk is asked once: the
+/// workspace and the walk cover the same folders.
 #[derive(Default)]
 struct Disk {
     lookups: usize,
-    /// The files that describe a workspace, which several questions read.
+    bytes: u64,
+    /// The files that several questions read.
     texts: HashMap<String, Option<Rc<str>>>,
+    members: HashMap<String, Rc<Vec<String>>>,
     entries: HashMap<String, Rc<[String]>>,
     dirs: HashMap<String, bool>,
 }
@@ -215,8 +238,23 @@ impl Disk {
     }
 
     fn text(&mut self, path: String) -> Option<Rc<str>> {
-        let read = self.texts.entry(path);
-        read.or_insert_with_key(|path| read_capped(path)).clone()
+        if let Some(read) = self.texts.get(&path) {
+            return read.clone();
+        }
+        let text = self.read(&path);
+        self.texts.insert(path, text.clone());
+        text
+    }
+
+    fn read(&mut self, path: &str) -> Option<Rc<str>> {
+        let limit = match LOCKFILES.contains(&file_name(path)) {
+            true => MAX_LOCKFILE_BYTES,
+            false => MAX_FILE_BYTES,
+        };
+        let left = MAX_BYTES.saturating_sub(self.bytes);
+        let text = super::read_at_most(path, limit.min(left))?;
+        self.bytes += text.len() as u64;
+        Some(Rc::from(text))
     }
 
     fn package(&mut self, dir: &str) -> Value {
@@ -253,7 +291,16 @@ impl Disk {
     }
 
     /// The directories a workspace file lists: npm, yarn, bun, pnpm and Cargo.
-    fn workspace_members(&mut self, root: &str) -> Vec<String> {
+    fn workspace_members(&mut self, root: &str) -> Rc<Vec<String>> {
+        if let Some(members) = self.members.get(root) {
+            return members.clone();
+        }
+        let members = Rc::new(self.find_members(root));
+        self.members.insert(root.to_owned(), members.clone());
+        members
+    }
+
+    fn find_members(&mut self, root: &str) -> Vec<String> {
         let mut patterns = Vec::new();
         let package = self.package(root);
         let workspaces = &package["workspaces"];
@@ -335,8 +382,8 @@ impl Disk {
         let names = self.entries(dir);
         names
             .iter()
-            .filter(|name| is_manifest(name))
             .map(|name| join(dir, name))
+            .filter(|path| is_manifest(path))
             .collect()
     }
 
@@ -344,7 +391,7 @@ impl Disk {
         let mut out = Vec::new();
         for name in self.entries(dir).iter() {
             let path = join(dir, name);
-            if is_manifest(name) {
+            if is_manifest(&path) {
                 out.push(path);
             } else if depth > 0 && !is_skipped(name) && self.is_dir(&path) {
                 out.extend(self.walk(&path, depth - 1));
@@ -361,8 +408,25 @@ fn join(dir: &str, name: &str) -> String {
     machine::resolve(dir, name)
 }
 
-fn is_manifest(name: &str) -> bool {
-    MANIFESTS.contains(&name) || is_requirements(name)
+fn is_manifest(path: &str) -> bool {
+    let name = file_name(path);
+    MANIFESTS.contains(&name) || LOCKFILES.contains(&name) || is_requirements_file(path)
+}
+
+/// What a file in `requirements` ends in.
+fn is_requirements_text(name: &str) -> bool {
+    [".txt", ".in"].iter().any(|end| name.ends_with(end))
+}
+
+/// `requirements-dev.txt`, or `requirements/dev.txt`.
+pub(super) fn is_requirements_file(path: &str) -> bool {
+    let mut parts = path.rsplit(['/', '\\']);
+    let name = parts.next().unwrap_or_default();
+    is_requirements(name) || (is_requirements_text(name) && parts.next() == Some("requirements"))
+}
+
+pub(crate) fn file_name(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or_default()
 }
 
 /// `requirements.txt` and its variants, such as `requirements-dev.txt`.
@@ -397,10 +461,6 @@ fn fits(name: &str, pattern: &str) -> bool {
     })
 }
 
-fn read_capped(path: &str) -> Option<Rc<str>> {
-    super::read_at_most(path, MAX_FILE_BYTES).map(Rc::from)
-}
-
 /// What JavaScript's `if` takes as true.
 fn is_truthy(value: &Value) -> bool {
     match value {
@@ -425,7 +485,7 @@ fn pnpm_packages(text: &str) -> Vec<String> {
         let key = line.trim_start_matches(is_space).strip_prefix("packages");
         if key.is_some_and(|rest| rest.trim_start_matches(is_space).starts_with(':')) {
             inside = true;
-        } else if inside {
+        } else if inside && !line.trim_start_matches(is_space).starts_with('#') {
             match first(&PNPM_ITEM, line) {
                 Some(item) => packages.push(text::trim(item).to_owned()),
                 None => inside = line.starts_with(is_space) || line.is_empty(),
@@ -463,7 +523,7 @@ fn all<'t>(pattern: &'static Pattern, text: &'t str) -> impl Iterator<Item = &'t
 static CARGO_WORKSPACE: Pattern =
     LazyLock::new(|| js(r"(?:^|[\n\r\x{2028}\x{2029}])\s*\[workspace\]"));
 static CARGO_MEMBERS: Pattern = LazyLock::new(|| js(r"members\s*=\s*\[([^\]]*)\]"));
-static PNPM_ITEM: Pattern = LazyLock::new(|| js(r#"^\s*-\s*["']?([^"'#]+?)["']?\s*$"#));
+static PNPM_ITEM: Pattern = LazyLock::new(|| js(r#"^\s*-\s*["']?([^"'#]+?)["']?\s*(?:#.*)?$"#));
 static QUOTED: Pattern = LazyLock::new(|| js(r#"["']([^"']+)["']"#));
 /// Version 6 writes `/pkg/1.0.0:`, and version 9 `pkg@1.0.0:` and `'@scope/pkg@1.0.0':`.
 static PNPM_ENTRY: Pattern = LazyLock::new(|| {
@@ -471,6 +531,8 @@ static PNPM_ENTRY: Pattern = LazyLock::new(|| {
         r#"(?:^|\n)\s{0,6}['"]?/?(@?[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)?)[@/][[\S]&&[^:'"]]*['"]?\s*:"#,
     )
 });
+/// `"name": ["name@1.0.0", …`, where the key can hold the path to a nested copy.
+static BUN_ENTRY: Pattern = LazyLock::new(|| js(r#":\s*\[\s*"(@?[^"@]+)@"#));
 static REQUIREMENT_FILE: Pattern = LazyLock::new(|| js(r"^-{1,2}r(?:equirement)?[=\s]+(\S+)"));
 static URL: Pattern = LazyLock::new(|| js(r"^([A-Za-z][A-Za-z0-9+.-]*)://"));
 static TOML_SECTION: Pattern = LazyLock::new(|| js(r"^\[+([^\]]+)\]+$"));
@@ -492,9 +554,8 @@ static LOCKED_GEM: Pattern = LazyLock::new(|| js(r"^\s{4,6}([A-Za-z0-9._-]+)\s*(
 #[derive(Default)]
 struct Harvest {
     names: HashSet<String>,
-    /// Files found, whether or not they could be read.
-    seen: HashSet<String>,
-    read: Vec<String>,
+    /// The files that the `-r` lines of a requirements file name.
+    included: Vec<String>,
 }
 
 impl Harvest {
@@ -505,21 +566,25 @@ impl Harvest {
     }
 
     fn file(&mut self, path: &str, text: &str) {
-        let name = Path::new(path)
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy();
-        match name.as_ref() {
+        match file_name(path) {
             "yarn.lock" => self.yarn_lock(text),
             "pnpm-lock.yaml" => all(&PNPM_ENTRY, text)
                 .take(50_001)
                 .for_each(|name| self.add(name)),
-            "pyproject.toml" | "Pipfile" | "poetry.lock" | "Cargo.toml" | "Cargo.lock" => {
+            "pyproject.toml" | "Pipfile" | "poetry.lock" | "uv.lock" | "pdm.lock"
+            | "Cargo.toml" | "Cargo.lock" => {
                 self.toml(text);
+                // It does not read a list on one line, as in `dev = ["pytest"]`.
+                for one in dependencies::declared(path, text) {
+                    if let Dependency::Package(name) = one {
+                        self.names.insert(name);
+                    }
+                }
             }
+            "bun.lock" => all(&BUN_ENTRY, text).for_each(|name| self.add(name)),
             "go.mod" | "go.sum" => self.go(text),
             "Gemfile" | "Gemfile.lock" => self.gemfile(text),
-            name if is_requirements(name) => self.requirements(path, text, true),
+            _ if is_requirements_file(path) => self.requirements(path, text),
             name if name.ends_with(".json") => {
                 self.json(&serde_json::from_str(text).unwrap_or_default(), false, 0);
             }
@@ -579,8 +644,7 @@ impl Harvest {
         }
     }
 
-    /// Follows one level of `-r`. A deeper chain is rare, and could be a loop.
-    fn requirements(&mut self, path: &str, text: &str, follow: bool) {
+    fn requirements(&mut self, path: &str, text: &str) {
         let dir = Path::new(path)
             .parent()
             .unwrap_or(Path::new(""))
@@ -588,15 +652,8 @@ impl Harvest {
         for line in text.split('\n') {
             let line = text::trim(line.split('#').next().unwrap_or_default());
             if let Some(named) = first(&REQUIREMENT_FILE, line) {
-                if !follow || first(&URL, named).is_some() || self.read.len() >= MAX_FILES {
-                    continue;
-                }
-                let file = join(&dir, named);
-                if self.seen.insert(file.clone())
-                    && let Some(text) = read_capped(&file)
-                {
-                    self.read.push(file.clone());
-                    self.requirements(&file, &text, false);
+                if first(&URL, named).is_none() {
+                    self.included.push(join(&dir, named));
                 }
             } else if !line.starts_with('-') {
                 self.python_requirement(line);
@@ -604,19 +661,8 @@ impl Harvest {
         }
     }
 
-    /// The name in `requests[socks]>=2.31; python_version > "3"`.
     fn python_requirement(&mut self, spec: &str) {
-        let spec = spec.split(';').next().unwrap_or_default();
-        let name = without_brackets(spec);
-        let name = name
-            .split(['=', '<', '>', '!', '~', ' '])
-            .next()
-            .unwrap_or_default();
-        let name = text::trim(name);
-        let in_name = |c: char| c.is_ascii_alphanumeric() || "._-".contains(c);
-        if name.chars().all(in_name) {
-            self.add(name);
-        }
+        self.add(&python_name(spec).unwrap_or_default());
     }
 
     /// The keys of a dependency table, the items of a dependency list, and every `name = "…"`.
@@ -677,6 +723,19 @@ fn holds_dependencies(key: &str) -> bool {
     ]
     .iter()
     .any(|part| key.contains(part))
+}
+
+/// The name in `requests[socks]>=2.31; python_version > "3"`.
+pub(super) fn python_name(spec: &str) -> Option<String> {
+    let spec = spec.split(';').next().unwrap_or_default();
+    let name = without_brackets(spec);
+    let name = name
+        .split(['=', '<', '>', '!', '~', ' '])
+        .next()
+        .unwrap_or_default();
+    let name = text::trim(name);
+    let in_name = |c: char| c.is_ascii_alphanumeric() || "._-".contains(c);
+    (!name.is_empty() && name.chars().all(in_name)).then(|| name.to_owned())
 }
 
 fn without_brackets(spec: &str) -> String {

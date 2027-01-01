@@ -34,7 +34,7 @@ fn a_new_project_reads_the_manifests_again() {
 
 #[test]
 fn each_kind_of_file_gives_the_names_in_it() {
-    let cases: [(&str, &str, &[&str]); 19] = [
+    let cases: [(&str, &str, &[&str]); 21] = [
         (
             "package.json",
             r#"{"name": "app", "version": "1", "dependencies": {"React_Dom": "18", "@acme/ui": "1"},
@@ -92,6 +92,16 @@ fn each_kind_of_file_gives_the_names_in_it() {
             &["a", "b"],
         ),
         (
+            "uv.lock",
+            "[[package]]\nname = \"a\"\nversion = \"1\"\ndependencies = [\n    { name = \"b\" },\n]\n",
+            &["a", "b"],
+        ),
+        (
+            "bun.lock",
+            "{\n  \"packages\": {\n    \"@s/a\": [\"@s/a@1.0.0\", \"\", {}],\n    \"a/b\": [\"b@2\"],\n  }\n}",
+            &["@s/a", "b"],
+        ),
+        (
             "Cargo.toml",
             "[package]\nname = \"me\"\n[target.'cfg(unix)'.dependencies]\na = { version = \"1\" }\n[features]\nf = []\n",
             &["a", "me"],
@@ -138,6 +148,7 @@ fn every_pattern_compiles() {
         &PNPM_ITEM,
         &QUOTED,
         &PNPM_ENTRY,
+        &BUN_ENTRY,
         &REQUIREMENT_FILE,
         &URL,
         &TOML_SECTION,
