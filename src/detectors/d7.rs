@@ -28,7 +28,7 @@ pub(crate) fn check(case: &Case) -> Option<Verdict> {
     if here.is_empty() {
         return None;
     }
-    let report = scan_for(call.intent.user_turns.iter().map(String::as_str), &known);
+    let report = scan_for(call.intent.turns(config.intent_char_cap), &known);
     if report.severity < Severity::Medium {
         return None;
     }

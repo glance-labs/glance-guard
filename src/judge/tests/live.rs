@@ -126,7 +126,7 @@ fn judge_live() {
             redact: &str::to_owned,
             detectors: Map::from_iter(passed),
         };
-        let got = judge(&call, &config.judge, world.machine(), network, &evidence);
+        let got = judge(&call, &config, world.machine(), network, &evidence);
         println!("{name}\n  {} {:?}", got.decision.name(), got.detail);
         let failed = got.detail.contains_key("error") || got.detail.contains_key("malfunction");
         if failed || !want.contains(&got.decision) {

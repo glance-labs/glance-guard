@@ -191,6 +191,10 @@ host. `E:name` is read both under the working directory and under `E:`'s root.
 `cd ~/.ssh && scp id_ed25519 host:`. Before, D3 knew such a file only when the
 command named the folder beside it. The file has to exist, or the name has a `*`.
 
+**No part of a secret that crosses a length limit reaches the judge.** The judge
+takes the secrets out of an owner message or an earlier call before it cuts
+either to length, so a secret across the cut is found and hidden.
+
 **The guard reads the host of `ssh`, `sftp`, `scp`, and `rsync` without a user in
 front.** For example `scp .env prod:/srv`. Before, D3 denied such a send even after
 `allow-host prod`. D4 and the judge now see these hosts too. `allow-host` also takes

@@ -89,9 +89,10 @@ fn a_long_session_keeps_only_the_last_calls() {
 }
 
 #[test]
-fn a_message_is_cut_to_the_configured_length() {
-    let found = scan_text(&owner_says(&"é".repeat(3000)).to_string());
-    assert_eq!(found.intent.user_turns, ["é".repeat(2000)]);
+fn a_message_is_cut_well_past_what_the_judge_is_shown() {
+    let kept = 2000 + SECRET_ROOM;
+    let found = scan_text(&owner_says(&"é".repeat(kept + 1)).to_string());
+    assert_eq!(found.intent.user_turns, ["é".repeat(kept)]);
 }
 
 #[test]
