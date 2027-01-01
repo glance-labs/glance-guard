@@ -31,6 +31,66 @@ fn this_machine_the_built_in_hosts_and_their_subdomains_are_allowed() {
 }
 
 #[test]
+fn common_registries_installers_and_service_apis_are_built_in() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch);
+    let project = Project::new(&machine, scratch.path());
+    for host in [
+        "upload.pypi.org",
+        "index.crates.io",
+        "repo.packagist.org",
+        "registry-1.docker.io",
+        "api.nuget.org",
+        "sh.rustup.rs",
+        "astral.sh",
+        "bun.com",
+        "api.stripe.com",
+    ] {
+        assert!(project.allows_host(host), "{host}");
+    }
+}
+
+/// A secret sent to a built-in host is not questioned, so none may cover these.
+#[test]
+fn no_place_where_a_stranger_collects_data_is_built_in() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch);
+    let project = Project::new(&machine, scratch.path());
+    for host in [
+        "a.s3.amazonaws.com",
+        "a.execute-api.us-east-1.amazonaws.com",
+        "storage.googleapis.com",
+        "a.blob.core.windows.net",
+        "a.azurewebsites.net",
+        "us-docker.pkg.dev",
+        "a.github.io",
+        "a.gitlab.io",
+        "a.hf.space",
+        "a.vercel.app",
+        "a.netlify.app",
+        "a.herokuapp.com",
+        "a.fly.dev",
+        "a.onrender.com",
+        "a.workers.dev",
+        "a.pages.dev",
+        "a.deno.dev",
+        "a.supabase.co",
+        "a.ingest.sentry.io",
+        "hooks.slack.com",
+        "discord.com",
+        "api.telegram.org",
+        "graph.microsoft.com",
+        "script.google.com",
+        "play.golang.org",
+        "go.dev",
+        "pastebin.com",
+        "webhook.site",
+    ] {
+        assert!(!project.allows_host(host), "{host}");
+    }
+}
+
+#[test]
 fn a_host_of_a_million_names_does_not_hang_the_guard() {
     let scratch = Scratch::new();
     let machine = machine(&scratch);

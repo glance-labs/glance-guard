@@ -12,12 +12,31 @@ use std::io;
 
 const FILE: &str = "egress-allow.json";
 
-const BUILT_IN: [&str; 14] = [
+/// Well-known developer services, each with every host under it.
+///
+/// A known secret may go to a host here with no question. So a host is listed only if
+/// what it receives stays with the vendor or in an account on it. Never add one where a
+/// stranger collects data at a name or address of their own: object storage, app
+/// hosting, webhooks, pastes. Name `api.vendor.example` when other hosts there do.
+const BUILT_IN: [&str; 99] = [
+    // Model providers.
     "api.anthropic.com",
     "api.openai.com",
-    "registry.npmjs.org",
-    "pypi.org",
-    "files.pythonhosted.org",
+    "generativelanguage.googleapis.com",
+    "api.mistral.ai",
+    "api.cohere.com",
+    "api.groq.com",
+    "api.x.ai",
+    "api.together.xyz",
+    "api.fireworks.ai",
+    "api.cerebras.ai",
+    "api.perplexity.ai",
+    "api.voyageai.com",
+    "api.replicate.com",
+    "openrouter.ai",
+    "huggingface.co",
+    "cursor.com",
+    // Git hosting.
     "github.com",
     "api.github.com",
     "raw.githubusercontent.com",
@@ -25,7 +44,90 @@ const BUILT_IN: [&str; 14] = [
     "codeload.github.com",
     "gitlab.com",
     "bitbucket.org",
+    "codeberg.org",
+    "dev.azure.com",
+    // JavaScript.
+    "registry.npmjs.org",
+    "registry.yarnpkg.com",
+    "get.pnpm.io",
+    "jsr.io",
+    "nodejs.org",
+    "bun.com",
+    "deno.land",
+    // Python.
+    "pypi.org",
+    "files.pythonhosted.org",
+    "bootstrap.pypa.io",
+    "install.python-poetry.org",
+    "astral.sh",
+    "repo.anaconda.com",
+    "conda.anaconda.org",
+    // Rust, Ruby and PHP.
     "crates.io",
+    "static.rust-lang.org",
+    "sh.rustup.rs",
+    "rubygems.org",
+    "packagist.org",
+    "getcomposer.org",
+    // Java and .NET.
+    "repo.maven.apache.org",
+    "repo1.maven.org",
+    "central.sonatype.com",
+    "plugins.gradle.org",
+    "services.gradle.org",
+    "get.sdkman.io",
+    "nuget.org",
+    "dot.net",
+    // Other languages.
+    "hex.pm",
+    "pub.dev",
+    "cocoapods.org",
+    "hackage.haskell.org",
+    "get-ghcup.haskell.org",
+    "cran.r-project.org",
+    "pkg.julialang.org",
+    "install.julialang.org",
+    // Containers and Kubernetes.
+    "docker.io",
+    "hub.docker.com",
+    "get.docker.com",
+    "download.docker.com",
+    "ghcr.io",
+    "quay.io",
+    "mcr.microsoft.com",
+    "registry.k8s.io",
+    "dl.k8s.io",
+    "get.helm.sh",
+    "get.k3s.io",
+    // Infrastructure and system packages.
+    "registry.terraform.io",
+    "app.terraform.io",
+    "releases.hashicorp.com",
+    "formulae.brew.sh",
+    "nixos.org",
+    "install.determinate.systems",
+    "mise.run",
+    "deb.debian.org",
+    "security.debian.org",
+    "archive.ubuntu.com",
+    "security.ubuntu.com",
+    "dl-cdn.alpinelinux.org",
+    // Cloud and service APIs that take the caller's own key.
+    "api.cloudflare.com",
+    "api.vercel.com",
+    "api.netlify.com",
+    "api.heroku.com",
+    "api.digitalocean.com",
+    "api.fly.io",
+    "api.machines.dev",
+    "api.render.com",
+    "api.supabase.com",
+    "api.stripe.com",
+    "login.microsoftonline.com",
+    "management.azure.com",
+    "oauth2.googleapis.com",
+    // Go.
+    "sum.golang.org",
     "proxy.golang.org",
 ];
 
