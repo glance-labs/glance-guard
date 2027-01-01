@@ -48,15 +48,18 @@ builds the input and asserts on the verdict, with nothing to stub.
   with the facts that several detectors share worked out once.
 - **`shell` is text in, data out:** it opens no file and knows no path that
   matters. Types from the parser crates stay in `shell/tree`.
-- **Only the adapter knows the host:** no other module names a field of Claude
-  Code's payload.
+- **Only `harness` knows the harnesses:** each harness has a module under
+  `src/harness/` and an entry in `HARNESSES`. No other module reads a harness's
+  payload, writes its settings or words its part of `guard status`. Code that
+  every harness shares stays in `harness.rs` or `install.rs`, never in one
+  harness's module.
 
-A `use` of the adapter, the judge's HTTP client or the CLI inside the core or a
+A `use` of `harness`, the judge's HTTP client or the CLI inside the core or a
 detector is a review failure.
 
 ## Dependencies
 
-The host starts this binary on every tool call, so each crate costs start-up
+The harness starts this binary on every tool call, so each crate costs start-up
 time, binary size and audit. Use the standard library first. A new crate gets a
 comment in `Cargo.toml` that says why, and an entry in
 `THIRD_PARTY_NOTICES.md`. Turn off the default features you do not use.

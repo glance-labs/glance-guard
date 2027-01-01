@@ -1,6 +1,7 @@
 use super::*;
 use crate::call::{CallKind, Decision};
 use crate::detectors::d2::tests::{Place, shown};
+use crate::project::Project;
 use serde_json::json;
 use std::fs;
 
@@ -214,13 +215,13 @@ fn a_judge_out_of_work_resolves_nothing_more() {
 #[test]
 fn a_quote_is_cut_once_and_reads_as_the_whole_text_would() {
     let text = format!("  echo\n{}", "é ".repeat(5_000));
-    let whole = crate::reason::ask("r", "a", "b", &text);
+    let whole = crate::reason::ask("r", "a", "b", &text).text();
     let place = Place::new();
     place.ask(CallKind::Shell, json!({}), |case| {
         let secrets = case.project.secrets(case.config);
         let quote = Quote::new(&*text);
         assert_eq!(
-            crate::reason::ask("r", "a", "b", quote.text(secrets)),
+            crate::reason::ask("r", "a", "b", quote.text(secrets)).text(),
             whole
         );
     });

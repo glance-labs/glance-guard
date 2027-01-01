@@ -52,7 +52,8 @@ impl Place {
         let machine = Machine::new(self.path("home"), self.path(""), executable, env, 0);
         let cwd = self.path(cwd);
         let path = resolve(&machine, &self.path(path), &cwd).expect("a path");
-        question(&Surfaces::new(&machine, &cwd), &path)
+        let real_cwd = crate::machine::real_path(&cwd).unwrap_or(cwd.clone());
+        question(&Surfaces::new(&machine, &cwd, &real_cwd), &path)
     }
 
     fn in_repo(&self, path: &str) -> Option<Surface> {
@@ -60,10 +61,11 @@ impl Place {
     }
 }
 
-const ALL: [Surface; 11] = [
+const ALL: [Surface; 12] = [
     Surface::GuardInstall,
     Surface::GuardState,
     Surface::Cursor,
+    Surface::CursorManaged,
     Surface::AgentDir(DirClass::Other),
     Surface::GitHook,
     Surface::RootHooks,
@@ -603,4 +605,15 @@ fn the_managed_settings_are_settings_from_anywhere() {
         let path = machine::resolve(MANAGED_DIR, name);
         assert_eq!(place.at("repo", &path), settings, "{path}");
     }
+}
+
+#[test]
+fn cursors_hooks_for_every_user_are_their_own_surface_from_anywhere() {
+    let place = Place::new();
+    let path = machine::resolve(names::CURSOR_MANAGED_DIR, "hooks.json");
+    assert_eq!(
+        place.at("repo", &path),
+        Some(Surface::CursorManaged),
+        "{path}"
+    );
 }

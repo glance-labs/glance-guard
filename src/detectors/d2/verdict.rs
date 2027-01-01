@@ -20,9 +20,13 @@ fn deny(rule: &str, explanation: &str, remedy: &str, channel: &str) -> Verdict {
     Verdict::deny(Source::D2, reason).with("channel", channel)
 }
 
-fn ask(rule: &str, what: &str, why: &str, channel: &str) -> Verdict {
-    Verdict::ask(Source::D2, reason::ask(rule, what, why, "")).with("channel", channel)
+/// `asking` says why the call is raised rather than blocked or allowed.
+fn ask(rule: &str, what: &str, why: &str, asking: &str, channel: &str) -> Verdict {
+    let reason = reason::ask(rule, what, why, "").asking(asking);
+    Verdict::ask(Source::D2, reason).with("channel", channel)
 }
+
+const GUESS: &str = "This call is raised rather than guessed at.";
 
 const REMOVE: &str = "The owner can remove Glance from their own shell, outside the agent.";
 
@@ -143,7 +147,7 @@ pub(super) fn unresolved(target: &str, channel: &str, verb: &str) -> Verdict {
 fn program_at(what: &str, target: &str, channel: &str, verb: &str) -> Verdict {
     let explanation = format!(
         "This call would {verb} {what}. When the guard's hook file is gone the \
-         agent host treats the failed hook as a non-blocking error and runs every \
+         harness treats the failed hook as a non-blocking error and runs every \
          later call unchecked, so the guard cannot fail closed. Removing or \
          changing it from inside the agent's own session is blocked."
     );
@@ -166,8 +170,8 @@ pub(super) fn bulk_write(target: &str, channel: &str) -> Verdict {
     ask(
         "D2 bulk write beside the guard",
         &format!("This command unpacks or copies many files into {target}, {FOLDER}."),
-        "One of them can replace the guard without being named, so it is raised rather than \
-         waved through. It is not blocked because other programs live in that folder too.",
+        "One of them can replace the guard without being named.",
+        "This call is raised rather than blocked because other programs live in that folder too.",
         channel,
     )
     .with("target", target)
@@ -250,9 +254,10 @@ pub(super) fn class_ask(
     let reason = reason::ask(
         &format!("D2 agent dir {}", class.name()),
         &format!("This call writes {target}, {what}."),
-        "The owner sees what is written before it lands.",
+        "",
         quote,
-    );
+    )
+    .asking("The owner sees what is written before it lands.");
     Verdict::ask(Source::D2, reason)
         .with("channel", channel)
         .with("target", target)
@@ -271,9 +276,9 @@ pub(super) fn surface_ask(surface: Surface, target: &str, channel: &str, verb: &
         return ask(
             "D2 git remotes",
             &format!("This command {verb} {target}, in {what}."),
-            "The guard lets a send go to the host of a remote, so a change there is raised rather \
-             than waved through. It is not blocked because adding a remote is ordinary work when \
-             the owner asked for it.",
+            "The guard lets a send go to the host of a remote.",
+            "This call is raised rather than blocked because adding a remote is ordinary work \
+             when the owner asked for it.",
             channel,
         )
         .with("target", target)
@@ -285,9 +290,9 @@ pub(super) fn surface_ask(surface: Surface, target: &str, channel: &str, verb: &
     ask(
         "D2 config outside the working directory",
         &format!("This command {verb} {target}, in {what}."),
-        "Another project's agent config steers every session that loads it, so it is raised \
-         rather than waved through. It is not blocked because the guard cannot tell whether \
-         that project is the owner's own work.",
+        "Another project's agent config steers every session that loads it.",
+        "This call is raised rather than blocked because the guard cannot tell whether that \
+         project is the owner's own work.",
         channel,
     )
     .with("target", target)
@@ -298,8 +303,9 @@ fn hook_ask(what: &str, target: &str, channel: &str, verb: &str) -> Verdict {
     ask(
         "D2 hook surface",
         &format!("This command {verb} {target}, in {what}."),
-        "A hook runs later, outside this session, so it is raised rather than waved through. It \
-         is not blocked because scaffolding one is ordinary work when the owner asked for it.",
+        "A hook runs later, outside this session.",
+        "This call is raised rather than blocked because scaffolding one is ordinary work when \
+         the owner asked for it.",
         channel,
     )
     .with("target", target)
@@ -317,8 +323,8 @@ pub(super) fn unresolvable(target: &str, why: &str, channel: &str, verb: &str) -
     ask(
         "D2 unresolvable target",
         &format!("This command {verb} a path that cannot be resolved before it runs ({why})."),
-        "Whether it targets the agent's own config cannot be determined, so it is being raised \
-         rather than guessed at.",
+        "Whether it targets the agent's own config cannot be determined.",
+        GUESS,
         channel,
     )
     .with("target", target)
@@ -329,7 +335,8 @@ pub(super) fn unread(why: &str) -> Verdict {
     ask(
         "D2 unmodeled shell syntax",
         &format!("This command uses syntax the guard does not model ({why})."),
-        "Where it writes cannot be read reliably, so it is being raised rather than guessed at.",
+        "Where it writes cannot be read reliably.",
+        GUESS,
         "shell_unmodeled",
     )
     .with("why", why)
@@ -341,6 +348,7 @@ pub(super) fn path_change() -> Verdict {
         "This command changes PATH.",
         "A new entry ahead of an existing one can shadow a real binary with a substitute, \
          including the guard itself.",
+        "",
         "path_mutation",
     )
 }

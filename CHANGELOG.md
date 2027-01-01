@@ -14,6 +14,11 @@ guard no longer takes its switches from the environment. Entries under
 
 ### Breaking
 
+**`guard install` now writes Cursor's hooks, so run `glance-guard guard install`
+again.** Until then, `guard status` says Cursor will not run the hook and
+fails. The hooks go in `~/.cursor/hooks.json`, and your comments there stay. Cursor
+runs the guard once on a call, though it also runs Claude Code's hooks.
+
 **`GLANCE_DISABLE` is gone, and `pause`, `resume`, `disable` and
 `enable` switch the guard off and on.** `pause` takes `20m`, `1h`, `4h` or `8h`
 and ends by itself. `disable` lasts until `enable`. All four refuse inside an
@@ -70,11 +75,67 @@ the variables a project sets for it.** It names up to 16 guard-related variables
 for each project settings file, says what each does, and counts the rest. It
 never prints a value.
 
-**`guard install --managed` registers the hook in Claude Code's managed
-settings, where no project can switch it off.** It needs `sudo`, or an
-administrator's terminal on Windows. `guard uninstall --managed` removes it.
+**`guard status --json` prints whether the guard runs as JSON.** It has the
+guard's state, when a pause ends, and for each harness whether it runs the hook
+and why not. The exit status is the same as without the flag.
+
+**`guard install --managed` registers the hook for every user of the machine, in
+Claude Code's managed settings and Cursor's machine-wide hooks file.** No project
+can switch Claude Code's managed hook off. It needs `sudo`, or an administrator's
+terminal on Windows. `guard uninstall --managed` removes it.
+
+**The hook reads Cursor's payloads.** Shell commands come from
+`beforeShellExecution`, where an ask stays an ask. MCP calls come from
+`beforeMCPExecution` and every other tool from `preToolUse`, where Cursor cannot
+show an ask, so an ask there is a deny. The deny says so, and what the owner can
+do.
+
+**`guard install` and `uninstall` take each harness found, or the ones named.**
+Found means `~/.claude` or `CLAUDE_CONFIG_DIR`, and `~/.cursor`. With neither,
+install fails: start Claude Code or Cursor once first. `--harness cursor` takes
+Cursor alone, and fails, writing nothing, if Cursor is not set up. Named,
+`uninstall` also says which harnesses keep the hook.
+
+**`guard config` shows the settings in force that decide which calls are
+stopped.** It lists the checks that are on, D2's action for each class of agent
+file, D5's mode, D7's allowlist and the judge, as text or with `--json`. A
+mistyped value in `~/.glance/config.json` shows as the default the guard uses
+instead. Limits, `trace` and the judge's endpoint and proxy are not listed.
+
+**Commands that change the guard refuse to run in a Cursor agent's shell.**
+Cursor marks those shells with `CURSOR_AGENT=1`, as Claude Code marks its own
+with `CLAUDECODE=1`.
+
+**Under Cursor, the judge, D5 and D7 see the owner's messages and the agent's
+earlier calls.** The hook reads them from Cursor's session transcript. Text
+that Cursor adds to a message, such as an attached file, is not counted as the
+owner's.
+
+**`guard show --json` prints a project's exemptions as JSON.** It lists the
+hosts you allowed apart from the built-in ones and those of the git remotes.
+
+**D2 protects Cursor's hooks for every user of the machine.** Their folder is
+`/Library/Application Support/Cursor` on macOS, `/etc/cursor` on Linux and
+`C:\ProgramData\Cursor` on Windows.
 
 ### Changed
+
+**The guard knows 97 common developer hosts by default, up from 14.** They are
+model providers, git hosts, package registries, language installers, container
+registries, system packages and cloud APIs, each with the hosts under it. A send
+to one is not questioned, even with a secret in it, and a script piped from one
+into a shell asks where it was denied. Object storage, app hosting and webhooks
+stay unknown. `glance-guard guard show` lists them all.
+
+**`guard status` reports each harness on the machine, and fails if one of them
+will not run the hook.** The guard's own lines come first, then a block per
+harness. `settings`, `hook runs` and `guard running` are now `claude-code file`,
+`runs` and `running`, with the same for `cursor`, and `hook command` is now
+`claude-code command`. `hook installed` is gone.
+
+**The help of `guard install` and `guard status` speaks of harnesses, not only
+Claude Code.** So do the note on a lowered time limit and the deny for removing
+the guard's hook file.
 
 **The license is now the Apache License 2.0.** It includes a patent grant from
 each contributor, and a copy you share keeps `LICENSE` and the new `NOTICE` file,
@@ -124,6 +185,19 @@ relative path climbs above its own drive, and as the admin share `c$` of any
 host. `E:name` is read both under the working directory and under `E:`'s root.
 
 ### Fixed
+
+**Under `dontAsk`, an ask that becomes a deny is worded as a deny.** Before, the
+agent got the ask's own text, such as "It is not blocked because…", which reads
+as an allow. Now it opens as a block and gives what the call does, why that is a
+risk, that the session never asks, and what the owner can do. It leaves out the
+ask's own lines, such as why the call is raised rather than blocked. An ask now
+says what a call does in the present tense, as in "This call uploads data to
+paste.rs.", so the same words read right in both.
+
+**Every deny tells the agent to report what the owner can do, with the block.**
+It ended "Report the block and stop.", and in Cursor an agent reported the
+block but left out the grant command. Cursor shows the owner only the agent's
+reply.
 
 **A write to a project's `.codex/config.toml` or `.codex/rules/` is denied, and
 so is one to `~/.codex/rules/` or `~/.codex/hooks.json`.** The config sets

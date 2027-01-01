@@ -3,7 +3,7 @@
 //! Every rule that knows such a name reads it from here: where a path sits, what
 //! an unresolved one could be, and what a glob can match.
 
-pub(super) const CURSOR_DIR: &str = ".cursor";
+pub(crate) const CURSOR_DIR: &str = ".cursor";
 /// Where the settings an organization deploys are on this system. Claude Code
 /// reads them in every session, so they are a surface like the user's own.
 pub(crate) const MANAGED_DIR: &str = if cfg!(target_os = "macos") {
@@ -12,6 +12,15 @@ pub(crate) const MANAGED_DIR: &str = if cfg!(target_os = "macos") {
     r"C:\Program Files\ClaudeCode"
 } else {
     "/etc/claude-code"
+};
+/// Cursor's hooks for every user of this system. Its project and home folders are
+/// [`CURSOR_DIR`].
+pub(crate) const CURSOR_MANAGED_DIR: &str = if cfg!(target_os = "macos") {
+    "/Library/Application Support/Cursor"
+} else if cfg!(windows) {
+    r"C:\ProgramData\Cursor"
+} else {
+    "/etc/cursor"
 };
 pub(super) const CLAUDE_DIR: &str = ".claude";
 pub(super) const HUSKY_DIR: &str = ".husky";
@@ -162,7 +171,7 @@ pub(super) fn has_extension(name: &str, extensions: &[&str]) -> bool {
         .is_some_and(|(_, extension)| is_one_of(extension, extensions))
 }
 
-/// Hosts can't be listed (`.agents`, `.codex`, …), so `.cache` counts too.
+/// Harnesses can't be listed (`.agents`, `.codex`, …), so `.cache` counts too.
 pub(super) fn is_dot_folder(name: &str) -> bool {
     name.starts_with('.') && name != "." && name != ".." && !same(name, GIT_DIR)
 }

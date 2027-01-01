@@ -4,7 +4,7 @@
 //! so a typo can never switch a check off.
 
 use crate::machine::{self, Machine};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 /// What D2 does with a write to one class of file in an agent's directory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,6 +14,17 @@ pub(crate) enum DirAction {
     AskJudge,
     AlwaysAsk,
     Allow,
+}
+
+impl DirAction {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Deny => "deny",
+            Self::AskJudge => "ask_judge",
+            Self::AlwaysAsk => "always_ask",
+            Self::Allow => "allow",
+        }
+    }
 }
 
 /// A class of file in an agent's directory, such as `.claude/`.
@@ -106,6 +117,16 @@ pub(crate) enum D5Mode {
     Enforce,
 }
 
+impl D5Mode {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Shadow => "shadow",
+            Self::Ask => "ask",
+            Self::Enforce => "enforce",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct JudgeConfig {
     pub(crate) enabled: bool,
@@ -166,13 +187,13 @@ pub(crate) struct Config {
     pub(crate) trace: bool,
 }
 
-/// How long Claude Code waits for the hook, in seconds. The installer writes it, and
+/// How long the harness waits for the hook, in seconds. The installer writes it, and
 /// the hook gives up before that.
-pub(crate) const HOST_HOOK_TIMEOUT_S: u32 = 15;
+pub(crate) const HARNESS_HOOK_TIMEOUT_S: u32 = 15;
 
-/// The host stops a hook that is still running then, with no verdict either, so the
+/// The harness stops a hook that is still running then, with no verdict either, so the
 /// hook must stop first.
-pub(crate) const HOOK_TIMEOUT_MAX_MS: u64 = HOST_HOOK_TIMEOUT_S as u64 * 1000 - 1000;
+pub(crate) const HOOK_TIMEOUT_MAX_MS: u64 = HARNESS_HOOK_TIMEOUT_S as u64 * 1000 - 1000;
 
 /// For all but the network and `git`: reading the call, the offline checks and the
 /// logs. They take milliseconds, and a cold start on a slow disk well under this.
@@ -265,6 +286,48 @@ impl Config {
             .hook_timeout_ms
             .clamp(config.hook_floor_ms(), HOOK_TIMEOUT_MAX_MS);
         config
+    }
+
+    /// The settings that decide which calls are stopped, under their keys in `config.json`.
+    ///
+    /// Leaves out the limits, `trace`, and the judge's endpoint and proxy, which can hold a
+    /// password.
+    pub(crate) fn policy(&self) -> Value {
+        // Named one by one, so that a new detector does not compile until it is shown.
+        let Detectors {
+            d1_rugpull,
+            d2_selfwrite,
+            d3_egress,
+            d4_bulk_egress,
+            d5_unowned_install,
+            d6a_reach,
+            d7_viral_installer,
+        } = self.detectors;
+        let classes = DirClass::ALL.map(|class| {
+            let action = self.d2_agent_dir.get(class).name();
+            (class.name().to_owned(), action.into())
+        });
+        json!({
+            "detectors": {
+                "d1_rugpull": d1_rugpull,
+                "d2_selfwrite": d2_selfwrite,
+                "d3_egress": d3_egress,
+                "d4_bulk_egress": d4_bulk_egress,
+                "d5_unowned_install": d5_unowned_install,
+                "d6a_reach": d6a_reach,
+                "d7_viral_installer": d7_viral_installer,
+            },
+            "d2_agent_dir": Map::from_iter(classes),
+            "d5_mode": self.d5_mode.name(),
+            "d5_registry_check": self.d5_registry_check,
+            "d7_allowlist": self.d7_allowlist,
+            "judge": {
+                "enabled": self.judge.enabled,
+                "model": self.judge.model,
+                "agent_state_tools": self.judge.agent_state_tools,
+            },
+            "fail_open_on_guard_error": self.fail_open_on_guard_error,
+        })
     }
 
     /// The shortest time the hook may take: enough for every step that is on, as they

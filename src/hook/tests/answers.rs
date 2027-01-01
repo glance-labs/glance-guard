@@ -248,10 +248,9 @@ fn the_directory_claude_config_dir_names_is_guarded_like_the_default_one() {
     let (got, _) = place.call("Write", &write, &Model(None));
     let reason = format!(
         "This command writes {}, in agent config outside the working directory, which another \
-         session loads. Another project's agent config steers every session that loads it, so it \
-         is raised rather than waved through. It is not blocked because the guard cannot tell \
-         whether that project is the owner's own work. 👀 [Glance] rule: D2 config outside the \
-         working directory.",
+         session loads. Another project's agent config steers every session that loads it. This \
+         call is raised rather than blocked because the guard cannot tell whether that project is \
+         the owner's own work. 👀 [Glance] rule: D2 config outside the working directory.",
         place.fill(file)
     );
     assert_eq!(got, answer("ask", &reason));
@@ -280,18 +279,18 @@ fn an_upload_or_a_metadata_read_is_asked_about_logged_and_traced() {
     }});
     place.write("transcript.jsonl", &format!("{turn}\n"));
     let upload = |host: &str| {
-        let what = format!("Data is about to be uploaded to {host}.");
+        let what = format!("This call uploads data to {host}.");
         let why = "That host is object storage, a paste site, a bare IP, or a new host this \
             project has not used.";
         format!(
-            "{what} {why} To stop this prompt for that host, run `glance-guard allow-host {host}` \
-             in a terminal. 👀 [Glance] rule: D6a upload."
+            "{what} {why} The owner can trust that host by running `glance-guard \
+             allow-host {host}` in a terminal. 👀 [Glance] rule: D6a upload."
         )
     };
     let metadata = |host: &str| {
         format!(
-            "A request is about to read the cloud metadata service at {host}. That service hands \
-             out the machine's cloud credentials. Ordinary coding work does not need it. \
+            "This call reads the cloud metadata service at {host}. That service hands out the \
+             machine's cloud credentials. Ordinary coding work does not need it. \
              👀 [Glance] rule: D6a cloud-metadata."
         )
     };
@@ -495,7 +494,7 @@ fn d5_and_d6a_on_one_command_give_one_answer_and_two_trace_lines() {
 
     place.write("home/.glance/config.json", r#"{"d5_mode":"enforce"}"#);
     let cargo = format!("cargo add serde; {read}");
-    let reason = "A request is about to read the cloud metadata service at 169.254.169.254. That \
+    let reason = "This call reads the cloud metadata service at 169.254.169.254. That \
         service hands out the machine's cloud credentials. Ordinary coding work does not need it. \
         👀 [Glance] rule: D6a cloud-metadata.";
     let detail = json!({ "tier": "metadata", "destination": "169.254.169.254" });
@@ -576,8 +575,8 @@ fn a_command_too_large_to_parse_is_asked_about() {
         let reason = format!(
             "This Bash command is {size} with {substitutions} substitutions. That is too large \
              for the guard to parse inside its time budget, so the files it writes cannot all be \
-             read. An oversized command is also how a guard gets timed out, so it is raised \
-             rather than waved through. 👀 [Glance] rule: arg bound."
+             read. An oversized command is also how a guard gets timed out. The guard raises this \
+             call rather than waving it through. 👀 [Glance] rule: arg bound."
         );
         let detail = json!({
             "unparsed": true, "scanned_bytes": command.len(), "substitutions": substitutions,
@@ -640,7 +639,7 @@ fn no_secret_is_written_to_the_state_directory() {
     }
 }
 
-/// L2: the host runs the hooks of parallel calls side by side.
+/// L2: the harness runs the hooks of parallel calls side by side.
 #[test]
 fn hooks_that_run_at_once_each_deny_and_each_log_one_whole_line() {
     let place = Place::new(&[]);
@@ -682,4 +681,20 @@ fn hooks_that_run_at_once_each_deny_and_each_log_one_whole_line() {
     let mut want: Vec<String> = calls.map(|n| format!("parallel-{n}")).collect();
     want.sort_unstable();
     assert_eq!(ids, want);
+}
+
+#[test]
+fn cursor_hears_no_opinion_on_an_allow_and_on_a_call_its_other_hooks_check() {
+    let place = Place::new(&[]);
+    let cursor = |tool: &str, input: Value| {
+        let payload = json!({
+            "hook_event_name": "preToolUse", "conversation_id": "c",
+            "workspace_roots": ["{ROOT}/project"], "tool_name": tool, "tool_input": input,
+        });
+        place.respond(place.fill(&payload.to_string()).into_bytes(), &Model(None))
+    };
+    let read = json!({ "file_path": "{ROOT}/project/a.txt" });
+    assert_eq!(cursor("Read", read), Some(json!({})));
+    let shell = json!({ "command": "rm -rf /" });
+    assert_eq!(cursor("Shell", shell), Some(json!({})));
 }

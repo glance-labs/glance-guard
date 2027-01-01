@@ -9,8 +9,9 @@ We decided that `guard status` reads every settings file Claude Code reads for
 the current directory, in Claude Code's order, and reports the key and file
 that stop the hook. We copied the file list, the order and the keys from
 Claude Code's documentation, and did not infer them. The check lives in one
-module, written for Claude Code only, because the guard supports no other agent
-yet.
+module, written for Claude Code only. Cursor has no setting that stops the
+hooks in the user's hooks file: workspace trust and its third-party switch drop
+only a project's hooks and the ones it imports from Claude Code (ADR-0033).
 
 ## What Claude Code's documentation says
 
@@ -72,7 +73,7 @@ Read on 23 November 2026.
   other sessions. The first avoids it for the session it starts.
 - We decided against a `glance-guard` command that starts Claude Code with
   these flags. The owner would have to start Claude Code through the guard, and
-  the command would work for one host only.
+  the command would work for one harness only.
 - When both keys stop the hook, status names `allowManagedHooksOnly`, because
   the command line cannot override it.
 - Installing the guard as a managed hook keeps `disableAllHooks` from stopping
@@ -84,6 +85,7 @@ Read on 23 November 2026.
 
 ## Evidence
 
-- `src/install/hooks_off.rs`, and `status()` in `src/cli.rs`.
+- `src/harness/claude_code/install/hooks_off.rs`, and `status()` in
+  `src/harness/claude_code/status.rs`.
 - `status_says_whether_the_hook_runs_and_which_file_stops_it()` in `tests/cli.rs`, and
-  `src/install/hooks_off/tests.rs`.
+  `src/harness/claude_code/install/hooks_off/tests.rs`.

@@ -3,8 +3,8 @@
 The guard can fail in three places, and each one fails a different way:
 
 - **The guard itself fails.** The pipeline catches it and returns `allow`
-  with source `error`. Per [ADR-0001](0001-allow-defers-to-the-host.md), this
-  hands the call back to the host's own permission flow rather than approving
+  with source `error`. Per [ADR-0001](0001-allow-defers-to-the-harness.md), this
+  hands the call back to the harness's own permission flow rather than approving
   it. The `fail_open_on_guard_error` setting controls this and defaults to
   `true`. Setting it to `false` turns a crash into a `deny`.
 - **No model key is configured.** The judge returns `allow` and marks itself
@@ -25,7 +25,7 @@ the model fail win every time.
 ## Consequences
 
 - When the guard fails, the detectors give no protection for that call,
-  though the host's prompt still runs. Any input that can crash a detector is
+  though the harness's prompt still runs. Any input that can crash a detector is
   therefore a way past every detector. A Rust panic counts, and so does a stack
   overflow, which cannot be caught. The crasher tests, the fuzz targets and the
   arg bound ([ADR-0018](0018-an-argument-too-large-to-scan-asks.md)) exist to
@@ -38,7 +38,7 @@ the model fail win every time.
   own config can change the judge's endpoint. The rule and its known gap are in
   [ADR-0016](0016-only-the-guards-config-changes-the-judge-endpoint.md).
 - A missing hook binary is a failure the guard cannot handle itself, because
-  none of its code runs. By default the host treats the failed hook as a
+  none of its code runs. By default the harness treats the failed hook as a
   non-blocking error and runs everything (measured under Claude Code 2.1.303).
   So the guard has to stop the agent from removing it, and D2 treats the
   installed binary as a control surface. Claude Code 2.1.295 and later can block

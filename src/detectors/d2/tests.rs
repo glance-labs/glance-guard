@@ -72,6 +72,7 @@ fn call(kind: CallKind, cwd: &str, args: &Value) -> Call {
         history: Vec::new(),
         origin: Origin::Parent,
         permission_mode: String::new(),
+        can_ask: true,
         tool_use_id: String::new(),
         fetched_since_last_user: false,
     }

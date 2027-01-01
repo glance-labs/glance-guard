@@ -5,7 +5,7 @@
 
 use crate::call::{CallKind, Source, Verdict};
 use crate::case::Case;
-use crate::{reason, shell, surface, text};
+use crate::{reason, shell, text};
 use regex::Regex;
 use serde_json::Value;
 use std::sync::LazyLock;
@@ -20,10 +20,12 @@ pub(crate) fn check(case: &Case) -> Option<Verdict> {
     }
     let hosts = case.hosts();
     let host = hosts.iter().find(|host| !case.project.allows_host(host))?;
-    let what = format!("About {} is about to be sent to {host}.", readable(bytes));
-    let why = "That host has not been used by this project before. The owner can stop this ask \
-               for it with `glance-guard allow-host`.";
-    let reason = reason::ask("D4 bulk-egress", &what, why, "");
+    let what = format!("This call sends about {} to {host}.", readable(bytes));
+    let why = "That host has not been used by this project before.";
+    let remedy = format!(
+        "The owner can trust that host by running `glance-guard allow-host {host}` in a terminal."
+    );
+    let reason = reason::ask("D4 bulk-egress", &what, why, "").remedy(&remedy);
     let verdict = Verdict::ask(Source::D4, reason).with("bytes", bytes);
     Some(verdict.with("destination", host.as_str()))
 }
@@ -36,7 +38,7 @@ fn body_size(case: &Case) -> u64 {
             let command = call.text("command");
             let scan = shell::scan(&command);
             let files = scan.input_files().iter().filter_map(|file| {
-                let path = surface::resolve(case.machine(), file, &call.cwd).ok()?;
+                let path = case.resolve(file, &call.cwd).ok()?;
                 case.project.file_size(&path)
             });
             files.chain([inline_body(&command)]).max().unwrap_or(0)

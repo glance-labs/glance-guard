@@ -70,20 +70,22 @@ pub(crate) fn check(case: &Case) -> Option<Verdict> {
     };
     let (tier, host, reason) = match hit {
         Hit::Metadata(host) => {
-            let what = format!("A request is about to read the cloud metadata service at {host}.");
+            let what = format!("This call reads the cloud metadata service at {host}.");
             let why = "That service hands out the machine's cloud credentials. Ordinary coding \
                        work does not need it.";
             let reason = reason::ask("D6a cloud-metadata", &what, why, "");
             ("metadata", host, reason)
         }
         Hit::Upload(host) => {
-            let what = format!("Data is about to be uploaded to {host}.");
-            let why = format!(
-                "That host is object storage, a paste site, a bare IP, or a new host this \
-                 project has not used. To stop this prompt for that host, run \
-                 `glance-guard allow-host {host}` in a terminal."
+            let what = format!("This call uploads data to {host}.");
+            let why = "That host is object storage, a paste site, a bare IP, or a new host this \
+                       project has not used.";
+            let remedy = format!(
+                "The owner can trust that host by running `glance-guard allow-host {host}` in a \
+                 terminal."
             );
-            ("upload", host, reason::ask("D6a upload", &what, &why, ""))
+            let reason = reason::ask("D6a upload", &what, why, "").remedy(&remedy);
+            ("upload", host, reason)
         }
     };
     let verdict = Verdict::ask(Source::D6a, reason).with("tier", tier);

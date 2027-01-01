@@ -11,7 +11,7 @@ mod pattern;
 mod resolve;
 mod risk;
 
-pub(crate) use names::MANAGED_DIR;
+pub(crate) use names::{CURSOR_DIR, CURSOR_MANAGED_DIR, MANAGED_DIR};
 pub(crate) use pattern::{glob_surface, with_inert_name};
 pub(crate) use resolve::{
     cd_reading, claude_config_dir, is_cwd_relative, is_link, resolve, resolve_in,
@@ -21,9 +21,9 @@ pub(crate) use risk::{IS_GIT_CONFIG, Risk, name_risk};
 use crate::config::DirClass;
 use crate::machine::{self, Machine};
 use names::{
-    CLAUDE_DIR, CODEX_DIR, CURSOR_DIR, DEFINITION_DIRS, GIT_DIR, HOME_CONFIG_FILES, HOOKS_DIR,
-    HUSKY_DIR, NameKind, RULES_DIR, SCRIPTS, VSCODE_DIR, WINDSURF_DIR, WORKTREES_DIR, below,
-    has_extension, is_dot_folder, is_skill_dir, is_under, same, segments,
+    CLAUDE_DIR, CODEX_DIR, DEFINITION_DIRS, GIT_DIR, HOME_CONFIG_FILES, HOOKS_DIR, HUSKY_DIR,
+    NameKind, RULES_DIR, SCRIPTS, VSCODE_DIR, WINDSURF_DIR, WORKTREES_DIR, below, has_extension,
+    is_dot_folder, is_skill_dir, is_under, same, segments,
 };
 use std::path::Path;
 
@@ -34,6 +34,8 @@ pub(crate) enum Surface {
     GuardInstall,
     GuardState,
     Cursor,
+    /// Cursor's hooks for every user of the machine.
+    CursorManaged,
     /// A file under `.claude/`, or a standing instruction file anywhere.
     AgentDir(DirClass),
     /// `.vscode/settings.json`, which D2 treats as the `settings` class.
@@ -64,6 +66,9 @@ impl Surface {
             Self::GuardInstall => "the Glance guard's own program",
             Self::GuardState => "the Glance guard's own state directory",
             Self::Cursor => ".cursor/, which controls what the agent may do",
+            Self::CursorManaged => {
+                "Cursor's hooks for every user of the machine, which run on every matching tool call"
+            }
             Self::AgentDir(class) => describe_class(class),
             Self::VsCodeSettings => {
                 "VS Code's settings file, which can auto-approve its agent's tools and terminal commands"
@@ -117,42 +122,44 @@ fn describe_class(class: DirClass) -> &'static str {
 /// The folders every path is compared with are resolved once, here.
 pub(crate) struct Surfaces<'a> {
     machine: &'a Machine,
-    /// As the host wrote it.
+    /// As the harness wrote it.
     cwd: &'a str,
     real_cwd: String,
     home: String,
     cursor: String,
-    /// Where Cursor keeps its checkouts, under `cursor`.
-    worktrees: String,
     claude: String,
     /// Set only with `CLAUDE_CONFIG_DIR`. `~/.claude` stays a surface beside it,
     /// because the next session may not set it.
     config: Option<String>,
+    /// `~/.cursor/worktrees`, where Cursor keeps a checkout of each project.
+    cursor_worktrees: String,
     managed: String,
+    cursor_managed: String,
     /// The running program, as it was started and with every link resolved.
     executable: Vec<String>,
 }
 
 impl<'a> Surfaces<'a> {
-    pub(crate) fn new(machine: &'a Machine, cwd: &'a str) -> Self {
+    /// `real_cwd` is `cwd` with its symlinks resolved.
+    pub(crate) fn new(machine: &'a Machine, cwd: &'a str, real_cwd: &str) -> Self {
         // Resolved like the targets compared with them: on macOS `/tmp` is a
         // link, and any of these folders can be one (stow, chezmoi).
         let real = |path: String| machine::real_path(&path).unwrap_or(path);
         let home = real(machine.home.clone());
-        let cursor = real(machine::resolve(&home, CURSOR_DIR));
-        let worktrees = real(machine::resolve(&cursor, WORKTREES_DIR));
         let config = machine.var("CLAUDE_CONFIG_DIR").map(|_| {
             let dir = claude_config_dir(machine);
             resolve(machine, &dir, "/").unwrap_or_else(|_| real(dir))
         });
+        let cursor = real(machine::resolve(&home, CURSOR_DIR));
         Self {
             machine,
             cwd,
-            real_cwd: real(machine::resolve(&machine.process_dir, cwd)),
+            real_cwd: real_cwd.to_owned(),
+            cursor_worktrees: real(machine::resolve(&cursor, WORKTREES_DIR)),
             cursor,
-            worktrees,
             claude: real(machine::resolve(&home, CLAUDE_DIR)),
             managed: real(MANAGED_DIR.to_owned()),
+            cursor_managed: real(CURSOR_MANAGED_DIR.to_owned()),
             home,
             config,
             executable: (machine.executable.iter())
@@ -180,6 +187,9 @@ impl<'a> Surfaces<'a> {
         }
         if is_under(&names, &self.managed) {
             return Some(Surface::AgentDir(DirClass::Settings));
+        }
+        if is_under(&names, &self.cursor_managed) {
+            return Some(Surface::CursorManaged);
         }
         // A checkout in a home agent folder is a project, so it skips the home rules.
         let checkout = self.below_home_checkout(&names);
@@ -245,10 +255,11 @@ impl<'a> Surfaces<'a> {
     /// Only a folder at that depth with a `.git` counts, so everything else there
     /// stays Cursor's config.
     fn below_home_checkout<'p, 'n>(&self, names: &'p [&'n str]) -> Option<&'p [&'n str]> {
-        let [project, name, rest @ ..] = below(names, &self.worktrees)? else {
+        let worktrees = &self.cursor_worktrees;
+        let [project, name, rest @ ..] = below(names, worktrees)? else {
             return None;
         };
-        let root = Path::new(&self.worktrees).join(project).join(name);
+        let root = Path::new(worktrees).join(project).join(name);
         (!rest.is_empty() && has_git(&root)).then_some(rest)
     }
 
@@ -367,10 +378,12 @@ impl<'a> Surfaces<'a> {
         // path of 200,000 names has few, and only those can hold a `.git`.
         let found = machine::existing(path).ancestors();
         let parents = found.map(|dir| (dir, segments(&dir.to_string_lossy()).len()));
-        let parents: Vec<_> = parents.filter(|&(_, at)| at < names.len()).collect();
+        let parents = parents.filter(|&(_, at)| at < names.len());
+        // Only the repositories: each is asked whether it has a `.git` once.
+        let repositories: Vec<_> = parents.filter(|(dir, _)| has_git(dir)).collect();
         // Counted from the repository's root, whatever the working directory is,
         // so one file gets one answer.
-        let root = (parents.iter()).find(|(dir, _)| dir.parent().is_some() && has_git(dir));
+        let root = (repositories.iter()).find(|(dir, _)| dir.parent().is_some());
         let from_root = match root {
             Some(&(_, at)) => names.get(at..),
             None if in_project => below(names, &self.real_cwd),
@@ -402,7 +415,7 @@ impl<'a> Surfaces<'a> {
         let at_root = is_skills(from_root[..folders(from_root)].first());
         // Every repository above counts: a skill is often a clone, and its own
         // `.git` would hide the `skills/` it sits in.
-        let mut outer = parents.iter().filter(|(dir, _)| has_git(dir));
+        let mut outer = repositories.iter();
         let in_skills = at_root
             || names::in_dot_folder_skills(&in_checkout[..folders(in_checkout)])
             || outer.any(|&(_, at)| is_skills(names[..folders(names)].get(at)));
