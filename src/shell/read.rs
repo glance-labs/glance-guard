@@ -149,9 +149,9 @@ fn scanned_target_dirs<'c>(
         }
     }
     same.sort_by_key(|(at, _)| at.start);
-    // A name of path characters stands only where a whole word is that name,
-    // so one look-up finds every place. Scanning the command for each name
-    // would cost its length times the number of names.
+    // Optimization for one edge case (#179): a command with hundreds of long
+    // names. The index costs one pass over the command; a name it cannot hold
+    // takes the plain scan. To drop it, call `whole_matches` for every name.
     let starts = match raw.bytes().all(is_path_byte) {
         true => (words
             .get_or_init(|| index_path_words(command))
@@ -172,7 +172,8 @@ fn scanned_target_dirs<'c>(
     dirs
 }
 
-/// Where each word of path characters starts in a command.
+/// Where each word of path characters starts in a command. Only for the
+/// optimization in [`scanned_target_dirs`].
 type PathWords<'c> = HashMap<&'c str, Vec<usize>>;
 
 fn index_path_words(command: &str) -> PathWords<'_> {
