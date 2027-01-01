@@ -21,7 +21,7 @@ const RULE: &str = "D3 secret-egress";
 /// limit, thousands of sends outlast the hook.
 const MAX_WORK: usize = 32 * 1024 * 1024;
 
-/// A look at the disk for one word takes at least as long as this much text.
+/// A look at the disk for one word counts as this much text.
 const LOOKUP_WORK: usize = 16 * 1024;
 
 /// What a channel carries.

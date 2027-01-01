@@ -53,12 +53,11 @@ impl Project<'_> {
         if !holds_credentials(&format!("{folder}/{pattern}")) {
             return None;
         }
-        let entries = fs::read_dir(folder).ok()?.take(MAX_NAMES).flatten();
-        let mut files = entries.filter(|entry| entry.path().is_file());
-        files.find_map(|entry| {
+        let mut entries = fs::read_dir(folder).ok()?.take(MAX_NAMES).flatten();
+        entries.find_map(|entry| {
             let name = entry.file_name().to_string_lossy().into_owned();
-            let is_found = fits(pattern, &name) && holds_credentials(&format!("{folder}/{name}"));
-            is_found.then_some(name)
+            let fits = fits(pattern, &name) && holds_credentials(&format!("{folder}/{name}"));
+            (fits && entry.path().is_file()).then_some(name)
         })
     }
 }

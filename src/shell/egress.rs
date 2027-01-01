@@ -506,7 +506,7 @@ pub(super) fn steps(command: &str) -> Vec<Vec<Step>> {
             // Their arguments are a host and what runs there. A key can have its name.
             "ssh" | "sftp" => None,
             program => {
-                // `aws` reads a `*` itself, as in `--exclude '*'` and `--query 'a[*]'`.
+                // In an `aws` command a `*` is mostly a filter, as in `--exclude '*'`.
                 let is_file = |word: &&String| program != "aws" || !word.contains('*');
                 let words = sent_args(program, &command.args).filter(is_file);
                 Some(Step::Files(
