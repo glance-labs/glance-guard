@@ -27,7 +27,7 @@ There are four categories. A rule allows or denies one name in one of them.
   this machine, as in `localhost`.
 - **Allowing covers its own category only:** an allowed tool that sends a secret
   to an unlisted host is still stopped, and a deny in any category blocks the
-  call. The judge, when the owner has turned it on, still reads the whole call.
+  call. The judge, when it is set up, can still stop a call that the rules allow.
 - **Two checks stay on for an allowed host:** running a download from it asks,
   and so does a call to a cloud machine's metadata address, which hands out
   credentials.
@@ -67,10 +67,12 @@ The other categories take the same verbs. They replace `allow-host`,
 stays, because it accepts a tool's new definition and is not a rule.
 
 `unallow` and `undeny` leave the name with no rule, also when it is a built-in
-entry. Each undoes only its own kind of rule, for exactly that name. If the name
-has no such rule, nothing changes and the command says what decides instead. So
-`unallow host api.example.com` points to the rule for `example.com` if that one
-covers it, and suggests `deny host api.example.com`.
+entry. So after `deny host github.com` and `undeny host github.com`, the host is
+neither blocked nor allowed, and `allow host github.com` puts it back on the list.
+Each undoes only its own kind of rule, for exactly that name, and changes nothing
+if the name has no such rule. A rule for a broader name can still cover it. The
+command always names the rule that now decides: `unallow host api.example.com`
+points to the one for `example.com`, and suggests `deny host api.example.com`.
 
 Only the owner changes the policy. Every command that changes it refuses inside
 an agent session. `allow`, `undeny`, `strict … off` and `restore-defaults` can loosen
