@@ -222,26 +222,30 @@ the terms under [Owner overrides](#owner-overrides) are what the guard has.
 
 **Policy**:
 Everything the owner has decided about what the agent may use: the rules and the
-`strict` switch of each category, on top of the built-in entries.
+`strict` switch of each resource type, on top of the built-in entries.
 
-**Category**:
-What kind of thing a rule is about: `host`, `path-write`, `package` or `mcp`.
-_Avoid_: resource type
+**Resource type**:
+What kind of thing a rule is about: `host`, `path`, `protected-path`,
+`credential-file`, `package` or `mcp`.
+_Avoid_: category, kind
+
+**Resource**:
+One thing of a resource type, such as the host `github.com`.
+_Avoid_: resource for the type
 
 **Rule**:
-One allow or deny of one name in one category, saved for the user or for one
-project.
+One allow or deny of one resource, saved for the user or for one project. A deny
+always beats an allow.
 _Avoid_: exemption, grant
 
 **Built-in entry**:
-A name the guard allows or denies before the owner has made any rule. The owner
-can change it, unless it is locked.
+A resource the guard allows, or denies for good, before the owner has made any rule.
 
 **Locked entry**:
-A built-in deny that no rule can lift, such as the one on the guard's own files.
+A built-in deny that no command can change, such as the one on the guard's own files.
 
 **Strict**:
-A category's switch that denies everything in it that is not allowed.
+A resource type's switch that denies every resource of it that is not allowed.
 
 ### Owner overrides
 

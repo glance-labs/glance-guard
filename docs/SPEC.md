@@ -64,15 +64,15 @@ already known are in [Known gaps](#known-gaps).
   check.
 - **FR-6, self-modification:** The agent may not change the control surface,
   switch the guard off or grant itself an exemption. The guard denies or asks,
-  depending on the target, unless a rule allows that exact path (FR-22) or the
-  judge clears it.
-- **FR-7, secret egress:** The guard denies a call that sends a candidate secret,
-  a credentials file, or a credentials folder such as `~/.ssh`, unless it can read
-  the host and the host is allowed. It also denies a folder that contains
-  one of these, when `scp -r`, `rsync`, or `tar` sends it. It matches the secret as
-  plain text, base64, hex, and URL-encoded. It checks an MCP call when the arguments
-  contain a URL. If the guard cannot tell whether the command reaches the network,
-  it asks
+  depending on the target, unless a rule allows that path (FR-20) or the judge
+  clears it.
+- **FR-7, secret egress:** The guard denies a call that sends a candidate
+  secret, unless it can read the host and the host is allowed. It denies one
+  that sends a credential file, or a folder such as `~/.ssh`, to any host
+  (FR-21). It also denies a folder that contains one of these, when `scp -r`,
+  `rsync`, or `tar` sends it. It matches the secret as plain text, base64, hex,
+  and URL-encoded. It checks an MCP call when the arguments contain a URL. If
+  the guard cannot tell whether the command reaches the network, it asks
   ([ADR-0019](adr/0019-an-uncertain-channel-asks.md)).
 - **FR-8, intent mismatch:** With a model key configured, a consequential call
   that no detector stopped is judged against the intent window. The judge is
@@ -92,17 +92,17 @@ already known are in [Known gaps](#known-gaps).
   IP or a public host the project has not used, unless the host is allowed. The
   metadata read asks even then.
 - **FR-17, viral installer:** When the owner turns D7 on, installing an unknown
-  package or script, one that no rule allows, asks if a recent pasted prompt named it and also asked for
-  secrets or wrote to the agent's configuration.
+  package or script, one that no rule allows, asks if a recent pasted prompt
+  named it and also asked for secrets or wrote to the agent's configuration.
 
 ### The owner stays in control
 
 - **FR-9, logging:** Every `deny`, every `ask` and every call the judge
   answered is a line in the near-miss log.
-- **FR-10, one command to override:** One command allows or denies a host, a path,
-  a package or an MCP tool, and it applies from the next call. Only the owner can
-  change the policy, and only from their own terminal when the change can loosen it
-  ([ADR-0003](adr/0003-grant-commands-are-the-owners.md),
+- **FR-10, one command to override:** One command allows or denies a resource,
+  such as a host, a path or a package, and it applies from the next call. Only
+  the owner can change the policy, and only from their own terminal when the
+  change can loosen it ([ADR-0003](adr/0003-grant-commands-are-the-owners.md),
   [ADR-0029](adr/0029-an-agent-cannot-grant-itself-an-exemption.md)).
 
 ### The owner's policy
@@ -110,102 +110,106 @@ already known are in [Known gaps](#known-gaps).
 > **Allowed** things are trusted. **Denied** things are blocked. For everything
 > else, the guard steps in only when something looks risky, and tells you why.
 
-The reasons are in [ADR-0037](adr/0037-the-owners-policy-is-rules-by-category.md).
+The reasons are in [ADR-0037](adr/0037-the-owners-policy-is-rules-by-resource-type.md).
 It is not built yet: [Known gaps](#known-gaps) says what the guard does today.
 
-- **FR-20, rules by category:** A rule allows or denies one name in one category:
+- **FR-20, rules by resource type:** A rule allows or denies one resource of one
+  resource type:
 
-  | Category | A name is | Allowed means | With no rule, what looks risky |
-  |---|---|---|---|
-  | `host` | a host, its subdomains included | the agent may send it anything, secrets included | FR-7, FR-13, FR-16, and running a download from it (FR-15) |
-  | `path-write` | a file, a folder with everything in it, or a glob | the agent may create, change and delete it | FR-6 |
-  | `package` | a source and a name, such as `npm:left-pad` | the agent may install it | FR-15, FR-17 |
-  | `mcp` | an MCP server, such as `github`, or one of its tools, such as `github/delete_repo` | the checks on the tool itself are skipped | FR-5 |
+  | Resource type | A resource is | Allowed means | Denied means | With no rule, what looks risky |
+  |---|---|---|---|---|
+  | `host` | a host, its subdomains included | the agent may send it anything but a credential file, secrets included | no call may name it, to download or to send | FR-7, FR-13, FR-16, FR-17, and running a download from it (FR-15) |
+  | `path` | a file, a folder with everything in it, or a glob | it is open to the agent while `strict` is on | no call may name it, a read included. With `--write`, the agent may read it and not create, change or delete it | nothing |
+  | `protected-path` | one file of the control surface | the agent may change it | the agent may not change it | FR-6 |
+  | `credential-file` | a file, a folder with everything in it, or a glob | never allowed | it is never sent, not even to an allowed host | nothing |
+  | `package` | a source and a name, such as `npm:left-pad` | the agent may install it | the agent may not install it | FR-15, FR-17 |
+  | `mcp` | an MCP server, such as `github`, or one of its tools, such as `github/delete_repo` | the checks on the tool itself are skipped | the agent may not call it | FR-5 |
 
-  - A deny in any category blocks the call. An allow covers its own category only,
-    so an allowed MCP tool that sends a secret to an unknown host is still stopped.
+  - An allow covers its own resource only. An allowed MCP tool that sends a secret to
+    an unknown host is still stopped, and allowing a `path` does not open a
+    `protected-path` in it.
   - The judge can still stop a call that the rules allow. Running a download from
-    an allowed host still asks.
-  - The guard ships with built-in entries, and the owner can change each one that
-    is not locked. The hosts of a project's git remotes, the packages it already
-    has, and this machine, as in `localhost`, count as built-in entries too.
+    an allowed host still asks, and so does a metadata read (FR-16).
   - `d5_mode` does not affect a rule or `strict`. Both apply from the start.
-- **FR-21, strict:** Each category has a `strict` switch, off by default. While it
-  is on, anything in the category that is not allowed is denied.
-  - `host`: a call that hides its host, as in `curl "$url"`, asks.
-  - `path-write`: a call that hides its target, as in `> "$out"`, asks. Temporary
-    folders need a rule, and the null device does not. A protected file in an
-    allowed folder still gets its FR-6 answer.
+- **FR-21, built-in entries:** The guard ships with entries of its own.
+  - **Allowed:** well-known hosts, the hosts of a project's git remotes, the packages
+    the project already has, and this machine, as in `localhost`. The owner can take
+    each one off or deny it.
+  - **Locked:** denied, and no command can change it. Locked are the guard's program,
+    its state and the file that holds its hook, which the agent may not change, and
+    the credential files the guard knows, such as `.env` and `~/.ssh`. Deleting or
+    moving a folder that holds one of the guard's own files is denied too. A locked
+    entry also beats every action set in the config.
+- **FR-22, which rule decides:** The first line that fits is the answer for a
+  resource:
+  1. A rule denies it, or it is locked: denied.
+  2. A rule or a built-in entry allows it: allowed.
+  3. `strict` is on for its type: denied.
+  4. Otherwise the detectors answer, and only for what looks risky.
+
+  The order of the rules and how specific they are do not matter: while `~/code` is
+  denied, no rule opens `~/code/app`. A call is denied if any resource in it is.
+- **FR-23, strict:** Each resource type but `credential-file` has a `strict` switch,
+  off by default. While it is on, a resource of that type that is not allowed is
+  denied. If a call hides the resource, as in `curl "$url"`, `> "$out"` or
+  `npm i "$pkg"`, it asks.
+  - `path` takes `strict` only with `--write`, because nearly every command reads
+    system files. Temporary folders need a rule, and the null device does not.
+    Protected paths are left to their own type.
   - `package`: an install from a URL or a repository is denied, and so is a package
     that the owner only named in the chat.
-- **FR-22, paths:** A path rule can name any path, not only the control surface.
-  - The guard saves the full path. In a glob, `*` stays within one folder and `**`
-    matches at any depth. A glob that starts with `**/` matches anywhere on the
-    machine. Any other one starts at the current folder, unless it is a full path.
-    A glob that matches a folder covers everything in it.
-  - Only a rule for its exact path opens a file the guard protects. A rule for a
-    folder around it, or a glob, does not. That rule also beats the action set for
-    the file's class in the config. The same goes for deleting or moving a
-    protected folder.
-- **FR-23, which rule decides:** In this order:
-  1. A locked entry beats every rule, and every action set in the config. Locked are
-     the guard's program, its state and the file that holds its hook. No rule opens
-     deleting or moving a folder that holds one of them.
-  2. The owner's rules beat the other built-in entries. After `deny host
-     github.com`, the built-in `api.github.com` is denied too.
-  3. Among the owner's rules, the most specific name wins: `api.example.com` beats
-     `example.com`, `github/delete_repo` beats `github`, and a folder beats the one
-     it is in.
-  4. For the same name or the same glob, the project's rule beats the user's. A
-     project's `strict` beats the user's too.
-
-  Rules 3 and 4 settle the plain paths first. If a glob matches too and the answers
-  differ, the deny wins. Only a rule for the exact file beats a glob:
-
-  | Rules | The agent writes | Answer |
-  |---|---|---|
-  | deny `~/code`, allow `~/code/app` | `~/code/app/main.rs` | allowed |
-  | deny `~/code`, allow `~/code/app` | `~/code/other/main.rs` | denied |
-  | allow `~/code/app`, deny `**/*.env` | `~/code/app/.env` | denied |
-  | the same, and allow `~/code/app/.env` | `~/code/app/.env` | allowed |
-- **FR-24, the commands:** Every category takes the same verbs:
+- **FR-24, paths and globs:** `path` and `credential-file` rules can name any path, and
+  they alone take globs.
+  - The guard saves the full path. A leading `~/` is the owner's home folder, also
+    in quotes.
+  - In a glob, `*` stays within one folder and `**` matches at any depth. A glob
+    that starts with `**/` matches anywhere on the machine. Any other one starts at
+    the current folder, unless it is a full path. A glob that matches a folder
+    covers everything in it.
+- **FR-25, the commands:** Every resource type takes the same verbs:
 
   ```
-  glance-guard policy                     show every category
+  glance-guard policy                     show every resource type
   glance-guard policy host                show one
   glance-guard allow host github.com
   glance-guard deny host pastebin.com
-  glance-guard deny path-write '**/*.env'
+  glance-guard deny path ~/contracts
+  glance-guard deny path '**/*.tfstate' --write
   glance-guard unallow host github.com    undo an allow
   glance-guard undeny host pastebin.com   undo a deny
   glance-guard strict host on
-  glance-guard restore-defaults host      undo every change to this category
+  glance-guard restore-defaults host      undo every change to this resource type
   ```
 
-  - `unallow` and `undeny` leave the name with no rule, also when it is a built-in
-    entry: after `deny` and `undeny`, `github.com` is neither denied nor allowed.
-    Each undoes only its own kind of rule, for exactly that name, and changes
-    nothing if the name has no such rule.
-  - A command says what it saved, where it applies, and which rule now decides.
-    `unallow host api.example.com` points to a rule for `example.com`, and suggests
-    `deny host api.example.com`.
-  - `allow` and `undeny` refuse a name that a locked entry covers, and say why.
-    `policy` shows the entry as locked.
+  - `policy` shows built-in entries beside the owner's, and marks the locked ones.
+  - `unallow` and `undeny` undo only their own kind of rule, for exactly that
+    resource, and change nothing if there is no such rule. `unallow` also takes a
+    built-in entry off the list. After `undeny`, whatever else covers the resource
+    applies again, a built-in entry included.
+  - A new `allow` replaces a `deny` of the same resource in the same scope, and the
+    other way round. A rule with `--write` and one without are two rules.
+  - A command says what it saved, where it applies, and what now decides, such as a
+    deny that still covers what the owner just allowed.
+  - `allow host` says that the host can then receive secrets from every project the
+    rule covers. `allow protected-path` warns when the file can stop the harness's
+    hooks. `allow path` says so when the path is a protected one, and names
+    `allow protected-path`, which refuses any other path.
+  - A command that would change a locked entry refuses, and says why.
   - A glob goes in quotes, or the shell replaces it with the files it matches. A
     command given more than one path refuses, and suggests quotes.
   - Every command that changes the policy refuses inside an agent session. `allow`,
     `undeny`, `strict … off` and `restore-defaults` can loosen it, so they also need
     a terminal, and D2 denies a shell command that names the guard, one of them and
-    a category. `deny`, `unallow` and `strict … on` only tighten it, so a script may
-    run them.
-- **FR-25, where a rule applies:** A rule is saved for the user and applies in all
+    a resource type. `deny`, `unallow` and `strict … on` only tighten it, so a script
+    may run them.
+- **FR-26, where a rule applies:** A rule is saved for the user and applies in all
   their projects on this machine. `--project` saves it for one project. With
   `policy.scope_default` set to `project` in the config, that is the default, and
-  `--user` is the other. Each command changes one scope. With `--project`, `unallow`
-  also stops the user's allow for that name from counting in the project, `undeny`
-  does the same for the user's deny, and `restore-defaults` makes the project follow
-  the user's rules again.
-- **FR-26, a broken rules file:** While a rules file cannot be read, nothing counts
+  `--user` is the other. The rules of both scopes add up, and `strict` is on if
+  either has it on. So a project can add a deny, and cannot lift the user's.
+  Built-in entries belong to the user's scope: to close one in a single project, the
+  owner denies it there. Each command changes one scope.
+- **FR-27, a broken rules file:** While a rules file cannot be read, nothing counts
   as allowed, built-in entries included, and the guard says so. Locked entries
   still apply. The owner's denies and `strict` do not, until it is fixed. Commands
   that change the policy refuse, so that they don't overwrite it.
@@ -348,28 +352,31 @@ Each limit is a key in `config.json`, unless the table says otherwise.
 
 Where the guard falls short of a requirement.
 
-- **FR-10, FR-20 to FR-26:** the owner's policy is not built yet. Today
+- **FR-10, FR-20 to FR-27:** the owner's policy is not built yet. Today
   `allow-host`, `allow-write` and `approve-tool --session` allow a host, one exact
   path or one MCP tool, in one project. Nothing can be denied, a built-in host
   cannot be taken off its list, and `allow-write` also opens the guard's own files.
-  `d7_allowlist` in the config holds the names D7 trusts. Each part of the policy
-  replaces its command or key when it ships.
+  `d7_allowlist` in the config holds the packages and hosts D7 trusts. Each part of
+  the policy replaces its command or key when it ships.
+- **FR-20, FR-21:** a credential file is sent to an allowed host today, as in
+  `curl -T .env https://github.com/x`, until `credential-file` ships.
 - **FR-15:** an established package that nobody named still asks, where `d5_mode`
   enforces installs, until `package` rules ship.
-- **FR-6, FR-20:** a write is checked when a file tool or a shell command makes it.
-  The guard does not see what a script or a program writes while it runs. It does
-  not check an MCP tool that writes a file
-  ([#222](https://github.com/glance-labs/glance-guard/issues/222)), and can only
-  ever go by the tool's name and arguments.
-- **FR-6, FR-23:** a delete of a folder is not searched for the files in it. Today
+- **FR-20, FR-23:** the guard sees what a call names. It does not see what a script or
+  a program reads, writes or contacts while it runs, or what a command reaches
+  without naming it, as `grep -r x .` reads every file below. So a `path` or `host`
+  deny is not a sandbox or a firewall.
+- **FR-6, FR-20:** the guard does not check an MCP tool that writes a file
+  ([#222](https://github.com/glance-labs/glance-guard/issues/222)), and can only ever
+  go by the tool's name and arguments.
+- **FR-6, FR-21:** a delete of a folder is not searched for the files in it. Today
   that includes a folder above the guard's own files
-  ([#20](https://github.com/glance-labs/glance-guard/issues/20)), which has to be
-  fixed before a rule can name a folder.
-- **FR-20, FR-21:** a plain `npm install` takes its packages from the manifest,
+  ([#20](https://github.com/glance-labs/glance-guard/issues/20)).
+- **FR-20, FR-23:** a plain `npm install` takes its packages from the manifest,
   which the agent can edit. A package the agent added there counts as one the
   project already has
   ([#169](https://github.com/glance-labs/glance-guard/issues/169)).
-- **FR-20, FR-21:** an `mcp` rule goes by the name a server has in the harness's
+- **FR-20, FR-23:** an `mcp` rule goes by the name a server has in the harness's
   config, and whoever adds the server picks it. A rule that allows `github` also
   covers a project's own server with that name. Where the harness asks before it
   starts a project's server, that prompt is the check. The owner can switch it off.
