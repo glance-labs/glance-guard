@@ -32,7 +32,7 @@ There are four categories. A rule allows or denies one name in one of them.
   and so does a call to a cloud machine's metadata address, which hands out
   credentials.
 - **A rule for a file beats the action set for its kind** in the guard's config.
-  The command saves the full path, so `write allow CLAUDE.md` is about the one in
+  The command saves the full path, so `allow write CLAUDE.md` is about the one in
   the current folder.
 - **The guard's own program and state are never open to an agent:** no rule can
   allow it, because the agent could then write the rules. The harness's settings
@@ -52,33 +52,33 @@ that is not allowed is blocked.
 ## The commands
 
 ```
-glance-guard host                       show the rules
-glance-guard host allow github.com
-glance-guard host deny pastebin.com
-glance-guard host unallow github.com    undo an allow
-glance-guard host undeny pastebin.com   undo a deny
-glance-guard host strict on
-glance-guard host restore-defaults      undo every change to this category
 glance-guard policy                     show every category
+glance-guard policy host                show one
+glance-guard allow host github.com
+glance-guard deny host pastebin.com
+glance-guard unallow host github.com    undo an allow
+glance-guard undeny host pastebin.com   undo a deny
+glance-guard strict host on
+glance-guard restore-defaults host      undo every change to this category
 ```
 
-The other categories take the same commands. They replace `allow-host`,
+The other categories take the same verbs. They replace `allow-host`,
 `allow-write` and `approve-tool --session`. `approve-tool` without the flag
 stays, because it accepts a tool's new definition and is not a rule.
 
 `unallow` and `undeny` leave the name with no rule, also when it is a built-in
 entry. Each undoes only its own kind of rule, for exactly that name. If the name
 has no such rule, nothing changes and the command says what decides instead. So
-`host unallow api.example.com` points to the rule for `example.com` if that one
-covers it, and suggests `host deny api.example.com`.
+`unallow host api.example.com` points to the rule for `example.com` if that one
+covers it, and suggests `deny host api.example.com`.
 
 Only the owner changes the policy. Every command that changes it refuses inside
-an agent session. `allow`, `undeny`, `strict off` and `restore-defaults` can loosen
+an agent session. `allow`, `undeny`, `strict … off` and `restore-defaults` can loosen
 it. They also need a terminal, and D2 denies a shell command that names them, as
 for the grant commands
 ([ADR-0029](0029-an-agent-cannot-grant-itself-an-exemption.md)). These are everyday
-words, so D2 looks for the guard, the category and the verb together. `deny`,
-`unallow` and `strict on` only tighten the policy, so a script may run them.
+words, so D2 looks for the guard, the verb and the category together. `deny`,
+`unallow` and `strict … on` only tighten the policy, so a script may run them.
 
 ## Where a rule applies
 
@@ -89,7 +89,7 @@ uses `--user` for the other.
 
 When more than one rule fits:
 
-1. The owner's rules beat the built-in entries. After `host deny github.com`, the
+1. The owner's rules beat the built-in entries. After `deny host github.com`, the
    built-in `api.github.com` is blocked too.
 2. Among the owner's rules for a host, the most specific name wins: a rule for
    `api.example.com` beats one for `example.com`.
@@ -111,9 +111,9 @@ decides.
 - **`remove` or `reset` for one name:** `remove` doesn't say from which list, and
   can sound like a deny. For a built-in entry, `reset` could mean "take it off" or
   "put it back".
-- **The verb first, as in `allow host`:** `strict` and `restore-defaults` act on
-  a category, so the category comes first in every command, and `glance-guard
-  host` is the one place to look.
+- **The category first, as in `host allow`:** it suits a tool whose nouns each
+  have their own verbs. Here every category takes the same few verbs, so the verb
+  comes first, as in `kubectl get pods`.
 - **Saving rules for one project by default:** the owner would repeat the same
   rules in each project, and in each worktree of it.
 - **The name `path` for files:** reading a file is always allowed
