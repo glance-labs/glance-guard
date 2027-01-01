@@ -218,7 +218,7 @@ const COMMANDS: &[Command] = &[
         takes: Some("<name>"),
         options: &[Opt::flag(
             "--session",
-            "Also let the tool through every check in this project",
+            "Also skip the tool's own checks in this project, such as D1",
         )],
         about: "Accept an MCP tool's current definition as its new baseline (D1)",
         agent_refusal: Some(GRANTS_EXEMPTION),
@@ -1054,7 +1054,7 @@ fn show(typed: &Typed) -> Answer {
     }
     for (title, granted) in [
         ("write exemptions", project.allowed_write_paths()),
-        ("tools allowlisted wholesale", project.allowed_tools()),
+        ("allowed tools", project.allowed_tools()),
     ] {
         let _ = write!(out, "\n\n{title} ({}):", granted.len());
         for one in granted {
@@ -1137,7 +1137,8 @@ fn allow_host(typed: &Typed) -> Answer {
         .find_map(|scheme| host.strip_prefix(scheme))
         .unwrap_or(&host);
     let host = host.split('/').next().unwrap_or_default();
-    let in_host = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-';
+    // An alias in `~/.ssh/config` can hold a `_`.
+    let in_host = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || "._-".contains(c);
     if host.is_empty() || !host.chars().all(in_host) {
         return Answer::failed(format!("Not a hostname: {typed_host}"));
     }
@@ -1189,7 +1190,11 @@ fn approve_tool(typed: &Typed) -> Answer {
         if let Err(error) = project.allow_tool(name) {
             return not_saved(&error);
         }
-        let _ = write!(out, "\nAlso allowlisted {name} wholesale for this project.");
+        let _ = write!(
+            out,
+            "\nAlso allowed {name} for this project, so a changed definition no longer stops it.\n\
+             Its calls are otherwise checked like any other tool's."
+        );
     }
     Answer::done(out)
 }

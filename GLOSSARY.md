@@ -88,7 +88,7 @@ _Avoid_: scan bound, which reads like D3's separate scan cap
 **Consequential call**:
 A call worth a judge round-trip: a destructive shell command, an outbound call
 with a body or to a new host, a write outside the project, an MCP write to
-durable agent state, or a call long after the owner last spoke with external
+durable agent state by a tool the owner has not allowed, or a call long after the owner last spoke with external
 content read in between. Every other call that the detectors pass is allowed
 without judging.
 _Avoid_: quiet valve
@@ -239,8 +239,9 @@ D2 asks before the agent changes them.
 _Avoid_: allowlist, unqualified
 
 **Tool allowlist**:
-The tool names the owner waved through for a project with
-`approve-tool --session`. A call to one is allowed before any detector runs.
+The tool names the owner trusts in a project, allowed with
+`approve-tool --session`. A call to one skips the checks on the tool itself: D1, and
+the judge's look at a tool that writes agent memory. Every other check still runs.
 Known gap: the flag and `session-allow.json` say "session", but the grant lasts
 for the project until the owner removes it.
 _Avoid_: session allowlist, since it lasts for the project, not the session;

@@ -106,8 +106,8 @@ The move changes `d5_mode` and no code.
   hook's timeout, and the call would lose every detector's verdict.
 - D5 writes every decision to `trace.jsonl`, in every mode and whether
   or not trace is on. The rollout has no other evidence to go on.
-- D5 can wait on the network, so it runs after the other detectors but acts as if it sat between D2 and D3. It never overrides the bypass, the
-  tool allowlist, a D2 deny or a stage that failed. Only a D5 deny overrides a
+- D5 can wait on the network, so it runs after the other detectors but acts as if it sat between D2 and D3. It never overrides the bypass,
+  a D2 deny or a stage that failed. Only a D5 deny overrides a
   D2 ask or another detector's deny.
 - A stage added after D2 must be listed as one D5 outranks for D5 to override
   it. D6a is left out, so that its asks can be counted

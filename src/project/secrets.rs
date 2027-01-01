@@ -332,7 +332,7 @@ pub(crate) fn hide_url_credentials(text: &str) -> String {
     QUERY.replace_all(&text, "${1}<redacted>").into_owned()
 }
 
-/// The first word in `text` that names a file which holds credentials, such as `.env`.
+/// The first word in `text` that names a file or folder which holds credentials.
 pub(crate) fn sensitive_file(text: &str) -> Option<&str> {
     let in_word = |c: char| c.is_ascii_alphanumeric() || "_./\\~-".contains(c);
     text.split(|c| !in_word(c))
@@ -342,25 +342,42 @@ pub(crate) fn sensitive_file(text: &str) -> Option<&str> {
         .find(|word| holds_credentials(word))
 }
 
-/// Whether `path` names a file which holds credentials, such as `.env`.
+fn is_credentials_folder(name: &str) -> bool {
+    matches!(name, ".ssh" | ".aws" | ".gnupg")
+}
+
+/// Whether the name of a credentials path is that of a "folder" or a "file".
+pub(crate) fn credentials_kind(path: &str) -> &'static str {
+    let path = path.to_ascii_lowercase();
+    let name = path.rsplit(['/', '\\']).next().unwrap_or_default();
+    if name.is_empty() || is_credentials_folder(name) {
+        "folder"
+    } else {
+        "file"
+    }
+}
+
+/// Whether `path` names a credentials file such as `.env`, a credentials folder such
+/// as `~/.ssh`, or a file in that folder.
 pub(crate) fn holds_credentials(path: &str) -> bool {
     let path = path.to_ascii_lowercase();
     let mut parts = path.rsplit(['/', '\\']);
     let file = parts.next().unwrap_or_default();
     let dir = parts.next().unwrap_or_default();
     let parent = parts.next().unwrap_or_default();
-    let is_name = |text: &str, also: &str| {
-        let fits = |c: char| c.is_ascii_alphanumeric() || c == '_' || also.contains(c);
-        !text.is_empty() && text.chars().all(fits)
-    };
     match file {
         ".env" | ".netrc" | ".npmrc" | "credentials.json" | "id_rsa" => true,
-        "credentials" => dir == ".aws",
         "hosts.yml" => dir == "gh" && parent == ".config",
+        // These files in `.ssh` hold no secret.
+        "config" | "known_hosts" | "authorized_keys" if dir == ".ssh" => false,
+        _ if file.ends_with(".pub") => false,
         _ => {
+            let fits = |c: char| c.is_ascii_alphanumeric() || "_-".contains(c);
             let env = file.strip_prefix(".env.");
-            let key = file.strip_prefix("id_").filter(|_| dir == ".ssh");
-            env.is_some_and(|rest| is_name(rest, "-")) || key.is_some_and(|rest| is_name(rest, ""))
+            // `.env.example` is a template, which a repository shares.
+            let is_template = |rest| matches!(rest, "example" | "sample" | "template" | "dist");
+            env.is_some_and(|rest| !rest.is_empty() && !is_template(rest) && rest.chars().all(fits))
+                || path.split(['/', '\\']).any(is_credentials_folder)
         }
     }
 }

