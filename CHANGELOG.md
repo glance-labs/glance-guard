@@ -120,6 +120,13 @@ hosts you allowed apart from the built-in ones and those of the git remotes.
 
 ### Changed
 
+**The guard knows 97 common developer hosts by default, up from 14.** They are
+model providers, git hosts, package registries, language installers, container
+registries, system packages and cloud APIs, each with the hosts under it. A send
+to one is not questioned, even with a secret in it, and a script piped from one
+into a shell asks where it was denied. Object storage, app hosting and webhooks
+stay unknown. `glance-guard guard show` lists them all.
+
 **`guard status` reports each harness on the machine, and fails if one of them
 will not run the hook.** The guard's own lines come first, then a block per
 harness. `settings`, `hook runs` and `guard running` are now `claude-code file`,
