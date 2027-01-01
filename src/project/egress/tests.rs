@@ -68,6 +68,10 @@ fn no_place_where_a_stranger_collects_data_is_built_in() {
         "a.hf.space",
         "a.vercel.app",
         "a.netlify.app",
+        // Its build hooks pass the body to the owner's build.
+        "api.netlify.com",
+        // Its pipelines take webhooks with no key.
+        "dev.azure.com",
         "a.herokuapp.com",
         "a.fly.dev",
         "a.onrender.com",

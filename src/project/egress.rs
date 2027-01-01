@@ -18,7 +18,7 @@ const FILE: &str = "egress-allow.json";
 /// what it receives stays with the vendor or in an account on it. Never add one where a
 /// stranger collects data at a name or address of their own: object storage, app
 /// hosting, webhooks, pastes. Name `api.vendor.example` when other hosts there do.
-const BUILT_IN: [&str; 99] = [
+const BUILT_IN: [&str; 97] = [
     // Model providers.
     "api.anthropic.com",
     "api.openai.com",
@@ -45,7 +45,6 @@ const BUILT_IN: [&str; 99] = [
     "gitlab.com",
     "bitbucket.org",
     "codeberg.org",
-    "dev.azure.com",
     // JavaScript.
     "registry.npmjs.org",
     "registry.yarnpkg.com",
@@ -115,7 +114,6 @@ const BUILT_IN: [&str; 99] = [
     // Cloud and service APIs that take the caller's own key.
     "api.cloudflare.com",
     "api.vercel.com",
-    "api.netlify.com",
     "api.heroku.com",
     "api.digitalocean.com",
     "api.fly.io",

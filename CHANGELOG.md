@@ -107,7 +107,7 @@ owner's.
 
 ### Changed
 
-**The guard knows 99 common developer hosts by default, up from 14.** They are
+**The guard knows 97 common developer hosts by default, up from 14.** They are
 model providers, git hosts, package registries, language installers, container
 registries, system packages and cloud APIs, each with the hosts under it. A send
 to one is not questioned, even with a secret in it, and a script piped from one
