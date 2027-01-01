@@ -497,9 +497,22 @@ mod owner {
         let (status, out, _) = run(&["guard", "uninstall", "--harness", "cursor"]);
         assert_eq!(status, Some(0));
         assert!(
-            out.contains("\nUninstalled from: Cursor\nStill installed in: Claude Code"),
+            out.contains(
+                "\nUninstalled from: Cursor\nStill installed in: Claude Code\n\
+                 Cursor also runs Claude Code's hook, so the guard still checks some calls there.\n\
+                 To stop that too, run: glance-guard guard uninstall --harness claude-code"
+            ),
             "{out}"
         );
+        let (status, _, _) = run(&["guard", "install", "--harness", "cursor"]);
+        assert_eq!(status, Some(0));
+
+        // Cursor does not read a folder that CLAUDE_CONFIG_DIR names.
+        let mut moved = scratch.command(&binary);
+        moved.env("CLAUDE_CONFIG_DIR", scratch.path("home/.claude"));
+        let out = moved.args(["guard", "uninstall", "--harness", "cursor"]);
+        let out = stdout(&out.output().expect("the binary runs"));
+        assert!(out.ends_with("Still installed in: Claude Code\n"), "{out}");
         let (status, _, _) = run(&["guard", "install", "--harness", "cursor"]);
         assert_eq!(status, Some(0));
 
