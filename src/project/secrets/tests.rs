@@ -398,7 +398,7 @@ fn a_fence_and_the_home_directory_do_not_reach_the_judge() {
 }
 
 #[test]
-fn a_file_that_holds_credentials_is_known_by_its_name() {
+fn a_file_or_folder_that_holds_credentials_is_known_by_its_name() {
     for word in [
         ".env",
         "a/.env.local",
@@ -409,6 +409,10 @@ fn a_file_that_holds_credentials_is_known_by_its_name() {
         ".npmrc",
         "credentials.json",
         "id_rsa",
+        "~/.aws",
+        ".gnupg/",
+        "~/.ssh/work.pem",
+        ".aws/sso/cache/a.json",
     ] {
         assert_eq!(
             sensitive_file(&format!("cat '{word}' | x")),
@@ -423,8 +427,11 @@ fn a_file_that_holds_credentials_is_known_by_its_name() {
         "credentials",
         "aws/credentials",
         "my-credentials.json",
-        ".ssh/id_",
-        ".ssh/id_a-b",
+        ".ssh/config",
+        ".ssh/known_hosts",
+        ".ssh/authorized_keys",
+        ".ssh/work.pub",
+        "ssh/work.pem",
         "id_ed25519",
         "gh/hosts.yml",
         "id_rsa.pub",
