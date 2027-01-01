@@ -187,6 +187,11 @@ host. `E:name` is read both under the working directory and under `E:`'s root.
 
 ### Fixed
 
+**A write to a control surface from inline code is blocked under a versioned
+interpreter name, under `nodejs`, and after a joined flag such as `-Ic`.** For
+example `python3.12 -c`, `ruby3.2 -e`, `nodejs -e` or `python3 -Sc`. Before, the
+guard read the code only under names such as `python3`, and allowed the write.
+
 **No part of a secret that crosses a length limit reaches the judge.** The judge
 takes the secrets out of an owner message or an earlier call before it cuts
 either to length, so a secret across the cut is found and hidden.
