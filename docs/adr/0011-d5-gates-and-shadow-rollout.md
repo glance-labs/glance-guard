@@ -26,7 +26,9 @@ hold a token.
 The owner allows a package with `allow-package <source:name>`, as in
 `allow-package npm:lodash`. That lasts for the project, in any version, until
 `revoke`. The source is part of the grant, because a name that is safe in one
-registry can be anyone's in another. A grant covers one exact name, with no
+registry can be anyone's in another. So a grant does not cover an install whose
+flags name a registry or an index. D5 does not see one that a config file or a
+variable names. Nor does it cover `npm create x`, which installs `create-x`. A grant covers one exact name, with no
 patterns: a scope or a prefix would let in names the owner has not seen. An
 install from a URL or a repository has no name to allow, so it always asks.
 An ask prints the command. A deny does not: nobody has published that name, or it

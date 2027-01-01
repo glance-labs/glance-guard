@@ -151,7 +151,8 @@ defaults. `revoke` takes one away for this project, or a single host under it, a
 
 `allow-package` covers one exact name from one source, in any version. The source
 is `npm`, `pypi`, `cargo`, `go`, `gem`, `apt`, `brew` or `dnf`, so `npm:lodash`
-covers `pnpm add lodash` and `npx lodash`, but not `pip install lodash`.
+covers `pnpm add lodash` and `npx lodash`, but not `pip install lodash`, nor an
+install with a flag that names another registry.
 
 `glance-guard log --trace` shows every call, allowed ones included, while the
 trace is on. It is off by default. Turn it on with `{"trace": true}` in

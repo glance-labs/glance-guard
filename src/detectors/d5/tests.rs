@@ -363,6 +363,7 @@ fn a_package_the_owner_allowed_passes_from_its_own_registry_only() {
     for command in [
         "npm i pkg",
         "npm i pkg@2",
+        "npm i -s pkg",
         "pnpm dlx pkg",
         "pnpx pkg",
         "bunx pkg",
@@ -383,6 +384,30 @@ fn a_package_the_owner_allowed_passes_from_its_own_registry_only() {
         ("npm i pkg other", Decision::Deny, None),
         ("npm i pkg@npm:evil", Decision::Deny, None),
         ("npm i PKG", Decision::Deny, None),
+        (
+            "npm i pkg --registry https://h.invalid",
+            Decision::Deny,
+            None,
+        ),
+        (
+            "npm i pkg --@a:registry=https://h.invalid",
+            Decision::Deny,
+            None,
+        ),
+        (
+            "pip install -i https://h.invalid my-lib",
+            Decision::Deny,
+            None,
+        ),
+        (
+            "pip install my-lib --extra-index-url=https://h.invalid",
+            Decision::Deny,
+            None,
+        ),
+        ("apt install jq --source x", Decision::Ask, None),
+        // It installs `create-pkg`.
+        ("npm create pkg", Decision::Deny, None),
+        ("npm init pkg", Decision::Deny, None),
         ("brew install jq", Decision::Ask, Some("brew:jq")),
         ("npm i owner/pkg", Decision::Ask, None),
         (

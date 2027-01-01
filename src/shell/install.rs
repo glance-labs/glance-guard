@@ -27,6 +27,8 @@ pub(crate) struct Install {
     pub(crate) remote_source: bool,
     /// `xargs` runs it, so the packages can come from the input and not from the text.
     pub(crate) from_xargs: bool,
+    /// A flag names a registry or an index, so the same name can be another package.
+    pub(crate) picks_registry: bool,
 }
 
 /// The subcommands that install by name. `None` for any other program, so
@@ -135,11 +137,25 @@ pub(super) fn read(program: &str, args: &[String], from_xargs: bool) -> Vec<Inst
         };
         installs.push(Install {
             from_xargs,
+            picks_registry: args.iter().any(|arg| picks_registry(arg, &install.manager)),
             ..install
         });
         next = runs;
     }
     installs
+}
+
+/// `arg` is a flag such as `--registry`, `--@acme:registry=…`, `--extra-index-url` or pip's
+/// `-i`. One too many costs an ask.
+fn picks_registry(arg: &str, program: &str) -> bool {
+    let names = ["registry", "index", "find-links", "source"];
+    let short: &[&str] = match program {
+        "gem" => &["-s"],
+        _ if is_python(program) => &["-i", "-f"],
+        _ => &[],
+    };
+    arg.starts_with("--") && names.iter().any(|name| arg.contains(name))
+        || short.iter().any(|flag| arg.starts_with(flag))
 }
 
 /// `python3`, `python3.12` or `py`.
@@ -441,6 +457,12 @@ fn names_installer(word: &str) -> bool {
 }
 
 impl Install {
+    /// Whether the names in `packages` are what it installs, from where the manager
+    /// gets its packages by default. `npm create x` installs `create-x`.
+    pub(crate) fn installs_what_it_names(&self) -> bool {
+        !self.picks_registry && self.subcommand != "create"
+    }
+
     fn add(&mut self, word: &str) {
         if is_remote(word, &self.manager) {
             self.remote_source = true;

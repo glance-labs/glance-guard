@@ -86,6 +86,8 @@ struct Finding {
     gate: &'static str,
     decision: Decision,
     fact: String,
+    /// The package as a grant names it. `None` when no grant can cover it.
+    id: Option<String>,
     /// What gate 2 found, as the trace has it.
     registry: Map<String, Value>,
 }
@@ -168,6 +170,7 @@ fn check_installs(case: &Case, network: &dyn Network, scan: &Scan) -> Option<Dec
         gate: GATE_2,
         decision: Decision::Ask,
         fact: format!("the command names more than the {MAX_CHECKED} packages checked at once"),
+        id: None,
         ..finding
     }));
     // After the cap, so that it never pushes a named package out of the lookup.
@@ -223,6 +226,7 @@ fn check_offline(case: &Case, install: &Install) -> Vec<Finding> {
         gate,
         decision,
         fact,
+        id: None,
         registry: Map::new(),
     };
     // Not gate 0: pip fetches a list of any names at all, and each would skip both gates.
@@ -259,9 +263,11 @@ fn check_offline(case: &Case, install: &Install) -> Vec<Finding> {
     }
     let project = case.project;
     let check = |name: &String| {
+        let id = package_id(source_of(manager), name).filter(|_| install.installs_what_it_names());
+        let is_allowed = |id| project.allowed_packages().contains(id);
         let (gate, fact) = if named_by_owner(name, &case.call.intent.user_turns) {
             ("gate1_owner", "the owner named it".to_owned())
-        } else if is_allowed(case, manager, name) {
+        } else if id.as_ref().is_some_and(is_allowed) {
             let fact = "the owner allowed it for this project";
             ("gate1_allowed", fact.to_owned())
         } else if project.pins_package(name) {
@@ -272,7 +278,10 @@ fn check_offline(case: &Case, install: &Install) -> Vec<Finding> {
             ("gate1_binary", fact)
         } else {
             let fact = "provenance unresolved".to_owned();
-            return finding(name, GATE_2, Decision::Ask, fact);
+            return Finding {
+                id,
+                ..finding(name, GATE_2, Decision::Ask, fact)
+            };
         };
         finding(name, gate, Decision::Allow, fact)
     };
@@ -294,6 +303,7 @@ fn xargs_ask(install: &Install) -> Finding {
              command and cannot be checked",
             text::trim(&command)
         ),
+        id: None,
         registry: Map::new(),
     }
 }
@@ -337,11 +347,6 @@ fn check_registry(case: &Case, network: &dyn Network, fetched: bool, findings: &
     for ((finding, package), answer) in asked.into_iter().zip(&packages).zip(answers) {
         settle(case, finding, package, &answer, fetched);
     }
-}
-
-fn is_allowed(case: &Case, manager: &str, name: &str) -> bool {
-    let id = package_id(source_of(manager), name);
-    id.is_some_and(|id| case.project.allowed_packages().contains(&id))
 }
 
 /// Where this manager's packages come from, as a grant names it.
@@ -435,7 +440,7 @@ fn verdict(worst: &Finding, findings: &Value, fetched: bool) -> Verdict {
                 "The name is not in this project's manifests and was not named by the owner: {fact}."
             );
             let mut reason = reason::ask(RULE, &worst.about(), &why, "");
-            if let Some(id) = package_id(source_of(&worst.manager), &worst.package) {
+            if let Some(id) = &worst.id {
                 reason = reason.remedy(&format!(
                     "The owner can allow that package by running `glance-guard allow-package {id}` \
                      in a terminal."
