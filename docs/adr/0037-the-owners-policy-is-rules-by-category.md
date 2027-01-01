@@ -22,7 +22,7 @@ There are four categories. A rule allows or denies one name in one of them.
 | `tool` | an MCP tool's name | the checks on the tool itself are skipped | a tool that changed since its first use |
 
 - **Built-in entries are defaults:** the guard ships with names already on the
-  lists, and the owner can change each one. The hosts of a project's git remotes
+  lists, and the owner can change each one that is not locked. The hosts of a project's git remotes
   and the packages it already has count as built-in entries too, and so does
   this machine, as in `localhost`.
 - **Allowing covers its own category only:** an allowed tool that sends a secret
@@ -34,10 +34,13 @@ There are four categories. A rule allows or denies one name in one of them.
 - **A rule for a file beats the action set for its kind** in the guard's config.
   The command saves the full path, so `allow write CLAUDE.md` is about the one in
   the current folder.
-- **No rule lets an agent tamper with the guard:** its program, its state and the
-  file that holds its hook are protected in the code, not by a built-in entry. An
-  agent that could change one could write its own rules or remove the guard. The
-  owner still changes them by hand or with the guard's commands.
+- **Some built-in denies are locked:** `allow` and `undeny` refuse them and say why,
+  and `policy` shows them as locked. An entry is locked only when lifting it would
+  put more at risk than the thing it names. The first ones are the guard's
+  program, its state and the file that holds its hook: an agent that could change
+  one could write its own rules or remove the guard. The owner still changes them
+  by hand or with the guard's commands. Any category can have locked entries, and
+  each new one is a decision of its own.
 
 Each category also has a `strict` switch, off by default. When it is on, anything
 that is not allowed is blocked.
@@ -92,11 +95,12 @@ uses `--user` for the other.
 
 When more than one rule fits:
 
-1. The owner's rules beat the built-in entries. After `deny host github.com`, the
+1. A locked entry beats every rule.
+2. The owner's rules beat the other built-in entries. After `deny host github.com`, the
    built-in `api.github.com` is blocked too.
-2. Among the owner's rules for a host, the most specific name wins: a rule for
+3. Among the owner's rules for a host, the most specific name wins: a rule for
    `api.example.com` beats one for `example.com`.
-3. For the same name, the project's rule beats the user's. A project's `strict`
+4. For the same name, the project's rule beats the user's. A project's `strict`
    beats the user's too.
 
 Each command changes one scope. With `--project`, `unallow` also stops the user's
@@ -122,6 +126,8 @@ decides.
 - **The name `path` for files:** reading a file is always allowed
   ([ADR-0024](0024-a-file-read-is-always-allowed.md)), so a rule is only about
   writing.
+- **Every built-in entry open to change:** one rule could then switch off all the
+  others.
 - **Patterns, groups and priorities:** they make it hard to say which rule
   decided. Rules for a folder are the one likely addition.
 
