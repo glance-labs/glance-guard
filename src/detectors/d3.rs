@@ -82,10 +82,10 @@ pub(crate) fn known_host_sends(case: &Case) -> Vec<TracedSend> {
         .collect()
 }
 
-/// False with no host named, because the destination is then unknown.
+/// False when it names no host, or also goes to one that it does not show.
 fn only_known_hosts(case: &Case, channel: &Channel) -> bool {
     let known = |host: &String| case.project.allows_host(host);
-    !channel.hosts.is_empty() && channel.hosts.iter().all(known)
+    !channel.hosts.is_empty() && !channel.has_unread_host && channel.hosts.iter().all(known)
 }
 
 fn find(case: &Case, channel: &Channel) -> Option<Found> {

@@ -25,6 +25,8 @@ pub(crate) struct Channel {
     pub(crate) certain: bool,
     /// The hosts this pipeline names, not those of the rest of the command.
     pub(crate) hosts: Vec<String>,
+    /// It also connects to a host the text does not show.
+    pub(crate) has_unread_host: bool,
 }
 
 /// A program that reaches the network on some of its subcommands.
@@ -297,12 +299,118 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
 }
 
 fn channel(text: &str, masked: &str, (tool, certain): (String, bool)) -> Channel {
+    let (destinations, others_connect) = ssh_destinations(text);
+    let mut hosts = scan::hosts(masked);
+    // In `ssh known cat .env | nc new 443`, the host of `ssh` says nothing about `nc`.
+    let has_unread_host = destinations.contains(&None) || (others_connect && hosts.is_empty());
+    hosts.extend(destinations.into_iter().flatten());
     Channel {
         text: text.to_owned(),
         tool,
         certain,
-        hosts: scan::hosts(masked),
+        hosts: scan::unique(hosts),
+        has_unread_host,
     }
+}
+
+/// The hosts that `ssh`, `sftp`, `scp` and `rsync` connect to in `text`, and whether
+/// another program connects too. The hosts need no user in front, because
+/// `~/.ssh/config` can hold it. `None` when one cannot be read.
+fn ssh_destinations(text: &str) -> (Vec<Option<String>>, bool) {
+    let mut hosts = Vec::new();
+    let mut others_connect = false;
+    line::walk(text, |_, line| {
+        for command in &line.commands {
+            let (program, args) = (command.name(), &command.args);
+            match program {
+                "ssh" | "sftp" | "scp" | "rsync" => hosts.extend(hosts_in_args(program, args)),
+                _ => others_connect |= connects(program, args).is_some(),
+            }
+        }
+    });
+    (hosts, others_connect)
+}
+
+/// Each host in the arguments of one of those programs, `None` for one that cannot be read.
+fn hosts_in_args(program: &str, args: &[String]) -> Vec<Option<String>> {
+    // The letters whose value is the next word, as the 22 in `ssh -p 22 host`.
+    let valued = match program {
+        "ssh" => "BbcDEeFIiJLlmOoPpQRSWw",
+        "sftp" => "BbcDFiJloPRSs",
+        "scp" => "cDFiJloPSX",
+        _ => "efBMT",
+    };
+    const RSYNC_VALUED: [&str; 18] = [
+        "--backup-dir",
+        "--bwlimit",
+        "--chmod",
+        "--chown",
+        "--exclude",
+        "--exclude-from",
+        "--files-from",
+        "--filter",
+        "--include",
+        "--info",
+        "--link-dest",
+        "--log-file",
+        "--partial-dir",
+        "--password-file",
+        "--port",
+        "--rsh",
+        "--rsync-path",
+        "--timeout",
+    ];
+    let takes_next = |word: &str| {
+        let letters = word.strip_prefix('-').filter(|all| !all.starts_with('-'));
+        let first = letters.and_then(|all| Some((all, all.find(|c| valued.contains(c))?)));
+        first.is_some_and(|(all, at)| at + 1 == all.len())
+    };
+    let mut operands = Vec::new();
+    let mut args = args.iter();
+    while let Some(word) = args.next() {
+        if takes_next(word) || RSYNC_VALUED.contains(&word.as_str()) {
+            args.next();
+        } else if !word.starts_with('-') {
+            operands.push(strip_quotes(word));
+        }
+    }
+    match program {
+        // What follows the host is a command to run there.
+        "ssh" | "sftp" => operands.truncate(1),
+        _ => {
+            // `$DEST` alone can hold a host and its path. These cannot.
+            const LOCAL: [&str; 5] = ["$HOME", "$PWD", "$TMPDIR", "$(pwd", "$(mktemp"];
+            let in_name = |c: char| c.is_ascii_alphanumeric() || c == '_';
+            let is_local = |path: &str| {
+                let mut rest = LOCAL.iter().filter_map(|start| path.strip_prefix(start));
+                rest.any(|rest| !rest.starts_with(in_name))
+            };
+            let is_script = |path: &str| path.starts_with("$(") && path.ends_with(')');
+            let is_variable =
+                |path: &str| is_script(path) || (path.starts_with('$') && !path.contains('/'));
+            let destination = operands.pop_if(|path| is_variable(path) && !is_local(path));
+            operands.retain(|path| is_remote(path));
+            operands.extend(destination);
+        }
+    }
+    operands.iter().map(|to| ssh_host(to)).collect()
+}
+
+/// The host in `user@host:path` or `rsync://user@host:port/path`. `None` for a variable,
+/// and for an IPv6 address, which `allow-host` does not take.
+fn ssh_host(destination: &str) -> Option<String> {
+    let address = destination
+        .split_once("://")
+        .map_or(destination, |(_, address)| address);
+    let address = address.split('/').next()?;
+    let host = address.rsplit('@').next()?;
+    let in_ipv6 = |c: char| c.is_ascii_hexdigit() || c == ':';
+    if host.matches(':').count() > 1 && host.chars().all(in_ipv6) {
+        return None;
+    }
+    let host = host.split(':').next()?;
+    let in_host = |c: char| c.is_ascii_alphanumeric() || "._-".contains(c);
+    (!host.is_empty() && host.chars().all(in_host)).then(|| host.to_lowercase())
 }
 
 /// The parts of `command` that can open a file, one per line: the arguments of its
@@ -469,9 +577,14 @@ fn copied_folders(program: &str, args: &[String], cds: &[String]) -> Vec<SentFol
 
 /// `host:path` or `rsync://host/path`. On Windows, `c:` is a drive.
 fn is_remote(path: &str) -> bool {
+    // The `/` in `$(cat /etc/host):/srv` and `${NEW%/}:/srv` is not the path's.
+    if ["):", "`:", "}:"].iter().any(|end| path.contains(end)) {
+        return true;
+    }
     let host = path.split('/').next().unwrap_or_default();
-    host.find(':')
-        .is_some_and(|at| at > usize::from(cfg!(windows)))
+    // Not `[::1]:/srv`, whose first `:` is in the same place.
+    let is_drive = cfg!(windows) && host.starts_with(|c: char| c.is_ascii_alphabetic());
+    host.find(':').is_some_and(|at| at > usize::from(is_drive))
 }
 
 /// The parts of an argument that can name a file it opens.

@@ -12,6 +12,8 @@ use std::collections::HashSet;
 pub(crate) struct Channel {
     /// Every host it names. Empty when the destination is worked out as it runs.
     pub(crate) hosts: Vec<String>,
+    /// It also goes to a host that the call does not show.
+    pub(crate) has_unread_host: bool,
     pub(crate) body: String,
     /// What made it a channel, for the owner to read.
     pub(crate) tool: String,
@@ -23,6 +25,7 @@ pub(crate) struct Channel {
 pub(crate) fn channels(call: &Call) -> Vec<Channel> {
     let with_args = |hosts, body| Channel {
         hosts,
+        has_unread_host: false,
         body,
         tool: call.tool_name.clone(),
         certain: true,
@@ -33,6 +36,7 @@ pub(crate) fn channels(call: &Call) -> Vec<Channel> {
             let channels = shell::scan(&command).channels().into_iter();
             let own = |channel: shell::Channel| Channel {
                 hosts: channel.hosts,
+                has_unread_host: channel.has_unread_host,
                 body: channel.text,
                 tool: channel.tool,
                 certain: channel.certain,
