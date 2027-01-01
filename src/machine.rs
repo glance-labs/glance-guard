@@ -153,7 +153,7 @@ thread_local! {
     static REAL_PATHS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// How many times [`real_path`] ran on this thread, for tests that count file system work.
+/// How many times a path's links were walked on this thread, for tests that count file system work.
 #[cfg(test)]
 pub(crate) fn real_path_calls() -> usize {
     REAL_PATHS.get()
@@ -165,8 +165,6 @@ pub(crate) fn real_path_calls() -> usize {
 /// on disk, and a `.Claude` there would hide that the call wrote `.claude`.
 #[cfg(unix)]
 pub(crate) fn real_path(path: &str) -> Option<String> {
-    #[cfg(test)]
-    REAL_PATHS.set(REAL_PATHS.get() + 1);
     // This fails on a link that goes in circles, so the walk ends.
     std::fs::metadata(path).ok()?;
     walk_links(path)
@@ -175,6 +173,8 @@ pub(crate) fn real_path(path: &str) -> Option<String> {
 /// [`real_path`] for a path known to exist.
 #[cfg(unix)]
 fn walk_links(path: &str) -> Option<String> {
+    #[cfg(test)]
+    REAL_PATHS.set(REAL_PATHS.get() + 1);
     let parts = |path: &Path| {
         let parts = path.components().rev();
         parts

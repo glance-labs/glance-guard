@@ -50,7 +50,7 @@ impl<'a> Case<'a> {
     pub(crate) fn resolve(&self, raw: &str, dir: &str) -> Result<Rc<str>, Rc<str>> {
         let mut resolved = self.resolved.borrow_mut();
         let (folder, in_dir) = match resolved.get_mut(dir) {
-            Some(in_dir) => in_dir,
+            Some(entry) => entry,
             None => (resolved.entry(dir.to_owned()))
                 .or_insert_with(|| (Folder::in_dir(self.machine(), dir), HashMap::new())),
         };
