@@ -8,6 +8,7 @@
 use crate::machine::{self, Machine};
 use crate::{surface, text};
 use serde_json::{Map, Value};
+use std::borrow::Cow;
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, ErrorKind, Write};
 use std::path::Path;
@@ -290,6 +291,15 @@ type ReadSettings = (Vec<u8>, Map<String, Value>);
 
 /// [`read_settings`], with the bytes they were read from.
 pub(crate) fn read_settings_bytes(file: &str) -> Result<Option<ReadSettings>, String> {
+    read_settings_as(file, |bytes| Cow::Borrowed(bytes))
+}
+
+/// [`read_settings_bytes`] for a harness that takes more than JSON. `json` turns the
+/// file into the JSON the harness reads.
+pub(crate) fn read_settings_as(
+    file: &str,
+    json: fn(&[u8]) -> Cow<'_, [u8]>,
+) -> Result<Option<ReadSettings>, String> {
     let bytes = match fs::read(file) {
         Ok(bytes) => bytes,
         // A link to a file that is gone is somebody's setup, and a write would break it.
@@ -303,7 +313,7 @@ pub(crate) fn read_settings_bytes(file: &str) -> Result<Option<ReadSettings>, St
     let is_blank = std::str::from_utf8(&bytes).is_ok_and(|text| text::trim(text).is_empty());
     let settings = match is_blank {
         true => Map::new(),
-        false => serde_json::from_slice(&bytes).map_err(|error| {
+        false => serde_json::from_slice(&json(&bytes)).map_err(|error| {
             format!(
                 "{file} cannot be read as a JSON object ({error}),\n\
                  so it was not changed. Fix the file, then run this again."

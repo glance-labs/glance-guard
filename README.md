@@ -188,7 +188,8 @@ turn a hook in that file off;
 cannot.
 
 For Cursor it adds the hook to `~/.cursor/hooks.json`, the same way, and
-`guard uninstall` removes it. Cursor also runs the hooks in
+`guard uninstall` removes it. Neither changes a file with comments, because the
+comments would be lost: take them out first. Cursor also runs the hooks in
 `~/.claude/settings.json`. The guard writes the same command in both files, so
 Cursor runs it once on a call.
 
