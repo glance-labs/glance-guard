@@ -34,9 +34,10 @@ There are four categories. A rule allows or denies one name in one of them.
 - **A rule for a file beats the action set for its kind** in the guard's config.
   The command saves the full path, so `allow write CLAUDE.md` is about the one in
   the current folder.
-- **The guard's own program and state are never open to an agent:** no rule can
-  allow it, because the agent could then write the rules. The harness's settings
-  file can be allowed, and the command warns that it also holds the guard's hook.
+- **No rule lets an agent tamper with the guard:** its program, its state and the
+  file that holds its hook are protected in the code, not by a built-in entry. An
+  agent that could change one could write its own rules or remove the guard. The
+  owner still changes them by hand or with the guard's commands.
 
 Each category also has a `strict` switch, off by default. When it is on, anything
 that is not allowed is blocked.
@@ -127,7 +128,13 @@ decides.
 ## Consequences
 
 - The owner can no longer let an agent change the guard's own files, which
-  `allow-write` could do.
+  `allow-write` could do. In a plain install the hook is in the harness's own
+  settings file, so an agent cannot be allowed to edit that one either. A managed
+  install keeps the hook elsewhere
+  ([ADR-0030](0030-a-managed-install-keeps-a-project-from-stopping-the-hook.md)).
+- Another settings file can still be allowed, such as a project's, and a
+  setting there can stop Claude Code's hooks unless the install is managed. The
+  command warns about it.
 - A host allowed for the user can receive secrets from all their projects, not
   only the one it was allowed for. The command says so when it runs.
 - An established package is no longer questioned only because nobody vouched for
