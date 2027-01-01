@@ -162,6 +162,7 @@ fn a_credentials_file_that_only_its_folder_gives_away_is_denied() {
         let verdict = verdict.unwrap_or_else(|| panic!("no deny: {command}"));
         assert!(verdict.is_deny(), "{command}");
         let file = verdict.detail["file"].as_str().expect("a file");
+        let file = file.replace('\\', "/");
         assert!(file.contains("/home/.ssh/log"), "{command}: {file}");
     }
 }
