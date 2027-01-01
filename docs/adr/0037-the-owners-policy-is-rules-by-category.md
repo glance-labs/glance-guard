@@ -22,9 +22,9 @@ There are four categories. A rule allows or denies one name in one of them.
 | `tool` | an MCP tool's name | the checks on the tool itself are skipped | a tool that changed since its first use |
 
 - **Built-in entries are defaults:** the guard ships with names already on the
-  lists, and the owner can change each one that is not locked. The hosts of a project's git remotes
-  and the packages it already has count as built-in entries too, and so does
-  this machine, as in `localhost`.
+  lists, and the owner can change each one that is not locked. The hosts of a
+  project's git remotes and the packages it already has count as built-in entries
+  too, and so does this machine, as in `localhost`.
 - **Allowing covers its own category only:** an allowed tool that sends a secret
   to an unlisted host is still stopped, and a deny in any category blocks the
   call. The judge, when it is set up, can still stop a call that the rules allow.
@@ -34,13 +34,13 @@ There are four categories. A rule allows or denies one name in one of them.
 - **A rule for a file beats the action set for its kind** in the guard's config.
   The command saves the full path, so `allow write CLAUDE.md` is about the one in
   the current folder.
-- **Some built-in denies are locked:** `allow` and `undeny` refuse them and say why,
-  and `policy` shows them as locked. An entry is locked only when lifting it would
-  put more at risk than the thing it names. The first ones are the guard's
-  program, its state and the file that holds its hook: an agent that could change
-  one could write its own rules or remove the guard. The owner still changes them
-  by hand or with the guard's commands. Any category can have locked entries, and
-  each new one is a decision of its own.
+- **Some built-in denies are locked:** `allow` and `undeny` refuse any name that a
+  locked entry covers and say why, and `policy` shows the entry as locked. An
+  entry is locked only when lifting it would put more at risk than the thing it
+  names. The first ones are the guard's program, its state and the file that holds
+  its hook: an agent that could change one could write its own rules or remove the
+  guard. The owner still changes them by hand or with the guard's commands. Any
+  category can have locked entries, and each new one is a decision of its own.
 
 Each category also has a `strict` switch, off by default. When it is on, anything
 that is not allowed is blocked.
@@ -95,7 +95,7 @@ uses `--user` for the other.
 
 When more than one rule fits:
 
-1. A locked entry beats every rule.
+1. A locked entry beats every rule, and every action set in the guard's config.
 2. The owner's rules beat the other built-in entries. After `deny host github.com`, the
    built-in `api.github.com` is blocked too.
 3. Among the owner's rules for a host, the most specific name wins: a rule for
@@ -135,7 +135,7 @@ decides.
 
 - The owner can no longer let an agent change the guard's own files, which
   `allow-write` could do. In a plain install the hook is in the harness's own
-  settings file, so an agent cannot be allowed to edit that one either. A managed
+  settings or hooks file, so an agent cannot be allowed to edit that one either. A managed
   install keeps the hook elsewhere
   ([ADR-0030](0030-a-managed-install-keeps-a-project-from-stopping-the-hook.md)).
 - Another settings file can still be allowed, such as a project's, and a
@@ -160,9 +160,9 @@ decides.
   only go by the tool's name and arguments, because the hook sees nothing else.
   To block such tools for certain, turn on `strict` for `tool`.
 - While a rules file cannot be read, nothing counts as allowed, built-in entries
-  included, and the guard says so. The owner's denies and `strict` don't apply
-  until it is fixed. Commands that change the policy refuse, so that they don't
-  overwrite it.
+  included, and the guard says so. Locked entries still apply. The
+  owner's denies and `strict` don't apply until it is fixed. Commands that change
+  the policy refuse, so that they don't overwrite it.
 
 ## Evidence
 
