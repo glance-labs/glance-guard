@@ -620,10 +620,10 @@ Options:
   -h, --help              Print this help
   -V, --version           Print the version
 
-The commands that install, uninstall, pause, resume, disable, enable, allow or
-approve are the owner's. They refuse to run inside an agent session. The ones
-that pause, disable, allow or approve also refuse unless you type them in your
-own terminal.",
+The commands that install, uninstall, pause, resume, disable, enable, allow,
+approve or revoke are the owner's. They refuse to run inside an agent session.
+The ones that pause, disable, allow or approve also refuse unless you type them
+in your own terminal.",
     );
     out
 }
