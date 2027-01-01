@@ -798,6 +798,45 @@ fn an_empty_log_and_an_empty_trace_say_so() {
 }
 
 #[test]
+fn show_prints_each_exemption_as_json_with_where_a_host_comes_from() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch, &[]);
+    let git = std::path::Path::new(scratch.path()).join(".git");
+    std::fs::create_dir_all(&git).expect("a repository");
+    std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").expect("a head");
+    let remote = "[remote \"a\"]\n\turl = https://git.example/o/r.git\n";
+    std::fs::write(git.join("config"), remote).expect("a config");
+    let shown = || {
+        let answer = typed(&machine, "guard show --json");
+        assert_eq!((answer.status, answer.err.as_str()), (0, ""));
+        serde_json::from_str::<Value>(&answer.out).expect("JSON")
+    };
+    let before = shown();
+    assert_eq!(before["hosts"]["granted"], json!([]));
+    for line in ["allow-host b.example", "allow-host a.example"] {
+        assert_eq!(typed(&machine, line).status, 0, "{line}");
+    }
+    assert_eq!(typed(&machine, "allow-write notes/a.md").status, 0);
+    let mut project = Project::new(&machine, scratch.path());
+    project.allow_tool("mcp__x__y").expect("a grant");
+    assert_eq!(
+        shown(),
+        json!({
+            "project_state_dir": project.state_dir(),
+            "hosts": {
+                "built_in": before["hosts"]["built_in"],
+                "git_remotes": ["git.example"],
+                "granted": ["a.example", "b.example"],
+            },
+            "write_paths": [machine::resolve(scratch.path(), "notes/a.md")],
+            "tools": ["mcp__x__y"],
+        })
+    );
+    let built_in = before["hosts"]["built_in"].as_array().expect("a list");
+    assert!(built_in.contains(&json!("github.com")));
+}
+
+#[test]
 fn a_command_in_a_deleted_directory_fails() {
     let scratch = Scratch::new();
     let mut machine = machine(&scratch, &[]);
