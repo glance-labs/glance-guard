@@ -659,6 +659,8 @@ fn a_grant_is_saved_and_shown() {
     let project = project.expect("a name").to_string_lossy();
     let allowed = format!("Allowed files.example.com for {project}.");
     assert_eq!(answer, Answer::done(allowed));
+    // An alias in `~/.ssh/config` can hold a `_`.
+    assert_eq!(typed(&machine, "allow-host prod_1").status, 0);
     let answer = typed(&machine, "guard allow-write notes/a.md");
     let file = machine::resolve(scratch.path(), "notes/a.md");
     assert_eq!(answer.status, 0, "{}", answer.err);

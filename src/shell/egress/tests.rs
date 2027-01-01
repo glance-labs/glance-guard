@@ -168,9 +168,15 @@ fn a_host_that_ssh_connects_to_is_read_with_or_without_a_user() {
         ("if true; then sftp -b up.txt me@prod:/srv; fi", &["prod"]),
         ("scp a.example:x b.example:y", &["a.example", "b.example"]),
         ("scp .env $HOST:/srv", &[]),
+        ("scp a.example:/.env \"me@$NEW:/\"", &[]),
+        ("scp a.example:/.env \"$DEST\"", &[]),
+        ("scp \"$FILE\" prod:/srv", &["prod"]),
+        ("bash -c 'tar cz . | ssh prod tar xz'", &["prod"]),
         ("rsync -a ./ ../b/c:d", &[]),
     ] {
         let found = channels(command).into_iter().flat_map(|one| one.hosts);
-        assert_eq!(found.collect::<Vec<_>>(), hosts, "{command}");
+        // A line and the script nested in it can both be channels.
+        let found = crate::shell::scan::unique(found.collect());
+        assert_eq!(found, hosts, "{command}");
     }
 }

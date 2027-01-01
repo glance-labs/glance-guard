@@ -8,8 +8,7 @@
 use super::scan::{self, NETWORK_PROGRAMS};
 use super::tree::{WHOLE_COPIES, line};
 use super::words::{
-    Masked, commands, mask_heredocs, mask_possible_heredocs, program, program_after_keyword,
-    simple_commands, strip_quotes,
+    Masked, commands, mask_heredocs, mask_possible_heredocs, program, strip_quotes,
 };
 use crate::project::holds_credentials;
 use crate::text::is_space;
@@ -298,54 +297,67 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
 }
 
 fn channel(text: &str, masked: &str, (tool, certain): (String, bool)) -> Channel {
+    // With one host that cannot be read, none counts: an allowed host beside it, as in
+    // `scp known:/.env "$NEW:/"`, must not clear the send.
+    let hosts = ssh_hosts(text).map_or_else(Vec::new, |hosts| {
+        scan::unique([scan::hosts(masked), hosts].concat())
+    });
     Channel {
         text: text.to_owned(),
         tool,
         certain,
-        hosts: scan::unique([scan::hosts(masked), ssh_hosts(masked)].concat()),
+        hosts,
     }
 }
 
 /// The hosts that `ssh`, `sftp`, `scp` and `rsync` connect to in `text`. They need no
-/// user in front, because `~/.ssh/config` can hold it.
-fn ssh_hosts(text: &str) -> Vec<String> {
+/// user in front, because `~/.ssh/config` can hold it. `None` when one cannot be read.
+fn ssh_hosts(text: &str) -> Option<Vec<String>> {
     let mut hosts = Vec::new();
-    for words in simple_commands(text) {
-        let (program, args) = program_after_keyword(&words);
-        // The letters whose value is the next word, as the 22 in `ssh -p 22 host`.
-        let valued = match program {
-            "ssh" => "BbcDEeFIiJLlmOoPpQRSWw",
-            "sftp" => "BbcDFiJloPRSs",
-            "scp" => "cDFiJloPSX",
-            "rsync" => "efBMT",
-            _ => continue,
-        };
-        let takes_next = |word: &str| {
-            let letters = word.strip_prefix('-').filter(|all| !all.starts_with('-'));
-            letters.and_then(|all| {
-                all.find(|c| valued.contains(c))
-                    .map(|at| at + 1 == all.len())
-            })
-        };
-        let mut operands = Vec::new();
-        let mut args = args.iter();
-        while let Some(word) = args.next() {
-            if takes_next(word) == Some(true) {
-                args.next();
-            } else if !word.starts_with('-') {
-                operands.push(strip_quotes(word));
-            }
+    line::walk(text, |_, line| {
+        for command in &line.commands {
+            hosts.extend(connects_to(command.name(), &command.args));
         }
-        match program {
-            // What follows the host is a command to run there.
-            "ssh" | "sftp" => hosts.extend(operands.first().and_then(|to| ssh_host(to))),
-            _ => {
-                let remote = operands.iter().filter(|path| is_remote(path));
-                hosts.extend(remote.filter_map(|path| ssh_host(path)));
-            }
+    });
+    hosts.into_iter().collect()
+}
+
+/// Each host in the arguments of one of those programs, `None` for one that cannot be read.
+fn connects_to(program: &str, args: &[String]) -> Vec<Option<String>> {
+    // The letters whose value is the next word, as the 22 in `ssh -p 22 host`.
+    let valued = match program {
+        "ssh" => "BbcDEeFIiJLlmOoPpQRSWw",
+        "sftp" => "BbcDFiJloPRSs",
+        "scp" => "cDFiJloPSX",
+        "rsync" => "efBMT",
+        _ => return Vec::new(),
+    };
+    let takes_next = |word: &str| {
+        let letters = word.strip_prefix('-').filter(|all| !all.starts_with('-'));
+        let first = letters.and_then(|all| Some((all, all.find(|c| valued.contains(c))?)));
+        first.is_some_and(|(all, at)| at + 1 == all.len())
+    };
+    let mut operands = Vec::new();
+    let mut args = args.iter();
+    while let Some(word) = args.next() {
+        if takes_next(word) {
+            args.next();
+        } else if !word.starts_with('-') {
+            operands.push(strip_quotes(word));
         }
     }
-    hosts
+    match program {
+        // What follows the host is a command to run there.
+        "ssh" | "sftp" => operands.truncate(1),
+        _ => {
+            // `$DEST` alone can hold a host and its path.
+            let is_variable = |path: &String| path.starts_with('$') && !path.contains('/');
+            let destination = operands.pop_if(|path| is_variable(path));
+            operands.retain(|path| is_remote(path));
+            operands.extend(destination);
+        }
+    }
+    operands.iter().map(|to| ssh_host(to)).collect()
 }
 
 /// The host in `user@host:path` or `rsync://user@host:port/path`. `None` when a variable
