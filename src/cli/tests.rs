@@ -250,6 +250,17 @@ fn status_names_a_hook_argument_the_hook_does_not_take() {
         line("state dir"),
         format!("state dir          : {home} (the hook command is broken)")
     );
+    let shown = typed(&machine, "guard status --json").out;
+    let shown: Value = serde_json::from_str(&shown).expect("JSON");
+    assert_eq!(
+        shown["harnesses"],
+        json!([{
+            "name": "claude-code",
+            "running": false,
+            "why_not": "Claude Code blocks every tool call: the hook command has --stat-dir, \
+                        which the hook does not take. Run: glance-guard guard install",
+        }])
+    );
     // A folder the broken command names is kept, quoted for the shell.
     hook_in(&settings, "settings.json", "--state-dir '/my state' --wat");
     let status = typed(&machine, "guard status");
@@ -441,6 +452,52 @@ fn the_owner_pauses_disables_and_switches_the_guard_back_on() {
     assert_eq!(state(&now), "paused, 20m left. Run: glance-guard resume");
     assert_eq!(out("enable"), "The guard is on again.");
     assert_eq!(out("enable"), "The guard is already on.");
+}
+
+#[test]
+fn status_as_json_has_the_state_and_why_a_harness_does_not_run_the_hook() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch, &[]);
+    let project = Project::new(&machine, scratch.path());
+    let status = || {
+        let answer = typed(&machine, "guard status --json");
+        assert_eq!((answer.status, answer.err.as_str()), (NOT_RUNNING, ""));
+        serde_json::from_str::<Value>(&answer.out).expect("JSON")
+    };
+    let want = |state: &str, until: Option<i64>, harnesses: Value| {
+        json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "state_dir": machine.glance_home,
+            "project_state_dir": project.state_dir(),
+            "state": state,
+            "paused_until_ms": until,
+            "running": false,
+            "harnesses": harnesses,
+        })
+    };
+    let cursor = machine::resolve(&machine.home, ".cursor");
+    std::fs::create_dir_all(cursor).expect("a harness");
+    let file = machine::resolve(&machine.home, ".cursor/hooks.json");
+    let harnesses = json!([
+        {
+            "name": "claude-code",
+            "running": false,
+            "why_not": "The hook is not installed. Run: glance-guard guard install",
+        },
+        {
+            "name": "cursor",
+            "running": false,
+            "why_not": format!(
+                "The hook is not in {file}. Run: glance-guard guard install --harness cursor"
+            ),
+        },
+    ]);
+    assert_eq!(status(), want("active", None, harnesses.clone()));
+    assert_eq!(typed(&machine, "pause 1h").status, 0);
+    let until = machine.now_ms + 3_600_000;
+    assert_eq!(status(), want("paused", Some(until), harnesses.clone()));
+    assert_eq!(typed(&machine, "disable").status, 0);
+    assert_eq!(status(), want("disabled", None, harnesses));
 }
 
 #[test]

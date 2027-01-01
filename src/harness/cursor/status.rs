@@ -1,7 +1,7 @@
 //! Cursor's lines for `guard status`: whether it will run the hook, and how to fix it.
 
 use super::install::{self, Status};
-use crate::harness::{Harness, StatusReport, another_has_managed_hook};
+use crate::harness::{Harness, StatusReport, another_has_managed_hook, why_not};
 use crate::install::{Binary, hook_runs, hook_state_dir, reinstall_hint};
 use crate::machine::Machine;
 use crate::project::Switch;
@@ -62,6 +62,7 @@ fn report(
         true => format!("{} (managed, for every user of this machine)", cursor.file),
         false => cursor.file.clone(),
     };
+    let why_not = why_not(&running);
     let mut lines = vec![
         ("cursor file", file_line),
         (
@@ -80,6 +81,7 @@ fn report(
     StatusReport {
         lines,
         hook_works: cursor.is_running() && broken.is_none(),
+        why_not,
     }
 }
 

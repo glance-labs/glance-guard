@@ -2,7 +2,7 @@
 //! directory, and the settings that stop or change it.
 
 use super::install::{self, EnvValue, MOST_NAMES, NOT_CHECKED, Unreadable};
-use crate::harness::{Harness, StatusReport, another_has_managed_hook};
+use crate::harness::{Harness, StatusReport, another_has_managed_hook, why_not};
 use crate::install::{Binary, Start, hook_runs, hook_state_dir, reinstall_hint};
 use crate::machine::Machine;
 use crate::project::Switch;
@@ -61,6 +61,15 @@ pub(crate) fn status(machine: &Machine, cwd: &str, switch: Switch) -> Option<Sta
         false => status.settings.clone(),
     };
     let hook_works = status.is_running() && broken.is_none();
+    let why_not = match &broken {
+        // The text has this problem and its fix on a line of their own.
+        Some(problem) if status.is_running() => Some(format!(
+            "Claude Code blocks every tool call: the hook command has {problem}. \
+             Run: {}{only_this_flag}",
+            hint.command
+        )),
+        _ => why_not(&running),
+    };
     let mut lines = vec![("claude-code file", settings), ("claude-code runs", runs)];
     if let Some(problem) = &broken {
         let fix = format!(
@@ -126,5 +135,9 @@ pub(crate) fn status(machine: &Machine, cwd: &str, switch: Switch) -> Option<Sta
         lines.push(("note", format!("{} {why}", file.path)));
     }
     lines.push(("not checked", NOT_CHECKED.to_owned()));
-    Some(StatusReport { lines, hook_works })
+    Some(StatusReport {
+        lines,
+        hook_works,
+        why_not,
+    })
 }

@@ -75,6 +75,10 @@ the variables a project sets for it.** It names up to 16 guard-related variables
 for each project settings file, says what each does, and counts the rest. It
 never prints a value.
 
+**`guard status --json` prints whether the guard runs as JSON.** It has the
+guard's state, when a pause ends, and for each harness whether it runs the hook
+and why not. The exit status is the same as without the flag.
+
 **`guard install --managed` registers the hook for every user of the machine, in
 Claude Code's managed settings and Cursor's machine-wide hooks file.** No project
 can switch Claude Code's managed hook off. It needs `sudo`, or an administrator's

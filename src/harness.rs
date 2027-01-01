@@ -30,6 +30,13 @@ pub(crate) struct StatusReport {
     /// The harness will run the guard's hook, and its command is one the guard takes.
     /// The guard may still be switched off.
     pub(crate) hook_works: bool,
+    /// Why the guard does not check this harness's calls, and the fix. `None` when it does.
+    pub(crate) why_not: Option<String>,
+}
+
+/// The reason in a harness's `running` line, which is `yes` or opens with `NO. `.
+fn why_not(running: &str) -> Option<String> {
+    running.strip_prefix("NO. ").map(str::to_owned)
 }
 
 /// Every harness the guard installs into, in the order `guard install` takes them.

@@ -11,7 +11,7 @@ mod card;
 use crate::config::Config;
 use crate::detectors::d2::{OWNER_ONLY_COMMANDS, SWITCHES_OFF};
 use crate::detectors::d7;
-use crate::harness::{self, HARNESSES, Harness};
+use crate::harness::{self, HARNESSES, Harness, StatusReport};
 use crate::hook;
 use crate::install::{
     self, ReinstallHint, hook_state_dir, named_state_dir, reinstall_hint, take_state_dir,
@@ -110,7 +110,10 @@ const COMMANDS: [Command; 13] = [
         name: "status",
         needs_guard: true,
         takes: None,
-        options: &[],
+        options: &[Opt::flag(
+            "--json",
+            "Print the guard's state, and whether each harness runs the hook, as JSON",
+        )],
         about: "Show whether the hook is installed, and whether each harness will run it here",
         agent_refusal: None,
         run: status,
@@ -819,7 +822,7 @@ fn status(typed: &Typed) -> Answer {
     let cwd = project.real_dir();
     let reports: Vec<_> = HARNESSES
         .iter()
-        .filter_map(|harness| harness.status(machine, cwd, switch))
+        .filter_map(|harness| Some((harness, harness.status(machine, cwd, switch)?)))
         .collect();
     if reports.is_empty() {
         let running = format!(
@@ -829,23 +832,46 @@ fn status(typed: &Typed) -> Answer {
         lines.push(("guard running", running));
     }
     // Each harness on the machine runs the hook, and there is at least one.
-    let running = !reports.is_empty() && reports.iter().all(|report| report.hook_works);
-    lines.extend(reports.into_iter().flat_map(|report| report.lines));
-    let lines: Vec<String> = lines
-        .iter()
-        .map(|(label, value)| {
-            // So that a value's later lines start under its first line.
-            let value = value.replace('\n', &format!("\n{:1$}", "", LABEL_WIDTH + 2));
-            format!("{label:<LABEL_WIDTH$}: {value}")
-        })
-        .collect();
+    let running = switch == Switch::On
+        && !reports.is_empty()
+        && reports.iter().all(|(_, report)| report.hook_works);
+    let out = if typed.option("--json").is_some() {
+        let harness = |(harness, report): &(&Harness, StatusReport)| {
+            json!({
+                "name": harness.name(),
+                "running": report.why_not.is_none(),
+                "why_not": report.why_not,
+            })
+        };
+        let paused_until_ms = match switch {
+            Switch::Paused { until_ms } => Some(until_ms),
+            Switch::On | Switch::Disabled => None,
+        };
+        let shown = json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "state_dir": machine.glance_home,
+            "project_state_dir": project.state_dir(),
+            "state": switch.name(),
+            "paused_until_ms": paused_until_ms,
+            "running": running,
+            "harnesses": reports.iter().map(harness).collect::<Vec<_>>(),
+        });
+        format!("{shown:#}")
+    } else {
+        lines.extend(reports.into_iter().flat_map(|(_, report)| report.lines));
+        let lines: Vec<String> = lines
+            .iter()
+            .map(|(label, value)| {
+                // So that a value's later lines start under its first line.
+                let value = value.replace('\n', &format!("\n{:1$}", "", LABEL_WIDTH + 2));
+                format!("{label:<LABEL_WIDTH$}: {value}")
+            })
+            .collect();
+        lines.join("\n")
+    };
     Answer {
-        status: if running && switch == Switch::On {
-            0
-        } else {
-            NOT_RUNNING
-        },
-        ..Answer::done(lines.join("\n"))
+        status: if running { 0 } else { NOT_RUNNING },
+        ..Answer::done(out)
     }
 }
 
