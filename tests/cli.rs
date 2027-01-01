@@ -497,7 +497,11 @@ mod owner {
         let (status, out, _) = run(&["guard", "uninstall", "--harness", "cursor"]);
         assert_eq!(status, Some(0));
         assert!(
-            out.contains("\nUninstalled from: Cursor\nStill installed in: Claude Code"),
+            out.contains(
+                "\nUninstalled from: Cursor\nStill installed in: Claude Code\n\
+                 Cursor also runs Claude Code's hook, so the guard still checks some calls there.\n\
+                 To stop that too, run: glance-guard guard uninstall --harness claude-code"
+            ),
             "{out}"
         );
         let (status, _, _) = run(&["guard", "install", "--harness", "cursor"]);

@@ -779,6 +779,17 @@ fn uninstall(typed: &Typed) -> Answer {
             }
         }
     }
+    // Cursor takes the hooks in Claude Code's user settings, not its managed ones.
+    let claude_codes = Harness::ClaudeCode.installed_hooks(typed.machine).len();
+    let managed_one = harness::claude_code_managed_hook(typed.machine).is_some();
+    if harnesses.contains(&Harness::Cursor) && claude_codes > usize::from(managed_one) {
+        said.push(format!(
+            "Cursor also runs Claude Code's hook, so the guard still checks some calls there.\n\
+             To stop that too, run: {} {HARNESS} {}",
+            suggest(typed.machine, "guard uninstall"),
+            Harness::ClaudeCode.name()
+        ));
+    }
     let mut out = said.join("\n");
     // Under `sudo` the user's settings may not be the ones read here, so that hint is not checked.
     let other = match managed {

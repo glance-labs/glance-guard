@@ -190,7 +190,9 @@ cannot.
 For Cursor it adds the hook to `~/.cursor/hooks.json`, the same way, and
 `guard uninstall` removes it. Cursor also runs the hooks in
 `~/.claude/settings.json`. The guard writes the same command in both files, so
-Cursor runs it once on a call.
+Cursor runs it once on a call. After `guard uninstall --harness cursor`, Cursor
+still runs Claude Code's hook, which checks every call there except shell
+commands and MCP calls.
 
 The guard needs Claude Code 2.1.139 or later. An earlier version does not read
 the hook's `args`, so the guard blocks every call until you update Claude Code.
