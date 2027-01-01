@@ -13,8 +13,8 @@ or package, or passes it to the next gate.
 
 | Gate | Checks | If yes | If no |
 |---|---|---|---|
-| 0 | Does the install name no package, as in `npm ci` or `pip install -r requirements.txt`? | Allow | Check each package at gate 1 |
-| 1 | Did the owner name the package, or does the project already have it? | Allow | Go to gate 2 |
+| 0 | Does the install name no package, as in `npm ci` or `pip install -r requirements.txt`? | Allow, except what a manifest gained ([ADR-0034](0034-a-manifest-vouches-for-what-is-committed.md)) | Check each package at gate 1 |
+| 1 | Did the owner name the package, or does the project already have it, apart from what a manifest gained? | Allow | Go to gate 2 |
 | 2 | Is the package missing from the registry? | Deny | Ask, unless the rule for new packages makes it a deny |
 
 An install whose `-r` target is a URL skips to gate 2 and asks, because D5

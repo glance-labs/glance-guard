@@ -4,6 +4,10 @@
 //! two ways they take the one that yields more names. They still stay inside
 //! dependency sections and lockfile entries.
 
+mod uncommitted;
+
+pub(crate) use uncommitted::{Added, Family, Sources, file_name, is_same_package};
+
 use super::Project;
 use crate::config::D5_ONLINE_MS;
 use crate::machine;
@@ -61,7 +65,8 @@ const PARENT_LEVELS: usize = 6;
 
 /// Directories listed and paths checked in one walk. A manifest can ask for
 /// millions with a list of `**` patterns, and a guard that runs long lets the
-/// call through. Past it names go missing, which makes D5 ask.
+/// call through. Past it names go missing, which makes D5 ask
+/// about one that a command names.
 const MAX_LOOKUPS: usize = 50_000;
 
 /// What the project's manifests and lockfiles say.
@@ -82,8 +87,8 @@ impl Project<'_> {
         self.manifests().binaries.contains(name)
     }
 
-    /// When D5's registry lookups for a call must end. Fixed the first time it is asked
-    /// for, so D5 gets it as a value and never reads the clock.
+    /// When D5's registry lookups for a call must end, and its wait for `git`. Fixed the
+    /// first time it is asked for, so D5 gets it as a value and never reads the clock.
     pub(crate) fn online_until(&self) -> Instant {
         *self
             .online_until

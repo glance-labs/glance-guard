@@ -143,6 +143,52 @@ fn no_command_outlasts_the_harness() {
     assert!(slow.is_empty(), "too slow, or no answer: {slow:?}");
 }
 
+/// Each package of the workspace can be looked for in each of its directories.
+#[test]
+#[ignore = "needs a release build; set HOOK_COMMAND to time another build"]
+fn an_install_in_a_large_workspace_does_not_outlast_the_harness() {
+    let dir = scratch("T13");
+    let members = |dependency: &str| {
+        for member in 0..250 {
+            let names = (0..40).map(|n| format!(r#""{dependency}{member}-{n}": "1""#));
+            let names = names.collect::<Vec<_>>().join(",");
+            let folder = dir.join(format!("packages/m{member}"));
+            fs::create_dir_all(&folder).expect("a folder");
+            let body = format!(r#"{{"dependencies": {{{names}}}}}"#);
+            fs::write(folder.join("package.json"), body).expect("a file");
+        }
+    };
+    let git = |args: &[&str]| {
+        let config = ["-c", "user.name=a", "-c", "user.email=a@b.invalid"];
+        let mut git = Command::new("git");
+        git.arg("-C").arg(&dir).args(config).args(args);
+        assert!(git.output().expect("git runs").status.success());
+    };
+    let state = dir.join("home/.glance");
+    fs::create_dir_all(&state).expect("a folder");
+    let offline = r#"{"d5_registry_check": false}"#;
+    fs::write(state.join("config.json"), offline).expect("a file");
+    fs::write(
+        dir.join("package.json"),
+        r#"{"workspaces": ["packages/*"]}"#,
+    )
+    .expect("a file");
+    members("old");
+    git(&["init", "-q"]);
+    git(&["add", "-A"]);
+    git(&["-c", "commit.gpgsign=false", "commit", "-qm", "x"]);
+
+    let install = |what: &str| {
+        let took = time_hook(&dir, "Bash", json!({ "command": "npm install" }));
+        println!("T13 install in a workspace of 250, {what}: {took:?}");
+        assert!(took.is_some_and(|took| took < LIMIT), "{what}");
+    };
+    install("all committed");
+    members("new");
+    install("nothing committed");
+    let _ = fs::remove_dir_all(dir);
+}
+
 /// FR-2: what an allowed call costs the owner. The median, because one slow run
 /// says more about the machine than about the guard.
 /// The median of `HOOK_RUNS` times of `run`.

@@ -8,6 +8,7 @@ use std::cell::RefCell;
 use std::fs;
 
 mod corpus;
+mod uncommitted;
 
 const NOW: i64 = 1_700_000_000;
 const DAY: i64 = 86_400;

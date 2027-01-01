@@ -1,14 +1,20 @@
-//! The addresses of the project's git remotes, read from the repository's own files.
+//! What the project's repository says: the addresses of its remotes, read from its own
+//! files, and the files of its last commit.
 //!
-//! It starts no process and takes nothing from the environment, so no variable
+//! The remotes come from no process and nothing in the environment, so no variable
 //! a project sets for the hook can add an address. Every failure is no address.
+//! Only [`committed`] starts `git`, and never so that it can run or fetch anything.
 
 mod config;
 
-use crate::machine;
+use crate::machine::{self, Machine};
 use std::fs::{self, File, Metadata};
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::Path;
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::thread;
+use std::time::Instant;
 
 /// A larger file is not read. A real config is a few kilobytes.
 const MAX_FILE: u64 = 1024 * 1024;
@@ -100,6 +106,72 @@ fn owner_and_names(found: &Metadata) -> (Option<u32>, u64) {
 #[cfg(not(unix))]
 fn owner_and_names(_found: &Metadata) -> (Option<u32>, u64) {
     (None, 1)
+}
+
+/// The most that `git` may print for one question.
+const MAX_ANSWER: u64 = 16 * 1024 * 1024;
+
+/// Each of `files` as the last commit has it, or `None` for one it does not have. They
+/// are relative to `top`, the repository's directory, and use `/`. `None` for them all
+/// when `git` cannot tell, as without a commit, or has not by `until`.
+pub(super) fn committed(
+    machine: &Machine,
+    top: &str,
+    files: &[String],
+    until: Instant,
+) -> Option<Vec<Option<String>>> {
+    let mut git = Command::new("git");
+    // Not `diff` or `status`: a repository's config can have them run a program.
+    git.args(["-C", top, "cat-file", "--batch"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    // A variable such as `GIT_DIR` names another repository.
+    for (name, _) in &machine.env {
+        if name.to_uppercase().starts_with("GIT_") {
+            git.env_remove(name);
+        }
+    }
+    // A partial clone would fetch a file it lacks.
+    git.env("GIT_NO_LAZY_FETCH", "1")
+        .env("GIT_ALLOW_PROTOCOL", "none");
+    let mut child = git.spawn().ok()?;
+    let (mut questions, answers) = (child.stdin.take()?, child.stdout.take()?);
+    let mut text = "HEAD^{commit}\n".to_owned();
+    for file in files {
+        text += &format!("HEAD:{}\n", file.replace('\n', ""));
+    }
+    // Each on its own thread, because either pipe can fill up while the other waits.
+    thread::spawn(move || questions.write_all(text.as_bytes()));
+    let (send, receive) = mpsc::channel();
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let read = answers.take(MAX_ANSWER).read_to_end(&mut bytes);
+        send.send(read.map(|_| bytes))
+    });
+    let bytes = receive.recv_timeout(machine::left(until));
+    let _ = child.kill();
+    let _ = child.wait();
+    let bytes = bytes.ok()?.ok()?;
+    let mut rest = bytes.as_slice();
+    next_file(&mut rest)??;
+    files.iter().map(|_| next_file(&mut rest)).collect()
+}
+
+/// The next answer of `cat-file --batch`: `<id> <type> <size>`, then the bytes, or
+/// `<question> missing`. `None` when the output ends early.
+fn next_file(rest: &mut &[u8]) -> Option<Option<String>> {
+    let end = rest.iter().position(|&byte| byte == b'\n')?;
+    let header = String::from_utf8_lossy(&rest[..end]).into_owned();
+    *rest = &rest[end + 1..];
+    if header.ends_with(" missing") {
+        return Some(None);
+    }
+    let size: usize = header.rsplit(' ').next()?.parse().ok()?;
+    let text = String::from_utf8_lossy(rest.get(..size)?).into_owned();
+    // A line end follows the bytes.
+    *rest = rest.get(size + 1..)?;
+    Some(Some(text))
 }
 
 #[cfg(test)]
