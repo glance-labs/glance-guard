@@ -15,8 +15,8 @@ use std::io::{Read, Seek, SeekFrom};
 
 /// Bounds a long session. The judge reads the last six.
 const HISTORY_MAX: usize = 40;
-/// Room past what the judge is shown for a whole secret. The judge cuts its text
-/// after it redacts, because half a secret is not found.
+/// How far past what the judge is shown a text is kept, so a secret cut here is past
+/// the judge's own cut, which comes after redaction: half a secret is not found.
 const SECRET_ROOM: usize = 65_536;
 
 const FETCH_TOOLS: [&str; 3] = ["WebFetch", "WebSearch", "Fetch"];

@@ -733,6 +733,7 @@ fn a_secret_across_a_limit_does_not_reach_the_judge() {
     let judge = Recorder::default();
     place.respond(place.payload("t", "Bash", &bash("rm -rf ./build")), &judge);
     let asked = judge.0.into_inner();
+    assert!(asked.contains(&"x".repeat(1985)), "{asked}");
     assert!(asked.contains(&"y".repeat(274)), "{asked}");
     assert!(!asked.contains(&KEY[..4]), "{asked}");
 }
