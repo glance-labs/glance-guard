@@ -148,13 +148,17 @@ pub(super) fn read(program: &str, args: &[String], from_xargs: bool) -> Vec<Inst
 /// `arg` is a flag such as `--registry`, `--@acme:registry=…`, `--extra-index-url` or pip's
 /// `-i`. One too many costs an ask.
 fn picks_registry(arg: &str, program: &str) -> bool {
-    let names = ["registry", "index", "find-links", "source"];
+    // `--pip-args` can hold any of pip's. npm takes `--reg` for `--registry`.
+    let names = ["registry", "--reg", "index", "find-links", "--pip-args"];
+    let exact = ["--source", "--repofrompath"];
     let short: &[&str] = match program {
         "gem" => &["-s"],
         _ if is_python(program) => &["-i", "-f"],
         _ => &[],
     };
+    let flag = arg.split_once('=').map_or(arg, |(flag, _)| flag);
     arg.starts_with("--") && names.iter().any(|name| arg.contains(name))
+        || exact.contains(&flag)
         || short.iter().any(|flag| arg.starts_with(flag))
 }
 

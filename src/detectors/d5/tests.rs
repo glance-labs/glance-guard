@@ -364,6 +364,7 @@ fn a_package_the_owner_allowed_passes_from_its_own_registry_only() {
         "npm i pkg",
         "npm i pkg@2",
         "npm i -s pkg",
+        "npm i pkg --build-from-source",
         "pnpm dlx pkg",
         "pnpx pkg",
         "bunx pkg",
@@ -404,7 +405,17 @@ fn a_package_the_owner_allowed_passes_from_its_own_registry_only() {
             Decision::Deny,
             None,
         ),
-        ("apt install jq --source x", Decision::Ask, None),
+        ("npm i pkg --reg=https://h.invalid", Decision::Deny, None),
+        (
+            "pipx install --pip-args='-i https://h.invalid' my-lib",
+            Decision::Deny,
+            None,
+        ),
+        (
+            "gem install pkg --source https://h.invalid",
+            Decision::Ask,
+            None,
+        ),
         // It installs `create-pkg`.
         ("npm create pkg", Decision::Deny, None),
         ("npm init pkg", Decision::Deny, None),
