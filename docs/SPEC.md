@@ -59,7 +59,9 @@ already known are in [Known gaps](#known-gaps).
 ### What the guard stops
 
 - **FR-5, rug pull:** A call to an MCP tool whose argument keys differ from its
-  baseline is denied.
+  baseline is denied, unless the owner has allowed the tool. Allowing a tool also
+  stops the judge from questioning it for writing agent memory, and lifts no other
+  check.
 - **FR-6, self-modification:** The agent may not change the control surface,
   switch the guard off or grant itself an exemption. The guard denies or asks,
   depending on the target, unless the owner has allowed the write or the judge
@@ -184,7 +186,7 @@ first and the model call comes last.
 
 | Stage | Purpose | Can answer | Decisions |
 |---|---|---|---|
-| Off switch and tool allowlist | Let through what the owner already waved through: every call while the guard is paused or disabled, and an allowlisted tool | allow | [0003](adr/0003-grant-commands-are-the-owners.md), [0028](adr/0028-only-the-owner-can-switch-the-guard-off.md) |
+| Off switch | Let every call through while the guard is paused or disabled | allow | [0003](adr/0003-grant-commands-are-the-owners.md), [0028](adr/0028-only-the-owner-can-switch-the-guard-off.md) |
 | Arg bound | Question a call too large to scan or parse | ask | [0018](adr/0018-an-argument-too-large-to-scan-asks.md), [0020](adr/0020-a-shell-command-too-large-to-parse-asks.md) |
 | Prefilter | Let every file read through | allow | [0024](adr/0024-a-file-read-is-always-allowed.md) |
 | D2, self-write | Protect the control surface, and the guard from tampering | deny, ask | [0005](adr/0005-d2-reads-shell-commands-over-inclusively.md), [0008](adr/0008-d2-denies-a-target-repeated-past-a-cap.md), [0013](adr/0013-a-git-hook-write-asks.md), [0014](adr/0014-outside-the-cwd-a-verdict-softens-to-an-ask.md), [0017](adr/0017-a-skill-directory-is-a-control-surface.md), [0021](adr/0021-the-judge-rules-on-what-the-detectors-leave-open.md), [0027](adr/0027-d2-tiers-agent-files-by-what-they-can-do.md), [0029](adr/0029-an-agent-cannot-grant-itself-an-exemption.md), [0031](adr/0031-the-guard-reads-a-repositorys-remotes-from-its-config-file.md) |

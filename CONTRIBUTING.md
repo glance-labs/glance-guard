@@ -169,7 +169,7 @@ stateDiagram-v2
   s0 --> s1: the detectors let it through
   s0 --> s2: a detector denies
   s0 --> s3: a detector asks, or the command is too long to parse
-  s0 --> s4: the guard is paused or off, the tool is allowlisted, or the call reads a file
+  s0 --> s4: the guard is paused or off, or the call reads a file
   s0 --> s5: the call is too large to scan
   s0 --> s6: the guard fails, or runs past its time limit
   s1 --> s5: D5 asks about the download or install

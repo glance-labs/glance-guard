@@ -13,7 +13,12 @@ pub(super) struct Grants {
 }
 
 impl Project<'_> {
-    /// The tools a call may use without any check.
+    /// The owner trusts the tool itself. Its calls get every other check.
+    pub(crate) fn allows_tool(&self, tool: &str) -> bool {
+        self.allowed_tools().iter().any(|allowed| allowed == tool)
+    }
+
+    /// The tools the owner allowed, by name.
     pub(crate) fn allowed_tools(&self) -> &[String] {
         &self.grants().tools
     }

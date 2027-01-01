@@ -17,6 +17,9 @@ pub(crate) fn check(case: &Case) -> Option<Verdict> {
         return None;
     }
     let tool = &call.tool_name;
+    if case.project.allows_tool(tool) {
+        return None;
+    }
     let hash = fingerprint(tool, call.args.keys().map(String::as_str).collect());
     let Some(known) = case.project.baseline(tool) else {
         let server = server(tool).to_owned();
