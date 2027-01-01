@@ -14,7 +14,7 @@ mod risk;
 pub(crate) use names::{CURSOR_DIR, CURSOR_MANAGED_DIR, MANAGED_DIR};
 pub(crate) use pattern::{glob_surface, with_inert_name};
 pub(crate) use resolve::{
-    cd_reading, claude_config_dir, is_cwd_relative, is_link, resolve, resolve_in,
+    cd_reading, claude_config_dir, is_cwd_relative, is_link, resolve, resolve_from,
 };
 pub(crate) use risk::{IS_GIT_CONFIG, Risk, name_risk};
 
@@ -163,7 +163,7 @@ impl<'a> Surfaces<'a> {
             home,
             config,
             executable: (machine.executable.iter())
-                .flat_map(|path| [path.clone(), machine::canonical(path)])
+                .flat_map(|path| [path.clone(), machine::with_links_resolved(path)])
                 .collect(),
         }
     }

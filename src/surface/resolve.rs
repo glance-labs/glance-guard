@@ -1,7 +1,7 @@
 //! Where a path written in a tool argument points.
 
 use super::names::{CLAUDE_DIR, is_absolute, is_separator, segments};
-use crate::machine::{self, Folder, Machine};
+use crate::machine::{self, BaseDir, Machine};
 use crate::text;
 
 /// The real path a tool argument means in `cwd`, or why that cannot be known.
@@ -9,16 +9,15 @@ use crate::text;
 /// Symlinks are followed as far as the path exists, so a link into `.claude`
 /// cannot hide where a write lands.
 pub(crate) fn resolve(machine: &Machine, raw: &str, cwd: &str) -> Result<String, String> {
-    let folder = Folder::in_dir(machine, cwd);
-    resolve_in(machine, raw, cwd, &folder)
+    resolve_from(machine, raw, cwd, &BaseDir::new(machine, cwd))
 }
 
-/// [`resolve`] for a call that resolves many paths in `cwd`, which `folder` holds.
-pub(crate) fn resolve_in(
+/// [`resolve`] for a call that resolves many paths in `cwd`, which `base` holds.
+pub(crate) fn resolve_from(
     machine: &Machine,
     raw: &str,
     cwd: &str,
-    folder: &Folder,
+    base: &BaseDir,
 ) -> Result<String, String> {
     if raw.is_empty() {
         return Err("empty or non-string path".to_owned());
@@ -29,7 +28,7 @@ pub(crate) fn resolve_in(
     let path = expand(machine, raw);
     let read = match cfg!(windows) {
         true => git_bash(machine, &path, cwd),
-        false => machine::resolve(folder.path(), &path),
+        false => machine::resolve(base.absolute(), &path),
     };
     // Past a link the path is unreadable, whatever an expansion in it holds.
     if let Some(expansion) = unresolved(&path).filter(|_| !is_link(&read)) {
@@ -41,7 +40,7 @@ pub(crate) fn resolve_in(
     // is read from there: `cd / && rm e/x` deletes on drive `e`.
     match is_git_bash(&read) {
         true => Ok(read),
-        false => Ok(folder.canonical(&read)),
+        false => Ok(base.with_links_resolved(&read)),
     }
 }
 

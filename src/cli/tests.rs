@@ -219,7 +219,7 @@ fn status_warns_when_the_guards_hooks_name_different_state_dirs() {
     let machine = with_installed_state_dir(machine(&scratch, &[]));
     assert_eq!(
         machine.given_state_dir(),
-        Some(machine::canonical(&machine::resolve(scratch.path(), "/a")).as_str())
+        Some(machine::with_links_resolved(&machine::resolve(scratch.path(), "/a")).as_str())
     );
 }
 

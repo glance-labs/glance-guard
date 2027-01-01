@@ -107,7 +107,7 @@ fn join(scanned: Vec<String>, parsed: Vec<Found>, command: &str) -> Vec<Target> 
         }
         let same = by_name.get(raw.as_str()).map_or(&[][..], Vec::as_slice);
         targets.push(Target {
-            dirs: place(&raw, same, command, &words),
+            dirs: scan_target_dirs(&raw, same, command, &words),
             can_be: vec![Word(vec![Part::Literal(raw.clone())])],
             seen_by: match same {
                 [] => SeenBy::Scan,
@@ -126,7 +126,12 @@ fn join(scanned: Vec<String>, parsed: Vec<Found>, command: &str) -> Vec<Target> 
 /// The scan also finds writes the tree reads as data, as in
 /// `python -c "os.system('echo x > .mcp.json')"`. Those must not borrow the
 /// directory of another write with the same name.
-fn place<'c>(raw: &str, same: &[&Found], command: &'c str, words: &OnceCell<Words<'c>>) -> Dirs {
+fn scan_target_dirs<'c>(
+    raw: &str,
+    same: &[&Found],
+    command: &'c str,
+    words: &OnceCell<PathWords<'c>>,
+) -> Dirs {
     let mut same: Vec<_> = same
         .iter()
         .filter_map(|found| Some((found.at.clone()?, &found.target.dirs)))
@@ -147,12 +152,16 @@ fn place<'c>(raw: &str, same: &[&Found], command: &'c str, words: &OnceCell<Word
     // A name of path characters stands only where a whole word is that name,
     // so one look-up finds every place. Scanning the command for each name
     // would cost its length times the number of names.
-    let places = match raw.bytes().all(is_path_byte) {
-        true => (words.get_or_init(|| path_words(command)).get(raw).cloned()).unwrap_or_default(),
-        false => places_of(raw, command),
+    let starts = match raw.bytes().all(is_path_byte) {
+        true => (words
+            .get_or_init(|| index_path_words(command))
+            .get(raw)
+            .cloned())
+        .unwrap_or_default(),
+        false => whole_matches(raw, command),
     };
     let mut spans = same.iter().map(|(at, _)| at).peekable();
-    for at in places {
+    for at in starts {
         let end = at + raw.len();
         // A span that ends before this place ends before every later one too.
         while spans.next_if(|span| span.end < end).is_some() {}
@@ -164,10 +173,10 @@ fn place<'c>(raw: &str, same: &[&Found], command: &'c str, words: &OnceCell<Word
 }
 
 /// Where each word of path characters starts in a command.
-type Words<'c> = HashMap<&'c str, Vec<usize>>;
+type PathWords<'c> = HashMap<&'c str, Vec<usize>>;
 
-fn path_words(command: &str) -> Words<'_> {
-    let mut words: Words = HashMap::new();
+fn index_path_words(command: &str) -> PathWords<'_> {
+    let mut words: PathWords = HashMap::new();
     let bytes = command.as_bytes();
     let mut at = 0;
     while at < bytes.len() {
@@ -183,20 +192,20 @@ fn path_words(command: &str) -> Words<'_> {
 }
 
 /// Where `raw` stands in `command` with no path character on either side.
-fn places_of(raw: &str, command: &str) -> Vec<usize> {
+fn whole_matches(raw: &str, command: &str) -> Vec<usize> {
     let in_path = |byte: Option<&u8>| byte.is_some_and(|&b| is_path_byte(b));
     let bytes = command.as_bytes();
     let step = raw.chars().next().map_or(1, char::len_utf8);
-    let mut places = Vec::new();
+    let mut starts = Vec::new();
     let mut from = 0;
     while let Some(at) = command[from..].find(raw).map(|at| from + at) {
         from = at + step;
         let end = at + raw.len();
         if !in_path(at.checked_sub(1).and_then(|at| bytes.get(at))) && !in_path(bytes.get(end)) {
-            places.push(at);
+            starts.push(at);
         }
     }
-    places
+    starts
 }
 
 fn is_path_byte(byte: u8) -> bool {

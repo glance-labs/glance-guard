@@ -465,9 +465,9 @@ fn a_target_past_the_cap_is_denied_across_nested_lines() {
 fn the_folders_fixed_for_a_call_are_resolved_once_whatever_the_number_of_targets() {
     let place = Place::new();
     let lookups = |command: &str| {
-        let before = machine::real_path_calls();
+        let before = machine::link_walks();
         let verdict = place.run(command);
-        (machine::real_path_calls() - before, verdict)
+        (machine::link_walks() - before, verdict)
     };
     let one = lookups(": > t0");
     let many: String = (0..100).map(|at| format!(": > t{at}; ")).collect();
