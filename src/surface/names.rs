@@ -15,7 +15,7 @@ pub(crate) const MANAGED_DIR: &str = if cfg!(target_os = "macos") {
 };
 /// Cursor's hooks for every user of this system. Its project and home folders are
 /// [`CURSOR_DIR`].
-pub(super) const CURSOR_MANAGED_DIR: &str = if cfg!(target_os = "macos") {
+pub(crate) const CURSOR_MANAGED_DIR: &str = if cfg!(target_os = "macos") {
     "/Library/Application Support/Cursor"
 } else if cfg!(windows) {
     r"C:\ProgramData\Cursor"

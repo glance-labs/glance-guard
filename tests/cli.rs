@@ -516,23 +516,39 @@ mod owner {
         let (status, _, _) = run(&["guard", "install", "--harness", "cursor"]);
         assert_eq!(status, Some(0));
 
+        // Under `sudo` the harnesses are looked for in the home of who typed it.
+        let mut with_sudo = scratch.command(&binary);
+        with_sudo.env_remove("CLAUDE_CONFIG_DIR");
+        with_sudo.env("SUDO_HOME", scratch.path("empty"));
+        let out = with_sudo.args(["guard", "install", "--managed"]).output();
+        let err = stderr(&out.expect("the binary runs"));
+        assert!(err.contains("Found no harness on this machine."), "{err}");
+
         // A machine with Cursor alone runs the guard there.
         fs::remove_dir_all(scratch.path("home/.claude")).expect("removed");
         let (status, out, _) = run(&["guard", "status"]);
         assert!(!out.contains("claude-code"), "{out}");
         assert!(out.contains("cursor running     : yes\n"), "{out}");
         assert_eq!(status, Some(0));
-        let (status, _, err) = run(&["guard", "install", "--managed", "--harness", "cursor"]);
-        assert_eq!(status, Some(1));
-        assert!(err.contains("Cursor has no managed settings."), "{err}");
 
         fs::remove_dir_all(scratch.path("home/.cursor")).expect("removed");
         let (status, out, _) = run(&["guard", "status"]);
         assert!(out.contains("NO. No harness is on this machine."), "{out}");
         assert_eq!(status, Some(3));
-        let (status, _, err) = run(&["guard", "install"]);
+        for flags in [
+            &["guard", "install"][..],
+            &["guard", "install", "--managed"],
+        ] {
+            let (status, _, err) = run(flags);
+            assert_eq!(status, Some(1));
+            assert!(err.contains("Found no harness on this machine."), "{err}");
+        }
+        let (status, _, err) = run(&["guard", "install", "--managed", "--harness", "cursor"]);
         assert_eq!(status, Some(1));
-        assert!(err.contains("Found no harness on this machine."), "{err}");
+        assert!(
+            err.contains("Cursor is not set up on this machine."),
+            "{err}"
+        );
     }
 
     /// Cursor runs its hook's command in a shell, and status reads each event's hook.

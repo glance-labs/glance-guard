@@ -194,12 +194,11 @@ turn a hook in that file off;
 cannot.
 
 For Cursor it adds the hook to `~/.cursor/hooks.json`, the same way, and
-`guard uninstall` removes it. Neither changes a file with comments, because the
-comments would be lost: take them out first. Cursor also runs the hooks in
-`~/.claude/settings.json`. The guard writes the same command in both files, so
-Cursor runs it once on a call. After `guard uninstall --harness cursor`, Cursor
-still runs Claude Code's hook, which checks every call there except shell
-commands and MCP calls.
+`guard uninstall` removes it. Comments in the file stay, except inside the
+guard's own hook. Cursor also runs the hooks in `~/.claude/settings.json`. The
+guard writes the same command in both files, so Cursor runs it once on a call.
+After `guard uninstall --harness cursor`, Cursor still runs Claude Code's hook,
+which checks every call there except shell commands and MCP calls.
 
 The guard needs Claude Code 2.1.139 or later. An earlier version does not read
 the hook's `args`, so the guard blocks every call until you update Claude Code.
@@ -273,8 +272,8 @@ that starts Claude Code with the guard on:
 Neither command overrides managed settings, and neither makes an untrusted
 project safe to open.
 
-To keep any project from turning the guard off, install the hook in Claude
-Code's managed settings instead:
+To keep any project from turning the guard off in Claude Code, install the hook
+in the managed settings instead, for every user of the machine:
 
 ```bash
 sudo "$(command -v glance-guard)" guard install --managed
@@ -288,8 +287,15 @@ switch a managed hook off. The hook goes in a file of its own,
 `C:\Program Files\ClaudeCode\` on Windows.
 `guard uninstall --managed` removes it.
 
-`--managed` installs into Claude Code alone. To add Cursor's hooks, run
-`glance-guard guard install --harness cursor`.
+`--managed` takes the harnesses found in your home folder, or the ones you name
+with `--harness`, as a plain install does. Cursor has one hooks file for every
+user of the machine, `hooks.json` in `/etc/cursor/` on Linux,
+`/Library/Application Support/Cursor/` on macOS and `C:\ProgramData\Cursor\` on
+Windows. The guard adds its hook there and leaves the others alone. If your own
+`~/.cursor/hooks.json` has the guard's hook as well, Cursor runs both: remove
+yours with `glance-guard guard uninstall --harness cursor`. If
+`CLAUDE_CONFIG_DIR` moves your Claude Code folder, `sudo` drops that variable,
+so add `CLAUDE_CONFIG_DIR="$CLAUDE_CONFIG_DIR"` after `sudo`.
 
 A managed hook runs for every user of the machine. Each keeps their state in
 their own `~/.glance`, so `--managed` does not take `--state-dir`. Keep the

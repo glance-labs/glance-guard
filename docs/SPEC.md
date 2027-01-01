@@ -241,6 +241,9 @@ Where the guard falls short of a requirement.
   variables such as `ZDOTDIR` or `BASH_ENV` for every later hook in the same
   Cursor session. They can stop the shell that starts the guard, and Cursor then
   lets the call through.
+- **FR-1:** some Cursor sessions may give the agent a tool that types into a
+  program it left running in the background, such as `bash` or `ssh`. Cursor gives
+  the hook the length of the text and not the text, so no check sees it.
 - **FR-5:** a call that uses an optional argument for the first time looks like a
   changed tool, and D1 denies it.
 - **FR-7:** a secret inside a file the guard does not know by name is missed, as

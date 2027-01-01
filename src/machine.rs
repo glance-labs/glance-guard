@@ -5,6 +5,7 @@ use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
+#[derive(Clone)]
 pub(crate) struct Machine {
     pub(crate) home: String,
     /// The guard process's own directory. `$PWD` in a tool's path argument means this one.
@@ -110,6 +111,20 @@ impl Machine {
         self.answer_by.map_or(own, |by| own.min(by))
     }
 
+    /// This machine with the home of the person who typed `sudo`, which on Linux sets
+    /// `HOME` to root's. Without `sudo`, or when that home is not found, it is the same.
+    pub(crate) fn before_sudo(&self) -> Self {
+        // Only a newer `sudo` sets this.
+        let home = self.var("SUDO_HOME").map(str::to_owned).or_else(|| {
+            let uid = self.var("SUDO_UID")?;
+            home_in_passwd(&std::fs::read_to_string("/etc/passwd").ok()?, uid)
+        });
+        Self {
+            home: home.unwrap_or_else(|| self.home.clone()),
+            ..self.clone()
+        }
+    }
+
     /// A variable's value. One set to `""` counts as unset.
     pub(crate) fn var(&self, name: &str) -> Option<&str> {
         let found = self.env.iter().find(|(key, _)| key == name);
@@ -117,6 +132,15 @@ impl Machine {
             .map(|(_, value)| value.as_str())
             .filter(|value| !value.is_empty())
     }
+}
+
+/// The home folder of the user with this ID in the text of `/etc/passwd`.
+fn home_in_passwd(passwd: &str, uid: &str) -> Option<String> {
+    let mut users = passwd
+        .lines()
+        .map(|line| line.split(':').collect::<Vec<_>>());
+    let user = users.find(|fields| fields.get(2) == Some(&uid))?;
+    user.get(5).map(|home| (*home).to_owned())
 }
 
 /// The time from now to `until`, zero once it has passed.
