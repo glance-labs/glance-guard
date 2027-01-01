@@ -955,7 +955,8 @@ fn status(typed: &Typed) -> Answer {
         let why = match &broken {
             // The text has this problem and its fix on a line of their own.
             Some(problem) if status.is_running() => format!(
-                "NO. Claude Code blocks every tool call: the hook command has {problem}. Run: {}",
+                "NO. Claude Code blocks every tool call: the hook command has {problem}. \
+                 Run: {}{only_claude_code_flag}",
                 hint.command
             ),
             _ => running.clone(),
@@ -1038,9 +1039,12 @@ fn status(typed: &Typed) -> Answer {
     let mut cursor_runs = None;
     if let Some(cursor) = cursor {
         let (cursor_lines, runs) = cursor_lines(machine, &cursor, switch, status.managed);
-        let [.., (_, running)] = &cursor_lines;
+        let why = cursor_lines
+            .iter()
+            .find(|(label, _)| *label == "cursor running");
+        let why = why.map_or("", |(_, running)| running);
         let runs_here = runs && switch == Switch::On;
-        harnesses.push(harness_json(Harness::Cursor, runs_here, running));
+        harnesses.push(harness_json(Harness::Cursor, runs_here, why));
         lines.extend(cursor_lines);
         cursor_runs = Some(runs);
     }
