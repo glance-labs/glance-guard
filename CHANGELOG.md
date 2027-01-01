@@ -187,6 +187,11 @@ host. `E:name` is read both under the working directory and under `E:`'s root.
 
 ### Fixed
 
+**A tool allowed with `approve-tool --session` no longer skips every check.** It
+skips only the checks on the tool itself, such as a changed definition (D1).
+Before, it could send a secret to any host. The log no longer has the source
+`allowlist`.
+
 **Under `dontAsk`, an ask that becomes a deny is worded as a deny.** Before, the
 agent got the ask's own text, such as "It is not blocked because…", which reads
 as an allow. Now it opens as a block and gives what the call does, why that is a

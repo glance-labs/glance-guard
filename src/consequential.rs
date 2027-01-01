@@ -32,7 +32,10 @@ pub(crate) fn reason(case: &Case) -> Option<&'static str> {
     if stale && call.fetched_since_last_user && can_act {
         return Some("stale_and_influenced");
     }
-    if call.kind == CallKind::McpTool && writes_agent_state(case) {
+    if call.kind == CallKind::McpTool
+        && !case.project.allows_tool(&call.tool_name)
+        && writes_agent_state(case)
+    {
         return Some("agent_state_write");
     }
     None

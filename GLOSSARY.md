@@ -239,8 +239,9 @@ D2 asks before the agent changes them.
 _Avoid_: allowlist, unqualified
 
 **Tool allowlist**:
-The tool names the owner waved through for a project with
-`approve-tool --session`. A call to one is allowed before any detector runs.
+The tool names the owner trusts in a project, allowed with
+`approve-tool --session`. A call to one skips the checks on the tool itself: D1, and
+the judge's look at a tool that writes agent memory. Every other check still runs.
 Known gap: the flag and `session-allow.json` say "session", but the grant lasts
 for the project until the owner removes it.
 _Avoid_: session allowlist, since it lasts for the project, not the session;

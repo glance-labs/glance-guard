@@ -15,7 +15,7 @@ export const state = (v: any) => {
 };
 export const step = (a: string, f: any, t: any) => {
   switch (a) {
-    case "WavedThrough": return "the guard is paused or off, the tool is allowlisted, or the call reads a file";
+    case "WavedThrough": return "the guard is paused or off, or the call reads a file";
     case "TooLarge": return "the call is too large to scan";
     case "GuardStops": return "the guard fails, or runs past its time limit";
     case "Detectors":

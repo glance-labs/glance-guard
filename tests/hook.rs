@@ -247,9 +247,10 @@ fn the_owners_own_switches_come_before_every_check() {
         .map(|entry| entry.expect("an entry").path())
         .find(|path| path.is_dir())
         .expect("the project's state");
+    // An allowed tool is trusted for what it is, and its calls are still checked.
     fs::write(project.join("session-allow.json"), r#"{"allow":["Bash"]}"#).expect("a grant");
-    assert_eq!(world.run(&payload, &[]), None);
-    let sources = ["arg_bound", "bypass", "bypass", "arg_bound", "allowlist"];
+    assert!(world.run(&payload, &[]).is_some());
+    let sources = ["arg_bound", "bypass", "bypass", "arg_bound", "arg_bound"];
     assert_eq!(world.sources(), sources);
 }
 
