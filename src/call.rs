@@ -71,7 +71,6 @@ impl Decision {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Source {
     Prefilter,
-    Allowlist,
     /// The owner paused or disabled the guard.
     Bypass,
     D1,
@@ -93,7 +92,6 @@ impl Source {
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Prefilter => "prefilter",
-            Self::Allowlist => "allowlist",
             Self::Bypass => "bypass",
             Self::D1 => "D1",
             Self::D2 => "D2",

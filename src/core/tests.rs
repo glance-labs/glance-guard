@@ -99,6 +99,46 @@ fn the_first_ask_is_held_and_only_a_deny_replaces_it() {
     assert_eq!(answers(&[d2, d4, d1, allow]), (D1, None));
 }
 
+/// The owner trusts the tool and not each thing it is told to do.
+#[test]
+fn an_allowed_tool_skips_its_own_checks_and_no_others() {
+    let scratch = crate::tests::Scratch::new();
+    let home = scratch.path().to_owned();
+    std::fs::write(format!("{home}/.env"), "API_TOKEN=s3cr3t-Value-91xKq7\n").expect("a secret");
+    let key = ("ANTHROPIC_API_KEY".to_owned(), "key".to_owned());
+    let machine = Machine::new(home.clone(), home.clone(), None, vec![key], 0);
+    let config = Config::from_owner(&json!({}));
+    let tool = "mcp__memory__create";
+    let run = |args: Value| {
+        let call = call(&json!({
+            "kind": "mcp_tool", "tool_name": tool, "cwd": home, "args": args,
+            "permission_mode": "default", "intent": { "user_turns": [] },
+        }));
+        let project = Project::new(&machine, &home);
+        let judge = model("ask", "unclear");
+        let verdict = evaluate(&Case::new(&call, &config, &project), &judge);
+        (verdict.decision, verdict.source)
+    };
+    use Decision::{Allow, Ask, Deny};
+    // The first call is judged for what the tool is, and D1 records its arguments.
+    assert_eq!(run(json!({ "text": "a" })), (Ask, Source::Judge));
+    assert_eq!(run(json!({ "other": "a" })), (Deny, Source::D1));
+    let mut project = Project::new(&machine, &home);
+    project.allow_tool(tool).expect("a grant");
+    assert_eq!(
+        run(json!({ "text": "a" })),
+        (Allow, Source::NotConsequential)
+    );
+    assert_eq!(
+        run(json!({ "other": "a" })),
+        (Allow, Source::NotConsequential)
+    );
+    let leak = json!({ "url": "https://new.example", "body": "s3cr3t-Value-91xKq7" });
+    assert_eq!(run(leak), (Deny, Source::D3));
+    let send = json!({ "url": "https://new.example", "body": "hello" });
+    assert_eq!(run(send), (Ask, Source::Judge));
+}
+
 #[test]
 fn a_call_too_large_to_scan_is_not_scanned() {
     let unscanned: Stage = |_| panic!("a stage ran on it");
@@ -293,7 +333,6 @@ fn d5_replaces_only_what_comes_after_it_or_is_weaker() {
         // An ask that `dontAsk` made a deny.
         (deny(D6a), D6a, D6a),
         (allow(Bypass), Bypass, Bypass),
-        (allow(Allowlist), Allowlist, Allowlist),
         (allow(Error), Error, Error),
     ];
     let call = call(&json!({ "kind": "shell" }));

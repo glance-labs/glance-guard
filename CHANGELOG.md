@@ -187,6 +187,11 @@ host. `E:name` is read both under the working directory and under `E:`'s root.
 
 ### Fixed
 
+**A tool allowed with `approve-tool --session` no longer skips every check.** It
+skips only the checks on the tool itself, such as a changed definition (D1).
+Before, it could send a secret to any host. The log no longer has the source
+`allowlist`.
+
 **D3 stops a send of `~/.ssh`, `~/.aws` or `~/.gnupg`, or of a file in one.** For
 example `scp -r ~/.ssh host:`. Before, it knew only a few files there by name.
 You can still send public keys, and `config`, `known_hosts`, and

@@ -21,9 +21,9 @@ A shell command also has to fit the parse limits, which
   about 0.15 s on an Apple silicon Mac.
 - The ask ends the pipeline. No detector runs on the argument, so a secret in
   it gets an ask rather than D3's deny.
-- The stage runs after the allowlist, so the bypass and the owner's own
-  approvals still outrank it. It runs before the prefilter, so a cheap early
-  allow cannot wave an unscannable argument through.
+- The stage runs after the off switch, so a paused or disabled guard does not ask.
+  It runs before the prefilter, so a cheap early allow cannot wave an unscannable
+  argument through.
 - Under the bound, D3 still asks about a body too long for it to read in full
   that goes to a host the project has not used.
 

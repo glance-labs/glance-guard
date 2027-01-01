@@ -24,7 +24,7 @@ type Stage = fn(&Case) -> Option<Verdict>;
 const STAGES: [Stage; 10] = [
     waved_through,
     // Before the prefilter, so that an early allow cannot let through what
-    // nothing can scan. The owner's own approvals still come first.
+    // nothing can scan. The owner's off switch still comes first.
     too_large,
     file_read,
     d2::check,
@@ -116,15 +116,10 @@ fn offline(stages: &[Stage], case: &Case) -> Offline {
     }
 }
 
-/// The owner paused or disabled the guard, or put the tool on the tool allowlist.
+/// The owner paused or disabled the guard.
 fn waved_through(case: &Case) -> Option<Verdict> {
     let switch = case.project.switch();
-    if switch != Switch::On {
-        return Some(Verdict::allow(Source::Bypass).with("reason", switch.name()));
-    }
-    let tool = &case.call.tool_name;
-    let allowed = case.project.allowed_tools().contains(tool);
-    allowed.then(|| Verdict::allow(Source::Allowlist).with("tool", tool.as_str()))
+    (switch != Switch::On).then(|| Verdict::allow(Source::Bypass).with("reason", switch.name()))
 }
 
 /// Why an ask is not an allow, where the risk alone does not say so.
@@ -255,8 +250,7 @@ fn with_d5(call: &Call, next: Verdict, d5: impl FnOnce() -> Option<Verdict>) -> 
         | Source::D7
         | Source::NotConsequential
         | Source::Consequential => true,
-        Source::Allowlist
-        | Source::Bypass
+        Source::Bypass
         | Source::D2
         | Source::D5
         | Source::D6a

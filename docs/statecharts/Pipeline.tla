@@ -15,7 +15,7 @@ Init == /\ phase = "arrived"
         /\ objection = "none" /\ d5 = "none" /\ matters = FALSE
         /\ judged = "none" /\ large = FALSE
 
-\* waved_through (paused, disabled, or the tool allowlist) or the prefilter (a file read).
+\* waved_through (paused or disabled) or the prefilter (a file read).
 WavedThrough == phase = "arrived" /\ phase' = "allowed"
                 /\ UNCHANGED <<mode, key, objection, d5, matters, judged, large>>
 \* too_large past max_scanned_arg_bytes: its ask ends the stages, and D5 does
