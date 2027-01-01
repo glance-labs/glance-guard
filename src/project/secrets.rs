@@ -374,7 +374,9 @@ pub(crate) fn holds_credentials(path: &str) -> bool {
         _ => {
             let fits = |c: char| c.is_ascii_alphanumeric() || "_-".contains(c);
             let env = file.strip_prefix(".env.");
-            env.is_some_and(|rest| !rest.is_empty() && rest.chars().all(fits))
+            // `.env.example` is a template, which a repository shares.
+            let is_template = |rest| matches!(rest, "example" | "sample" | "template" | "dist");
+            env.is_some_and(|rest| !rest.is_empty() && !is_template(rest) && rest.chars().all(fits))
                 || path.split(['/', '\\']).any(is_credentials_folder)
         }
     }

@@ -356,6 +356,124 @@ fn sent_args<'a>(program: &str, args: &'a [String]) -> impl Iterator<Item = &'a 
     })
 }
 
+/// A folder that a command sends with everything in it.
+#[derive(Debug, PartialEq)]
+pub(crate) struct SentFolder {
+    /// As the command names it. It can also turn out to be a file.
+    pub(crate) path: String,
+    /// The patterns of `--exclude`.
+    pub(crate) excludes: Vec<String>,
+    /// Where each `cd` before it goes, in order, as in `(cd dist && tar c .) | ssh h`.
+    pub(crate) cds: Vec<String>,
+}
+
+/// What `scp -r`, `rsync -a` and `tar -c` in `command` send.
+pub(super) fn sent_folders(command: &str) -> Vec<SentFolder> {
+    let mut folders = Vec::new();
+    line::walk(command, |_, line| {
+        let mut cds = Vec::new();
+        for command in &line.commands {
+            if matches!(command.name(), "cd" | "pushd") {
+                let to = command
+                    .args
+                    .iter()
+                    .find(|word| *word == "-" || !word.starts_with('-'));
+                cds.push(to.map_or("~", String::as_str).to_owned());
+            }
+            folders.extend(copied_folders(command.name(), &command.args, &cds));
+        }
+    });
+    folders
+}
+
+fn copied_folders(program: &str, args: &[String], cds: &[String]) -> Vec<SentFolder> {
+    // What these leave out stands in a file, so nobody can say what is sent.
+    const UNREAD_FILTERS: [&str; 4] = [
+        "--exclude-from",
+        "--exclude-vcs-ignores",
+        "--files-from",
+        "--filter",
+    ];
+    let has_letter = |letters: &[char]| {
+        let mut options = args.iter().filter_map(|word| word.strip_prefix('-'));
+        options.any(|option| !option.starts_with('-') && option.contains(letters))
+    };
+    let has_flag = |flags: &[&str]| args.iter().any(|word| flags.contains(&word.as_str()));
+    let is_tar = program == "tar";
+    let takes_folders = match program {
+        "scp" => has_letter(&['r']),
+        "rsync" => has_letter(&['a', 'r']) || has_flag(&["--archive", "--recursive"]),
+        // `tar czf` needs no dash.
+        "tar" => {
+            let first = args.first().filter(|word| !word.starts_with('-'));
+            has_letter(&['c']) || has_flag(&["--create"]) || first.is_some_and(|w| w.contains('c'))
+        }
+        _ => false,
+    };
+    let is_filtered = args.iter().any(|word| {
+        let starts = UNREAD_FILTERS.iter().any(|flag| word.starts_with(flag));
+        let short: &[&str] = if is_tar { &["-X", "-T"] } else { &["-f"] };
+        starts || short.contains(&word.as_str())
+    });
+    if !takes_folders || is_filtered {
+        return Vec::new();
+    }
+    let mut excludes = Vec::new();
+    let mut paths = Vec::new();
+    // Where `tar -C` moved to.
+    let mut dir = String::new();
+    let in_dir = |dir: &str, path: &str| match dir.is_empty() || path.starts_with(['/', '~', '$']) {
+        true => path.to_owned(),
+        false => format!("{}/{path}", dir.trim_end_matches('/')),
+    };
+    // The next word is the folder, also in `tar -czC dist .` and `tar czC dist .`.
+    let moves = |at: usize, word: &str| {
+        let letters = word.strip_prefix('-').or((at == 0).then_some(word));
+        let is_group = |letters: &str| letters.chars().all(|c| c.is_ascii_alphabetic());
+        word == "--directory"
+            || letters.is_some_and(|all| all.ends_with('C') && !all.contains('f') && is_group(all))
+    };
+    let mut args = args.iter().enumerate();
+    while let Some((at, word)) = args.next() {
+        if word == "--exclude" {
+            excludes.extend(args.next().map(|(_, pattern)| pattern.clone()));
+        } else if let Some(pattern) = word.strip_prefix("--exclude=") {
+            // Bash makes one flag of each name in `--exclude={.git,.env}`.
+            let names = pattern.strip_prefix('{').and_then(|p| p.strip_suffix('}'));
+            let names = names.map_or(vec![pattern], |names| names.split(',').collect());
+            excludes.extend(names.into_iter().map(strip_quotes));
+        } else if is_tar && moves(at, word) {
+            dir = in_dir(&dir, args.next().map_or("", |(_, to)| to));
+        } else if let Some(to) = word
+            .strip_prefix("--directory=")
+            .or(word.strip_prefix("-C").filter(|_| is_tar))
+        {
+            dir = in_dir(&dir, to);
+        } else if !word.starts_with('-') {
+            paths.push(in_dir(&dir, word));
+        }
+    }
+    if !is_tar {
+        // A copy between two local folders sends nothing, and a download ends in one.
+        let to = paths.iter().rposition(|path| is_remote(path)).unwrap_or(0);
+        paths.truncate(to);
+        paths.retain(|path| !is_remote(path));
+    }
+    let folder = |path| SentFolder {
+        path,
+        excludes: excludes.clone(),
+        cds: cds.to_vec(),
+    };
+    paths.into_iter().map(folder).collect()
+}
+
+/// `host:path` or `rsync://host/path`. On Windows, `c:` is a drive.
+fn is_remote(path: &str) -> bool {
+    let host = path.split('/').next().unwrap_or_default();
+    host.find(':')
+        .is_some_and(|at| at > usize::from(cfg!(windows)))
+}
+
 /// The parts of an argument that can name a file it opens.
 fn file_words(word: &str) -> Vec<String> {
     // A word with a space is prose, as in `--body 'about .env'`, unless it is a path to
