@@ -249,7 +249,10 @@ fn add_uncommitted(case: &Case, additions: &Additions, findings: &mut Vec<Findin
                 findings.push(finding(REMOTE_SOURCE, fact.to_owned()));
                 continue;
             };
-            let is_there = findings.iter().any(|found| found.package == package);
+            let is_there = findings.iter().any(|found| {
+                found.package == package
+                    && registry_of(&found.manager) == registry_of(&install.manager)
+            });
             if !is_there && !named_by_owner(&package, &case.call.intent.user_turns) {
                 findings.push(finding(&package, "provenance unresolved".to_owned()));
             }
@@ -265,9 +268,9 @@ fn also_uncommitted(names: &[String], reason_is_about: &str) -> String {
     }
     let names: Vec<String> = names.iter().map(|name| format!("`{name}`")).collect();
     let shown = names[..names.len().min(SHOWN)].join(", ");
-    match names.len().saturating_sub(SHOWN) {
-        0 => format!(" (not committed yet: {shown})"),
-        more => format!(" (not committed yet: {shown} and {more} more)"),
+    match names.len() > SHOWN {
+        true => format!(" (not committed yet: {shown} and more)"),
+        false => format!(" (not committed yet: {shown})"),
     }
 }
 
@@ -388,11 +391,11 @@ fn xargs_ask(install: &Install) -> Finding {
 fn check_registry(case: &Case, network: &dyn Network, fetched: bool, findings: &mut [Finding]) {
     let mut asked = Vec::new();
     let mut packages = Vec::new();
-    let is_remote =
+    let has_no_name =
         |finding: &Finding| [REMOTE_LIST, REMOTE_SOURCE, FROM_COMMAND].contains(&&*finding.package);
     for finding in findings
         .iter_mut()
-        .filter(|f| f.gate == GATE_2 && !is_remote(f))
+        .filter(|f| f.gate == GATE_2 && !has_no_name(f))
     {
         match registry_of(&finding.manager) {
             None => {

@@ -65,7 +65,8 @@ const PARENT_LEVELS: usize = 6;
 
 /// Directories listed and paths checked in one walk. A manifest can ask for
 /// millions with a list of `**` patterns, and a guard that runs long lets the
-/// call through. Past it names go missing, which makes D5 ask.
+/// call through. Past it names go missing, which makes D5 ask
+/// about one that a command names.
 const MAX_LOOKUPS: usize = 50_000;
 
 /// What the project's manifests and lockfiles say.

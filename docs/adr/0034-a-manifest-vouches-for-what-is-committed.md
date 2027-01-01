@@ -8,7 +8,7 @@ the agent had written it into `package.json`.
 We decided that a manifest vouches only for what the last commit has. At an install,
 the guard compares the manifests with their versions in `HEAD`. A dependency that is
 only in the working copy goes through D5's gates as if the command named it. One
-reason names all of them. Everything that is committed passes, so a new session on an
+reason names them, up to ten. Everything that is committed passes, so a new session on an
 existing project asks about nothing.
 
 ## What counts
@@ -76,7 +76,8 @@ only records by default. So the guard does start it, as `git cat-file --batch`:
     `Cargo.toml`
   - a project that `pip install ./app` names by its path
   - a requirements file named by a substitution, as in `-r "$(ls req*.txt)"`
-  - what is past the [limits](../SPEC.md#limits) on directories and manifests
+  - what is past the [limits](../SPEC.md#limits) on directories and manifests, or in a
+    workspace whose root is more than six directories up
   - an install command that D5 does not know, such as `uv sync` or `poetry install`
   - an extra that a flag or another extra names, as in `uv pip install --extra dev`
 

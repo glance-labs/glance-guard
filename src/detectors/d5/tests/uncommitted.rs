@@ -504,4 +504,29 @@ fn a_package_is_found_after_many_others() {
         it.stopped("npx ghost"),
         [("ghost".to_owned(), "deny".to_owned())]
     );
+
+    let named = (0..300).map(|n| format!("a{n}")).collect::<Vec<_>>();
+    let verdict = it.check("npm install", &named.join(" "));
+    let verdict = verdict.expect("a verdict");
+    assert!(verdict.is_deny());
+    assert_eq!(verdict.detail["package"], "ghost");
+}
+
+#[test]
+fn a_python_package_is_checked_beside_an_npm_one_of_its_name() {
+    let it = Repository::new();
+    it.write("requirements.txt", "flask\nreact\n");
+    it.asks_about("npm i react && pip install -r requirements.txt", "react");
+}
+
+#[test]
+fn every_requirements_file_that_a_command_names_is_read() {
+    let it = Repository::new();
+    let files = (0..30).map(|n| format!("-r r{n}.txt "));
+    let files: String = files.collect();
+    for n in 0..30 {
+        it.write(&format!("r{n}.txt"), "flask\n");
+    }
+    it.write("r29.txt", "numpy\n");
+    it.asks_about(&format!("pip install {files}"), "numpy");
 }

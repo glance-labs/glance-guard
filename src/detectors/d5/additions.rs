@@ -13,6 +13,9 @@ use std::path::Path;
 /// Directories that one command is followed into.
 const MAX_DIRS: usize = 20;
 
+/// Requirements files that one command names. No more manifests are compared either.
+const MAX_LISTED: usize = 200;
+
 pub(super) struct Additions<'a> {
     case: &'a Case<'a>,
     installs: &'a [Install],
@@ -101,7 +104,7 @@ impl<'a> Additions<'a> {
         };
         cell.get_or_init(|| {
             let Command { dirs, extras, .. } = self.command();
-            let listed = self.listed().take(MAX_DIRS);
+            let listed = self.listed().take(MAX_LISTED);
             let listed = listed.flat_map(|file| dirs.iter().map(move |dir| (file, dir)));
             let sources = Sources {
                 dirs: dirs.clone(),
