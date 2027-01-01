@@ -182,7 +182,9 @@ It is not built yet: [Known gaps](#known-gaps) says what the guard does today.
     that starts with `**/` matches anywhere on the machine. Any other one starts at
     the current folder, unless it is a full path. A glob that matches a folder
     covers everything in it.
-- **FR-25, the commands:** Every resource type takes the same verbs:
+- **FR-25, the commands:** Every resource type takes the same verbs. They replace
+  `allow-host`, `allow-write`, `approve-tool --session` and the `d7_allowlist` key.
+  `approve-tool` without the flag stays: it accepts a tool's new definition.
 
   ```
   glance-guard policy                     show every resource type
@@ -252,9 +254,13 @@ It is not built yet: [Known gaps](#known-gaps) says what the guard does today.
 ## Architecture
 
 ```
-harness ── hook payload ──► adapter ── Call ──► core ──► detectors
+harness ── hook payload ──► adapter ── Call ──► core
                                                  │
-                                                 ├─────► judge (optional)
+                                                 ├──► policy ◄── rules ── owner (CLI)
+                                                 │
+                                                 ├──► detectors
+                                                 │
+                                                 ├──► judge (optional)
                                                  │
 harness ◄── deny or ask ─── adapter ◄─ Verdict ──┘
 ```
@@ -273,6 +279,10 @@ harness ◄── deny or ask ─── adapter ◄─ Verdict ──┘
     ([ADR-0032](adr/0032-an-ask-cursor-cannot-show-is-a-deny.md)).
 - **Core:** runs the pipeline on a `Call` and returns a `Verdict`. It depends on
   no harness code.
+- **Policy (not built yet):** one function that answers from the owner's rules and the
+  resources a call touches ([FR-22](#the-owners-policy)). It reads no file and knows
+  no detector. A deny ends there. The detectors leave alone what it allows, but
+  for the checks that FR-20 keeps.
 - **Detectors:** one module each. A detector returns a
   verdict, or nothing when it has no opinion.
 - **Judge:** one request to the model on the owner's key.
