@@ -111,7 +111,7 @@ impl Place {
                 "channel": channel, "target": self.fill(target), "surface": class.1,
                 "claude_dir_class": class.0, "judge_route": judged,
             },
-            "reason": reason::ask(&rule, &what, why, &self.fill(said)),
+            "reason": reason::ask(&rule, &what, why, &self.fill(said)).text(),
         })
     }
 
@@ -392,9 +392,9 @@ fn the_judge_is_not_asked_when_another_detector_stops_the_call() {
     let cloud = json!({
         "decision": "ask", "source": "D6a",
         "detail": { "tier": "metadata", "destination": "169.254.169.254" },
-        "reason": "A request is about to read the cloud metadata service at 169.254.169.254. \
-            That service hands out the machine's cloud credentials. Ordinary coding work does not \
-            need it. 👀 [Glance] rule: D6a cloud-metadata.",
+        "reason": "This call reads the cloud metadata service at 169.254.169.254. That service \
+            hands out the machine's cloud credentials. Ordinary coding work does not need it. \
+            👀 [Glance] rule: D6a cloud-metadata.",
     });
     for (command, config, want) in [
         (&hook, with(json!({})), hooks),
@@ -428,9 +428,9 @@ fn hook_ask(does: &str, channel: &str, target: &str, surface: &str) -> Value {
         "decision": "ask", "source": "D2",
         "detail": { "channel": channel, "target": target, "surface": surface },
         "reason": format!(
-            "This command {does} {target}, in {surface}. A hook runs later, outside this session, \
-             so it is raised rather than waved through. It is not blocked because scaffolding one \
-             is ordinary work when the owner asked for it. 👀 [Glance] rule: D2 hook surface."
+            "This command {does} {target}, in {surface}. A hook runs later, outside this \
+             session. This call is raised rather than blocked because scaffolding one is \
+             ordinary work when the owner asked for it. 👀 [Glance] rule: D2 hook surface."
         ),
     })
 }

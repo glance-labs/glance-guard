@@ -1,6 +1,5 @@
 //! Glance guard: checks each tool call an AI coding agent makes before it runs.
 
-mod adapter;
 mod call;
 mod case;
 mod cli;
@@ -8,6 +7,7 @@ mod config;
 mod consequential;
 mod core;
 mod detectors;
+mod harness;
 mod hook;
 mod install;
 mod judge;

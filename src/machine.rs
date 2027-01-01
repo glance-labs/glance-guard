@@ -1,5 +1,7 @@
 //! What the guard reads once about the machine: home, directories, variables, time.
 
+use std::fs::File;
+use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -16,6 +18,8 @@ pub(crate) struct Machine {
     pub(crate) state_dir_typed: Option<String>,
     /// The running binary, which D2 protects.
     pub(crate) executable: Option<String>,
+    /// The system's temporary directory, where no hook's binary may live.
+    pub(crate) temp_dir: String,
     pub(crate) env: Vec<(String, String)>,
     /// Milliseconds since 1970.
     pub(crate) now_ms: i64,
@@ -79,6 +83,7 @@ impl Machine {
             home,
             process_dir,
             executable,
+            temp_dir: display(&std::env::temp_dir()),
             env,
             now_ms,
             answer_by: None,
@@ -125,8 +130,14 @@ pub(crate) fn left(until: Instant) -> Duration {
 /// on disk, and a `.Claude` there would hide that the call wrote `.claude`.
 #[cfg(unix)]
 pub(crate) fn real_path(path: &str) -> Option<String> {
-    // This fails on a link that goes in circles, so the walk below ends.
+    // This fails on a link that goes in circles, so the walk ends.
     std::fs::metadata(path).ok()?;
+    walk_links(path)
+}
+
+/// [`real_path`] for a path known to exist.
+#[cfg(unix)]
+fn walk_links(path: &str) -> Option<String> {
     let parts = |path: &Path| {
         let parts = path.components().rev();
         parts
@@ -171,7 +182,12 @@ pub(crate) fn real_path(path: &str) -> Option<String> {
 pub(crate) fn canonical(path: &str) -> String {
     let found = existing(path);
     let rest = Path::new(path).strip_prefix(found).ok();
-    match (real_path(&display(found)), rest) {
+    // `existing` has followed every link in `found`, so none goes in circles.
+    #[cfg(unix)]
+    let real = walk_links(&display(found));
+    #[cfg(windows)]
+    let real = real_path(&display(found));
+    match (real, rest) {
         (Some(real), Some(rest)) => {
             let mut out = PathBuf::from(real);
             out.extend(rest);
@@ -192,16 +208,58 @@ pub(crate) fn existing(path: &str) -> &Path {
     found.last().copied().unwrap_or(Path::new(""))
 }
 
+/// The bytes of the regular file at `path`, or `None` when it is something else
+/// or holds more than `limit`.
+///
+/// Checked on the open file, so the file checked is the file read. Opened without
+/// waiting, because opening a named pipe waits for a writer.
+pub(crate) fn read_regular(path: &str, limit: u64) -> io::Result<Option<Vec<u8>>> {
+    let mut options = File::options();
+    options.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NONBLOCK);
+    let file = options.open(path)?;
+    let found = file.metadata()?;
+    if !found.is_file() || found.len() > limit {
+        return Ok(None);
+    }
+    let mut bytes = Vec::new();
+    file.take(limit.saturating_add(1)).read_to_end(&mut bytes)?;
+    Ok((bytes.len() as u64 <= limit).then_some(bytes))
+}
+
+/// Writes a file that only the owner can read, and its directory.
+pub(crate) fn write_private(file: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut dir = std::fs::DirBuilder::new();
+    let mut open = File::options();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+        dir.mode(0o700);
+        open.mode(0o600);
+    }
+    if let Some(parent) = file.parent() {
+        dir.recursive(true).create(parent)?;
+    }
+    let mut file = open.write(true).create(true).truncate(true).open(file)?;
+    io::Write::write_all(&mut file, bytes)
+}
+
 /// The user who owns `path`. On Windows nothing cheap tells, so it is `None`.
 pub(crate) fn owner(path: &Path) -> Option<u32> {
+    owner_of(&std::fs::metadata(path).ok()?)
+}
+
+/// [`owner`], from what was already read about the file.
+pub(crate) fn owner_of(found: &std::fs::Metadata) -> Option<u32> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        std::fs::metadata(path).ok().map(|found| found.uid())
+        Some(found.uid())
     }
     #[cfg(not(unix))]
     {
-        let _ = path;
+        let _ = found;
         None
     }
 }

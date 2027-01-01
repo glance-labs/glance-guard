@@ -1,6 +1,6 @@
 //! D1: an MCP tool that is not called the way it was when the project first used it (ADR-0022).
 //!
-//! The host does not say how a tool is defined, so this compares the tool's
+//! The harness does not say how a tool is defined, so this compares the tool's
 //! name and argument names. It approves nothing: a first call is recorded and
 //! gets no opinion, so that the judge can still stop it.
 

@@ -63,8 +63,8 @@ writes on GitHub. See [docs/agents/writing.md](docs/agents/writing.md).
 
 ## Reviewing a pull request
 
-Post the verdict as a Soft+Hard gate. Agents never merge. See
-[docs/agents/soft-hard-review.md](docs/agents/soft-hard-review.md).
+Post the verdict as `## CLEARED` or `## Blocked`. Agents never merge. See
+[docs/agents/code-review.md](docs/agents/code-review.md).
 
 ## Changing any of this
 

@@ -9,7 +9,6 @@ use serde_json::value::RawValue;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{self, Write};
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -290,26 +289,9 @@ impl<'a> Cache<'a> {
     fn save(self) {
         if self.changed {
             let text = Value::Object(self.entries).to_string();
-            let _ = write_private(Path::new(&Self::file(self.online)), &text);
+            let _ = machine::write_private(Path::new(&Self::file(self.online)), text.as_bytes());
         }
     }
-}
-
-/// Writes a file that only the owner can read, and its directory.
-fn write_private(file: &Path, text: &str) -> io::Result<()> {
-    let mut dir = fs::DirBuilder::new();
-    let mut open = fs::File::options();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-        dir.mode(0o700);
-        open.mode(0o600);
-    }
-    if let Some(parent) = file.parent() {
-        dir.recursive(true).create(parent)?;
-    }
-    let mut file = open.write(true).create(true).truncate(true).open(file)?;
-    file.write_all(text.as_bytes())
 }
 
 #[cfg(test)]

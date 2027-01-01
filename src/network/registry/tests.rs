@@ -168,9 +168,9 @@ fn d5_asks_about_a_package_whose_registry_starts_its_answer_and_never_finishes()
     assert_eq!(
         verdict.reason.as_deref(),
         Some(
-            "`npm` is about to install `zq0`. The name is not in this project's manifests and was \
-             not named by the owner: `zq0` could not be checked, because the registry did not \
-             answer in time. \u{1F440} [Glance] rule: D5 unowned-install."
+            "This call has `npm` install `zq0`. The name is not in this project's manifests and \
+             was not named by the owner: `zq0` could not be checked, because the registry did \
+             not answer in time. \u{1F440} [Glance] rule: D5 unowned-install."
         )
     );
     assert_eq!(server.requests().len(), 1);
@@ -269,7 +269,7 @@ fn a_remembered_answer_expires_and_an_absence_sooner() {
         "pypi.org:odd": { "exists": true },
     });
     let file = format!("{}/.glance/registry-cache.json", scratch.path());
-    write_private(Path::new(&file), &cache.to_string()).expect("a cache");
+    machine::write_private(Path::new(&file), cache.to_string().as_bytes()).expect("a cache");
     let down = Lookup::Unavailable("HTTP 500".to_owned());
     let expected = [
         (package(Registry::Npm, "known"), present(5)),

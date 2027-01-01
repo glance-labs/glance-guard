@@ -11,17 +11,24 @@ blocked call.
 A prefix alone is not enough. A `deny` reason carries five elements in a fixed
 order: the `[Glance]` token, the named rule, a sentence saying the text is a
 local policy decision and not file or web content, an instruction not to retry
-or route around the block, and a plain-language explanation for the human
-reading the transcript. Only one module assembles them.
+or route around the block but to report it with what the owner can do, and a
+plain-language explanation for the human reading the transcript. Only one
+module assembles them.
+
+The agent is told to pass on what the owner can do because some harnesses show
+the owner only the agent's reply. Cursor folds a blocked call into a line that
+does not open, and in a run there the agent reported the block but left out the
+grant command.
 
 Watching a real terminal showed that an `ask` reason has a different reader.
 Claude Code renders the reason inline in its confirmation dialog. There a
 person answers yes or no in a cramped box in about two seconds. The
 agent-directed boilerplate would bury what that person needs, so the order
-reverses. What is about to happen leads, the reason it is raised follows, and
-the mark goes last.
+reverses. What the call does leads, why that is a risk follows, and the mark
+goes last. An ask can also say why it is raised rather than blocked, and what
+the owner can run so it is not raised again.
 
-What is about to happen names a D2 ask's file by its whole real path. A name as
+What the call does names a D2 ask's file by its whole real path. A name as
 written, such as `note.md` after a `cd`, does not tell that person where the
 write lands. When the call may reach more than one place, the reason names each
 one. Only where the guard cannot tell the directory, as after `cd "$X"`, does
@@ -50,12 +57,16 @@ selector.
   is the agent's text, and memory notes say "you" constantly. The quote is
   labeled as quoted, cut to one short line, and cannot close its own quotes.
 - Under `dontAsk` an ask becomes a deny, and the reason goes to the agent
-  instead of a human. The quote is stripped from that reason
-  ([ADR-0004](0004-an-ask-stays-an-ask.md)).
+  instead of a human. That reason is rebuilt as a deny from the ask's parts. It
+  keeps what the call does, why that is a risk and what the owner can run, and
+  says why nobody is asked. It leaves out the quote and why the call is raised
+  rather than blocked, which would read as an allow
+  ([ADR-0004](0004-an-ask-stays-an-ask.md)). So what the call does and why it
+  is a risk are written to read right in a deny too.
 
 ## Evidence
 
-- `deny()` and `ask()` in `src/reason.rs`.
+- `deny()`, `ask()`, `Ask::text()` and `Ask::as_deny()` in `src/reason.rs`.
 - `Judge::named()` in `src/detectors/d2/target.rs`.
 - `TOKEN`, `MARK` and `MARK_DENY` in `src/reason.rs`.
 - `every_reason_in_the_decision_cases_is_fit_for_its_reader()` and

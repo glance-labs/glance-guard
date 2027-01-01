@@ -1,9 +1,9 @@
 //! A tool call and the guard's answer to it.
 //!
-//! Nothing here knows the host. An adapter turns a host's payload into a
+//! Nothing here knows the harness. An adapter turns a harness's payload into a
 //! [`Call`], and the core answers with a [`Verdict`].
 
-use crate::text;
+use crate::{reason, text};
 use serde_json::{Map, Value};
 use std::borrow::Cow;
 
@@ -51,7 +51,7 @@ impl CallKind {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Decision {
-    /// No objection. The host's own permission flow still runs.
+    /// No objection. The harness's own permission flow still runs.
     Allow,
     Deny,
     Ask,
@@ -148,6 +148,8 @@ pub(crate) struct Call {
     pub(crate) history: Vec<ActionRecord>,
     pub(crate) origin: Origin,
     pub(crate) permission_mode: String,
+    /// The harness can ask the owner about this call. Where it cannot, an ask is a deny.
+    pub(crate) can_ask: bool,
     /// The key that ties a log line to this call.
     pub(crate) tool_use_id: String,
     /// The agent read something from outside since the owner last spoke.
@@ -174,14 +176,60 @@ impl Call {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+/// The arguments of the tool the agent calls, from a harness's payload, as a
+/// [`Call`] holds them. A command, a file path or a URL that arrives as a list is
+/// joined into one string, because a detector finds nothing in a list.
+pub(crate) fn arguments(input: Option<Value>, kind: CallKind) -> Map<String, Value> {
+    let mut args = match input {
+        Some(Value::Object(args)) => args,
+        Some(Value::Null) | None => Map::new(),
+        Some(other) => Map::from_iter([("input".to_owned(), other)]),
+    };
+    let names: &[&str] = match kind {
+        CallKind::Shell => &["command"],
+        CallKind::FileWrite => &["file_path", "path"],
+        CallKind::NetFetch => &["url"],
+        _ => &[],
+    };
+    // A notebook edit names its file `notebook_path`. A call that names another path keeps
+    // it, so a milder `notebook_path` never replaces it.
+    if kind == CallKind::FileWrite
+        && !names.iter().any(|name| args.contains_key(*name))
+        && let Some(path) = args.get("notebook_path").cloned()
+    {
+        args.insert("file_path".to_owned(), path);
+    }
+    for name in names {
+        if let Some(value) = args.get_mut(*name)
+            && !value.is_string()
+            && !value.is_null()
+        {
+            *value = Value::String(text::string(value).into_owned());
+        }
+    }
+    args
+}
+
+#[derive(Clone, Debug)]
 pub(crate) struct Verdict {
     pub(crate) decision: Decision,
     pub(crate) source: Source,
     /// Present on every deny and ask. Only the reason module builds one.
     pub(crate) reason: Option<String>,
+    /// An ask's parts, for the deny it becomes where nobody is asked.
+    pub(crate) asked: Option<reason::Ask>,
     /// Facts for the log.
     pub(crate) detail: Map<String, Value>,
+}
+
+/// `asked` is left out, because `reason` is already its text.
+impl PartialEq for Verdict {
+    fn eq(&self, other: &Self) -> bool {
+        self.decision == other.decision
+            && self.source == other.source
+            && self.reason == other.reason
+            && self.detail == other.detail
+    }
 }
 
 impl Verdict {
@@ -190,6 +238,7 @@ impl Verdict {
             decision: Decision::Allow,
             source,
             reason: None,
+            asked: None,
             detail: Map::new(),
         }
     }
@@ -199,15 +248,29 @@ impl Verdict {
             decision: Decision::Deny,
             source,
             reason: Some(reason),
+            asked: None,
             detail: Map::new(),
         }
     }
 
-    pub(crate) fn ask(source: Source, reason: String) -> Self {
+    pub(crate) fn ask(source: Source, ask: reason::Ask) -> Self {
+        Self {
+            decision: Decision::Ask,
+            source,
+            reason: Some(ask.text()),
+            asked: Some(ask),
+            detail: Map::new(),
+        }
+    }
+
+    /// An ask with only its text, for a test that pins the text.
+    #[cfg(test)]
+    pub(crate) fn ask_text(source: Source, reason: String) -> Self {
         Self {
             decision: Decision::Ask,
             source,
             reason: Some(reason),
+            asked: None,
             detail: Map::new(),
         }
     }

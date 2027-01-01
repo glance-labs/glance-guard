@@ -27,8 +27,8 @@ path. The path decides what the guard does with the answer.
 
 The judge's answer is the verdict:
 
-- `allow` is an allow, which defers to the host
-  ([ADR-0001](0001-allow-defers-to-the-host.md)).
+- `allow` is an allow, which defers to the harness
+  ([ADR-0001](0001-allow-defers-to-the-harness.md)).
 - `ask` is an ask, which is a deny under `dontAsk`
   ([ADR-0004](0004-an-ask-stays-an-ask.md)). Its reason marks the check as
   best-effort.

@@ -587,7 +587,7 @@ fn a_call_that_only_reads_a_manifest_does_not_save_it() {
     }
     let read = json!({ "file_path": "package.json" });
     assert!(!is_stopped_after(|place| place.see("file_read", read)));
-    // Such as `Grep`: the host's own tools that write are of the kind `file_write`.
+    // Such as `Grep`: the harness's own tools that write are of the kind `file_write`.
     let search = json!({ "pattern": "x", "path": "package.json", "glob": "package.json" });
     assert!(!is_stopped_after(|place| place.see("other", search)));
     // No pipe, so `bash` does not get the text.
@@ -739,7 +739,7 @@ const UNDECLARED: &str =
     "This project did not declare it before this session, and the owner did not name it";
 
 fn asked(manager: &str, package: &str, why: &str, fact: &str, registry: &Value) -> Verdict {
-    let what = format!("`{manager}` is about to install `{package}`.");
+    let what = format!("This call has `{manager}` install `{package}`.");
     let reason = crate::reason::ask(RULE, &what, &format!("{why}: {fact}."), "");
     with_finding(
         Verdict::ask(Source::D5, reason),

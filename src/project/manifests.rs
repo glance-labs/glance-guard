@@ -151,7 +151,11 @@ impl Manifests {
             let members = disk.workspace_members(&root);
             files.extend(disk.manifests_in(&root));
             for dir in members.iter().chain([&root]) {
-                binaries.extend(disk.entries(&join(&join(dir, "node_modules"), ".bin")));
+                binaries.extend(
+                    disk.entries(&join(&join(dir, "node_modules"), ".bin"))
+                        .iter()
+                        .cloned(),
+                );
             }
             for member in members.iter() {
                 files.extend(disk.manifests_in(member));
@@ -200,7 +204,8 @@ impl Manifests {
 }
 
 /// The directories around the project. Each folder it lists or looks for counts against
-/// [`MAX_LOOKUPS`], and each file against [`MAX_BYTES`].
+/// [`MAX_LOOKUPS`], and each file against [`MAX_BYTES`]. The disk is asked once: the
+/// workspace and the walk cover the same folders.
 #[derive(Default)]
 pub(super) struct Disk {
     /// Past it nothing more is found.
@@ -217,6 +222,8 @@ pub(super) struct Disk {
     nearest: HashMap<String, Option<String>>,
     /// What npm reads for the package in each directory.
     npm_reads: HashMap<String, Vec<String>>,
+    entries: HashMap<String, Rc<[String]>>,
+    dirs: HashMap<String, bool>,
 }
 
 impl Disk {
@@ -231,20 +238,29 @@ impl Disk {
     }
 
     /// The names in a directory, sorted as Node sorts them, because [`MAX_FILES`] cuts the list.
-    fn entries(&mut self, dir: &str) -> Vec<String> {
+    fn entries(&mut self, dir: &str) -> Rc<[String]> {
         if !self.may_look() {
-            return Vec::new();
+            return Rc::from([]);
+        }
+        if let Some(names) = self.entries.get(dir) {
+            return names.clone();
         }
         let found = fs::read_dir(dir).into_iter().flatten().flatten();
         let mut names: Vec<String> = found
             .map(|entry| entry.file_name().to_string_lossy().into_owned())
             .collect();
         names.sort_unstable();
+        let names: Rc<[String]> = names.into();
+        self.entries.insert(dir.to_owned(), names.clone());
         names
     }
 
     fn is_dir(&mut self, path: &str) -> bool {
-        self.may_look() && Path::new(path).is_dir()
+        if !self.may_look() {
+            return false;
+        }
+        let is_dir = self.dirs.entry(path.to_owned());
+        *is_dir.or_insert_with(|| Path::new(path).is_dir())
     }
 
     pub(super) fn real(&mut self, path: &str) -> String {
@@ -277,18 +293,14 @@ impl Disk {
         if self.is_late() {
             return None;
         }
-        let found = fs::metadata(path).ok()?;
         let limit = match LOCKFILES.contains(&file_name(path)) {
             true => MAX_LOCKFILE_BYTES,
             false => MAX_FILE_BYTES,
         };
-        let bytes = self.bytes + found.len();
-        // Checked before it is opened: opening a pipe waits for someone to write to it.
-        if !found.is_file() || found.len() > limit || bytes > MAX_BYTES {
-            return None;
-        }
-        self.bytes = bytes;
-        super::read(path).map(Rc::from)
+        let left = MAX_BYTES.saturating_sub(self.bytes);
+        let text = super::read_at_most(path, limit.min(left))?;
+        self.bytes += text.len() as u64;
+        Some(Rc::from(text))
     }
 
     /// The manifests npm reads for an install in `dir`: the nearest one, and those of the
@@ -412,7 +424,7 @@ impl Disk {
     }
 
     fn is_workspace_root(&mut self, dir: &str) -> bool {
-        Path::new(&join(dir, "pnpm-workspace.yaml")).exists()
+        self.text(join(dir, "pnpm-workspace.yaml")).is_some()
             || is_truthy(&self.package(dir)["workspaces"])
             || self
                 .text(join(dir, "Cargo.toml"))
@@ -472,9 +484,9 @@ impl Disk {
                     next.push(dir.clone());
                     self.dirs_under(dir, 2, &mut next);
                 } else if part.contains('*') {
-                    for name in self.entries(dir) {
-                        let path = join(dir, &name);
-                        if fits(&name, part) && self.is_dir(&path) {
+                    for name in self.entries(dir).iter() {
+                        let path = join(dir, name);
+                        if fits(name, part) && self.is_dir(&path) {
                             next.push(path);
                         }
                     }
@@ -498,9 +510,9 @@ impl Disk {
         if depth == 0 {
             return;
         }
-        for name in self.entries(dir) {
-            let path = join(dir, &name);
-            if !is_skipped(&name) && self.is_dir(&path) {
+        for name in self.entries(dir).iter() {
+            let path = join(dir, name);
+            if !is_skipped(name) && self.is_dir(&path) {
                 out.push(path.clone());
                 self.dirs_under(&path, depth - 1, out);
             }
@@ -508,20 +520,21 @@ impl Disk {
     }
 
     fn manifests_in(&mut self, dir: &str) -> Vec<String> {
-        let names = self.entries(dir).into_iter();
+        let names = self.entries(dir);
         names
-            .map(|name| join(dir, &name))
+            .iter()
+            .map(|name| join(dir, name))
             .filter(|path| is_manifest(path))
             .collect()
     }
 
     fn walk(&mut self, dir: &str, depth: usize) -> Vec<String> {
         let mut out = Vec::new();
-        for name in self.entries(dir) {
-            let path = join(dir, &name);
+        for name in self.entries(dir).iter() {
+            let path = join(dir, name);
             if is_manifest(&path) {
                 out.push(path);
-            } else if depth > 0 && !is_skipped(&name) && self.is_dir(&path) {
+            } else if depth > 0 && !is_skipped(name) && self.is_dir(&path) {
                 out.extend(self.walk(&path, depth - 1));
                 if out.len() > MAX_FILES {
                     break;

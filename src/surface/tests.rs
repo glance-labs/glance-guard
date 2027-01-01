@@ -52,7 +52,8 @@ impl Place {
         let machine = Machine::new(self.path("home"), self.path(""), executable, env, 0);
         let cwd = self.path(cwd);
         let path = resolve(&machine, &self.path(path), &cwd).expect("a path");
-        question(&Surfaces::new(&machine, &cwd), &path)
+        let real_cwd = crate::machine::real_path(&cwd).unwrap_or(cwd.clone());
+        question(&Surfaces::new(&machine, &cwd, &real_cwd), &path)
     }
 
     fn in_repo(&self, path: &str) -> Option<Surface> {
@@ -60,10 +61,11 @@ impl Place {
     }
 }
 
-const ALL: [Surface; 11] = [
+const ALL: [Surface; 12] = [
     Surface::GuardInstall,
     Surface::GuardState,
     Surface::Cursor,
+    Surface::CursorManaged,
     Surface::AgentDir(DirClass::Other),
     Surface::GitHook,
     Surface::RootHooks,
@@ -554,6 +556,32 @@ fn vs_codes_settings_file_is_settings_and_its_other_files_are_not_surfaces() {
 }
 
 #[test]
+fn codexs_config_and_rules_are_settings_and_its_prompts_are_not_surfaces() {
+    let place = Place::new();
+    let settings = Some(Surface::CodexSettings);
+    for (path, surface) in [
+        (".codex/config.toml", settings),
+        ("app/.codex/config.toml", settings),
+        (".codex/rules/default.rules", settings),
+        (".codex/rules", settings),
+        (".codex/prompts/x.md", None),
+        ("config.toml", None),
+        ("rules/default.rules", None),
+    ] {
+        assert_eq!(place.in_repo(path), surface, "{path}");
+    }
+    let config = Some(Surface::HomeConfig);
+    for (path, surface) in [
+        ("home/.codex/rules/default.rules", config),
+        ("home/.codex/hooks.json", config),
+        ("home/.codex/prompts/x.md", None),
+        ("home/proj/.codex/config.toml", Some(Surface::OutsideCwd)),
+    ] {
+        assert_eq!(place.at("repo", path), surface, "{path}");
+    }
+}
+
+#[test]
 fn a_glance_guard_in_any_bin_folder_is_the_guard() {
     let mut place = Place::new();
     place.dir("home/.local/bin");
@@ -577,4 +605,15 @@ fn the_managed_settings_are_settings_from_anywhere() {
         let path = machine::resolve(MANAGED_DIR, name);
         assert_eq!(place.at("repo", &path), settings, "{path}");
     }
+}
+
+#[test]
+fn cursors_hooks_for_every_user_are_their_own_surface_from_anywhere() {
+    let place = Place::new();
+    let path = machine::resolve(names::CURSOR_MANAGED_DIR, "hooks.json");
+    assert_eq!(
+        place.at("repo", &path),
+        Some(Surface::CursorManaged),
+        "{path}"
+    );
 }

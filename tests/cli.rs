@@ -21,7 +21,7 @@ fn version_is_the_crate_version() {
 }
 
 #[test]
-fn an_unknown_argument_fails_without_blocking_the_host() {
+fn an_unknown_argument_fails_without_blocking_the_harness() {
     let out = run(&["no-such-command"]);
     assert_eq!(out.status.code(), Some(1));
     assert!(out.stdout.is_empty());
@@ -68,7 +68,8 @@ mod owner {
             let temp = std::env::temp_dir().canonicalize().expect("a temp dir");
             let dir = temp.join(format!("glance-cli-{}-{name}", std::process::id()));
             let _ = fs::remove_dir_all(&dir);
-            for made in ["home", "project", "tmp"] {
+            // Claude Code is on the machine, so that a plain `guard install` takes it.
+            for made in ["home/.claude", "project", "tmp"] {
                 fs::create_dir_all(dir.join(made)).expect("a directory");
             }
             Self(dir)
@@ -113,7 +114,7 @@ mod owner {
     }
 
     /// The files on disk, where Claude Code starts, `CLAUDE_CONFIG_DIR` unless it is empty, and
-    /// what `guard status` says after `guard running`. `{R}` is the scratch directory.
+    /// what `guard status` says after `claude-code running`. `{R}` is the scratch directory.
     type Started<'a> = (&'a [(&'a str, &'a str)], &'a str, &'a str, &'a str);
 
     const HOOKED: &str = "{HOOKED}";
@@ -146,12 +147,12 @@ mod owner {
             "--setting-sources user",
             r#"--settings '{"disableAllHooks":false}'"#,
         );
-        let managed_only = "yes\nnote           : allowManagedHooksOnly is true in \
+        let managed_only = "yes\nnote               : allowManagedHooksOnly is true in \
             {R}/project/.claude/settings.json, but Claude Code applies it only in managed \
             settings, so it has no effect here.";
-        let broken = "yes\nnote           : {R}/project/.claude/settings.json is not valid JSON. \
+        let broken = "yes\nnote               : {R}/project/.claude/settings.json is not valid JSON. \
             Claude Code ignores a broken settings file, so it was not checked.";
-        let unread = "yes\nnote           : {R}/project/.claude/settings.json could not be read, \
+        let unread = "yes\nnote               : {R}/project/.claude/settings.json could not be read, \
             so it was not checked.";
         let root_local = "repo/.claude/settings.local.json";
         let sub_local = "repo/sub/.claude/settings.local.json";
@@ -160,7 +161,7 @@ mod owner {
         let sub = stopped(sub_shared, "shared project");
         let root = stopped(root_local, "project local");
         let config = stopped("config/settings.json", "user");
-        let env_set = "yes\nproject env    : GLANCE_DISABLE is set in \
+        let env_set = "yes\nproject env        : GLANCE_DISABLE is set in \
             .claude/settings.json. The guard ignores it.";
         let cases: [Started; 27] = [
             (&[(USER, HOOKED), (SHARED, OFF)], "project", "", &shared),
@@ -323,16 +324,16 @@ mod owner {
         };
         let root = scratch.path("");
         let want = format!(
-            "hook installed : {installed}\nsettings       : {settings}\n\
-             state dir      : {}\n\
-             hook time limit: 8 s\nhook runs      : {runs}\nchecked for    : {}\n\
-             guard state    : active\n\
-             guard running  : {}\n\
-             not checked    : --settings on the claude command line, server-managed settings, an \
+            "state dir          : {}\n\
+             hook time limit    : 8 s\nguard state        : active\n\
+             claude-code file   : {settings}\nclaude-code runs   : {runs}\n\
+             checked for        : {}\nclaude-code running: {}\n\
+             not checked        : --settings on the claude command line, server-managed settings, an \
              MDM profile or registry policy",
             scratch.path("home/.glance"),
             scratch.path(cwd),
-            says.replace("{R}", root.trim_end_matches('/')),
+            says.replace("{R}", root.trim_end_matches('/'))
+                .replace("\n                 ", "\n                     "),
         );
         let own = ["version", "this project", "policy build"];
         let got = stdout(&out);
@@ -447,6 +448,156 @@ mod owner {
         }
     }
 
+    /// A plain install or uninstall takes the harnesses on the machine, and
+    /// `--harness` takes only the ones it names.
+    #[test]
+    fn install_and_uninstall_take_the_harnesses_found_or_the_ones_named() {
+        let scratch = Scratch::new("harness");
+        let binary = installed_at(&scratch, "bin");
+        let run = |args: &[&str]| {
+            // Claude Code is found by its folder, not by a variable that names one.
+            let out = scratch
+                .command(&binary)
+                .args(args)
+                .env_remove("CLAUDE_CONFIG_DIR")
+                .output();
+            let out = out.expect("the binary runs");
+            (out.status.code(), stdout(&out), stderr(&out))
+        };
+        let hooks = scratch.path("home/.cursor/hooks.json");
+        let (status, out, _) = run(&["guard", "install"]);
+        assert_eq!(status, Some(0));
+        assert!(out.starts_with("Found:     Claude Code\n"), "{out}");
+        assert!(!Path::new(&hooks).exists());
+
+        let (status, _, err) = run(&["guard", "install", "--harness", "cursor,opencode"]);
+        assert_eq!(status, Some(1));
+        assert!(
+            err.contains(
+                "does not support the harness opencode. It supports: claude-code, cursor."
+            ),
+            "{err}"
+        );
+        assert!(!Path::new(&hooks).exists());
+        let (status, _, err) = run(&["guard", "install", "--harness", "cursor"]);
+        assert_eq!(status, Some(1));
+        assert!(
+            err.contains("Cursor is not set up on this machine. Start Cursor once first."),
+            "{err}"
+        );
+        assert!(!Path::new(&hooks).exists());
+        fs::create_dir_all(scratch.path("home/.cursor")).expect("a directory");
+        let (status, out, _) = run(&["guard", "install", "--harness", "cursor"]);
+        assert_eq!(status, Some(0));
+        assert_eq!(out.matches("Installed.").count(), 1, "{out}");
+        assert!(
+            out.contains(&format!("Installed. settings: {hooks}\n")),
+            "{out}"
+        );
+        let (status, out, _) = run(&["guard", "uninstall", "--harness", "cursor"]);
+        assert_eq!(status, Some(0));
+        assert!(
+            out.contains("\nUninstalled from: Cursor\nStill installed in: Claude Code"),
+            "{out}"
+        );
+        let (status, _, _) = run(&["guard", "install", "--harness", "cursor"]);
+        assert_eq!(status, Some(0));
+
+        // A machine with Cursor alone runs the guard there.
+        fs::remove_dir_all(scratch.path("home/.claude")).expect("removed");
+        let (status, out, _) = run(&["guard", "status"]);
+        assert!(!out.contains("claude-code"), "{out}");
+        assert!(out.contains("cursor running     : yes\n"), "{out}");
+        assert_eq!(status, Some(0));
+        let (status, _, err) = run(&["guard", "install", "--managed", "--harness", "cursor"]);
+        assert_eq!(status, Some(1));
+        assert!(err.contains("Cursor has no managed settings."), "{err}");
+
+        fs::remove_dir_all(scratch.path("home/.cursor")).expect("removed");
+        let (status, out, _) = run(&["guard", "status"]);
+        assert!(out.contains("NO. No harness is on this machine."), "{out}");
+        assert_eq!(status, Some(3));
+        let (status, _, err) = run(&["guard", "install"]);
+        assert_eq!(status, Some(1));
+        assert!(err.contains("Found no harness on this machine."), "{err}");
+    }
+
+    /// Cursor runs its hook's command in a shell, and status reads each event's hook.
+    #[test]
+    fn cursor_gets_a_hook_its_shell_runs_and_status_names_a_missing_or_broken_one() {
+        let scratch = Scratch::new("cursor");
+        fs::create_dir_all(scratch.path("home/.cursor")).expect("a directory");
+        let binary = installed_at(&scratch, "my apps");
+        let run = |args: &[&str]| {
+            let out = scratch.command(&binary).args(args).output();
+            let out = out.expect("the binary runs");
+            (out.status.code(), stdout(&out))
+        };
+        let hooks = scratch.path("home/.cursor/hooks.json");
+        let (status, out) = run(&["guard", "install"]);
+        assert_eq!(status, Some(0));
+        assert!(
+            out.contains(&format!("Installed. settings: {hooks}\n")),
+            "{out}"
+        );
+        let read = || -> Value {
+            serde_json::from_str(&fs::read_to_string(&hooks).expect("the hooks")).expect("JSON")
+        };
+        let command = text(&read()["hooks"]["beforeShellExecution"][0]["command"]).to_owned();
+        let mut shell = scratch.command("sh");
+        let started = shell.args(["-c", &command]).stdin(Stdio::null()).output();
+        assert_eq!(
+            started.expect("sh runs").status.code(),
+            Some(0),
+            "{command}"
+        );
+
+        let (status, out) = run(&["guard", "status"]);
+        assert!(out.contains("cursor running     : yes\n"), "{out}");
+        assert_eq!(status, Some(0));
+        let mut settings = read();
+        settings["hooks"]["beforeShellExecution"] = Value::Array(Vec::new());
+        fs::write(&hooks, settings.to_string()).expect("the hooks");
+        let (status, out) = run(&["guard", "status"]);
+        let missing = format!("{hooks} has no guard hook for beforeShellExecution.");
+        assert!(out.contains(&missing), "{out}");
+        assert_eq!(status, Some(3));
+
+        // A hand-edited command the hook cannot run blocks every call, and the fix
+        // keeps the folder it names.
+        settings["hooks"]["beforeShellExecution"] = settings["hooks"]["preToolUse"].clone();
+        for event in ["beforeShellExecution", "beforeMCPExecution", "preToolUse"] {
+            let broken = format!("{command} --state-dir /s --wat");
+            settings["hooks"][event][0]["command"] = broken.into();
+        }
+        fs::write(&hooks, settings.to_string()).expect("the hooks");
+        let (status, out) = run(&["guard", "status"]);
+        let broken = "Cursor blocks every tool call: the hook command has --wat, which the \
+                      hook does not take. Run: glance-guard guard install --state-dir /s\n";
+        assert!(out.contains(broken), "{out}");
+        assert_eq!(status, Some(3));
+    }
+
+    /// A Cursor file the guard cannot change fails the install after Claude Code's is
+    /// written, and the owner still learns where that backup went.
+    #[test]
+    fn a_failed_cursor_install_keeps_claude_codes_backup_line() {
+        let scratch = Scratch::new("cursor-broken");
+        let binary = installed_at(&scratch, "bin");
+        fs::write(scratch.path("home/.claude/settings.json"), "{}").expect("the settings");
+        fs::create_dir_all(scratch.path("home/.cursor")).expect("a directory");
+        let hooks = scratch.path("home/.cursor/hooks.json");
+        fs::write(&hooks, r#"{"hooks":[]}"#).expect("the hooks");
+        let out = scratch.command(&binary).args(["guard", "install"]).output();
+        let out = out.expect("the binary runs");
+        assert_eq!(out.status.code(), Some(1));
+        assert!(stdout(&out).contains("Backup:    "), "{}", stdout(&out));
+        assert_eq!(
+            fs::read_to_string(&hooks).expect("the hooks"),
+            r#"{"hooks":[]}"#
+        );
+    }
+
     /// A test setup keeps its state apart. Every command finds it with the same flag,
     /// or without one from the installed hook.
     #[test]
@@ -469,7 +620,7 @@ mod owner {
         );
 
         let (_, out, _) = run(&["guard", "status", "--state-dir", &state]);
-        let line = format!("\nstate dir      : {state} (from --state-dir)\n");
+        let line = format!("\nstate dir          : {state} (from --state-dir)\n");
         assert!(out.contains(&line), "{out}");
         // A grant refuses without a terminal, so a logged call creates the state instead.
         let (_, out, _) = run(&["guard", "show", &format!("--state-dir={state}")]);
@@ -492,7 +643,7 @@ mod owner {
         let (_, out, _) = run(&["log", "--json"]);
         assert_eq!(out, format!("{line}\n"));
         let (_, out, _) = run(&["guard", "status"]);
-        let line = format!("\nstate dir      : {state} (from the installed hook)\n");
+        let line = format!("\nstate dir          : {state} (from the installed hook)\n");
         assert!(out.contains(&line), "{out}");
         let (status, out, err) = run(&["guard", "install"]);
         assert_eq!(status, Some(0), "{err}");
@@ -557,7 +708,7 @@ mod owner {
                 "{}",
                 stderr(&out)
             );
-            assert!(!Path::new(&scratch.path("home/.claude")).exists());
+            assert!(!Path::new(&scratch.path("home/.claude/settings.json")).exists());
         }
     }
 
@@ -643,6 +794,7 @@ mod owner {
             ("CLAUDECODE", "1"),
             ("CLAUDE_CODE", "1"),
             ("CLAUDE_TOOL_USE_ID", "t"),
+            ("CURSOR_AGENT", "1"),
         ] {
             for (name, args) in commands {
                 let out = scratch.command(BINARY).args(args).env(key, value).output();
@@ -650,11 +802,15 @@ mod owner {
                 assert_eq!(out.status.code(), Some(2), "{name} {key}");
                 assert!(stderr(&out).contains(&format!("{name}: refusing to run inside")));
                 assert!(
+                    stderr(&out).contains(&format!("unset {key} first")),
+                    "{key}"
+                );
+                assert!(
                     !Path::new(&scratch.path("home/.glance")).exists(),
                     "{name} wrote"
                 );
                 assert!(
-                    !Path::new(&scratch.path("home/.claude")).exists(),
+                    !Path::new(&scratch.path("home/.claude/settings.json")).exists(),
                     "{name} wrote"
                 );
             }

@@ -30,9 +30,9 @@ known credential file such as `.env` or `~/.aws/credentials` as a secret.
   during the session.
 - D3 misses a secret inside a file whose name it does not know. If the agent
   copies `.env` to `notes.txt` and sends `notes.txt`, D3 does not see it.
-- A value the host sets can look like a secret without being one. The guard
+- A value the harness sets can look like a secret without being one. The guard
   excludes those by name
-  ([ADR-0012](0012-a-host-session-id-is-not-a-candidate-secret.md)).
+  ([ADR-0012](0012-a-harness-session-id-is-not-a-candidate-secret.md)).
 
 ## Evidence
 

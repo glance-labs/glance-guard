@@ -352,7 +352,7 @@ pub(super) fn written(case: &Case, command: &ShellCall) -> Vec<String> {
                 .filter_map(|path| surface::resolve(case.machine(), path, &case.call.cwd).ok())
                 .collect()
         }
-        // The host's tools that edit files have a kind. One such as `Grep` has not.
+        // The harness's tools that edit files have a kind. One such as `Grep` has not.
         CallKind::FileRead | CallKind::NetFetch | CallKind::Subagent | CallKind::Other => {
             Vec::new()
         }

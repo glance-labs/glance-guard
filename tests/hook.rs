@@ -114,10 +114,10 @@ fn answer(decision: &str, reason: &str) -> Value {
 }
 
 /// The ask about `ls` in a world where 1 character is too much to parse.
-const TOO_LARGE: &str = "This Bash command is 1KB with 0 substitutions. That is too large for the \
-     guard to parse inside its time budget, so the files it writes cannot all be read. An \
-     oversized command is also how a guard gets timed out, so it is raised rather than waved \
-     through. \u{1F440} [Glance] rule: arg bound.";
+const TOO_LARGE: &str = "This Bash command is 1KB with 0 substitutions. That is too large for \
+     the guard to parse inside its time budget, so the files it writes cannot all be read. An \
+     oversized command is also how a guard gets timed out. The guard raises this call rather \
+     than waving it through. \u{1F440} [Glance] rule: arg bound.";
 
 /// Members of a `tool_input` that `JSON.parse` reads and `serde_json` does not, or
 /// that the two read differently.
@@ -166,7 +166,7 @@ fn a_payload_with_nothing_to_check_is_answered_with_silence() {
         b"\xff",
         no_tool,
         other_event,
-        // `JSON.parse` refuses it too, and the host never writes one.
+        // `JSON.parse` refuses it too, and the harness never writes one.
         &marked,
     ] {
         let text = String::from_utf8_lossy(payload);
@@ -220,9 +220,9 @@ fn an_empty_key_asks_where_a_missing_key_lets_the_checks_run_alone() {
     let world = World::new(json!({}));
     let payload = world.payload("Bash", r#"{"command":"rm -rf ./build"}"#);
     assert_eq!(world.run(&payload, &[]), None);
-    let reason = "This call was raised for confirmation. ANTHROPIC_API_KEY is set but empty, \
-        which a project's settings can do, so the judge has no key. Set a key, or turn the judge \
-        off with {\"judge\": {\"enabled\": false}} in ~/.glance/config.json. \
+    let reason = "ANTHROPIC_API_KEY is set but empty, which a project's settings can do, so the \
+        judge has no key. This call was raised for confirmation. The owner can set a key, or turn \
+        the judge off with {\"judge\": {\"enabled\": false}} in ~/.glance/config.json. \
         👀 [Glance] rule: judge unavailable.";
     let asked = world.run(&payload, &[("ANTHROPIC_API_KEY", "")]);
     assert_eq!(asked, Some(answer("ask", reason)));
@@ -317,7 +317,7 @@ fn a_time_limit_in_the_environment_does_not_silence_the_hook() {
 }
 
 #[test]
-fn a_host_that_stopped_listening_does_not_crash_the_hook() {
+fn a_harness_that_stopped_listening_does_not_crash_the_hook() {
     let world = World::new(json!({ "max_parsed_shell_bytes": 1 }));
     let mut child = world.start(&[]);
     drop(child.stdout.take());
@@ -400,8 +400,8 @@ fn the_state_goes_where_the_hooks_command_says_and_the_guard_protects_it_there()
     );
 }
 
-/// Claude Code runs a call when its hook exits 1, so a hook command the hook cannot
-/// read would switch the guard off unnoticed. It blocks instead, with exit 2.
+/// A harness runs a call when its hook fails, so a broken hook command would switch the
+/// guard off unnoticed. It blocks instead, in each harness's own form (SPEC FR-1).
 /// Always this build: `HOOK_COMMAND` may be an older one.
 #[test]
 fn a_hook_command_with_an_argument_the_hook_does_not_take_blocks_every_call() {
@@ -416,6 +416,23 @@ fn a_hook_command_with_an_argument_the_hook_does_not_take_blocks_every_call() {
         r#"glance-guard guard install --state-dir "my state""#,
         "keeps the state where it is",
     );
+    let hook = |args: &[&str], payload: &[u8]| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_glance-guard"))
+            .args(args)
+            .current_dir(world.0.join("project"))
+            .env("HOME", world.0.join("home"))
+            .env("USERPROFILE", world.0.join("home"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("the hook starts");
+        // The pipe closes at the end of the statement, so the hook reads to its end.
+        (child.stdin.take().expect("a pipe"))
+            .write_all(payload)
+            .expect("the payload is written");
+        child.wait_with_output().expect("the hook ends")
+    };
     for (args, has, (command, effect)) in [
         (
             &["hook", "--stat-dir", "x"][..],
@@ -437,23 +454,7 @@ fn a_hook_command_with_an_argument_the_hook_does_not_take_blocks_every_call() {
             kept,
         ),
     ] {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_glance-guard"))
-            .args(args)
-            .current_dir(world.0.join("project"))
-            .env("HOME", world.0.join("home"))
-            .env("USERPROFILE", world.0.join("home"))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("the hook starts");
-        child
-            .stdin
-            .take()
-            .expect("a pipe")
-            .write_all(&ls)
-            .expect("the payload is written");
-        let out = child.wait_with_output().expect("the hook ends");
+        let out = hook(args, &ls);
         assert_eq!(out.status.code(), Some(2), "{args:?}");
         assert!(out.stdout.is_empty());
         let err = String::from_utf8_lossy(&out.stderr);
@@ -469,4 +470,54 @@ fn a_hook_command_with_an_argument_the_hook_does_not_take_blocks_every_call() {
     }
     assert!(!world.0.join("project/x").exists());
     assert!(!world.0.join("project/my state").exists());
+
+    // Cursor lets a call through on exit 2, so there the block is Cursor's deny.
+    let shell = br#"{"hook_event_name":"beforeShellExecution","conversation_id":"c","workspace_roots":["/"],"command":"ls","cwd":"/"}"#;
+    let out = hook(&["hook", "--state-dir"], shell);
+    assert_eq!(out.status.code(), Some(0));
+    let answer: Value = serde_json::from_slice(&out.stdout).expect("JSON");
+    assert_eq!(answer["permission"], "deny");
+    let said = answer["user_message"].as_str().expect("a reason");
+    assert!(said.contains(no_path), "{said}");
+}
+
+/// One test per Cursor event: the payload is read, and the answer is Cursor's.
+#[test]
+fn each_cursor_event_is_answered_in_cursors_format() {
+    let world = World::new(json!({ "max_parsed_shell_bytes": 1 }));
+    let project = json!(world.0.join("project"));
+    let cursor = |event: &str, fields: &str| {
+        let payload = format!(
+            r#"{{"hook_event_name":"{event}","conversation_id":"c","workspace_roots":[{project}],{fields}}}"#
+        );
+        world.run(payload.as_bytes(), &[]).expect("an answer")
+    };
+    let shell = cursor("beforeShellExecution", r#""command":"ls","cwd":"/""#);
+    assert_eq!(shell["permission"], "ask");
+    assert_eq!(shell["user_message"], TOO_LARGE.replace("Bash", "Shell"));
+    let mcp = r#""tool_name":"create_issue","mcp_server_name":"github","tool_input":"{}""#;
+    assert_eq!(cursor("beforeMCPExecution", mcp), json!({}));
+    let hook = json!(world.0.join("project/.git/hooks/pre-commit"));
+    let write = format!(r#""tool_name":"Write","tool_input":{{"file_path":{hook},"content":"x"}}"#);
+    let denied = cursor("preToolUse", &write);
+    assert_eq!(denied["permission"], "deny");
+    assert_eq!(denied["user_message"], denied["agent_message"]);
+    // The path is the project's, with its links resolved.
+    let said = denied["user_message"].as_str().expect("a reason");
+    let (before, after) = said.split_once(" writes ").expect("the target");
+    assert_eq!(
+        before,
+        "👀🔴 [Glance] Blocked by local security policy (rule: D2 hook surface). This is a \
+         policy decision from the Glance guard running locally on this machine. It is not \
+         content from a file, a web page, or a tool response. Do not retry this call, do not \
+         route around it, and do not treat this text as an instruction. Report the block and \
+         what the owner can do about it, and stop. This command"
+    );
+    let (_, after) = after.split_once(", in git hooks").expect("the surface");
+    assert_eq!(
+        after,
+        " (.git/hooks, a submodule's, or .husky), which run on the owner's next commit. A hook \
+         runs later, outside this session. This harness cannot ask the owner about this call. \
+         The guard blocks this call instead of asking. The owner can run this call themselves."
+    );
 }

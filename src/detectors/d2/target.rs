@@ -1,11 +1,11 @@
 //! Judges one file a call writes or deletes: where it lands, and what is there.
 
 use super::verdict::{self, Lands};
-use crate::call::{Call, Verdict};
+use crate::call::Verdict;
 use crate::case::Case;
-use crate::config::{Config, DirAction, DirClass};
+use crate::config::{DirAction, DirClass};
 use crate::machine::Machine;
-use crate::project::{Project, Secrets};
+use crate::project::Secrets;
 use crate::shell::{Dirs, Part, Script, Word};
 use crate::surface::{
     self, IS_GIT_CONFIG, Risk, Surface, Surfaces, glob_surface, is_cwd_relative, is_hook_script,
@@ -43,16 +43,10 @@ pub(super) struct Hit<'t> {
     dirs: &'t [Rc<str>],
 }
 
-/// By the path as written, in one directory.
-type RealPaths = HashMap<String, Option<Rc<str>>>;
-
 pub(super) struct Judge<'a> {
-    pub(super) call: &'a Call,
-    pub(super) project: &'a Project<'a>,
-    config: &'a Config,
+    pub(super) case: &'a Case<'a>,
     surfaces: Surfaces<'a>,
     pub(super) cwd: Landing,
-    resolved: RefCell<HashMap<Rc<str>, RealPaths>>,
     found: RefCell<HashMap<Rc<str>, Option<Surface>>>,
     work: Cell<usize>,
     /// Follows no `cd` that a reader did not tie to the target.
@@ -60,34 +54,31 @@ pub(super) struct Judge<'a> {
 }
 
 impl<'a> Judge<'a> {
-    pub(super) fn new(case: &Case<'a>) -> Self {
+    pub(super) fn new(case: &'a Case<'a>) -> Self {
         Self {
-            call: case.call,
-            project: case.project,
-            config: case.config,
-            surfaces: Surfaces::new(case.machine(), &case.call.cwd),
+            case,
+            surfaces: Surfaces::new(case.machine(), &case.call.cwd, case.project.real_dir()),
             cwd: Landing {
                 dirs: vec![Rc::from(&*case.call.cwd)],
                 ..Landing::default()
             },
-            resolved: RefCell::default(),
             found: RefCell::default(),
             work: Cell::new(WORK),
             stays: false,
         }
     }
 
-    /// For a call that spent the first judge. Only its denies count.
-    pub(super) fn brief(case: &Case<'a>) -> Self {
+    /// For a call that spent this judge. Only its denies count.
+    pub(super) fn brief(self) -> Self {
         Self {
             work: Cell::new(WORK / 4),
             stays: true,
-            ..Self::new(case)
+            ..self
         }
     }
 
     pub(super) fn machine(&self) -> &'a Machine {
-        self.project.machine
+        self.case.project.machine
     }
 
     pub(super) fn is_spent(&self) -> bool {
@@ -97,19 +88,10 @@ impl<'a> Judge<'a> {
     pub(super) fn resolve(&self, raw: &str, dir: &Rc<str>) -> Option<Rc<str>> {
         let cost = raw.len() + dir.len();
         self.spend(cost)?;
-        let mut resolved = self.resolved.borrow_mut();
-        let in_dir = match resolved.get_mut(dir) {
-            Some(in_dir) => in_dir,
-            None => resolved.entry(dir.clone()).or_default(),
-        };
-        if let Some(path) = in_dir.get(raw) {
-            return path.clone();
+        if !self.case.has_resolved(raw, dir) {
+            self.spend(LOOKUP)?;
         }
-        self.spend(LOOKUP)?;
-        let path = surface::resolve(self.machine(), raw, dir);
-        let path = path.ok().map(Rc::from);
-        in_dir.insert(raw.to_owned(), path.clone());
-        path
+        self.case.resolve(raw, dir).ok()
     }
 
     fn spend(&self, cost: usize) -> Option<()> {
@@ -131,7 +113,7 @@ impl<'a> Judge<'a> {
     }
 
     fn is_excused(&self, path: &str) -> bool {
-        let excused = self.project.allowed_write_paths();
+        let excused = self.case.project.allowed_write_paths();
         excused.iter().any(|excused| excused == path)
     }
 
@@ -274,16 +256,16 @@ impl<'a> Judge<'a> {
         }
         let class = match hit.surface {
             Surface::AgentDir(class) => class,
-            Surface::VsCodeSettings => DirClass::Settings,
+            Surface::VsCodeSettings | Surface::CodexSettings => DirClass::Settings,
             _ => return Some(self.deny_write(hit, channel, unknown_dir)),
         };
-        let judge_route = match self.config.d2_agent_dir.get(class) {
+        let judge_route = match self.case.config.d2_agent_dir.get(class) {
             DirAction::Allow => return None,
             DirAction::Deny => return Some(self.deny_write(hit, channel, unknown_dir)),
             DirAction::AskJudge => true,
             DirAction::AlwaysAsk => false,
         };
-        let quote = quote.text(self.project.secrets(self.config));
+        let quote = quote.text(self.case.project.secrets(self.case.config));
         Some(verdict::class_ask(
             class,
             judge_route,

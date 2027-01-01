@@ -14,6 +14,11 @@ guard no longer takes its switches from the environment. Entries under
 
 ### Breaking
 
+**`guard install` now writes Cursor's hooks, so run `glance-guard guard install`
+again.** Until then, `guard status` says Cursor will not run the hook and
+fails. The hooks go in `~/.cursor/hooks.json`. Cursor runs the guard once on a
+call, though it also runs Claude Code's hooks.
+
 **`GLANCE_DISABLE` is gone, and `pause`, `resume`, `disable` and
 `enable` switch the guard off and on.** `pause` takes `20m`, `1h`, `4h` or `8h`
 and ends by itself. `disable` lasts until `enable`. All four refuse inside an
@@ -74,7 +79,42 @@ never prints a value.
 settings, where no project can switch it off.** It needs `sudo`, or an
 administrator's terminal on Windows. `guard uninstall --managed` removes it.
 
+**The hook reads Cursor's payloads.** Shell commands come from
+`beforeShellExecution`, where an ask stays an ask. MCP calls come from
+`beforeMCPExecution` and every other tool from `preToolUse`, where Cursor cannot
+show an ask, so an ask there is a deny. The deny says so, and what the owner can
+do.
+
+**`guard install` and `uninstall` take each harness found, or the ones named.**
+Found means `~/.claude` or `CLAUDE_CONFIG_DIR`, and `~/.cursor`. With neither,
+install fails: start Claude Code or Cursor once first. `--harness cursor` takes
+Cursor alone, and fails, writing nothing, if Cursor is not set up. Named,
+`uninstall` also says which harnesses keep the hook.
+
+**Commands that change the guard refuse to run in a Cursor agent's shell.**
+Cursor marks those shells with `CURSOR_AGENT=1`, as Claude Code marks its own
+with `CLAUDECODE=1`.
+
+**Under Cursor, the judge, D5 and D7 see the owner's messages and the agent's
+earlier calls.** The hook reads them from Cursor's session transcript. Text
+that Cursor adds to a message, such as an attached file, is not counted as the
+owner's.
+
+**D2 protects Cursor's hooks for every user of the machine.** Their folder is
+`/Library/Application Support/Cursor` on macOS, `/etc/cursor` on Linux and
+`C:\ProgramData\Cursor` on Windows.
+
 ### Changed
+
+**`guard status` reports each harness on the machine, and fails if one of them
+will not run the hook.** The guard's own lines come first, then a block per
+harness. `settings`, `hook runs` and `guard running` are now `claude-code file`,
+`runs` and `running`, with the same for `cursor`, and `hook command` is now
+`claude-code command`. `hook installed` is gone.
+
+**The help of `guard install` and `guard status` speaks of harnesses, not only
+Claude Code.** So do the note on a lowered time limit and the deny for removing
+the guard's hook file.
 
 **The license is now the Apache License 2.0.** It includes a patent grant from
 each contributor, and a copy you share keeps `LICENSE` and the new `NOTICE` file,
@@ -130,6 +170,25 @@ or `pip install -r requirements.txt` now checks what the manifest gained since t
 agent first wrote it in the session, unless a lockfile has it or you named it. A
 manifest that the installing command also changes asks. D5 also reads `uv.lock`,
 `pdm.lock`, `bun.lock` and `requirements/*.txt`. By default it only records installs.
+
+**Under `dontAsk`, an ask that becomes a deny is worded as a deny.** Before, the
+agent got the ask's own text, such as "It is not blocked because…", which reads
+as an allow. Now it opens as a block and gives what the call does, why that is a
+risk, that the session never asks, and what the owner can do. It leaves out the
+ask's own lines, such as why the call is raised rather than blocked. An ask now
+says what a call does in the present tense, as in "This call uploads data to
+paste.rs.", so the same words read right in both.
+
+**Every deny tells the agent to report what the owner can do, with the block.**
+It ended "Report the block and stop.", and in Cursor an agent reported the
+block but left out the grant command. Cursor shows the owner only the agent's
+reply.
+
+**A write to a project's `.codex/config.toml` or `.codex/rules/` is denied, and
+so is one to `~/.codex/rules/` or `~/.codex/hooks.json`.** The config sets
+Codex's approval policy, sandbox and MCP servers, and a rule can run a command
+outside its sandbox without asking. In another project the config and rules ask.
+Before, all four were allowed, except `~/.codex/hooks.json`, which asked.
 
 **On Windows, a Git Bash path such as `/c/Users/me/.glance` is read as the drive
 it names.** So are `/cygdrive/c/…` and this machine's admin share,

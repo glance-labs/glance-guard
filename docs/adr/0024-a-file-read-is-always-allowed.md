@@ -2,7 +2,7 @@
 
 Agents read files constantly, and the owner's task often needs the agent to read
 `.env`. A read changes nothing and sends nothing off the machine. We decided
-that the guard allows every call to the host's file-reading tool before any
+that the guard allows every call to the harness's file-reading tool before any
 detector runs. The detectors check the calls that come after the read, such as
 one that sends a secret out or writes to the control surface.
 

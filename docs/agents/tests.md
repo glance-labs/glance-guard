@@ -19,7 +19,8 @@ passes a scratch home to `Machine::new` instead.
 
 `cargo test` skips these, and each file's header has its command:
 
-- **`tests/timings.rs`:** commands that must not outlast the host. CI runs it.
+- **`tests/timings.rs`:** commands that must not outlast the harness. CI runs
+  it.
 - **`tests/fuzz.rs`:** generated input for the hook. CI runs it.
 - **`src/judge/tests/live.rs`:** asks a real model. Run it by hand before a
   release and after any change to the judge's prompt.
@@ -73,7 +74,7 @@ guard has to give to a fixed set of calls and commands.
 ## What a test says
 
 - **Name it for the behavior, as a sentence:**
-  `an_unknown_argument_fails_without_blocking_the_host`, not `test_args`.
+  `an_unknown_argument_fails_without_blocking_the_harness`, not `test_args`.
 - **Keep a test's ID in its name or data:** the corpus, crasher and
   self-security IDs (`A`, `B`, `C`, `S`) are how the ADRs refer to a test.
 - **A bug fix comes with the test that failed before it.**
