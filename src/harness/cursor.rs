@@ -8,7 +8,7 @@
 mod install;
 
 pub(crate) use install::Status as CursorStatus;
-pub(super) use install::{found, install, installed_hooks, status, uninstall};
+pub(super) use install::{found, install, installed_hooks, managed_hook_file, status, uninstall};
 
 use super::transcript::{self, Dialect, field};
 use super::{json, origin, text};

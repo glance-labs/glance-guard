@@ -46,11 +46,6 @@ impl Harness {
         }
     }
 
-    /// Whether `guard install --managed` can register the hook for every user.
-    pub(crate) fn takes_managed(self) -> bool {
-        self == Self::ClaudeCode
-    }
-
     /// Whether the harness is on the machine, so that a plain `guard install` takes it.
     pub(crate) fn found(self, machine: &Machine) -> bool {
         match self {
@@ -60,20 +55,28 @@ impl Harness {
     }
 
     /// Registers this binary as the harness's hook. With `managed`, for every user of
-    /// the machine, which only a harness that [takes managed](Harness::takes_managed) has.
+    /// the machine.
     pub(crate) fn install(self, machine: &Machine, managed: bool) -> Result<Installed, String> {
         match self {
             Self::ClaudeCode => claude_code::install(machine, managed),
-            Self::Cursor => cursor::install(machine),
+            Self::Cursor => cursor::install(machine, managed),
         }
     }
 
-    /// Removes the guard's own hook from the harness's settings, and nothing else.
-    /// `managed` only for a harness that [takes it](Self::takes_managed).
+    /// Removes the guard's own hook from the harness's settings, and nothing else. With
+    /// `managed`, the one for every user of the machine.
     pub(crate) fn uninstall(self, machine: &Machine, managed: bool) -> Result<Uninstalled, String> {
         match self {
             Self::ClaudeCode => claude_code::uninstall(machine, managed),
-            Self::Cursor => cursor::uninstall(machine),
+            Self::Cursor => cursor::uninstall(machine, managed),
+        }
+    }
+
+    /// The harness's managed file, when the guard's hook is in it.
+    pub(crate) fn managed_hook_file(self, machine: &Machine) -> Option<String> {
+        match self {
+            Self::ClaudeCode => claude_code::managed_hook_file(machine),
+            Self::Cursor => cursor::managed_hook_file(machine),
         }
     }
 
@@ -160,11 +163,6 @@ pub(crate) fn cursor_status(machine: &Machine) -> Option<CursorStatus> {
 /// Whether Claude Code will call the guard from `cwd`, with its symlinks resolved.
 pub(crate) fn claude_code_status(machine: &Machine, cwd: &str) -> Status {
     claude_code::status(machine, cwd)
-}
-
-/// Claude Code's managed file, when the guard's hook is still in it.
-pub(crate) fn claude_code_managed_hook(machine: &Machine) -> Option<String> {
-    claude_code::managed_hook(machine)
 }
 
 /// The text at `key`, or `""` when there is none.

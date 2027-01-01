@@ -11,7 +11,7 @@ fn install_writes_a_hook_for_each_event_and_uninstall_leaves_the_rest() {
     fs::write(&binary, "").expect("a file");
     let mut machine = Machine::new(path("home"), path(""), Some(binary.clone()), Vec::new(), 1);
     machine.temp_dir = "/nowhere".to_owned();
-    let install = || install(&machine).expect("installed");
+    let install = || install(&machine, false).expect("installed");
     assert!(status(&machine).is_none(), "no Cursor here");
 
     let file = path("home/.cursor/hooks.json");
@@ -35,7 +35,7 @@ fn install_writes_a_hook_for_each_event_and_uninstall_leaves_the_rest() {
     assert_eq!(now.hook, Some((for_shell(&binary), Binary::This)));
     assert!(now.is_running());
 
-    let uninstalled = uninstall(&machine).expect("uninstalled");
+    let uninstalled = uninstall(&machine, false).expect("uninstalled");
     assert_eq!(uninstalled.removed, 3);
     let after: Value = serde_json::from_slice(&fs::read(&file).expect("the file")).expect("JSON");
     let empty = json!({ "version": 1, "hooks": {
@@ -49,7 +49,7 @@ fn install_writes_a_hook_for_each_event_and_uninstall_leaves_the_rest() {
 }
 
 #[test]
-fn a_hooks_file_is_read_as_cursor_reads_it_and_one_with_comments_is_never_written() {
+fn a_hooks_file_is_read_as_cursor_reads_it_and_keeps_its_comments() {
     let scratch = Scratch::new();
     let path = |name: &str| machine::resolve(scratch.path(), name);
     let binary = path("bin/glance-guard");
@@ -66,32 +66,82 @@ fn a_hooks_file_is_read_as_cursor_reads_it_and_one_with_comments_is_never_writte
         assert_eq!(fs::read(&file).expect("the file"), before);
     };
 
-    install(&machine).expect("installed");
+    install(&machine, false).expect("installed");
     let hooks = fs::read_to_string(&file).expect("the file");
     fs::write(&file, format!("// mine\n/* and\nthis */ {hooks}")).expect("a file");
     assert!(status(&machine).expect("a status").is_running());
     assert_eq!(installed_hooks(&machine).len(), 3);
-    refused(install(&machine).map(drop), "has comments");
-    refused(uninstall(&machine).map(drop), "has comments");
+    install(&machine, false).expect("installed");
+    assert_eq!(installed_hooks(&machine).len(), 3);
+    assert_eq!(uninstall(&machine, false).expect("uninstalled").removed, 3);
+    let left = fs::read_to_string(&file).expect("the file");
+    assert!(left.starts_with("// mine\n/* and\nthis */ {"), "{left}");
 
     // With no guard hook there is nothing to write.
     fs::write(&file, "{} // mine").expect("a file");
-    assert_eq!(uninstall(&machine).expect("nothing to do").removed, 0);
+    assert_eq!(
+        uninstall(&machine, false).expect("nothing to do").removed,
+        0
+    );
 
     // Cursor cuts a string at `//`, so it reads none of this file.
     let url = r#"{"version":1,"hooks":{"stop":[{"command":"curl https://a.test"}]}}"#;
     fs::write(&file, url).expect("a file");
     assert!(status(&machine).expect("a status").unreadable);
-    refused(install(&machine).map(drop), "even inside quotes");
+    refused(install(&machine, false).map(drop), "even inside quotes");
     fs::write(&file, format!("/* https://a.test */ {hooks}")).expect("a file");
-    refused(uninstall(&machine).map(drop), "inside another comment");
+    refused(
+        uninstall(&machine, false).map(drop),
+        "inside another comment",
+    );
 
     // A glob can hold a whole comment, and the file is still JSON to both.
     let glob = r#"{"version":1,"hooks":{"stop":[{"command":"lint src/**/*.ts"}]}}"#;
     fs::write(&file, glob).expect("a file");
-    install(&machine).expect("installed");
+    install(&machine, false).expect("installed");
     let written = fs::read_to_string(&file).expect("the file");
     assert!(written.contains("lint src/**/*.ts"), "{written}");
+}
+
+#[test]
+fn a_managed_install_keeps_an_administrators_hooks_and_counts_before_the_users() {
+    let scratch = Scratch::new();
+    let path = |name: &str| machine::resolve(scratch.path(), name);
+    let binary = path("bin/glance-guard");
+    fs::create_dir_all(path("bin")).expect("a directory");
+    fs::create_dir_all(path("home/.cursor")).expect("a directory");
+    fs::write(&binary, "").expect("a file");
+    let mut machine = Machine::new(path("home"), path(""), Some(binary), Vec::new(), 1);
+    machine.temp_dir = "/nowhere".to_owned();
+    let managed = path("managed");
+    let file = path("managed/hooks.json");
+    let status = || status_in(&machine, &managed).expect("a status");
+
+    let installed = install_in(&machine, Some(&managed)).expect("installed");
+    assert_eq!((&installed.settings, installed.backup), (&file, None));
+    // Under `sudo` these would be root's, or in root's home.
+    assert!(!Path::new(&path("home/.cursor/hooks.json")).exists());
+    assert!(!Path::new(&path("home/.glance")).exists());
+    let now = status();
+    assert!(now.managed && now.is_running() && now.duplicate_in.is_none());
+    assert_eq!(now.file, file);
+
+    let admin_hooks = r#"{"version":1,"hooks":{"preToolUse":[{"command":"lint"}]}}"#;
+    fs::write(&file, admin_hooks).expect("a file");
+    let installed = install_in(&machine, Some(&managed)).expect("installed");
+    assert!(installed.backup.is_some());
+    // The user's hook runs as well, as Cursor drops no copy between these two files.
+    install(&machine, false).expect("installed");
+    let user_file = path("home/.cursor/hooks.json");
+    assert_eq!(status().duplicate_in.as_ref(), Some(&user_file));
+
+    let uninstalled = uninstall_from(&machine, Some(&managed)).expect("uninstalled");
+    assert_eq!(uninstalled.removed, 3);
+    let left: Value = serde_json::from_slice(&fs::read(&file).expect("the file")).expect("JSON");
+    assert_eq!(left["hooks"]["preToolUse"], json!([{ "command": "lint" }]));
+    let now = status();
+    assert!(!now.managed && now.is_running());
+    assert_eq!(now.file, user_file);
 }
 
 #[test]
