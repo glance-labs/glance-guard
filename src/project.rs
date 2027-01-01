@@ -5,6 +5,7 @@
 //! so only the owner's commands can do it (ADR-0003).
 
 mod baseline;
+mod dependencies;
 mod egress;
 mod git;
 mod grants;

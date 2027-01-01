@@ -165,6 +165,10 @@ host. `E:name` is read both under the working directory and under `E:`'s root.
 
 ### Fixed
 
+**D5 reads more of what a project already has.** It reads `uv.lock`, `pdm.lock`,
+`bun.lock`, `requirements/*.txt`, one-line lists in `pyproject.toml`, and lockfiles of up
+to 16 MB. It no longer asks about a package that only one of those has.
+
 **Under `dontAsk`, an ask that becomes a deny is worded as a deny.** Before, the
 agent got the ask's own text, such as "It is not blocked because…", which reads
 as an allow. Now it opens as a block and gives what the call does, why that is a
