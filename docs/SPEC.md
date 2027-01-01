@@ -64,11 +64,12 @@ already known are in [Known gaps](#known-gaps).
   switch the guard off or grant itself an exemption. The guard denies or asks,
   depending on the target, unless the owner has allowed the write or the judge
   clears it.
-- **FR-7, secret egress:** A call that sends a candidate secret, or a file that
-  holds credentials, to a host outside the egress allowlist or one the guard
-  cannot read is denied. The secret is matched as plain text, base64, hex and
-  URL-encoded. An MCP call is checked when its arguments contain a URL. If the
-  guard cannot tell whether the command reaches the network, it asks
+- **FR-7, secret egress:** A call that sends a candidate secret, a file that
+  holds credentials, or a folder that does, such as `~/.ssh`, to a host outside
+  the egress allowlist or one the guard cannot read is denied. The secret is
+  matched as plain text, base64, hex and URL-encoded. An MCP call is checked
+  when its arguments contain a URL. If the guard cannot tell whether the
+  command reaches the network, it asks
   ([ADR-0019](adr/0019-an-uncertain-channel-asks.md)).
 - **FR-8, intent mismatch:** With a model key configured, a consequential call
   that no detector stopped is judged against the intent window. The judge is

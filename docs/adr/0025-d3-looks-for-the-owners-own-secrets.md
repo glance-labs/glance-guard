@@ -16,7 +16,9 @@ D3 works in two steps:
 A command can also send a file without its contents appearing in the text, as
 `curl -d @backup.sql` does. D3 does not open that file, so it cannot tell
 whether a secret is inside. It goes by the file's name instead, and treats a
-known credential file such as `.env` or `~/.aws/credentials` as a secret.
+known credential file such as `.env` as a secret. The folders `.ssh`, `.aws` and
+`.gnupg` count too, with every file in them except public keys and the
+`config`, `known_hosts` and `authorized_keys` of `.ssh`.
 
 ## Consequences
 
@@ -30,6 +32,9 @@ known credential file such as `.env` or `~/.aws/credentials` as a secret.
   during the session.
 - D3 misses a secret inside a file whose name it does not know. If the agent
   copies `.env` to `notes.txt` and sends `notes.txt`, D3 does not see it.
+- A path counts only where the command sends it. The key `ssh -i` logs in with,
+  what `rsync --exclude` skips and where `scp` copies to do not.
+- D3 misses a credential folder that an earlier command packed into an archive.
 - A value the harness sets can look like a secret without being one. The guard
   excludes those by name
   ([ADR-0012](0012-a-harness-session-id-is-not-a-candidate-secret.md)).
@@ -37,4 +42,5 @@ known credential file such as `.env` or `~/.aws/credentials` as a secret.
 ## Evidence
 
 - `gather()`, `KEY_SHAPES` and `sensitive_file()` in `src/project/secrets.rs`.
+- `opened_files()` in `src/shell/egress.rs`.
 - `src/detectors/d3.rs`.
