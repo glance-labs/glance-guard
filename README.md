@@ -188,11 +188,11 @@ turn a hook in that file off;
 cannot.
 
 For Cursor it adds the hook to `~/.cursor/hooks.json`, the same way, and
-`guard uninstall` removes it. Comments in the file stay. Cursor also runs the
-hooks in `~/.claude/settings.json`. The guard writes the same command in both
-files, so Cursor runs it once on a call. After `guard uninstall --harness cursor`, Cursor
-still runs Claude Code's hook, which checks every call there except shell
-commands and MCP calls.
+`guard uninstall` removes it. Comments in the file stay, except inside the
+guard's own hook. Cursor also runs the hooks in `~/.claude/settings.json`. The
+guard writes the same command in both files, so Cursor runs it once on a call.
+After `guard uninstall --harness cursor`, Cursor still runs Claude Code's hook,
+which checks every call there except shell commands and MCP calls.
 
 The guard needs Claude Code 2.1.139 or later. An earlier version does not read
 the hook's `args`, so the guard blocks every call until you update Claude Code.
@@ -281,11 +281,11 @@ switch a managed hook off. The hook goes in a file of its own,
 `C:\Program Files\ClaudeCode\` on Windows.
 `guard uninstall --managed` removes it.
 
-`--managed` installs into Cursor too, or pass `--harness` to choose one. Cursor
-has one hooks file for every user of the machine, `hooks.json` in `/etc/cursor/`
-on Linux, `/Library/Application Support/Cursor/` on macOS and
-`C:\ProgramData\Cursor\` on Windows. The guard adds its hook there and leaves the
-others alone. If your own `~/.cursor/hooks.json` has the guard's hook as well,
+`--managed` takes the harnesses found in your home folder, or the ones you name
+with `--harness`, as a plain install does. Cursor has one hooks file for every
+user of the machine, `hooks.json` in `/etc/cursor/` on Linux,
+`/Library/Application Support/Cursor/` on macOS and `C:\ProgramData\Cursor\` on
+Windows. The guard adds its hook there and leaves the others alone. If your own `~/.cursor/hooks.json` has the guard's hook as well,
 Cursor runs both: remove yours with
 `glance-guard guard uninstall --harness cursor`.
 

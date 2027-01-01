@@ -16,7 +16,7 @@ guard no longer takes its switches from the environment. Entries under
 
 **`guard install` now writes Cursor's hooks, so run `glance-guard guard install`
 again.** Until then, `guard status` says Cursor will not run the hook and
-fails. The hooks go in `~/.cursor/hooks.json`, and comments there stay. Cursor
+fails. The hooks go in `~/.cursor/hooks.json`, and your comments there stay. Cursor
 runs the guard once on a call, though it also runs Claude Code's hooks.
 
 **`GLANCE_DISABLE` is gone, and `pause`, `resume`, `disable` and

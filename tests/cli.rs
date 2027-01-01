@@ -527,9 +527,20 @@ mod owner {
         let (status, out, _) = run(&["guard", "status"]);
         assert!(out.contains("NO. No harness is on this machine."), "{out}");
         assert_eq!(status, Some(3));
-        let (status, _, err) = run(&["guard", "install"]);
+        for flags in [
+            &["guard", "install"][..],
+            &["guard", "install", "--managed"],
+        ] {
+            let (status, _, err) = run(flags);
+            assert_eq!(status, Some(1));
+            assert!(err.contains("Found no harness on this machine."), "{err}");
+        }
+        let (status, _, err) = run(&["guard", "install", "--managed", "--harness", "cursor"]);
         assert_eq!(status, Some(1));
-        assert!(err.contains("Found no harness on this machine."), "{err}");
+        assert!(
+            err.contains("Cursor is not set up on this machine."),
+            "{err}"
+        );
     }
 
     /// Cursor runs its hook's command in a shell, and status reads each event's hook.

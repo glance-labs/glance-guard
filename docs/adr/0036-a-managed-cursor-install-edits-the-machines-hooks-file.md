@@ -8,15 +8,18 @@ An owner then guards both harnesses for every user with one command.
 
 Claude Code has a folder where the guard keeps a file of its own. Cursor has
 none, so the guard edits a file that an administrator may also use. It treats
-that file as it treats a user's: it keeps every other hook and every comment,
-and backs the file up before an install. `guard uninstall --managed` takes out
-only the guard's hooks.
+that file as it treats a user's: it keeps every other hook and every
+comment outside its own, and backs the file up before an install. `guard
+uninstall --managed` takes out only the guard's hooks.
 
 ## Consequences
 
-- `--managed` writes both harnesses' files without checking that either is on
-  the machine, because under `sudo` the home folder may be root's.
-  `--harness` picks one.
+- `--managed` takes the harnesses found on the machine, or the ones `--harness`
+  names, and fails for one that is not there, as a plain install does. Under
+  `sudo` it looks in the home of the person who typed the command, not root's.
+  So a machine where nobody has started a harness yet cannot be set up this way.
+- `guard uninstall --managed` does not look for the harness, so a hook can still
+  be removed once its harness is gone.
 - A tool that deploys Cursor's file can overwrite the guard's hook. `guard
   status` then says the hook is not there.
 - Cursor does not drop a hook that is in both the machine's and the user's file,

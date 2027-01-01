@@ -1,5 +1,5 @@
 //! Comments in Cursor's hooks file: reads the file as Cursor does, and changes the
-//! guard's hooks in it while every comment stays.
+//! guard's hooks in it while every comment outside them stays.
 //!
 //! Text in, text out: it opens no file.
 
@@ -84,6 +84,9 @@ pub(super) fn edit_hooks(
     (read == *want).then_some(edited)
 }
 
+/// In place of what is removed, so that no `*/` and `/*` around it make a `//`.
+const BLANK: &str = " ";
+
 type Fields<'a> = BTreeMap<String, &'a RawValue>;
 
 /// A range of the text, and what goes in its place.
@@ -131,7 +134,7 @@ impl Json<'_> {
         let mut last_kept = None;
         for (at, hook) in hooks.iter().enumerate() {
             match is_ours(&serde_json::from_str(hook.get()).ok()?) {
-                true => edits.push((self.range(hook.get()), String::new())),
+                true => edits.push((self.range(hook.get()), BLANK.to_owned())),
                 false => last_kept = Some(at),
             }
         }
@@ -141,7 +144,7 @@ impl Json<'_> {
             let removed = edits.iter().any(|(range, _)| range.end == *end);
             if removed || last_kept == Some(at) {
                 let comma = end + self.text[*end..].find(',')?;
-                edits.push((comma..comma + 1, String::new()));
+                edits.push((comma..comma + 1, BLANK.to_owned()));
             }
         }
         // Last in the list, so that a comment stays beside the hook it is about.

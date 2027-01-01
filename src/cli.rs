@@ -620,16 +620,20 @@ own terminal.",
 fn install(typed: &Typed) -> Answer {
     let managed = typed.option(MANAGED).is_some();
     let named = typed.option(HARNESS).is_some();
-    let harnesses = match chosen_harnesses(typed, managed) {
+    // A managed install runs as root, and the harnesses are in the home of who typed it.
+    let before_sudo = managed.then(|| typed.machine.before_sudo());
+    let look_on = before_sudo.as_ref().unwrap_or(typed.machine);
+    let harnesses = match chosen_harnesses(typed, Some(look_on)) {
         Ok(chosen) => chosen,
         Err(why) => return Answer::failed(why),
     };
     let for_claude_code = harnesses.contains(&Harness::ClaudeCode);
     let mut out = String::new();
-    if !named && !managed {
+    if !named {
         if harnesses.is_empty() {
+            let flag = if managed { " --managed" } else { "" };
             return Answer::failed(format!(
-                "Found no harness on this machine. Start Claude Code or Cursor once, then run: {}",
+                "Found no harness on this machine. Start Claude Code or Cursor once, then run: {}{flag}",
                 suggest(typed.machine, "guard install")
             ));
         }
@@ -680,12 +684,12 @@ fn install(typed: &Typed) -> Answer {
 }
 
 /// The harnesses `guard install` or `guard uninstall` works on: the ones
-/// `--harness` names, else each on the machine.
-fn chosen_harnesses(typed: &Typed, managed: bool) -> Result<Vec<Harness>, String> {
+/// `--harness` names, else every one. With `look_on`, each has to be on that machine.
+fn chosen_harnesses(typed: &Typed, look_on: Option<&Machine>) -> Result<Vec<Harness>, String> {
     let named = named_harnesses(typed)?;
+    let found = |harness: &Harness| look_on.is_none_or(|machine| harness.found(machine));
     // Writing a harness's settings before its first start could change what it does then.
-    let missing =
-        (named.iter().flatten()).find(|harness| !managed && !harness.found(typed.machine));
+    let missing = named.iter().flatten().find(|harness| !found(harness));
     if let Some(harness) = missing {
         return Err(format!(
             "{0} is not set up on this machine. Start {0} once first.",
@@ -694,12 +698,7 @@ fn chosen_harnesses(typed: &Typed, managed: bool) -> Result<Vec<Harness>, String
     }
     Ok(match named {
         Some(named) => named,
-        // Under `sudo` the home is root's, so it says nothing of which harnesses are here.
-        None if managed => HARNESSES.to_vec(),
-        None => HARNESSES
-            .into_iter()
-            .filter(|harness| harness.found(typed.machine))
-            .collect(),
+        None => HARNESSES.into_iter().filter(found).collect(),
     })
 }
 
@@ -726,7 +725,9 @@ fn named_harnesses(typed: &Typed) -> Result<Option<Vec<Harness>>, String> {
 fn uninstall(typed: &Typed) -> Answer {
     let managed = typed.option(MANAGED).is_some();
     let named = typed.option(HARNESS).is_some();
-    let harnesses = match chosen_harnesses(typed, managed) {
+    // A managed hook outlives the folder that says its harness is here.
+    let look_on = (!managed).then_some(typed.machine);
+    let harnesses = match chosen_harnesses(typed, look_on) {
         Ok(chosen) => chosen,
         Err(why) => return Answer::failed(why),
     };
