@@ -187,6 +187,13 @@ host. `E:name` is read both under the working directory and under `E:`'s root.
 
 ### Fixed
 
+**D3 stops a send of a folder that contains credentials.** For example
+`scp -r ~/ host:`, or `rsync -a ./ host:/srv` in a project with a `.env`. D3 lists
+the names in a folder that `scp -r`, `rsync`, or `tar` sends, up to 10,000. To send
+the rest of the folder, exclude the file.
+
+**D3 lets a template such as `.env.example` through.** It holds no secret.
+
 **A tool allowed with `approve-tool --session` no longer skips every check.** It
 skips only the checks on the tool itself, such as a changed definition (D1).
 Before, it could send a secret to any host. The log no longer has the source
