@@ -112,19 +112,26 @@ fn find_in_folders(case: &Case, pipeline: &str) -> Option<Found> {
     }
     let before = case.call.command().split_once(pipeline);
     let cds = shell::scan(before.map_or("", |(before, _)| before)).cds();
-    let cwd = cds.and_then(|cds| {
-        let start = case.call.cwd.clone();
+    let follow = |start: String, cds: &[String]| {
         cds.iter().try_fold(start, |dir, cd| {
             case.resolve(cd, &dir).ok().map(|dir| dir.to_string())
         })
-    });
+    };
+    let start = cds.and_then(|cds| follow(case.call.cwd.clone(), &cds));
     folders.into_iter().find_map(|sent| {
-        let dir = match &cwd {
+        // `resolve` reads `$PWD` as the folder the guard started in, before any `cd`.
+        let in_pwd = ["$PWD", "${PWD}"]
+            .iter()
+            .find_map(|pwd| sent.path.strip_prefix(pwd))
+            .filter(|rest| rest.is_empty() || rest.starts_with('/'))
+            .map(|rest| format!(".{rest}"));
+        let path = in_pwd.as_deref().unwrap_or(&sent.path);
+        let dir = match start.clone().and_then(|dir| follow(dir, &sent.cds)) {
             Some(dir) => dir,
-            None if is_cwd_relative(case.machine(), &sent.path) => return None,
-            None => &case.call.cwd,
+            None if is_cwd_relative(case.machine(), path) => return None,
+            None => case.call.cwd.clone(),
         };
-        let real = case.resolve(&sent.path, dir).ok()?;
+        let real = case.resolve(path, &dir).ok()?;
         let inside = case.project.credentials_in(&real, &sent.excludes)?;
         let path = format!("{}/{inside}", sent.path.trim_end_matches('/'));
         Some(Found::Inside {

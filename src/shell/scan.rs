@@ -204,7 +204,8 @@ fn collect_cds(command: &str, depth: usize, cds: &mut Cds) {
         let inside = trim(segment.strip_prefix(['(', '{']).unwrap_or(segment));
         let inside = trim(inside.strip_suffix([')', '}']).unwrap_or(inside));
         let words = tokenize(inside);
-        let (program, args) = program(&words);
+        // `then cd dist` and `do cd dist` too.
+        let (program, args) = program_after_keyword(&words);
         if !matches!(program, "cd" | "pushd") {
             continue;
         }

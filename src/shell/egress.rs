@@ -363,20 +363,27 @@ pub(crate) struct SentFolder {
     pub(crate) path: String,
     /// The patterns of `--exclude`.
     pub(crate) excludes: Vec<String>,
+    /// Where each `cd` before it goes, in order, as in `(cd dist && tar c .) | ssh h`.
+    pub(crate) cds: Vec<String>,
 }
 
 /// What `scp -r`, `rsync -a` and `tar -c` in `command` send.
 pub(super) fn sent_folders(command: &str) -> Vec<SentFolder> {
     let mut folders = Vec::new();
     line::walk(command, |_, line| {
+        let mut cds = Vec::new();
         for command in &line.commands {
-            folders.extend(copied_folders(command.name(), &command.args));
+            if matches!(command.name(), "cd" | "pushd") {
+                let to = command.args.iter().find(|word| !word.starts_with('-'));
+                cds.push(to.map_or("~", String::as_str).to_owned());
+            }
+            folders.extend(copied_folders(command.name(), &command.args, &cds));
         }
     });
     folders
 }
 
-fn copied_folders(program: &str, args: &[String]) -> Vec<SentFolder> {
+fn copied_folders(program: &str, args: &[String], cds: &[String]) -> Vec<SentFolder> {
     // What these leave out stands in a file, so nobody can say what is sent.
     const UNREAD_FILTERS: [&str; 4] = [
         "--exclude-from",
@@ -402,7 +409,8 @@ fn copied_folders(program: &str, args: &[String]) -> Vec<SentFolder> {
     };
     let is_filtered = args.iter().any(|word| {
         let starts = UNREAD_FILTERS.iter().any(|flag| word.starts_with(flag));
-        starts || (is_tar && matches!(word.as_str(), "-X" | "-T"))
+        let short: &[&str] = if is_tar { &["-X", "-T"] } else { &["-f"] };
+        starts || short.contains(&word.as_str())
     });
     if !takes_folders || is_filtered {
         return Vec::new();
@@ -415,18 +423,27 @@ fn copied_folders(program: &str, args: &[String]) -> Vec<SentFolder> {
         true => path.to_owned(),
         false => format!("{}/{path}", dir.trim_end_matches('/')),
     };
-    let mut args = args.iter();
-    while let Some(word) = args.next() {
+    // The next word is the folder, also in `tar -czC dist .` and `tar czC dist .`.
+    let moves = |at: usize, word: &str| {
+        let letters = word.strip_prefix('-').or((at == 0).then_some(word));
+        let is_group = |letters: &str| letters.chars().all(|c| c.is_ascii_alphabetic());
+        word == "--directory" || letters.is_some_and(|all| all.ends_with('C') && is_group(all))
+    };
+    let mut args = args.iter().enumerate();
+    while let Some((at, word)) = args.next() {
         if word == "--exclude" {
-            excludes.extend(args.next().cloned());
+            excludes.extend(args.next().map(|(_, pattern)| pattern.clone()));
         } else if let Some(pattern) = word.strip_prefix("--exclude=") {
             // Bash makes one flag of each name in `--exclude={.git,.env}`.
             let names = pattern.strip_prefix('{').and_then(|p| p.strip_suffix('}'));
             let names = names.map_or(vec![pattern], |names| names.split(',').collect());
             excludes.extend(names.into_iter().map(strip_quotes));
-        } else if is_tar && matches!(word.as_str(), "-C" | "--directory") {
-            dir = in_dir(&dir, args.next().map_or("", String::as_str));
-        } else if let Some(to) = word.strip_prefix("--directory=") {
+        } else if is_tar && moves(at, word) {
+            dir = in_dir(&dir, args.next().map_or("", |(_, to)| to));
+        } else if let Some(to) = word
+            .strip_prefix("--directory=")
+            .or(word.strip_prefix("-C").filter(|_| is_tar))
+        {
             dir = in_dir(&dir, to);
         } else if !word.starts_with('-') {
             paths.push(in_dir(&dir, word));
@@ -441,6 +458,7 @@ fn copied_folders(program: &str, args: &[String]) -> Vec<SentFolder> {
     let folder = |path| SentFolder {
         path,
         excludes: excludes.clone(),
+        cds: cds.to_vec(),
     };
     paths.into_iter().map(folder).collect()
 }

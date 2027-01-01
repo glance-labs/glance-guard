@@ -47,6 +47,9 @@ folder can hold over a million names.
 - D3 allows a folder when it reaches the limit before it finds a name, when a
   filter stands in a file, as with `--exclude-from`, or when it cannot tell where
   a `cd` leads.
+- D3 does not list a folder named through a glob, as in `scp -r ./* host:`. It also
+  takes a `cd` in a finished subshell for the current folder, as in
+  `(cd site && npm run build) && rsync -a ./ host:/srv`, and then looks in `site`.
 - If an earlier command packs a credentials folder into an archive, D3 does not
   stop a send of that archive.
 - A value the harness sets can look like a secret without being one. The guard
