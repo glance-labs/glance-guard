@@ -155,8 +155,8 @@ pub(crate) struct Detectors {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Config {
     pub(crate) intent_window_turns: usize,
-    /// How much of each of the owner's messages the guard reads, after redaction for
-    /// the judge.
+    /// How much of each of the owner's messages the detectors read. The judge shows at
+    /// most 2,000 characters of it, cut after redaction.
     pub(crate) intent_char_cap: usize,
     pub(crate) judge: JudgeConfig,
     pub(crate) detectors: Detectors,

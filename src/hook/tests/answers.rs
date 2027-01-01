@@ -738,8 +738,8 @@ fn a_secret_across_a_limit_does_not_reach_the_judge() {
     assert!(!asked.contains(&KEY[..4]), "{asked}");
 }
 
-/// D5 and D7 read the owner's words only as far as `intent_char_cap`, though the
-/// judge's copy runs on, so a pasted text cannot name a package past it.
+/// D5 reads the owner's words only as far as `intent_char_cap`, though the judge's
+/// copy runs on, so a pasted text cannot name a package past it.
 #[test]
 fn a_package_named_past_the_cap_is_not_the_owners() {
     let place = Place::new(&[]);

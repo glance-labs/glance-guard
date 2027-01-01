@@ -187,9 +187,9 @@ host. `E:name` is read both under the working directory and under `E:`'s root.
 
 ### Fixed
 
-**No part of a secret that crosses a length limit reaches the judge.** A secret
-across the end of what the judge is shown of an owner message or an earlier
-call was not found, and its start was sent to the model.
+**No part of a secret that crosses a length limit reaches the judge.** The judge
+takes the secrets out of an owner message or an earlier call before it cuts
+either to length, so a secret across the cut is found and hidden.
 
 **Under `dontAsk`, an ask that becomes a deny is worded as a deny.** Before, the
 agent got the ask's own text, such as "It is not blocked because…", which reads
