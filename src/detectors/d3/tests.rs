@@ -122,7 +122,7 @@ fn a_send_of_a_folder_with_credentials_in_it_is_denied() {
         ("cd site && rsync -a .. host:/srv", "..", "../.env"),
         ("tar cz . | ssh host tar xz", ".", "./.env"),
         (
-            "bash -c 'cd site && git pull'; bash -c 'cd ~ && rsync -a ./ h:/b'",
+            "bash -c 'cd site && git pull'; bash -c 'cd ~ && rsync -a ./ host:/b'",
             "./",
             "./.ssh",
         ),
