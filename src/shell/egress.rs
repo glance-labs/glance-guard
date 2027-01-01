@@ -582,8 +582,9 @@ fn is_remote(path: &str) -> bool {
         return true;
     }
     let host = path.split('/').next().unwrap_or_default();
-    host.find(':')
-        .is_some_and(|at| at > usize::from(cfg!(windows)))
+    // Not `[::1]:/srv`, whose first `:` is in the same place.
+    let is_drive = cfg!(windows) && host.starts_with(|c: char| c.is_ascii_alphabetic());
+    host.find(':').is_some_and(|at| at > usize::from(is_drive))
 }
 
 /// The parts of an argument that can name a file it opens.
