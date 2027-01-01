@@ -35,13 +35,14 @@ const NOT_RUNNING: u8 = 3;
 const LABEL_WIDTH: usize = 19;
 
 const GRANTS_EXEMPTION: &str = "This command grants an exemption from the guard.";
+const REVOKES: &str = "This command changes the exemptions the owner granted.";
 const SWITCHES: &str = "This command changes whether the guard runs.";
 
 struct Command {
     /// `guard <name>`. A command that does not need `guard` runs with it too.
     name: &'static str,
     needs_guard: bool,
-    /// What its argument is, when it takes one. With `...` in it, one or more.
+    /// Its arguments, with a space between two. With `...` in it, one or more.
     takes: Option<&'static str>,
     options: &'static [Opt],
     about: &'static str,
@@ -223,6 +224,16 @@ const COMMANDS: &[Command] = &[
         about: "Accept an MCP tool's current definition as its new baseline (D1)",
         agent_refusal: Some(GRANTS_EXEMPTION),
         run: approve_tool,
+    },
+    // Unlike a grant, it runs without a terminal: it can only make the guard stricter.
+    Command {
+        name: "revoke",
+        needs_guard: false,
+        takes: Some("<type> <name>"),
+        options: &[],
+        about: "Stop allowing a host, path or tool that `guard show` lists",
+        agent_refusal: Some(REVOKES),
+        run: revoke,
     },
     Command {
         name: "scan",
@@ -477,16 +488,20 @@ fn parse<'a>(
             options.push((option.name, value));
         }
     }
-    let most = match command.takes {
-        None => 0,
-        Some(takes) if takes.contains("...") => usize::MAX,
-        Some(_) => 1,
+    let takes: Vec<&str> = command
+        .takes
+        .unwrap_or_default()
+        .split_whitespace()
+        .collect();
+    let most = match takes.as_slice() {
+        [files] if files.contains("...") => usize::MAX,
+        _ => takes.len(),
     };
     if let Some(extra) = arguments.get(most) {
         return Err(format!("unexpected argument {extra}"));
     }
-    if let Some(takes) = command.takes.filter(|_| arguments.is_empty()) {
-        return Err(format!("missing {takes}"));
+    if let Some(missing) = takes.get(arguments.len()) {
+        return Err(format!("missing {missing}"));
     }
     Ok(Typed {
         machine,
@@ -551,10 +566,10 @@ Options:
   -h, --help              Print this help
   -V, --version           Print the version
 
-The commands that install, uninstall, pause, resume, disable, enable, allow or
-approve are the owner's. They refuse to run inside an agent session. The ones
-that pause, disable, allow or approve also refuse unless you type them in your
-own terminal.",
+The commands that install, uninstall, pause, resume, disable, enable, allow,
+approve or revoke are the owner's. They refuse to run inside an agent session.
+The ones that pause, disable, allow or approve also refuse unless you type them
+in your own terminal.",
     );
     out
 }
@@ -1026,6 +1041,7 @@ fn show(typed: &Typed) -> Answer {
                 "built_in": hosts.built_in,
                 "git_remotes": hosts.git_remotes,
                 "granted": hosts.granted,
+                "revoked": hosts.revoked,
             },
             "write_paths": project.allowed_write_paths(),
             "tools": project.allowed_tools(),
@@ -1042,6 +1058,7 @@ fn show(typed: &Typed) -> Answer {
         let _ = write!(out, "\n  {host}");
     }
     for (title, granted) in [
+        ("revoked hosts", &*project.host_sources().revoked),
         ("write exemptions", project.allowed_write_paths()),
         ("tools allowlisted wholesale", project.allowed_tools()),
     ] {
@@ -1126,8 +1143,7 @@ fn allow_host(typed: &Typed) -> Answer {
         .find_map(|scheme| host.strip_prefix(scheme))
         .unwrap_or(&host);
     let host = host.split('/').next().unwrap_or_default();
-    let in_host = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-';
-    if host.is_empty() || !host.chars().all(in_host) {
+    if !is_hostname(host) {
         return Answer::failed(format!("Not a hostname: {typed_host}"));
     }
     if let Err(error) = typed.project().allow_host(host) {
@@ -1154,9 +1170,67 @@ fn allow_write(typed: &Typed) -> Answer {
     }
     Answer::done(format!(
         "Exempted {path} from D2 for this project.\n\
-         The agent may now write it. Revoke by editing:\n  {}",
-        machine::resolve(project.state_dir(), "session-allow.json")
+         The agent may now write it. To take it back: {}",
+        suggest(
+            typed.machine,
+            &format!("revoke path {}", install::quote(&path))
+        )
     ))
+}
+
+/// Takes back one thing that `guard show` lists. Its type comes first, because one name
+/// can be a host and a file.
+fn revoke(typed: &Typed) -> Answer {
+    let [kind, name] = typed.arguments.as_slice() else {
+        return Answer::failed("Give the type, then the name.");
+    };
+    let mut project = typed.project();
+    let host = name.to_lowercase();
+    let was_allowed = match kind.as_str() {
+        // An SSH alias of a git remote can have a `_`, which no hostname has.
+        "host" if !is_hostname(&host) && !project.allowed_hosts().contains(&host.as_str()) => {
+            Ok(false)
+        }
+        "host" => project.revoke_host(&host),
+        "path" => {
+            let resolved = surface::resolve(typed.machine, name, &typed.machine.process_dir);
+            // A saved path no longer resolves to itself once a link on it changes.
+            project.revoke_write_paths(&[Some(name.clone()), resolved.ok()])
+        }
+        "tool" => project.revoke_tool(name),
+        _ => {
+            return Answer::failed(format!(
+                "Not a type: {kind}\nGive host, path or tool, then the name. For example: {}",
+                suggest(typed.machine, "revoke host example.com")
+            ));
+        }
+    };
+    match was_allowed {
+        Ok(true) => {}
+        Ok(false) => {
+            return Answer::failed(format!(
+                "The {kind} {name} is not allowed in this project, so there is nothing to revoke.\n\
+                 To see what is: {}",
+                suggest(typed.machine, "guard show")
+            ));
+        }
+        Err(error) => return not_saved(&error),
+    }
+    let mut out = format!("Revoked the {kind} {name} for this project.");
+    if kind == "host" {
+        let under = format!(".{host}");
+        let mut kept = project.allowed_hosts();
+        kept.retain(|allowed| allowed.ends_with(&under));
+        if !kept.is_empty() {
+            let _ = write!(out, "\nStill allowed under it: {}", kept.join(", "));
+        }
+    }
+    Answer::done(out)
+}
+
+fn is_hostname(text: &str) -> bool {
+    let in_host = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-';
+    !text.is_empty() && text.chars().all(in_host)
 }
 
 fn approve_tool(typed: &Typed) -> Answer {
@@ -1178,7 +1252,14 @@ fn approve_tool(typed: &Typed) -> Answer {
         if let Err(error) = project.allow_tool(name) {
             return not_saved(&error);
         }
-        let _ = write!(out, "\nAlso allowlisted {name} wholesale for this project.");
+        let revoke = suggest(
+            typed.machine,
+            &format!("revoke tool {}", install::quote(name)),
+        );
+        let _ = write!(
+            out,
+            "\nAlso allowlisted {name} wholesale for this project. To take it back: {revoke}"
+        );
     }
     Answer::done(out)
 }

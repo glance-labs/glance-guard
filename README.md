@@ -130,18 +130,25 @@ glance-guard enable               switch it back on
 glance-guard allow-write <path>   exempt a path from the self-write rule (D2)
 glance-guard allow-host <host>    allow an outbound destination (D3, D4, D5, D6a)
 glance-guard approve-tool <name>  accept a tool's changed definition (D1)
+glance-guard revoke <type> <name> stop allowing a host, path or tool that `guard show` lists
 
 glance-guard scan <files...>      check prompts or docs for a viral kit installer (D7), read-only
 ```
 
-The three grant commands in the middle, and `pause` and `disable`, are **yours,
-not the agent's**. They run only from your own terminal, and refuse when a
-script, a pipe or an agent session runs them. The guard also blocks any shell
-command from an agent whose text contains both `glance-guard` and one of these
-command names. It does not check whether the command would really run, so a
-command that only mentions them is blocked too, such as
-`cd glance-guard && git log --grep pause`. An exemption only counts if a person
-granted it.
+The three grant commands (`allow-write`, `allow-host` and `approve-tool`), and
+`pause` and `disable`, are **yours, not the agent's**. They run only from your
+own terminal, and refuse when a script, a pipe or an agent session runs them.
+The guard also blocks any shell command from an agent whose text contains both
+`glance-guard` and one of these command names. It does not check whether the
+command would really run, so a command that only mentions them is blocked too,
+such as `cd glance-guard && git log --grep pause`. An exemption only
+counts if a person granted it. `revoke` refuses in an agent session too, but
+runs from a script, because it can only make the guard stricter.
+
+The built-in hosts, such as `github.com`, and those of your git remotes are only
+defaults. `revoke` takes one away for this project, or a single host under it, and
+`allow-host` brings it back. The type is `host`, `path` or `tool`, as in
+`glance-guard revoke host github.com`.
 
 `glance-guard log --trace` shows every call, allowed ones included, while the
 trace is on. It is off by default. Turn it on with `{"trace": true}` in

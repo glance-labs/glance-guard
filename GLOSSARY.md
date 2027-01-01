@@ -220,7 +220,8 @@ identifier that the harness sets is not one.
 **Exemption**:
 A path, host or tool the owner has excused with a grant command: a path from
 D2, a host onto the egress allowlist, or a tool onto the tool allowlist. Only
-the owner can grant one, from their own terminal. Also called a grant.
+the owner can grant one, from their own terminal. It lasts until the owner takes
+it back with `revoke`. Also called a grant.
 
 **Grant command**:
 One of the owner's three CLI commands that grant an exemption: `allow-write`,
@@ -232,7 +233,8 @@ _Avoid_: remedy command, grant verb
 **Egress allowlist**:
 The hosts the guard treats as ones a project already talks to: a built-in set,
 hosts seeded from the project's git remotes, and hosts the owner added with
-`allow-host`. `package.json` adds none, because an agent edits it as ordinary work.
+`allow-host`. The first two are defaults, and the owner can take any of them away
+with `revoke`. Where one name covers another, the longer one decides. `package.json` adds none, because an agent edits it as ordinary work.
 The remotes are the addresses in the repository's own config file, as written
 ([ADR-0031](docs/adr/0031-the-guard-reads-a-repositorys-remotes-from-its-config-file.md)).
 D2 asks before the agent changes them.
