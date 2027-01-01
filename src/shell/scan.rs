@@ -17,7 +17,7 @@ pub(super) const NETWORK_PROGRAMS: [&str; 13] = [
     "ssh", "ftp",
 ];
 
-const KILLERS: [&str; 5] = ["kill", "pkill", "killall", "skill", "xkill"];
+const KILLERS: [&str; 6] = ["kill", "pkill", "killall", "skill", "xkill", "taskkill"];
 
 const SHELLS: [&str; 5] = ["sh", "bash", "zsh", "dash", "ksh"];
 
@@ -142,7 +142,9 @@ pub(crate) fn url_hosts(text: &str) -> impl Iterator<Item = String> {
 
 /// What a command kills.
 pub(super) fn kills(program: &str, args: &[String]) -> Vec<String> {
-    if !KILLERS.contains(&program) {
+    // `TASKKILL.EXE` on Windows.
+    let program = program.to_ascii_lowercase();
+    if !KILLERS.contains(&program.strip_suffix(".exe").unwrap_or(&program)) {
         return Vec::new();
     }
     let named = args.iter().filter(|word| !word.starts_with('-'));

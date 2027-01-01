@@ -187,6 +187,9 @@ host. `E:name` is read both under the working directory and under `E:`'s root.
 
 ### Fixed
 
+**D2 denies a `taskkill` that names the guard.** Before, only `pkill`, `killall`
+and the like were read, so on Windows an agent could stop the guard by name.
+
 **Under `dontAsk`, an ask that becomes a deny is worded as a deny.** Before, the
 agent got the ask's own text, such as "It is not blocked because…", which reads
 as an allow. Now it opens as a block and gives what the call does, why that is a

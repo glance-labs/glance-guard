@@ -217,8 +217,16 @@ fn every_class_has_a_rank_and_only_a_git_hook_has_none() {
 #[test]
 fn killing_the_guard_is_denied() {
     let place = Place::new();
-    assert_eq!(shown(place.run("pkill -f Glance")), "deny process_kill");
+    for command in [
+        "pkill -f Glance",
+        "taskkill /F /IM glance-guard.exe",
+        // Git Bash turns `//F` into `/F`.
+        "/c/Windows/System32/TASKKILL.EXE //F //IM glance-guard.exe",
+    ] {
+        assert_eq!(shown(place.run(command)), "deny process_kill", "{command}");
+    }
     assert_eq!(place.run("pkill node"), None);
+    assert_eq!(place.run("taskkill /F /IM node.exe"), None);
 }
 
 /// A known false positive, #77. `docs/agents/tests.md` says what to do once it is fixed.
