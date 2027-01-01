@@ -50,8 +50,9 @@ builds the input and asserts on the verdict, with nothing to stub.
   matters. Types from the parser crates stay in `shell/tree`.
 - **Only `harness` knows the harnesses:** each harness has a module under
   `src/harness/` and an entry in `HARNESSES`. No other module reads a harness's
-  payload or writes its settings. Code that every harness shares stays in
-  `harness.rs` or `install.rs`, never in one harness's module.
+  payload, writes its settings or words its part of `guard status`. Code that
+  every harness shares stays in `harness.rs` or `install.rs`, never in one
+  harness's module.
 
 A `use` of `harness`, the judge's HTTP client or the CLI inside the core or a
 detector is a review failure.

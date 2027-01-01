@@ -105,6 +105,9 @@ earlier calls.** The hook reads them from Cursor's session transcript. Text
 that Cursor adds to a message, such as an attached file, is not counted as the
 owner's.
 
+**`guard show --json` prints a project's exemptions as JSON.** It lists the
+hosts you allowed apart from the built-in ones and those of the git remotes.
+
 **D2 protects Cursor's hooks for every user of the machine.** Their folder is
 `/Library/Application Support/Cursor` on macOS, `/etc/cursor` on Linux and
 `C:\ProgramData\Cursor` on Windows.

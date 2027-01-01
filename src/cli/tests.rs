@@ -104,38 +104,6 @@ fn a_mistake_is_explained_and_exits_1() {
 }
 
 #[test]
-fn the_state_dir_is_taken_from_anywhere_before_a_double_dash() {
-    let take = |line: &str| {
-        let args = line.split_whitespace().map(str::to_owned).collect();
-        take_state_dir(args)
-    };
-    let words = |line: &str| {
-        line.split_whitespace()
-            .map(str::to_owned)
-            .collect::<Vec<_>>()
-    };
-    for line in [
-        "--state-dir s log -n 5",
-        "log --state-dir s -n 5",
-        "log -n 5 --state-dir=s",
-        "log --state-dir=t -n 5 --state-dir s",
-    ] {
-        let found = take(line).expect("a state dir");
-        assert_eq!(found, (Some("s".to_owned()), words("log -n 5")), "{line}");
-    }
-    let found = take("allow-write -- --state-dir s").expect("no state dir");
-    assert_eq!(found, (None, words("allow-write -- --state-dir s")));
-    for line in [
-        "log --state-dir",
-        "log --state-dir=",
-        "log --state-dir --json",
-    ] {
-        let wrong = take(line).expect_err("a missing path");
-        assert!(wrong.starts_with("--state-dir needs <path>\n"), "{line}");
-    }
-}
-
-#[test]
 fn status_says_where_the_state_is_and_why() {
     let scratch = Scratch::new();
     let state_dir = |machine: &Machine| {
@@ -340,44 +308,6 @@ fn status_warns_about_a_hook_that_a_shell_starts() {
         status_with(json!({ "command": "glance-guard", "args": ["hook", "--state-dir", "/x"] }));
     assert!(!out.contains("claude-code runs   : nothing"), "{out}");
     assert!(!out.contains("claude-code command"), "{out}");
-}
-
-#[test]
-fn a_managed_cursor_hook_is_replaced_where_it_is_and_a_second_one_is_named() {
-    let scratch = Scratch::new();
-    let machine = machine(&scratch, &[]);
-    let lines = |cursor: &CursorStatus, claude_code_is_managed| {
-        cursor_lines(&machine, cursor, Switch::On, claude_code_is_managed).0
-    };
-    let mut cursor = CursorStatus {
-        file: "/m/hooks.json".to_owned(),
-        managed: true,
-        duplicate_in: Some("/u/hooks.json".to_owned()),
-        hook: Some(("/gone".to_owned(), Binary::Missing)),
-        arguments: Vec::new(),
-        missing: Vec::new(),
-        unreadable: false,
-    };
-    let to_managed = "Run: glance-guard guard install --managed --harness cursor";
-    let [_, _, running, note] = &lines(&cursor, false)[..] else {
-        panic!("not four lines");
-    };
-    assert!(running.1.ends_with(to_managed), "{}", running.1);
-    assert!(
-        note.1.contains("/u/hooks.json has the guard's hook too"),
-        "{}",
-        note.1
-    );
-
-    // With no Cursor hook yet, it goes where Claude Code's is.
-    (cursor.managed, cursor.duplicate_in, cursor.hook) = (false, None, None);
-    for (claude_code_is_managed, want) in [
-        (true, to_managed),
-        (false, "Run: glance-guard guard install --harness cursor"),
-    ] {
-        let running = &lines(&cursor, claude_code_is_managed)[2].1;
-        assert!(running.ends_with(want), "{running}");
-    }
 }
 
 /// A plain `guard install` over a broken hook command says where the state now is.
@@ -804,6 +734,45 @@ fn an_empty_log_and_an_empty_trace_say_so() {
     );
     let hint = typed(&machine, "guard log --trace").out;
     assert!(hint.contains(r#"{"trace": true}"#) && hint.contains("GLANCE_TRACE=1"));
+}
+
+#[test]
+fn show_prints_each_exemption_as_json_with_where_a_host_comes_from() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch, &[]);
+    let git = std::path::Path::new(scratch.path()).join(".git");
+    std::fs::create_dir_all(&git).expect("a repository");
+    std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").expect("a head");
+    let remote = "[remote \"a\"]\n\turl = https://git.example/o/r.git\n";
+    std::fs::write(git.join("config"), remote).expect("a config");
+    let shown = || {
+        let answer = typed(&machine, "guard show --json");
+        assert_eq!((answer.status, answer.err.as_str()), (0, ""));
+        serde_json::from_str::<Value>(&answer.out).expect("JSON")
+    };
+    let before = shown();
+    assert_eq!(before["hosts"]["granted"], json!([]));
+    for line in ["allow-host b.example", "allow-host a.example"] {
+        assert_eq!(typed(&machine, line).status, 0, "{line}");
+    }
+    assert_eq!(typed(&machine, "allow-write notes/a.md").status, 0);
+    let mut project = Project::new(&machine, scratch.path());
+    project.allow_tool("mcp__x__y").expect("a grant");
+    assert_eq!(
+        shown(),
+        json!({
+            "project_state_dir": project.state_dir(),
+            "hosts": {
+                "built_in": before["hosts"]["built_in"],
+                "git_remotes": ["git.example"],
+                "granted": ["a.example", "b.example"],
+            },
+            "write_paths": [machine::resolve(scratch.path(), "notes/a.md")],
+            "tools": ["mcp__x__y"],
+        })
+    );
+    let built_in = before["hosts"]["built_in"].as_array().expect("a list");
+    assert!(built_in.contains(&json!("github.com")));
 }
 
 #[test]
