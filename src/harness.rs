@@ -194,7 +194,7 @@ pub(crate) fn refusal(sender: Option<Harness>, reason: &str) -> Option<String> {
 
 /// What the hook prints for a verdict. An allow is the harness's "no opinion", so
 /// that its own permission flow runs (ADR-0001). `notice` is for the owner, and
-/// Cursor cannot show one on an allow.
+/// Cursor documents no way to show one on an allow.
 pub(crate) fn answer(
     verdict: &Verdict,
     sender: Harness,

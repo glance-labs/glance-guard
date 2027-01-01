@@ -26,8 +26,8 @@ not installing it.
   trace.
 - The anti-tampering notice tells the owner that the guard's program changed
   during a session. It can go with an allow, because the message carries no
-  decision. Only Claude Code can show it. Cursor shows the owner no text on an
-  allow.
+  decision. Only Claude Code gets it, because Cursor documents no message to
+  the owner on an allow.
 - An adapter for another harness has to find that harness's "no opinion" output
   before it can ship. Copying the explicit-allow mapping would bring back the
   bypass. For Cursor that output is `{}`: it reads `{}` as no decision, and
@@ -40,4 +40,8 @@ not installing it.
 - Cursor 3.36.4, its bundled `cursor-agent-exec`: a hook that exits 0 with no
   output is recorded with `errorClass: "empty_stdout"`, and `{}` as a success
   with no decision.
+- Cursor's hooks page, read on 1 January 2027 at
+  https://docs.grok.com/build/agents-window/hooks: `preToolUse` has a "Message
+  shown to the user when the action is denied". For the shell and MCP hooks the
+  page does not say when the message shows.
 - `run()` in `src/hook.rs` exits 0 in silence on anything unexpected.

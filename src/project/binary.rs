@@ -17,7 +17,7 @@ impl Project<'_> {
     /// Records the running program for `session`. Returns what to tell the owner when
     /// the session last ran another one, unless `guard install` registered this one.
     ///
-    /// shortcut: leaves one file of about 250 bytes for each session, delete the old ones
+    /// ponytail: leaves one file of about 250 bytes for each session, delete the old ones
     /// when owners notice.
     pub(crate) fn binary_change(&self, session: &str) -> Option<String> {
         let program = self.machine.executable.as_deref()?;

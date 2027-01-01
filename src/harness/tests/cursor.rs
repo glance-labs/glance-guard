@@ -123,7 +123,7 @@ fn an_answer_is_one_line_of_json_and_an_allow_is_no_opinion() {
     let line = |decision: &str| {
         format!(r#"{{"permission":"{decision}","user_message":"r","agent_message":"r"}}"#) + "\n"
     };
-    let no_notice = || panic!("Cursor cannot show the owner a notice on an allow");
+    let no_notice = || panic!("Cursor gets no notice");
     let answer = |verdict| answer(&verdict, Harness::Cursor, no_notice);
     assert_eq!(
         answer(Verdict::allow(Source::Prefilter)),
