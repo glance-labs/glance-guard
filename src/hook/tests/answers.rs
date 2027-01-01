@@ -714,7 +714,7 @@ impl Network for Recorder {
     }
 }
 
-/// FR-11: the judge redacts before it cuts, so a secret across a limit is not half sent.
+/// The judge redacts before it cuts, so a secret across a limit is not half sent.
 #[test]
 fn a_secret_across_a_limit_does_not_reach_the_judge() {
     const KEY: &str = "zQ8nW2xL5vB7mK1jH4gF9dS3aP6oI0uYtReWq";
@@ -746,12 +746,15 @@ fn a_package_named_past_the_cap_is_not_the_owners() {
     let config = json!({ "d5_mode": "enforce", "d5_registry_check": false });
     place.write("home/.glance/config.json", &config.to_string());
     let install = bash("npm install lefft-pad");
-    for (pad, asked) in [(1900, false), (2000, true)] {
+    let why = "This call has `npm` install `lefft-pad`. The name is not in this project's \
+        manifests and was not named by the owner: `lefft-pad` could not be checked against \
+        registry.npmjs.org (registry check disabled). 👀 [Glance] rule: D5 unowned-install.";
+    let ask = answer("ask", why);
+    for (pad, want) in [(1900, None), (2000, ask)] {
         let said = format!("{} npm install lefft-pad", "x".repeat(pad));
         let owner = json!({ "type": "user", "message": { "role": "user", "content": said }});
         place.write("transcript.jsonl", &format!("{owner}\n"));
-        let (answer, _) = place.call("Bash", &install, &Model(None));
-        let decision = &answer.unwrap_or_default()["hookSpecificOutput"]["permissionDecision"];
-        assert_eq!(decision == "ask", asked, "{pad}: {decision}");
+        let (got, _) = place.call("Bash", &install, &Model(None));
+        assert_eq!(got, want, "{pad}");
     }
 }

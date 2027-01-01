@@ -113,7 +113,9 @@ impl Source {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct IntentWindow {
-    /// The owner's last messages, verbatim, newest last.
+    /// The owner's last messages, verbatim, newest last. Longer than
+    /// `intent_char_cap`, for the judge to redact before it cuts: read them through
+    /// [`IntentWindow::turns`].
     pub(crate) user_turns: Vec<String>,
     /// The agent's replies since the owner last spoke. A high count is the hijack shape.
     pub(crate) turns_since_last_user: u64,

@@ -131,7 +131,8 @@ fn a_payload_is_redacted_and_holds_at_most_2000_characters_of_a_message() {
             redact: &redactor(secrets, "/h"),
             detectors: Map::new(),
         };
-        payload::build(&call, &evidence, DEFAULT_INTENT_CHAR_CAP).expect("it is safe")
+        // Whatever the owner sets `intent_char_cap` to.
+        payload::build(&call, &evidence, usize::MAX).expect("it is safe")
     };
     let payload = |command: &str, said: &str, turns: u64, host: &str| {
         json!({
