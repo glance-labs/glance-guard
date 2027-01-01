@@ -507,6 +507,15 @@ mod owner {
         let (status, _, _) = run(&["guard", "install", "--harness", "cursor"]);
         assert_eq!(status, Some(0));
 
+        // Cursor does not read a folder that CLAUDE_CONFIG_DIR names.
+        let mut moved = scratch.command(&binary);
+        moved.env("CLAUDE_CONFIG_DIR", scratch.path("home/.claude"));
+        let out = moved.args(["guard", "uninstall", "--harness", "cursor"]);
+        let out = stdout(&out.output().expect("the binary runs"));
+        assert!(out.ends_with("Still installed in: Claude Code\n"), "{out}");
+        let (status, _, _) = run(&["guard", "install", "--harness", "cursor"]);
+        assert_eq!(status, Some(0));
+
         // A machine with Cursor alone runs the guard there.
         fs::remove_dir_all(scratch.path("home/.claude")).expect("removed");
         let (status, out, _) = run(&["guard", "status"]);
