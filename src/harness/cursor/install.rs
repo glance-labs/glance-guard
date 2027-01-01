@@ -1,7 +1,8 @@
 //! Registers the hook in Cursor's user hooks file, and says whether Cursor will
 //! run it.
 //!
-//! Cursor is on the machine when `~/.cursor` is.
+//! Cursor is on the machine when `~/.cursor` is. It never sets `failClosed`, so a
+//! guard that fails defers to Cursor (ADR-0033).
 
 use super::EVENTS;
 use crate::config::HARNESS_HOOK_TIMEOUT_S;

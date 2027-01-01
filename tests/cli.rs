@@ -482,7 +482,7 @@ mod owner {
         let (status, _, err) = run(&["guard", "install", "--harness", "cursor"]);
         assert_eq!(status, Some(1));
         assert!(
-            err.contains("Cursor is not set up on this machine."),
+            err.contains("Cursor is not set up on this machine. Start Cursor once first."),
             "{err}"
         );
         assert!(!Path::new(&hooks).exists());

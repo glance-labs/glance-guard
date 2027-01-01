@@ -695,7 +695,7 @@ fn chosen_harnesses(typed: &Typed, managed: bool) -> Result<Vec<Harness>, String
         (named.iter().flatten()).find(|harness| !managed && !harness.found(typed.machine));
     if let Some(harness) = missing {
         return Err(format!(
-            "{} is not set up on this machine.",
+            "{0} is not set up on this machine. Start {0} once first.",
             harness.title()
         ));
     }
