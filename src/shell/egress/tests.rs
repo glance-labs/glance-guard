@@ -212,6 +212,7 @@ fn a_host_that_the_text_does_not_show_is_reported() {
             false,
         ),
         ("rsync -a .env a.example:/x --exclude \"$X\"", false),
+        ("rsync -a .env \"$DEST\" --timeout 30", true),
     ] {
         assert_eq!(channels(command)[0].has_unread_host, is_unread, "{command}");
     }

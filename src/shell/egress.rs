@@ -323,7 +323,7 @@ fn ssh_destinations(text: &str) -> (Vec<Option<String>>, bool) {
         for command in &line.commands {
             let (program, args) = (command.name(), &command.args);
             match program {
-                "ssh" | "sftp" | "scp" | "rsync" => hosts.extend(connects_to(program, args)),
+                "ssh" | "sftp" | "scp" | "rsync" => hosts.extend(hosts_in_args(program, args)),
                 _ => others_connect |= connects(program, args).is_some(),
             }
         }
@@ -332,7 +332,7 @@ fn ssh_destinations(text: &str) -> (Vec<Option<String>>, bool) {
 }
 
 /// Each host in the arguments of one of those programs, `None` for one that cannot be read.
-fn connects_to(program: &str, args: &[String]) -> Vec<Option<String>> {
+fn hosts_in_args(program: &str, args: &[String]) -> Vec<Option<String>> {
     // The letters whose value is the next word, as the 22 in `ssh -p 22 host`.
     let valued = match program {
         "ssh" => "BbcDEeFIiJLlmOoPpQRSWw",
@@ -340,16 +340,25 @@ fn connects_to(program: &str, args: &[String]) -> Vec<Option<String>> {
         "scp" => "cDFiJloPSX",
         _ => "efBMT",
     };
-    const RSYNC_VALUED: [&str; 9] = [
+    const RSYNC_VALUED: [&str; 18] = [
+        "--backup-dir",
         "--bwlimit",
+        "--chmod",
         "--chown",
         "--exclude",
         "--exclude-from",
         "--files-from",
         "--filter",
         "--include",
+        "--info",
+        "--link-dest",
         "--log-file",
+        "--partial-dir",
+        "--password-file",
+        "--port",
         "--rsh",
+        "--rsync-path",
+        "--timeout",
     ];
     let takes_next = |word: &str| {
         let letters = word.strip_prefix('-').filter(|all| !all.starts_with('-'));
