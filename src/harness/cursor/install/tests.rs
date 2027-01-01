@@ -83,6 +83,8 @@ fn a_hooks_file_is_read_as_cursor_reads_it_and_one_with_comments_is_never_writte
     fs::write(&file, url).expect("a file");
     assert!(status(&machine).expect("a status").unreadable);
     refused(install(&machine).map(drop), "even inside quotes");
+    fs::write(&file, format!("/* https://a.test */ {hooks}")).expect("a file");
+    refused(uninstall(&machine).map(drop), "inside another comment");
 
     // A glob can hold a whole comment, and the file is still JSON to both.
     let glob = r#"{"version":1,"hooks":{"stop":[{"command":"lint src/**/*.ts"}]}}"#;

@@ -16,6 +16,7 @@ use crate::text;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 use std::borrow::Cow;
+use std::fs;
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -170,13 +171,14 @@ fn hooks_file(machine: &Machine) -> String {
 /// The hooks file as Cursor reads it, comments and all.
 fn read_as_cursor(file: &str) -> Result<Option<Map<String, Value>>, String> {
     let read = read_settings_as(file, without_comments);
-    let settings = read.map_err(|why| match read_settings(file) {
-        Ok(_) => format!(
-            "Cursor ignores all of {file}, because it takes a // or /* as the start of a\n\
-             comment even inside quotes, as in a URL. The file was not changed. Take the\n\
-             // or /* out, then run this again."
+    let commented = || fs::read(file).is_ok_and(|bytes| *without_comments(&bytes) != *bytes);
+    let settings = read.map_err(|why| match commented() {
+        true => format!(
+            "{why}\n\
+             Cursor takes a // or /* as the start of a comment, even inside quotes, as in\n\
+             a URL, or inside another comment."
         ),
-        Err(_) => why,
+        false => why,
     })?;
     Ok(settings.map(|(_, settings)| settings))
 }
