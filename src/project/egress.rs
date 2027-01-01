@@ -62,6 +62,19 @@ impl Project<'_> {
         self.write_state(FILE, &json!({ "hosts": hosts }))
     }
 
+    /// Takes back a host the owner added. Whether the owner had added it.
+    pub(crate) fn revoke_host(&mut self, host: &str) -> io::Result<bool> {
+        let mut hosts = self.saved_hosts();
+        let before = hosts.len();
+        hosts.retain(|old| old.as_str().is_none_or(|old| old.to_lowercase() != host));
+        if hosts.len() == before {
+            return Ok(false);
+        }
+        self.hosts.take();
+        self.write_state(FILE, &json!({ "hosts": hosts }))?;
+        Ok(true)
+    }
+
     fn hosts(&self) -> &HashSet<String> {
         self.hosts.get_or_init(|| {
             let saved = self.saved_hosts();

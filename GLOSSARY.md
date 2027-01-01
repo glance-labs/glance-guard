@@ -220,7 +220,8 @@ identifier that the harness sets is not one.
 **Exemption**:
 A path, host or tool the owner has excused with a grant command: a path from
 D2, a host onto the egress allowlist, or a tool onto the tool allowlist. Only
-the owner can grant one, from their own terminal. Also called a grant.
+the owner can grant one, from their own terminal. It lasts until the owner takes
+it back with `revoke`. Also called a grant.
 
 **Grant command**:
 One of the owner's three CLI commands that grant an exemption: `allow-write`,

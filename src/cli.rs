@@ -33,6 +33,7 @@ const NOT_RUNNING: u8 = 3;
 const LABEL_WIDTH: usize = 19;
 
 const GRANTS_EXEMPTION: &str = "This command grants an exemption from the guard.";
+const REVOKES: &str = "This command changes the exemptions the owner granted.";
 const SWITCHES: &str = "This command changes whether the guard runs.";
 
 struct Command {
@@ -76,7 +77,7 @@ const HARNESS_OPT: Opt = Opt {
     about: "Only claude-code or cursor; repeat it, or list them with commas",
 };
 
-const COMMANDS: [Command; 13] = [
+const COMMANDS: &[Command] = &[
     Command {
         name: "install",
         needs_guard: true,
@@ -209,6 +210,16 @@ const COMMANDS: [Command; 13] = [
         about: "Accept an MCP tool's current definition as its new baseline (D1)",
         agent_refusal: Some(GRANTS_EXEMPTION),
         run: approve_tool,
+    },
+    // Unlike a grant, it runs without a terminal: it can only make the guard stricter.
+    Command {
+        name: "revoke",
+        needs_guard: false,
+        takes: Some("<exemption>"),
+        options: &[],
+        about: "Take back a host, path or tool that `guard show` lists",
+        agent_refusal: Some(REVOKES),
+        run: revoke,
     },
     Command {
         name: "scan",
@@ -584,7 +595,7 @@ Checks each tool call an AI coding agent makes before it runs.
 
 Commands:"
         .to_owned();
-    for command in &COMMANDS {
+    for command in COMMANDS {
         let name = command.full_name();
         let name = name.trim_start_matches("glance-guard ");
         let left = format!("{name} {}", command.takes.unwrap_or_default());
@@ -1292,9 +1303,49 @@ fn allow_write(typed: &Typed) -> Answer {
     }
     Answer::done(format!(
         "Exempted {path} from D2 for this project.\n\
-         The agent may now write it. Revoke by editing:\n  {}",
-        machine::resolve(project.state_dir(), "session-allow.json")
+         The agent may now write it. To take it back: {}",
+        suggest(typed.machine, &format!("revoke {}", install::quote(&path)))
     ))
+}
+
+/// Takes back what `guard show` prints as `<exemption>`, from each list that has it.
+fn revoke(typed: &Typed) -> Answer {
+    let name = typed.argument();
+    let host = name.to_lowercase();
+    let resolved = surface::resolve(typed.machine, name, &typed.machine.process_dir);
+    // A saved path no longer resolves to itself once a link on it changes.
+    let paths = [Some(name.to_owned()), resolved.ok()];
+    let mut project = typed.project();
+    let revoked = (|| {
+        Ok([
+            (project.revoke_host(&host)?, "host"),
+            (project.revoke_write_paths(&paths)?, "write path"),
+            (project.revoke_tool(name)?, "tool"),
+        ])
+    })();
+    let revoked = match revoked {
+        Ok(revoked) => revoked,
+        Err(error) => return not_saved(&error),
+    };
+    let kinds = revoked.iter().filter(|(was_granted, _)| *was_granted);
+    let mut out: Vec<String> = kinds
+        .map(|(_, kind)| format!("Revoked the {kind} {name} for this project."))
+        .collect();
+    if out.is_empty() {
+        return Answer::failed(format!(
+            "No exemption for {name} in this project. To see what is granted: {}\n\
+             Built-in hosts and those of the git remotes cannot be revoked.",
+            suggest(typed.machine, "guard show")
+        ));
+    }
+    if revoked[0].0 && project.allows_host(&host) {
+        out.push(
+            "It is still allowed: it is a built-in host or one of a git remote, or is under \
+             another allowed host."
+                .to_owned(),
+        );
+    }
+    Answer::done(out.join("\n"))
 }
 
 fn approve_tool(typed: &Typed) -> Answer {
@@ -1316,7 +1367,11 @@ fn approve_tool(typed: &Typed) -> Answer {
         if let Err(error) = project.allow_tool(name) {
             return not_saved(&error);
         }
-        let _ = write!(out, "\nAlso allowlisted {name} wholesale for this project.");
+        let revoke = suggest(typed.machine, &format!("revoke {}", install::quote(name)));
+        let _ = write!(
+            out,
+            "\nAlso allowlisted {name} wholesale for this project. To take it back: {revoke}"
+        );
     }
     Answer::done(out)
 }

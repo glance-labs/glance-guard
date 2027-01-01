@@ -33,7 +33,7 @@ fn the_help_names_every_command_and_never_runs_one() {
     let machine = machine(&scratch, &[]);
     let help = typed(&machine, "--help");
     assert_eq!((help.status, help.err.as_str()), (0, ""));
-    for command in &COMMANDS {
+    for command in COMMANDS {
         let name = command.full_name();
         let name = name.trim_start_matches("glance-guard ");
         assert!(help.out.contains(&format!("\n  {name} ")), "{name}");
@@ -412,6 +412,9 @@ fn every_command_that_changes_something_is_the_owners_alone() {
         let answer = typed(&machine, "allow-host a.example");
         assert_eq!(answer.status == REFUSED, refused, "{key}={value}");
         assert_eq!(answer.err.contains(GRANTS_EXEMPTION), refused);
+        let answer = typed(&machine, "revoke b.example");
+        assert_eq!(answer.status == REFUSED, refused, "revoke, {key}={value}");
+        assert_eq!(answer.err.contains(REVOKES), refused);
         for line in switches {
             let answer = typed(&machine, line);
             assert_eq!(answer.status == REFUSED, refused, "{line}, {key}={value}");
@@ -605,6 +608,7 @@ fn the_grant_and_switch_off_commands_run_only_from_a_terminal() {
         "--version",
         "resume",
         "enable",
+        "revoke a.example",
     ] {
         let answer = piped(&machine, line);
         assert_ne!(answer.status, REFUSED, "{line}: {}", answer.err);
@@ -641,12 +645,94 @@ fn a_grant_is_saved_and_shown() {
             .out
             .starts_with(&format!("Exempted {file} from D2 for this project.\n"))
     );
+    let revoke = format!(
+        "To take it back: glance-guard revoke {}",
+        install::quote(&file)
+    );
+    assert!(answer.out.ends_with(&revoke), "{}", answer.out);
     let shown = typed(&machine, "guard show").out;
     assert!(shown.contains("\n  files.example.com\n"), "{shown}");
     assert!(
         shown.contains(&format!("\nwrite exemptions (1):\n  {file}")),
         "{shown}"
     );
+}
+
+#[test]
+fn an_exemption_is_revoked_as_guard_show_prints_it_and_others_stay() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch, &[]);
+    let file = |name: &str| machine::resolve(scratch.path(), name);
+    for line in [
+        "allow-host A.example",
+        "allow-host b.example",
+        "allow-write a.md",
+        "allow-write b.md",
+    ] {
+        assert_eq!(typed(&machine, line).status, 0, "{line}");
+    }
+    let project = || Project::new(&machine, scratch.path());
+    for tool in ["mcp__x__y", "mcp__x__z"] {
+        project().allow_tool(tool).expect("a grant");
+    }
+    for (name, kind) in [
+        ("A.EXAMPLE", "host"),
+        (&*file("a.md"), "write path"),
+        ("mcp__x__y", "tool"),
+    ] {
+        let answer = piped(&machine, &format!("revoke {name}"));
+        let says = format!("Revoked the {kind} {name} for this project.");
+        assert_eq!(answer, Answer::done(says));
+        let again = piped(&machine, &format!("revoke {name}"));
+        assert_eq!(again.status, FAILED, "{name}");
+        let why = format!("No exemption for {name} in this project.");
+        assert!(again.err.starts_with(&why), "{}", again.err);
+    }
+    let left = project();
+    assert!(!left.allows_host("a.example") && left.allows_host("b.example"));
+    assert_eq!(left.allowed_write_paths(), [file("b.md")]);
+    assert_eq!(left.allowed_tools(), ["mcp__x__z"]);
+}
+
+#[test]
+fn a_revoked_host_that_is_still_allowed_says_so() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch, &[]);
+    assert_eq!(typed(&machine, "allow-host api.github.com").status, 0);
+    let answer = typed(&machine, "revoke api.github.com");
+    assert_eq!(
+        answer,
+        Answer::done(
+            "Revoked the host api.github.com for this project.\n\
+             It is still allowed: it is a built-in host or one of a git remote, or is under \
+             another allowed host."
+                .to_owned()
+        )
+    );
+    let built_in = typed(&machine, "revoke api.github.com");
+    assert_eq!(built_in.status, FAILED);
+    assert!(built_in.err.contains("Built-in hosts"), "{}", built_in.err);
+}
+
+/// A name can be a host and a file in the project. Both go, as that is the strict side.
+#[cfg(unix)]
+#[test]
+fn a_name_in_two_lists_and_a_path_whose_link_changed_are_revoked() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch, &[]);
+    for line in ["allow-host notes.md", "allow-write notes.md"] {
+        assert_eq!(typed(&machine, line).status, 0, "{line}");
+    }
+    let answer = typed(&machine, "revoke notes.md");
+    assert_eq!(
+        answer.out,
+        "Revoked the host notes.md for this project.\n\
+         Revoked the write path notes.md for this project."
+    );
+    let path = machine::resolve(scratch.path(), "later.md");
+    assert_eq!(typed(&machine, "allow-write later.md").status, 0);
+    std::os::unix::fs::symlink(scratch.path(), &path).expect("a link");
+    assert_eq!(typed(&machine, &format!("revoke {path}")).status, 0);
 }
 
 #[test]

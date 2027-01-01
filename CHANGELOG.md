@@ -80,6 +80,11 @@ never prints a value.
 settings, where no project can switch it off.** It needs `sudo`, or an
 administrator's terminal on Windows. `guard uninstall --managed` removes it.
 
+**`revoke` takes back an exemption.** Give it a host, path or tool as
+`guard show` prints it. It refuses inside an agent session, but runs without a
+terminal, because it can only make the guard stricter. Before, you had to edit
+a file in `~/.glance`.
+
 **The hook reads Cursor's payloads.** Shell commands come from
 `beforeShellExecution`, where an ask stays an ask. MCP calls come from
 `beforeMCPExecution` and every other tool from `preToolUse`, where Cursor cannot

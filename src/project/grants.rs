@@ -31,6 +31,17 @@ impl Project<'_> {
         self.grant(|grants| &mut grants.write_paths, path)
     }
 
+    /// Whether the tool was allowed until now.
+    pub(crate) fn revoke_tool(&mut self, tool: &str) -> io::Result<bool> {
+        self.revoke(|grants| &mut grants.tools, |old| old == tool)
+    }
+
+    /// Whether any of `paths` was allowed until now.
+    pub(crate) fn revoke_write_paths(&mut self, paths: &[Option<String>]) -> io::Result<bool> {
+        let named = |old: &str| paths.iter().flatten().any(|path| path == old);
+        self.revoke(|grants| &mut grants.write_paths, named)
+    }
+
     fn grant(&mut self, list: fn(&mut Grants) -> &mut Vec<String>, new: &str) -> io::Result<()> {
         // Read again, because another command may have added a grant since.
         self.grants.take();
@@ -39,6 +50,28 @@ impl Project<'_> {
         if !list.iter().any(|old| old == new) {
             list.push(new.to_owned());
         }
+        self.save(&grants)
+    }
+
+    fn revoke(
+        &mut self,
+        list: fn(&mut Grants) -> &mut Vec<String>,
+        named: impl Fn(&str) -> bool,
+    ) -> io::Result<bool> {
+        // Read again, because another command may have added a grant since.
+        self.grants.take();
+        let mut grants = self.read_grants();
+        let list = list(&mut grants);
+        let before = list.len();
+        list.retain(|old| !named(old));
+        if list.len() == before {
+            return Ok(false);
+        }
+        self.save(&grants)?;
+        Ok(true)
+    }
+
+    fn save(&self, grants: &Grants) -> io::Result<()> {
         let file = json!({ "allow": grants.tools, "write_paths": grants.write_paths });
         self.write_state(FILE, &file)
     }

@@ -94,7 +94,8 @@ already known are in [Known gaps](#known-gaps).
   answered is a line in the near-miss log.
 - **FR-10, one command to override:** One grant command exempts a path from D2,
   a host from the egress rules, or a tool. The exemption applies from the next
-  call. Only the owner can run one, and only from their own terminal
+  call, until the owner takes it back with `revoke`. Only the owner can run a
+  grant command, and only from their own terminal
   ([ADR-0003](adr/0003-grant-commands-are-the-owners.md),
   [ADR-0029](adr/0029-an-agent-cannot-grant-itself-an-exemption.md)).
 
