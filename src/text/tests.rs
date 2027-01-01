@@ -77,3 +77,9 @@ fn a_value_as_a_string_is_what_javascript_makes_of_it() {
         assert_eq!(string(&value), text);
     }
 }
+
+#[test]
+fn unique_keeps_the_first_of_each_item_in_its_original_order() {
+    assert_eq!(unique(["b", "a", "b", "c", "a"]), ["b", "a", "c"]);
+    assert_eq!(unique(Vec::<String>::new()), Vec::<String>::new());
+}

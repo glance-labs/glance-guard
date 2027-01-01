@@ -7,8 +7,8 @@ use super::words::{
     simple_commands, strip_quotes, tokenize, write_targets,
 };
 use crate::text::trim;
+pub(super) use crate::text::unique;
 use regex::{Captures, Regex};
-use std::collections::HashSet;
 use std::sync::LazyLock;
 
 /// Programs that move bytes off this machine.
@@ -124,7 +124,7 @@ pub(super) fn hosts(text: &str) -> Vec<String> {
     static REMOTE_PATH: LazyLock<Regex> =
         LazyLock::new(|| pattern(r"(?:^|\s)[\w.-]+@([\w.-]+):\S"));
     let paths = matches(&REMOTE_PATH, text).map(|found| found[1].to_lowercase());
-    unique(url_hosts(text).chain(paths).collect())
+    unique(url_hosts(text).chain(paths))
 }
 
 /// The host of each `http` URL in `text`, in order and with repeats.
@@ -173,14 +173,6 @@ pub(super) fn code_words<'a>(
     let pairs = args.windows(2);
     let code = pairs.filter(|pair| flags.contains(&pair[0].as_str()));
     code.map(|pair| &pair[1])
-}
-
-/// The first of each, in order.
-pub(super) fn unique(items: Vec<String>) -> Vec<String> {
-    let mut seen = HashSet::new();
-    let mut items = items;
-    items.retain(|item| seen.insert(item.clone()));
-    items
 }
 
 /// Every directory a `cd` names, in order, without saying which command runs in which.

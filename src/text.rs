@@ -8,6 +8,8 @@
 use regex::Regex;
 use serde_json::{Map, Value};
 use std::borrow::Cow;
+use std::collections::HashSet;
+use std::hash::Hash;
 
 /// The length in UTF-16 units.
 pub(crate) fn length(text: &str) -> usize {
@@ -170,6 +172,15 @@ fn digits(number: f64) -> String {
             None => text.replace('e', "e+"),
         }
     }
+}
+
+/// The first of each, in order.
+pub(crate) fn unique<T: Clone + Eq + Hash>(items: impl IntoIterator<Item = T>) -> Vec<T> {
+    let mut seen = HashSet::new();
+    items
+        .into_iter()
+        .filter(|item| seen.insert(item.clone()))
+        .collect()
 }
 
 #[cfg(test)]

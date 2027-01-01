@@ -712,7 +712,7 @@ impl<'a> Walker<'a> {
     fn known_strings(&mut self, word: &Token, no_split: bool) -> Option<Vec<String>> {
         let words = self.resolve(word, no_split);
         let known = words.len() <= MAX_VALUES && words.iter().all(Word::is_known);
-        known.then(|| distinct(words.iter().map(Word::render).collect()))
+        known.then(|| distinct(words.iter().map(Word::render)))
     }
 
     /// `no_split`: a redirect target or an assigned value, which is never split.
