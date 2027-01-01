@@ -8,8 +8,8 @@ An owner then guards both harnesses for every user with one command.
 
 Claude Code has a folder where the guard keeps a file of its own. Cursor has
 none, so the guard edits a file that an administrator may also use. It treats
-that file as it treats a user's: it keeps every other hook, backs the file up
-first, and refuses a file with comments. `guard uninstall --managed` takes out
+that file as it treats a user's: it keeps every other hook and every comment,
+and backs the file up before an install. `guard uninstall --managed` takes out
 only the guard's hooks.
 
 ## Consequences

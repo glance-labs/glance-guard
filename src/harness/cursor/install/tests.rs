@@ -49,7 +49,7 @@ fn install_writes_a_hook_for_each_event_and_uninstall_leaves_the_rest() {
 }
 
 #[test]
-fn a_hooks_file_is_read_as_cursor_reads_it_and_one_with_comments_is_never_written() {
+fn a_hooks_file_is_read_as_cursor_reads_it_and_keeps_its_comments() {
     let scratch = Scratch::new();
     let path = |name: &str| machine::resolve(scratch.path(), name);
     let binary = path("bin/glance-guard");
@@ -71,8 +71,11 @@ fn a_hooks_file_is_read_as_cursor_reads_it_and_one_with_comments_is_never_writte
     fs::write(&file, format!("// mine\n/* and\nthis */ {hooks}")).expect("a file");
     assert!(status(&machine).expect("a status").is_running());
     assert_eq!(installed_hooks(&machine).len(), 3);
-    refused(install(&machine, false).map(drop), "has comments");
-    refused(uninstall(&machine, false).map(drop), "has comments");
+    install(&machine, false).expect("installed");
+    assert_eq!(installed_hooks(&machine).len(), 3);
+    assert_eq!(uninstall(&machine, false).expect("uninstalled").removed, 3);
+    let left = fs::read_to_string(&file).expect("the file");
+    assert!(left.starts_with("// mine\n/* and\nthis */ {"), "{left}");
 
     // With no guard hook there is nothing to write.
     fs::write(&file, "{} // mine").expect("a file");

@@ -5,23 +5,21 @@
 //! guard that fails defers to Cursor (ADR-0033). A managed install edits the
 //! machine's file, which an administrator may also use (ADR-0036).
 
+mod comments;
+
 use super::EVENTS;
 use crate::config::HARNESS_HOOK_TIMEOUT_S;
 use crate::install::{
-    Binary, Installed, Uninstalled, admin_rights_hint, durable_program, for_shell,
-    hook_command_state_dir, hook_list, identify, read_settings, read_settings_as,
-    read_settings_bytes, registered_program, save, save_managed_settings, this_program,
-    write_whole,
+    Binary, Installed, ReadSettings, Uninstalled, admin_rights_hint, durable_program, for_shell,
+    hook_command_state_dir, hook_list, identify, read_settings_as, read_settings_bytes,
+    registered_program, save, save_managed_settings, this_program, to_text, write_whole,
 };
 use crate::machine::{self, Machine};
 use crate::surface::{CURSOR_DIR, CURSOR_MANAGED_DIR};
-use crate::text;
-use regex::Regex;
+use comments::{edit_hooks, without_comments};
 use serde_json::{Map, Value, json};
-use std::borrow::Cow;
 use std::fs;
 use std::path::Path;
-use std::sync::LazyLock;
 
 /// Whether Cursor will call the guard.
 pub(crate) struct Status {
@@ -61,8 +59,8 @@ fn install_in(machine: &Machine, managed_dir: Option<&str>) -> Result<Installed,
     let program = durable_program(machine)?;
     let file = managed_dir.map_or_else(|| user_hooks_file(machine), managed_hooks_file);
     // Cursor has to read the file too, or it would never see the hook.
-    read_as_cursor(&file)?;
-    let read = read_settings_bytes(&file).map_err(|_| has_comments(&file))?;
+    let read_by_cursor = read_as_cursor(&file)?;
+    let read = read_settings_bytes(&file).unwrap_or(read_by_cursor);
     let (bytes, settings) = read.unzip();
     let mut settings = settings.unwrap_or_default();
     settings.entry("version").or_insert(json!(1));
@@ -80,7 +78,8 @@ fn install_in(machine: &Machine, managed_dir: Option<&str>) -> Result<Installed,
     } else {
         save
     };
-    let backup = save_hooks(machine, &file, bytes, settings)?;
+    let text = changed_text(&file, bytes.as_deref(), settings, &program, Some(&hook))?;
+    let backup = save_hooks(machine, &file, bytes, &text)?;
     Ok(Installed {
         settings: file,
         backup,
@@ -96,11 +95,8 @@ pub(crate) fn uninstall(machine: &Machine, managed: bool) -> Result<Uninstalled,
 fn uninstall_from(machine: &Machine, managed_dir: Option<&str>) -> Result<Uninstalled, String> {
     let file = managed_dir.map_or_else(|| user_hooks_file(machine), managed_hooks_file);
     let mut removed = 0;
-    let (read, commented) = match read_settings(&file) {
-        Ok(read) => (read, false),
-        Err(_) => (read_as_cursor(&file)?, true),
-    };
-    if let Some(mut settings) = read {
+    let read = read_settings_bytes(&file).or_else(|_| read_as_cursor(&file))?;
+    if let Some((bytes, mut settings)) = read {
         let this = this_program(machine);
         let hooks = settings.get_mut("hooks").and_then(Value::as_object_mut);
         for entries in hooks.into_iter().flat_map(|hooks| hooks.values_mut()) {
@@ -110,11 +106,9 @@ fn uninstall_from(machine: &Machine, managed_dir: Option<&str>) -> Result<Uninst
                 removed += before - entries.len();
             }
         }
-        if removed > 0 && commented {
-            return Err(has_comments(&file));
-        }
         if removed > 0 {
-            write_whole(&file, settings).map_err(|error| {
+            let text = changed_text(&file, Some(&bytes), settings, &this, None)?;
+            write_whole(&file, &text).map_err(|error| {
                 let hint = managed_dir.map(|_| admin_rights_hint(machine, &error));
                 let hint = hint.unwrap_or_default();
                 format!("Could not write {file}: {error}. It was not changed.{hint}")
@@ -141,7 +135,7 @@ fn status_in(machine: &Machine, managed_dir: &str) -> Option<Status> {
     let managed = !hooks.is_empty();
     let read = read_as_cursor(&user_file);
     let unreadable = !managed && read.is_err();
-    let user_hooks = guard_hooks(machine, read.ok().flatten().as_ref());
+    let user_hooks = guard_hooks(machine, read.ok().flatten());
     let runs_twice = managed && !user_hooks.is_empty();
     hooks.extend(user_hooks);
     let missing = EVENTS
@@ -189,11 +183,13 @@ type GuardHook = (&'static str, (String, Vec<String>));
 
 /// The guard's hooks in one hooks file, none when Cursor cannot read it.
 fn guard_hooks_in(machine: &Machine, file: &str) -> Vec<GuardHook> {
-    guard_hooks(machine, read_as_cursor(file).ok().flatten().as_ref())
+    guard_hooks(machine, read_as_cursor(file).ok().flatten())
 }
 
-fn guard_hooks(machine: &Machine, settings: Option<&Map<String, Value>>) -> Vec<GuardHook> {
-    let hooks = settings.and_then(|settings| settings.get("hooks"));
+fn guard_hooks(machine: &Machine, read: Option<ReadSettings>) -> Vec<GuardHook> {
+    let hooks = read
+        .as_ref()
+        .and_then(|(_, settings)| settings.get("hooks"));
     let this = this_program(machine);
     let on = |event: &'static str| {
         let entries = hooks.and_then(|hooks| hooks.get(event)?.as_array());
@@ -224,10 +220,10 @@ fn managed_hooks_file(managed_dir: &str) -> String {
 }
 
 /// The hooks file as Cursor reads it, comments and all.
-fn read_as_cursor(file: &str) -> Result<Option<Map<String, Value>>, String> {
+fn read_as_cursor(file: &str) -> Result<Option<ReadSettings>, String> {
     let read = read_settings_as(file, without_comments);
     let commented = || fs::read(file).is_ok_and(|bytes| *without_comments(&bytes) != *bytes);
-    let settings = read.map_err(|why| match commented() {
+    read.map_err(|why| match commented() {
         true => format!(
             "{file} is not a JSON object once Cursor takes its comments out,\n\
              so it was not changed. Cursor takes a // or /* as the start of a comment,\n\
@@ -235,25 +231,34 @@ fn read_as_cursor(file: &str) -> Result<Option<Map<String, Value>>, String> {
              Fix the file, then run this again."
         ),
         false => why,
-    })?;
-    Ok(settings.map(|(_, settings)| settings))
+    })
 }
 
-/// Takes comments out as Cursor does: line comments first, and inside strings too.
-fn without_comments(bytes: &[u8]) -> Cow<'_, [u8]> {
-    static LINE: LazyLock<Regex> = LazyLock::new(|| text::pattern(r"//[^\n\r\u{2028}\u{2029}]*"));
-    static BLOCK: LazyLock<Regex> = LazyLock::new(|| text::pattern(r"(?s)/\*.*?\*/"));
-    let text = String::from_utf8_lossy(bytes);
-    let text = LINE.replace_all(&text, "");
-    Cow::Owned(BLOCK.replace_all(&text, "").into_owned().into_bytes())
-}
-
-/// Why a file that only Cursor can read is not written: the comments would be lost.
-fn has_comments(file: &str) -> String {
-    format!(
-        "{file} has comments, which would be lost, so it was not changed.\n\
-         Take the comments out, then run this again."
-    )
+/// The text of a changed hooks file. One with comments is edited in place, as they
+/// would be lost if it were written anew from `settings`.
+fn changed_text(
+    file: &str,
+    bytes: Option<&[u8]>,
+    settings: Map<String, Value>,
+    this: &str,
+    new_hook: Option<&Value>,
+) -> Result<String, String> {
+    let is_json = |bytes: &[u8]| {
+        *without_comments(bytes) == *bytes || serde_json::from_slice::<Value>(bytes).is_ok()
+    };
+    let Some(bytes) = bytes.filter(|bytes| !is_json(bytes)) else {
+        return Ok(to_text(settings));
+    };
+    let is_ours = |hook: &Value| registered_program(hook, this).is_some();
+    let events = if new_hook.is_some() { &EVENTS[..] } else { &[] };
+    let text = std::str::from_utf8(bytes).ok();
+    let edited = text.and_then(|text| edit_hooks(text, is_ours, new_hook, events, &settings));
+    edited.ok_or_else(|| {
+        format!(
+            "{file} has comments, and the guard could not keep them, so it was not changed.\n\
+             Take the comments out, then run this again."
+        )
+    })
 }
 
 /// The hook's command, as Cursor writes Claude Code's hook for the same program.

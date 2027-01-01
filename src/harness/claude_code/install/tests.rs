@@ -168,7 +168,11 @@ fn a_write_keeps_the_link_and_the_permissions_and_leaves_no_draft() {
     fs::rename(&file, &real).expect("a move");
     std::os::unix::fs::symlink(&real, &file).expect("a link");
     fs::set_permissions(&real, fs::Permissions::from_mode(0o640)).expect("permissions");
-    write_whole(&file, Map::from_iter([("a".to_owned(), json!(1))])).expect("a write");
+    write_whole(
+        &file,
+        &to_text(Map::from_iter([("a".to_owned(), json!(1))])),
+    )
+    .expect("a write");
     assert_eq!(
         fs::read_to_string(&real).expect("the file"),
         "{\n  \"a\": 1\n}\n"
@@ -196,14 +200,11 @@ fn a_write_that_fails_leaves_the_old_file() {
         fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("permissions");
     };
     allow(&file, 0o400);
-    assert!(write_whole(&file, Map::new()).is_err(), "a read-only file");
+    assert!(write_whole(&file, "{}").is_err(), "a read-only file");
     allow(&file, 0o600);
     let dir = surface::claude_config_dir(&machine);
     allow(&dir, 0o500);
-    assert!(
-        write_whole(&file, Map::new()).is_err(),
-        "a read-only folder"
-    );
+    assert!(write_whole(&file, "{}").is_err(), "a read-only folder");
     allow(&dir, 0o700);
     assert_eq!(fs::read_to_string(&file).expect("the file"), "{\"old\":1}");
     assert_eq!(names_in(&machine), ["settings.json"]);

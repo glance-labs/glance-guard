@@ -12,7 +12,7 @@ use crate::config::HARNESS_HOOK_TIMEOUT_S;
 use crate::install::{
     Binary, Installed, Start, Uninstalled, admin_rights_hint, durable_program, for_shell,
     hook_command_state_dir, hook_list, identify, read_settings, read_settings_bytes,
-    registered_program, save, save_managed_settings, start, this_program, write_whole,
+    registered_program, save, save_managed_settings, start, this_program, to_text, write_whole,
 };
 use crate::machine::{self, Machine};
 use crate::surface::{self, MANAGED_DIR};
@@ -67,7 +67,7 @@ fn install_in(machine: &Machine, managed_dir: Option<&str>) -> Result<Installed,
     let entries = hook_list(&mut settings, "PreToolUse", &file)?;
     remove_ours(entries, &program);
     entries.push(entry);
-    let backup = save(machine, &file, bytes, settings)?;
+    let backup = save(machine, &file, bytes, &to_text(settings))?;
     Ok(Installed {
         settings: file,
         backup,
@@ -79,7 +79,7 @@ fn install_in(machine: &Machine, managed_dir: Option<&str>) -> Result<Installed,
 fn install_managed(machine: &Machine, file: &str, entry: Value) -> Result<Installed, String> {
     let mut settings = Map::new();
     settings.insert("hooks".to_owned(), json!({ "PreToolUse": [entry] }));
-    let backup = save_managed_settings(machine, file, None, settings)?;
+    let backup = save_managed_settings(machine, file, None, &to_text(settings))?;
     Ok(Installed {
         settings: file.to_owned(),
         backup,
@@ -129,7 +129,7 @@ fn uninstall_user(machine: &Machine) -> Result<Uninstalled, String> {
             .and_then(Value::as_array_mut)
             .map_or(0, |entries| remove_ours(entries, &this_program(machine)));
         if removed > 0 {
-            write_whole(&file, settings)
+            write_whole(&file, &to_text(settings))
                 .map_err(|error| format!("Could not write {file}: {error}. It was not changed."))?;
         }
     }

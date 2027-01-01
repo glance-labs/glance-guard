@@ -287,7 +287,7 @@ pub(crate) fn read_settings(file: &str) -> Result<Option<Map<String, Value>>, St
 }
 
 /// Settings, and the bytes they were read from.
-type ReadSettings = (Vec<u8>, Map<String, Value>);
+pub(crate) type ReadSettings = (Vec<u8>, Map<String, Value>);
 
 /// [`read_settings`], with the bytes they were read from.
 pub(crate) fn read_settings_bytes(file: &str) -> Result<Option<ReadSettings>, String> {
@@ -353,7 +353,7 @@ pub(crate) fn save(
     machine: &Machine,
     file: &str,
     read: Option<Vec<u8>>,
-    settings: Map<String, Value>,
+    text: &str,
 ) -> Result<Option<String>, String> {
     let failed = |error| format!("Could not write {file}: {error}. It was not changed.");
     if let Some(dir) = Path::new(file).parent() {
@@ -361,7 +361,7 @@ pub(crate) fn save(
     }
     make_state_dir(&machine.glance_home).map_err(failed)?;
     let backup = back_up_settings(machine, file, read).map_err(failed)?;
-    write_whole(file, settings).map_err(failed)?;
+    write_whole(file, text).map_err(failed)?;
     Ok(backup)
 }
 
@@ -402,7 +402,7 @@ pub(crate) fn save_managed_settings(
     machine: &Machine,
     file: &str,
     read: Option<Vec<u8>>,
-    settings: Map<String, Value>,
+    text: &str,
 ) -> Result<Option<String>, String> {
     let failed = |error: io::Error| {
         let hint = admin_rights_hint(machine, &error);
@@ -417,7 +417,7 @@ pub(crate) fn save_managed_settings(
     // An administrator's own file keeps the permissions they gave it.
     let is_new_file = read.is_none();
     let backup = back_up_settings(machine, file, read).map_err(failed)?;
-    write_whole(file, settings).map_err(failed)?;
+    write_whole(file, text).map_err(failed)?;
     if is_new_file {
         make_readable_by_all(Path::new(file), 0o644).map_err(failed)?;
     }
@@ -468,9 +468,13 @@ fn make_state_dir(dir: &str) -> io::Result<()> {
     builder.create(dir)
 }
 
+/// Settings as the text of a file.
+pub(crate) fn to_text(settings: Map<String, Value>) -> String {
+    format!("{:#}\n", Value::Object(settings))
+}
+
 /// Replaces the settings file in one step, so that a crash leaves the old one or the new one.
-pub(crate) fn write_whole(file: &str, settings: Map<String, Value>) -> io::Result<()> {
-    let text = serde_json::to_string_pretty(&Value::Object(settings))? + "\n";
+pub(crate) fn write_whole(file: &str, text: &str) -> io::Result<()> {
     // Replacing a link would cut the file off from the dotfiles it lives in.
     let target = machine::real_path(file).unwrap_or_else(|| file.to_owned());
     let old = fs::metadata(&target).ok();
@@ -481,7 +485,7 @@ pub(crate) fn write_whole(file: &str, settings: Map<String, Value>) -> io::Resul
         ));
     }
     let draft = format!("{target}.glance-{}.tmp", std::process::id());
-    let written = write_draft(&draft, &text, old).and_then(|()| fs::rename(&draft, &target));
+    let written = write_draft(&draft, text, old).and_then(|()| fs::rename(&draft, &target));
     if written.is_err() {
         let _ = fs::remove_file(&draft);
     }
