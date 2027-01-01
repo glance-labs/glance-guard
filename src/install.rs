@@ -360,14 +360,20 @@ pub(crate) fn save(
         fs::create_dir_all(dir).map_err(failed)?;
     }
     make_state_dir(&machine.glance_home).map_err(failed)?;
-    let backup = back_up(machine, file, read).map_err(failed)?;
+    let backup = back_up_settings(machine, file, read).map_err(failed)?;
     write_whole(file, settings).map_err(failed)?;
     Ok(backup)
 }
 
-/// Copies `read`, the bytes of `file`, next to it, and returns the copy's path.
-fn back_up(machine: &Machine, file: &str, read: Option<Vec<u8>>) -> io::Result<Option<String>> {
-    let Some(bytes) = read else { return Ok(None) };
+/// Keeps a copy of a harness's settings file, such as `settings.json` or `hooks.json`,
+/// next to it before the guard writes it, and returns the copy's path. `old` is what the
+/// file holds now, or `None` when there is no file yet.
+fn back_up_settings(
+    machine: &Machine,
+    file: &str,
+    old: Option<Vec<u8>>,
+) -> io::Result<Option<String>> {
+    let Some(bytes) = old else { return Ok(None) };
     let copy = format!("{file}.glance-backup-{}", machine.now_ms);
     // Settings can hold keys, so only the owner may read the copy.
     machine::write_private(Path::new(&copy), &bytes)?;
@@ -410,7 +416,7 @@ pub(crate) fn save_managed(
     }
     // An administrator's own file keeps the permissions they gave it.
     let is_ours = read.is_none();
-    let backup = back_up(machine, file, read).map_err(failed)?;
+    let backup = back_up_settings(machine, file, read).map_err(failed)?;
     write_whole(file, settings).map_err(failed)?;
     if is_ours {
         readable_by_all(Path::new(file), 0o644).map_err(failed)?;
