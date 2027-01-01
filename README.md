@@ -119,6 +119,7 @@ what you asked for. The order of the checks and the exact rules are in the
 ```
 glance-guard guard status         is the hook installed, will each agent run it, which build
 glance-guard guard show           the exemptions currently granted for this project
+glance-guard guard config         the settings in force that decide which calls are stopped
 glance-guard log                  recent blocks, asks and judged calls for this project
 
 glance-guard pause <20m|1h|4h|8h> switch the guard off for a while
@@ -130,7 +131,7 @@ glance-guard allow-write <path>   exempt a path from the self-write rule (D2)
 glance-guard allow-host <host>    allow an outbound destination (D3, D4, D5, D6a)
 glance-guard allow-package <name> let the agent install a package, such as npm:lodash (D5)
 glance-guard approve-tool <name>  accept a tool's changed definition (D1)
-glance-guard revoke <exemption>   stop allowing a host, path, package or tool that `guard show` lists
+glance-guard revoke <type> <name> stop allowing a host, path, package or tool that `guard show` lists
 
 glance-guard scan <files...>      check prompts or docs for a viral kit installer (D7), read-only
 ```
@@ -147,7 +148,8 @@ runs from a script, because it can only make the guard stricter.
 
 The built-in hosts, such as `github.com`, and those of your git remotes are only
 defaults. `revoke` takes one away for this project, or a single host under it, and
-`allow-host` brings it back.
+`allow-host` brings it back. The type is `host`, `path`, `package` or
+`tool`, as in `glance-guard revoke host github.com`.
 
 `allow-package` covers one exact name from one source, in any version. The source
 is `npm`, `pypi`, `cargo`, `go`, `gem`, `apt`, `brew` or `dnf`, so `npm:lodash`

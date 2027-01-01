@@ -86,6 +86,6 @@ Read on 23 November 2026.
 ## Evidence
 
 - `src/harness/claude_code/install/hooks_off.rs`, and `status()` in
-  `src/cli.rs`.
+  `src/harness/claude_code/status.rs`.
 - `status_says_whether_the_hook_runs_and_which_file_stops_it()` in `tests/cli.rs`, and
   `src/harness/claude_code/install/hooks_off/tests.rs`.

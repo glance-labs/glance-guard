@@ -76,6 +76,16 @@ fn a_mistake_is_explained_and_exits_1() {
             "approve-tool --session=1 t",
             "glance-guard approve-tool: --session takes no value",
         ),
+        ("revoke", "glance-guard revoke: missing <type>"),
+        ("revoke github.com", "glance-guard revoke: missing <name>"),
+        (
+            "revoke host a b",
+            "glance-guard revoke: unexpected argument b",
+        ),
+        (
+            "revoke github.com host",
+            "Not a type: github.com\nGive host, path, package or tool, then the name.",
+        ),
         ("log -n", "glance-guard log: --limit needs <n>"),
         (
             "log -n 0",
@@ -101,38 +111,6 @@ fn a_mistake_is_explained_and_exits_1() {
         assert_eq!((answer.status, answer.out.as_str()), (1, ""), "{line}");
     }
     assert!(!std::path::Path::new(&machine.glance_home).exists());
-}
-
-#[test]
-fn the_state_dir_is_taken_from_anywhere_before_a_double_dash() {
-    let take = |line: &str| {
-        let args = line.split_whitespace().map(str::to_owned).collect();
-        take_state_dir(args)
-    };
-    let words = |line: &str| {
-        line.split_whitespace()
-            .map(str::to_owned)
-            .collect::<Vec<_>>()
-    };
-    for line in [
-        "--state-dir s log -n 5",
-        "log --state-dir s -n 5",
-        "log -n 5 --state-dir=s",
-        "log --state-dir=t -n 5 --state-dir s",
-    ] {
-        let found = take(line).expect("a state dir");
-        assert_eq!(found, (Some("s".to_owned()), words("log -n 5")), "{line}");
-    }
-    let found = take("allow-write -- --state-dir s").expect("no state dir");
-    assert_eq!(found, (None, words("allow-write -- --state-dir s")));
-    for line in [
-        "log --state-dir",
-        "log --state-dir=",
-        "log --state-dir --json",
-    ] {
-        let wrong = take(line).expect_err("a missing path");
-        assert!(wrong.starts_with("--state-dir needs <path>\n"), "{line}");
-    }
 }
 
 #[test]
@@ -282,6 +260,17 @@ fn status_names_a_hook_argument_the_hook_does_not_take() {
         line("state dir"),
         format!("state dir          : {home} (the hook command is broken)")
     );
+    let shown = typed(&machine, "guard status --json").out;
+    let shown: Value = serde_json::from_str(&shown).expect("JSON");
+    assert_eq!(
+        shown["harnesses"],
+        json!([{
+            "name": "claude-code",
+            "running": false,
+            "why_not": "Claude Code blocks every tool call: the hook command has --stat-dir, \
+                        which the hook does not take. Run: glance-guard guard install",
+        }])
+    );
     // A folder the broken command names is kept, quoted for the shell.
     hook_in(&settings, "settings.json", "--state-dir '/my state' --wat");
     let status = typed(&machine, "guard status");
@@ -329,44 +318,6 @@ fn status_warns_about_a_hook_that_a_shell_starts() {
         status_with(json!({ "command": "glance-guard", "args": ["hook", "--state-dir", "/x"] }));
     assert!(!out.contains("claude-code runs   : nothing"), "{out}");
     assert!(!out.contains("claude-code command"), "{out}");
-}
-
-#[test]
-fn a_managed_cursor_hook_is_replaced_where_it_is_and_a_second_one_is_named() {
-    let scratch = Scratch::new();
-    let machine = machine(&scratch, &[]);
-    let lines = |cursor: &CursorStatus, claude_code_is_managed| {
-        cursor_lines(&machine, cursor, Switch::On, claude_code_is_managed).0
-    };
-    let mut cursor = CursorStatus {
-        file: "/m/hooks.json".to_owned(),
-        managed: true,
-        duplicate_in: Some("/u/hooks.json".to_owned()),
-        hook: Some(("/gone".to_owned(), Binary::Missing)),
-        arguments: Vec::new(),
-        missing: Vec::new(),
-        unreadable: false,
-    };
-    let to_managed = "Run: glance-guard guard install --managed --harness cursor";
-    let [_, _, running, note] = &lines(&cursor, false)[..] else {
-        panic!("not four lines");
-    };
-    assert!(running.1.ends_with(to_managed), "{}", running.1);
-    assert!(
-        note.1.contains("/u/hooks.json has the guard's hook too"),
-        "{}",
-        note.1
-    );
-
-    // With no Cursor hook yet, it goes where Claude Code's is.
-    (cursor.managed, cursor.duplicate_in, cursor.hook) = (false, None, None);
-    for (claude_code_is_managed, want) in [
-        (true, to_managed),
-        (false, "Run: glance-guard guard install --harness cursor"),
-    ] {
-        let running = &lines(&cursor, claude_code_is_managed)[2].1;
-        assert!(running.ends_with(want), "{running}");
-    }
 }
 
 /// A plain `guard install` over a broken hook command says where the state now is.
@@ -436,7 +387,7 @@ fn every_command_that_changes_something_is_the_owners_alone() {
         .filter(|command| command.agent_refusal.is_none())
         .map(|command| command.name)
         .collect();
-    assert_eq!(reads, ["status", "show", "log", "scan"]);
+    assert_eq!(reads, ["status", "show", "config", "log", "scan"]);
     let switches = ["pause 1h", "resume", "disable", "enable"];
     let scratch = Scratch::new();
     for (key, value, refused) in [
@@ -450,7 +401,7 @@ fn every_command_that_changes_something_is_the_owners_alone() {
         let answer = typed(&machine, "allow-host a.example");
         assert_eq!(answer.status == REFUSED, refused, "{key}={value}");
         assert_eq!(answer.err.contains(GRANTS_EXEMPTION), refused);
-        let answer = typed(&machine, "revoke b.example");
+        let answer = typed(&machine, "revoke host b.example");
         assert_eq!(answer.status == REFUSED, refused, "revoke, {key}={value}");
         assert_eq!(answer.err.contains(REVOKES), refused);
         for line in switches {
@@ -514,6 +465,52 @@ fn the_owner_pauses_disables_and_switches_the_guard_back_on() {
     assert_eq!(state(&now), "paused, 20m left. Run: glance-guard resume");
     assert_eq!(out("enable"), "The guard is on again.");
     assert_eq!(out("enable"), "The guard is already on.");
+}
+
+#[test]
+fn status_as_json_has_the_state_and_why_a_harness_does_not_run_the_hook() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch, &[]);
+    let project = Project::new(&machine, scratch.path());
+    let status = || {
+        let answer = typed(&machine, "guard status --json");
+        assert_eq!((answer.status, answer.err.as_str()), (NOT_RUNNING, ""));
+        serde_json::from_str::<Value>(&answer.out).expect("JSON")
+    };
+    let want = |state: &str, until: Option<i64>, harnesses: Value| {
+        json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "state_dir": machine.glance_home,
+            "project_state_dir": project.state_dir(),
+            "state": state,
+            "paused_until_ms": until,
+            "running": false,
+            "harnesses": harnesses,
+        })
+    };
+    let cursor = machine::resolve(&machine.home, ".cursor");
+    std::fs::create_dir_all(cursor).expect("a harness");
+    let file = machine::resolve(&machine.home, ".cursor/hooks.json");
+    let harnesses = json!([
+        {
+            "name": "claude-code",
+            "running": false,
+            "why_not": "The hook is not installed. Run: glance-guard guard install",
+        },
+        {
+            "name": "cursor",
+            "running": false,
+            "why_not": format!(
+                "The hook is not in {file}. Run: glance-guard guard install --harness cursor"
+            ),
+        },
+    ]);
+    assert_eq!(status(), want("active", None, harnesses.clone()));
+    assert_eq!(typed(&machine, "pause 1h").status, 0);
+    let until = machine.now_ms + 3_600_000;
+    assert_eq!(status(), want("paused", Some(until), harnesses.clone()));
+    assert_eq!(typed(&machine, "disable").status, 0);
+    assert_eq!(status(), want("disabled", None, harnesses));
 }
 
 #[test]
@@ -643,11 +640,12 @@ fn the_grant_and_switch_off_commands_run_only_from_a_terminal() {
     for line in [
         "guard status",
         "guard show",
+        "guard config",
         "log",
         "--version",
         "resume",
         "enable",
-        "revoke a.example",
+        "revoke host a.example",
     ] {
         let answer = piped(&machine, line);
         assert_ne!(answer.status, REFUSED, "{line}: {}", answer.err);
@@ -685,7 +683,7 @@ fn a_grant_is_saved_and_shown() {
             .starts_with(&format!("Exempted {file} from D2 for this project.\n"))
     );
     let revoke = format!(
-        "To take it back: glance-guard revoke {}",
+        "To take it back: glance-guard revoke path {}",
         install::quote(&file)
     );
     assert!(answer.out.ends_with(&revoke), "{}", answer.out);
@@ -716,15 +714,15 @@ fn an_exemption_is_revoked_as_guard_show_prints_it_and_others_stay() {
     }
     for (name, kind) in [
         ("A.EXAMPLE", "host"),
-        (&*file("a.md"), "write path"),
+        (&*file("a.md"), "path"),
         ("mcp__x__y", "tool"),
     ] {
-        let answer = piped(&machine, &format!("revoke {name}"));
+        let answer = piped(&machine, &format!("revoke {kind} {name}"));
         let says = format!("Revoked the {kind} {name} for this project.");
         assert_eq!(answer, Answer::done(says));
-        let again = piped(&machine, &format!("revoke {name}"));
+        let again = piped(&machine, &format!("revoke {kind} {name}"));
         assert_eq!(again.status, FAILED, "{name}");
-        let why = format!("{name} is not allowed in this project, so there is nothing to revoke.");
+        let why = format!("The {kind} {name} is not allowed in this project, so");
         assert!(again.err.starts_with(&why), "{}", again.err);
     }
     let left = project();
@@ -753,16 +751,21 @@ fn a_package_is_allowed_shown_and_revoked_by_its_source_and_name() {
         "{}",
         answer.out
     );
-    assert!(answer.out.ends_with("revoke pypi:my-lib"), "{}", answer.out);
+    assert!(
+        answer.out.ends_with("revoke package pypi:my-lib"),
+        "{}",
+        answer.out
+    );
     let shown = show();
     assert!(
         shown.contains("\npackages (1):\n  pypi:my-lib\n"),
         "{shown}"
     );
     assert_eq!(
-        piped(&machine, "revoke pypi:My.Lib"),
+        piped(&machine, "revoke package pypi:My.Lib"),
         Answer::done("Revoked the package pypi:My.Lib for this project.".to_owned())
     );
+    assert_eq!(typed(&machine, "revoke package lodash").status, FAILED);
     assert!(show().contains("\npackages (0)"), "{}", show());
 }
 
@@ -777,7 +780,7 @@ fn a_built_in_host_is_revoked_shown_and_allowed_again() {
     };
     assert_eq!(typed(&machine, "allow-host api.github.com").status, 0);
     assert_eq!(
-        typed(&machine, "revoke github.com"),
+        typed(&machine, "revoke host github.com"),
         Answer::done(
             "Revoked the host github.com for this project.\n\
              Still allowed under it: api.github.com"
@@ -797,7 +800,7 @@ fn a_built_in_host_is_revoked_shown_and_allowed_again() {
         text.contains("\nrevoked hosts (1):\n  github.com\n"),
         "{text}"
     );
-    assert_eq!(typed(&machine, "revoke github.com").status, FAILED);
+    assert_eq!(typed(&machine, "revoke host github.com").status, FAILED);
     assert_eq!(typed(&machine, "allow-host github.com").status, 0);
     assert_eq!(show("revoked"), json!([]));
 }
@@ -815,36 +818,33 @@ fn a_git_remote_is_revoked_even_as_an_alias_and_one_left_is_named() {
     // It also makes the home, whose owner has to own the repository.
     assert_eq!(typed(&machine, "allow-host corp.example").status, 0);
     assert_eq!(
-        typed(&machine, "revoke github_work"),
+        typed(&machine, "revoke host github_work"),
         Answer::done("Revoked the host github_work for this project.".to_owned())
     );
-    assert_eq!(typed(&machine, "revoke github_work").status, FAILED);
+    assert_eq!(typed(&machine, "revoke host github_work").status, FAILED);
     assert_eq!(
-        typed(&machine, "revoke corp.example").out,
+        typed(&machine, "revoke host corp.example").out,
         "Revoked the host corp.example for this project.\n\
          Still allowed under it: git.corp.example"
     );
 }
 
-/// A name can be a host and a file in the project. Both go, as that is the strict side.
 #[cfg(unix)]
 #[test]
-fn a_name_in_two_lists_and_a_path_whose_link_changed_are_revoked() {
+fn only_the_named_type_is_revoked_and_so_is_a_path_whose_link_changed() {
     let scratch = Scratch::new();
     let machine = machine(&scratch, &[]);
     for line in ["allow-host notes.md", "allow-write notes.md"] {
         assert_eq!(typed(&machine, line).status, 0, "{line}");
     }
-    let answer = typed(&machine, "revoke notes.md");
-    assert_eq!(
-        answer.out,
-        "Revoked the host notes.md for this project.\n\
-         Revoked the write path notes.md for this project."
-    );
+    let answer = typed(&machine, "revoke path notes.md");
+    assert_eq!(answer.out, "Revoked the path notes.md for this project.");
+    let project = Project::new(&machine, scratch.path());
+    assert!(project.allowed_write_paths().is_empty() && project.allows_host("notes.md"));
     let path = machine::resolve(scratch.path(), "later.md");
     assert_eq!(typed(&machine, "allow-write later.md").status, 0);
     std::os::unix::fs::symlink(scratch.path(), &path).expect("a link");
-    assert_eq!(typed(&machine, &format!("revoke {path}")).status, 0);
+    assert_eq!(typed(&machine, &format!("revoke path {path}")).status, 0);
 }
 
 #[test]
@@ -899,6 +899,75 @@ fn a_grant_that_could_not_be_saved_is_not_reported_as_given() {
         );
     }
     set(project.state_dir(), 0o700);
+}
+
+#[test]
+fn config_shows_the_settings_in_force_and_not_a_mistyped_one() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch, &[]);
+    let file = machine::resolve(&machine.glance_home, "config.json");
+    std::fs::create_dir_all(&machine.glance_home).expect("a directory");
+    let set = json!({
+        "d5_mode": "enforced",
+        "detectors": { "d4_bulk_egress": false },
+        "d2_agent_dir": { "memory": "allow", "settings": "ask_judge" },
+        "d7_allowlist": ["my-kit"],
+        "judge": {
+            "enabled": false,
+            "model": 5,
+            "agent_state_tools": ["mcp__x__save"],
+            "proxy": "http://me:hunter2@proxy.example",
+        },
+    });
+    std::fs::write(&file, set.to_string()).expect("the settings");
+    let answer = piped(&machine, "guard config --json");
+    assert_eq!((answer.status, answer.err.as_str()), (0, ""));
+    let shown: Value = serde_json::from_str(&answer.out).expect("JSON");
+    assert_eq!(
+        shown,
+        json!({
+            "config_file": file,
+            "settings": {
+                "detectors": {
+                    "d1_rugpull": true,
+                    "d2_selfwrite": true,
+                    "d3_egress": true,
+                    "d4_bulk_egress": false,
+                    "d5_unowned_install": true,
+                    "d6a_reach": true,
+                    "d7_viral_installer": false,
+                },
+                "d2_agent_dir": {
+                    "settings": "deny",
+                    "hooks": "deny",
+                    "instructions": "ask_judge",
+                    "definitions": "deny",
+                    "plugins": "deny",
+                    "memory": "allow",
+                    "other": "always_ask",
+                },
+                "d5_mode": "shadow",
+                "d5_registry_check": true,
+                "d7_allowlist": ["my-kit"],
+                "judge": {
+                    "enabled": false,
+                    "model": Config::from_owner(&json!({})).judge.model,
+                    "agent_state_tools": ["mcp__x__save"],
+                },
+                "fail_open_on_guard_error": true,
+            },
+        })
+    );
+    let text = typed(&machine, "guard config").out;
+    for line in [
+        &*format!("config file: {file}"),
+        "detectors.d4_bulk_egress: false",
+        "d2_agent_dir.memory: \"allow\"",
+        "d5_mode: \"shadow\"",
+        "d7_allowlist: [\"my-kit\"]",
+    ] {
+        assert!(text.lines().any(|shown| shown == line), "{line}: {text}");
+    }
 }
 
 #[test]

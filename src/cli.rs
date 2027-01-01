@@ -11,9 +11,11 @@ mod card;
 use crate::config::Config;
 use crate::detectors::d2::{OWNER_ONLY_COMMANDS, SWITCHES_OFF};
 use crate::detectors::d7;
-use crate::harness::{self, CursorStatus, EnvValue, HARNESSES, Harness, Unreadable};
+use crate::harness::{self, HARNESSES, Harness, StatusReport};
 use crate::hook;
-use crate::install::{self, Binary};
+use crate::install::{
+    self, ReinstallHint, hook_state_dir, named_state_dir, reinstall_hint, take_state_dir,
+};
 use crate::machine::{self, Machine, StateDirFrom};
 use crate::project::{PACKAGE_SOURCES, PAUSES, Project, Switch, package_id};
 use crate::{surface, text};
@@ -40,7 +42,7 @@ struct Command {
     /// `guard <name>`. A command that does not need `guard` runs with it too.
     name: &'static str,
     needs_guard: bool,
-    /// What its argument is, when it takes one. With `...` in it, one or more.
+    /// Its arguments, with a space between two. With `...` in it, one or more.
     takes: Option<&'static str>,
     options: &'static [Opt],
     about: &'static str,
@@ -109,7 +111,10 @@ const COMMANDS: &[Command] = &[
         name: "status",
         needs_guard: true,
         takes: None,
-        options: &[],
+        options: &[Opt::flag(
+            "--json",
+            "Print the guard's state, and whether each harness runs the hook, as JSON",
+        )],
         about: "Show whether the hook is installed, and whether each harness will run it here",
         agent_refusal: None,
         run: status,
@@ -122,6 +127,15 @@ const COMMANDS: &[Command] = &[
         about: "Show the exemptions granted for this project",
         agent_refusal: None,
         run: show,
+    },
+    Command {
+        name: "config",
+        needs_guard: true,
+        takes: None,
+        options: &[Opt::flag("--json", "Print them as JSON")],
+        about: "Show the settings in force that decide which calls are stopped",
+        agent_refusal: None,
+        run: config,
     },
     Command {
         name: "log",
@@ -224,7 +238,7 @@ const COMMANDS: &[Command] = &[
     Command {
         name: "revoke",
         needs_guard: false,
-        takes: Some("<exemption>"),
+        takes: Some("<type> <name>"),
         options: &[],
         about: "Stop allowing a host, path, package or tool that `guard show` lists",
         agent_refusal: Some(REVOKES),
@@ -366,78 +380,6 @@ fn with_installed_state_dir(machine: Machine) -> Machine {
     }
 }
 
-/// The state directory in what the hook's command passes besides `hook`, or what
-/// in it the hook cannot take.
-fn hook_state_dir(arguments: Vec<String>) -> Result<Option<String>, String> {
-    let no_path = |_| "--state-dir without a <path>".to_owned();
-    let (state_dir, rest) = take_state_dir(arguments).map_err(no_path)?;
-    match rest.first() {
-        Some(extra) => Err(format!("{extra}, which the hook does not take")),
-        None => Ok(state_dir),
-    }
-}
-
-/// The state directory a hook command names, even one the hook cannot run.
-fn named_state_dir(arguments: &[String]) -> Option<String> {
-    take_state_dir(arguments.to_vec()).ok()?.0
-}
-
-/// The command that rewrites a broken hook command, and what it does to the state.
-struct ReinstallHint {
-    command: String,
-    effect: &'static str,
-    /// The folder the broken command names, which `command` keeps.
-    state_dir: Option<String>,
-}
-
-/// How to fix a broken hook command with these arguments, keeping the folder it names.
-fn reinstall_hint(arguments: &[String]) -> ReinstallHint {
-    let state_dir = named_state_dir(arguments);
-    let (command, effect) = match &state_dir {
-        Some(dir) => (
-            format!(
-                "glance-guard guard install --state-dir {}",
-                install::quote(dir)
-            ),
-            "keeps the state where it is",
-        ),
-        None => (
-            "glance-guard guard install".to_owned(),
-            "puts the state back in ~/.glance",
-        ),
-    };
-    ReinstallHint {
-        command,
-        effect,
-        state_dir,
-    }
-}
-
-/// Takes `--state-dir <path>` out of the arguments, from anywhere before `--`.
-fn take_state_dir(args: Vec<String>) -> Result<(Option<String>, Vec<String>), String> {
-    let mut state_dir = None;
-    let mut rest = Vec::new();
-    let mut at = 0;
-    while let Some(arg) = args.get(at) {
-        let Some((path, taken)) = install::state_dir_flag(&args[at..]) else {
-            if arg == "--" {
-                rest.extend_from_slice(&args[at..]);
-                break;
-            }
-            rest.push(arg.clone());
-            at += 1;
-            continue;
-        };
-        at += taken;
-        // Another option in its place is a missing path, not a folder named `--json`.
-        let path = path.filter(|path| !path.is_empty() && !path.starts_with('-'));
-        let path =
-            path.ok_or("--state-dir needs <path>\nRun `glance-guard --help` to see the commands.")?;
-        state_dir = Some(path.to_owned());
-    }
-    Ok((state_dir, rest))
-}
-
 /// Prints what a command answered, and gives its exit status.
 fn print(answer: &Answer) -> ExitCode {
     // `println!` panics when the reader is gone, as in `log | head`.
@@ -555,16 +497,20 @@ fn parse<'a>(
             options.push((option.name, value));
         }
     }
-    let most = match command.takes {
-        None => 0,
-        Some(takes) if takes.contains("...") => usize::MAX,
-        Some(_) => 1,
+    let takes: Vec<&str> = command
+        .takes
+        .unwrap_or_default()
+        .split_whitespace()
+        .collect();
+    let most = match takes.as_slice() {
+        [files] if files.contains("...") => usize::MAX,
+        _ => takes.len(),
     };
     if let Some(extra) = arguments.get(most) {
         return Err(format!("unexpected argument {extra}"));
     }
-    if let Some(takes) = command.takes.filter(|_| arguments.is_empty()) {
-        return Err(format!("missing {takes}"));
+    if let Some(missing) = takes.get(arguments.len()) {
+        return Err(format!("missing {missing}"));
     }
     Ok(Typed {
         machine,
@@ -647,14 +593,13 @@ fn install(typed: &Typed) -> Answer {
         Ok(chosen) => chosen,
         Err(why) => return Answer::failed(why),
     };
-    let for_claude_code = harnesses.contains(&Harness::ClaudeCode);
     let mut out = String::new();
     if !named {
         if harnesses.is_empty() {
             let flag = if managed { " --managed" } else { "" };
             return Answer::failed(format!(
-                "Found no harness on this machine. Start Claude Code or Cursor once, then run: {}{flag}",
-                suggest(typed.machine, "guard install")
+                "Found no harness on this machine. {}",
+                start_harness_hint(typed.machine, flag)
             ));
         }
         let titles: Vec<&str> = harnesses.iter().map(|harness| harness.title()).collect();
@@ -665,7 +610,7 @@ fn install(typed: &Typed) -> Answer {
         .then(|| broken_hook_note(typed.machine, &harnesses))
         .flatten();
     let mut backups = String::new();
-    for harness in harnesses {
+    for harness in &harnesses {
         let installed = match harness.install(typed.machine, managed) {
             Ok(installed) => installed,
             Err(why) => {
@@ -683,8 +628,11 @@ fn install(typed: &Typed) -> Answer {
         }
     }
     if managed {
-        if for_claude_code {
-            out.push_str("No project's settings can switch Claude Code's hook off.\n");
+        for note in harnesses
+            .iter()
+            .filter_map(|harness| harness.managed_note())
+        {
+            let _ = writeln!(out, "{note}");
         }
         out.push_str(
             "It runs this copy of glance-guard for every user of this machine, so keep\n\
@@ -790,25 +738,20 @@ fn uninstall(typed: &Typed) -> Answer {
             }
         }
     }
-    // Cursor takes the hooks in `~/.claude/settings.json` alone, not the managed ones
-    // or those in a folder that CLAUDE_CONFIG_DIR names. Its own managed hook replaces them.
-    let config_dir_moved = typed.machine.var("CLAUDE_CONFIG_DIR").is_some();
-    let claude_code_hook_count = Harness::ClaudeCode.installed_hooks(typed.machine).len();
-    let claude_code_is_managed = Harness::ClaudeCode
-        .managed_hook_file(typed.machine)
-        .is_some();
-    if !managed
-        && harnesses.contains(&Harness::Cursor)
-        && Harness::Cursor.managed_hook_file(typed.machine).is_none()
-        && !config_dir_moved
-        && claude_code_hook_count > usize::from(claude_code_is_managed)
-    {
-        said.push(format!(
-            "Cursor also runs Claude Code's hook, so the guard still checks some calls there.\n\
-             To stop that too, run: {} {HARNESS} {}",
-            suggest(typed.machine, "guard uninstall"),
-            Harness::ClaudeCode.name()
-        ));
+    if !managed {
+        for harness in &harnesses {
+            let Some(other) = harness.whose_hook_it_also_runs(typed.machine) else {
+                continue;
+            };
+            said.push(format!(
+                "{} also runs {}'s hook, so the guard still checks some calls there.\n\
+                 To stop that too, run: {} {HARNESS} {}",
+                harness.title(),
+                other.title(),
+                suggest(typed.machine, "guard uninstall"),
+                other.name()
+            ));
+        }
     }
     let mut out = said.join("\n");
     // Under `sudo` the user's settings may not be the ones read here, so that hint is not checked.
@@ -863,51 +806,7 @@ fn broken_hook_note(machine: &Machine, harnesses: &[Harness]) -> Option<String> 
 fn status(typed: &Typed) -> Answer {
     let machine = typed.machine;
     let project = typed.project();
-    // Claude Code sees the directory with its symlinks resolved, so the files are named so.
-    let cwd = project.real_dir().to_owned();
-    let status = harness::claude_code_status(machine, &cwd);
-    // A machine without Claude Code is judged by the harnesses it has.
-    let claude_code = status.hook.is_some() || Harness::ClaudeCode.found(machine);
-    let runs = hook_runs(machine, &status.hook, Harness::ClaudeCode);
-    let off = &status.hooks_off;
     let switch = project.switch();
-    let broken = hook_state_dir(status.hook_arguments.clone()).err();
-    // Beside a managed Cursor hook, a plain install would add one that runs as well.
-    let cursor_is_managed = Harness::Cursor.managed_hook_file(machine).is_some();
-    let only_claude_code_flag = match cursor_is_managed {
-        true => format!(" {HARNESS} {}", Harness::ClaudeCode.name()),
-        false => String::new(),
-    };
-    let running = match (&status.hook, &off.stopped_by) {
-        (None, _) => {
-            format!(
-                "NO. The hook is not installed. Run: glance-guard guard install{only_claude_code_flag}"
-            )
-        }
-        (Some((_, Binary::Missing)), _) => {
-            let managed_flag = if status.managed { " --managed" } else { "" };
-            format!(
-                "NO. The file the hook runs does not exist. \
-                 Run: glance-guard guard install{managed_flag}{only_claude_code_flag}"
-            )
-        }
-        (_, Some(by)) => {
-            let mut why = format!(
-                "NO. Claude Code settings stop the hook in this directory.\n{} is true in {} ({} settings)",
-                by.key, by.file.path, by.file.scope
-            );
-            if let Some(command) = off.start_command {
-                let to_start = "To start Claude Code with the guard on, run:";
-                let _ = write!(why, "\n{to_start} {command}");
-            }
-            why
-        }
-        _ if broken.is_some() => {
-            "NO. Claude Code blocks every tool call: see claude-code command.".to_owned()
-        }
-        _ if switch != Switch::On => format!("NO. The guard is {}.", switch.name()),
-        _ => "yes".to_owned(),
-    };
     let state = match switch {
         Switch::On => String::new(),
         Switch::Paused { until_ms } => format!(
@@ -918,26 +817,10 @@ fn status(typed: &Typed) -> Answer {
         Switch::Disabled => format!(". Run: {}", suggest(machine, "enable")),
     };
     let state = format!("{}{state}", switch.name());
-    let hint = reinstall_hint(&status.hook_arguments);
-    let mut where_state = state_dir(machine);
-    if broken.is_some() && machine.state_dir_from.is_none() {
-        where_state.push_str(" (the hook command is broken");
-        if let Some(dir) = &hint.state_dir {
-            let _ = write!(where_state, "; it names {dir}");
-        }
-        where_state.push(')');
-    }
-    let settings = match status.managed {
-        true => format!(
-            "{} (managed, so no project can switch it off)",
-            status.settings
-        ),
-        false => status.settings.clone(),
-    };
     let version = format!("glance-guard {}", env!("CARGO_PKG_VERSION"));
     let mut lines = vec![
         ("version", version),
-        ("state dir", where_state),
+        ("state dir", state_dir_line(machine)),
         ("this project", project.state_dir().to_owned()),
         ("hook time limit", time_limit(&Config::load(machine))),
         ("guard state", state),
@@ -945,7 +828,10 @@ fn status(typed: &Typed) -> Answer {
     let hooks = harness::installed_hooks(machine);
     let dirs: Vec<_> = hooks.iter().map(|(_, a)| named_state_dir(a)).collect();
     if dirs.windows(2).any(|pair| pair[0] != pair[1]) {
-        let fix = match status.managed || cursor_is_managed {
+        let any_is_managed = HARNESSES
+            .iter()
+            .any(|harness| harness.managed_hook_file(machine).is_some());
+        let fix = match any_is_managed {
             // A plain install leaves the managed hook as it is, and that one has no flag.
             true => {
                 "A managed hook uses ~/.glance. To use it everywhere, run glance-guard \
@@ -965,193 +851,88 @@ fn status(typed: &Typed) -> Answer {
             or glance-guard pause <20m|1h|4h|8h>.";
         lines.push(("note", note.to_owned()));
     }
-    let cursor = harness::cursor_status(machine);
-    if claude_code {
-        lines.extend([("claude-code file", settings), ("claude-code runs", runs)]);
-        if let Some(problem) = &broken {
-            let fix = format!(
-                "every call will be blocked. Run {}{only_claude_code_flag}, which {}.",
-                hint.command, hint.effect
-            );
-            lines.push(("claude-code command", format!("has {problem}; {fix}")));
-        }
-        if let Some((start, replace)) = status.replace_with.filter(|_| broken.is_none()) {
-            let how = match start {
-                install::Start::Shell => "names a shell, which then starts the guard",
-                _ => "has no args, so Claude Code starts it in a shell",
-            };
-            let warning = format!(
-                "{how}. A project's settings can set a variable such as BASH_ENV or SHELLOPTS \
-                 to stop that shell before the guard runs.\nRun {replace}{only_claude_code_flag} to start the guard without one."
-            );
-            lines.push(("claude-code command", warning));
-        }
-        lines.extend([
-            ("checked for", cwd.clone()),
-            ("claude-code running", running),
-        ]);
-        for switch in &off.no_effect {
-            let note = format!(
-                "{} is true in {}, but Claude Code applies it only in managed settings, so it has no effect here.",
-                switch.key, switch.file.path
-            );
-            lines.push(("note", note));
-        }
-        // Paths are shorter where they are under the directory just named.
-        for variable in &off.project_env {
-            let set = match variable.value {
-                EnvValue::Empty => "set to an empty value",
-                EnvValue::Set => "set",
-            };
-            let note = format!(
-                "{} is {set} in {}. {}",
-                variable.name,
-                variable.file.relative_to(&cwd),
-                variable.effect
-            );
-            lines.push(("project env", note));
-        }
-        for (file, count) in &off.unnamed_env {
-            let variables = match count {
-                1 => "variable",
-                _ => "variables",
-            };
-            let note = format!(
-                "{} sets {count} more guard-related {variables}. Status lists up to {} per file, and skips names it cannot print safely.",
-                file.relative_to(&cwd),
-                harness::MOST_NAMES
-            );
-            lines.push(("project env", note));
-        }
-        for (file, why) in &off.unreadable {
-            let why = match why {
-                Unreadable::NotJson => {
-                    "is not valid JSON. Claude Code ignores a broken settings file, so it was not checked."
-                }
-                Unreadable::CannotBeOpened => "could not be read, so it was not checked.",
-            };
-            lines.push(("note", format!("{} {why}", file.path)));
-        }
-        lines.push(("not checked", harness::NOT_CHECKED.to_owned()));
-    } else if cursor.is_none() {
-        let start = "Start Claude Code or Cursor once, then run:";
+    // A harness sees the directory with its symlinks resolved, so the files are named so.
+    let cwd = project.real_dir();
+    let reports: Vec<_> = HARNESSES
+        .iter()
+        .filter_map(|harness| Some((harness, harness.status(machine, cwd, switch)?)))
+        .collect();
+    if reports.is_empty() {
         let running = format!(
-            "NO. No harness is on this machine. {start} {}",
-            suggest(machine, "guard install")
+            "NO. No harness is on this machine. {}",
+            start_harness_hint(machine, "")
         );
         lines.push(("guard running", running));
     }
-    let mut cursor_runs = None;
-    if let Some(cursor) = cursor {
-        let (cursor_lines, runs) = cursor_lines(machine, &cursor, switch, status.managed);
-        lines.extend(cursor_lines);
-        cursor_runs = Some(runs);
-    }
-    let lines: Vec<String> = lines
-        .iter()
-        .map(|(label, value)| {
-            // So that a value's later lines start under its first line.
-            let value = value.replace('\n', &format!("\n{:1$}", "", LABEL_WIDTH + 2));
-            format!("{label:<LABEL_WIDTH$}: {value}")
-        })
-        .collect();
-    let claude_code_runs = claude_code.then(|| status.is_running() && broken.is_none());
     // Each harness on the machine runs the hook, and there is at least one.
-    let harnesses = [claude_code_runs, cursor_runs].into_iter().flatten();
-    let running = harnesses.clone().all(|runs| runs) && harnesses.count() > 0;
+    let running = switch == Switch::On
+        && !reports.is_empty()
+        && reports.iter().all(|(_, report)| report.hook_works);
+    let out = if typed.option("--json").is_some() {
+        let harness = |(harness, report): &(&Harness, StatusReport)| {
+            json!({
+                "name": harness.name(),
+                "running": report.why_not.is_none(),
+                "why_not": report.why_not,
+            })
+        };
+        let paused_until_ms = match switch {
+            Switch::Paused { until_ms } => Some(until_ms),
+            Switch::On | Switch::Disabled => None,
+        };
+        let shown = json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "state_dir": machine.glance_home,
+            "project_state_dir": project.state_dir(),
+            "state": switch.name(),
+            "paused_until_ms": paused_until_ms,
+            "running": running,
+            "harnesses": reports.iter().map(harness).collect::<Vec<_>>(),
+        });
+        format!("{shown:#}")
+    } else {
+        lines.extend(reports.into_iter().flat_map(|(_, report)| report.lines));
+        let lines: Vec<String> = lines
+            .iter()
+            .map(|(label, value)| {
+                // So that a value's later lines start under its first line.
+                let value = value.replace('\n', &format!("\n{:1$}", "", LABEL_WIDTH + 2));
+                format!("{label:<LABEL_WIDTH$}: {value}")
+            })
+            .collect();
+        lines.join("\n")
+    };
     Answer {
-        status: if running && switch == Switch::On {
-            0
-        } else {
-            NOT_RUNNING
-        },
-        ..Answer::done(lines.join("\n"))
+        status: if running { 0 } else { NOT_RUNNING },
+        ..Answer::done(out)
     }
 }
 
-/// Cursor's lines for `guard status`, and whether Cursor runs the hook.
-/// `claude_code_is_managed` says that Claude Code's hook is a managed one.
-fn cursor_lines(
-    machine: &Machine,
-    cursor: &CursorStatus,
-    switch: Switch,
-    claude_code_is_managed: bool,
-) -> (Vec<(&'static str, String)>, bool) {
-    // A new hook goes where Claude Code's is, and a broken one is replaced where it is.
-    let suggest_managed = cursor.managed || (cursor.hook.is_none() && claude_code_is_managed);
-    let install_command = match suggest_managed {
-        true => format!("glance-guard guard install {MANAGED}"),
-        false => reinstall_hint(&cursor.arguments).command,
-    };
-    // Cursor alone: a plain install would also write Claude Code's user hook, beside a
-    // managed one or with Cursor's state folder.
-    let only_cursor_flag = format!("{HARNESS} {}", Harness::Cursor.name());
-    let install_command = format!("{install_command} {only_cursor_flag}");
-    let run_install = format!("Run: {install_command}");
-    let broken = hook_state_dir(cursor.arguments.clone()).err();
-    let running = match &cursor.hook {
-        None if cursor.unreadable => {
-            format!(
-                "NO. {} cannot be read. Fix it, then run: {install_command}",
-                cursor.file
-            )
+/// Where the state is, and why. It says when Claude Code's hook command is broken, as
+/// the folder that command names is then not the one in use.
+fn state_dir_line(machine: &Machine) -> String {
+    let mut line = state_dir(machine);
+    let hook = Harness::ClaudeCode
+        .installed_hooks(machine)
+        .into_iter()
+        .next();
+    let arguments = hook.map(|(_, arguments)| arguments).unwrap_or_default();
+    if machine.state_dir_from.is_none() && hook_state_dir(arguments.clone()).is_err() {
+        line.push_str(" (the hook command is broken");
+        if let Some(dir) = named_state_dir(&arguments) {
+            let _ = write!(line, "; it names {dir}");
         }
-        None => format!("NO. The hook is not in {}. {run_install}", cursor.file),
-        Some((_, Binary::Missing)) => {
-            format!("NO. The file the hook runs does not exist. {run_install}")
-        }
-        _ if !cursor.missing.is_empty() => format!(
-            "NO. {} has no guard hook for {}. {run_install}",
-            cursor.file,
-            cursor.missing.join(", ")
-        ),
-        _ if let Some(problem) = &broken => {
-            format!(
-                "NO. Cursor blocks every tool call: the hook command has {problem}. {run_install}"
-            )
-        }
-        _ if switch != Switch::On => format!("NO. The guard is {}.", switch.name()),
-        _ => "yes".to_owned(),
-    };
-    let file_line = match cursor.managed {
-        true => format!("{} (managed, for every user of this machine)", cursor.file),
-        false => cursor.file.clone(),
-    };
-    let mut lines = vec![
-        ("cursor file", file_line),
-        (
-            "cursor runs",
-            hook_runs(machine, &cursor.hook, Harness::Cursor),
-        ),
-        ("cursor running", running),
-    ];
-    if let Some(user_file) = &cursor.duplicate_in {
-        let note = format!(
-            "{user_file} has the guard's hook too, so Cursor runs the guard twice on a call.\n\
-             Run: glance-guard guard uninstall {only_cursor_flag}"
-        );
-        lines.push(("note", note));
+        line.push(')');
     }
-    (lines, cursor.is_running() && broken.is_none())
+    line
 }
 
-/// What a harness's guard hook runs, for `guard status`.
-fn hook_runs(machine: &Machine, hook: &Option<(String, Binary)>, harness: Harness) -> String {
-    match hook {
-        None => "nothing".to_owned(),
-        Some((program, Binary::This)) => format!("{program} (this binary)"),
-        Some((program, Binary::Other)) => format!(
-            "{program} (not this binary, which is {})",
-            machine.executable.as_deref().unwrap_or("unknown")
-        ),
-        Some((program, Binary::Missing)) => format!("{program} (no such file)"),
-        Some((program, Binary::Unknown)) => {
-            format!(
-                "{program} (not checked: its place depends on {}'s own directory and PATH)",
-                harness.title()
-            )
-        }
-    }
+/// What to do on a machine with no harness. `flag` is what the owner typed with
+/// `guard install`.
+fn start_harness_hint(machine: &Machine, flag: &str) -> String {
+    let titles = HARNESSES.map(Harness::title).join(" or ");
+    let install = suggest(machine, "guard install");
+    format!("Start {titles} once, then run: {install}{flag}")
 }
 
 /// `ms` as whole minutes, rounded up so that a pause never shows as over: `47m`, `3h 05m`.
@@ -1300,6 +1081,29 @@ fn show(typed: &Typed) -> Answer {
     Answer::done(out)
 }
 
+fn config(typed: &Typed) -> Answer {
+    let file = machine::resolve(&typed.machine.glance_home, "config.json");
+    let policy = Config::load(typed.machine).policy();
+    if typed.option("--json").is_some() {
+        let shown = json!({ "config_file": file, "settings": policy });
+        return Answer::done(format!("{shown:#}"));
+    }
+    let mut out = format!("config file: {file}\n");
+    for (key, value) in policy.as_object().into_iter().flatten() {
+        match value.as_object() {
+            Some(part) => {
+                for (name, value) in part {
+                    let _ = write!(out, "\n{key}.{name}: {value}");
+                }
+            }
+            None => {
+                let _ = write!(out, "\n{key}: {value}");
+            }
+        }
+    }
+    Answer::done(out)
+}
+
 fn log(typed: &Typed) -> Answer {
     let limit = typed.option("--limit").unwrap_or("20");
     let Some(limit) = limit.parse().ok().filter(|limit| *limit > 0) else {
@@ -1378,7 +1182,10 @@ fn allow_write(typed: &Typed) -> Answer {
     Answer::done(format!(
         "Exempted {path} from D2 for this project.\n\
          The agent may now write it. To take it back: {}",
-        suggest(typed.machine, &format!("revoke {}", install::quote(&path)))
+        suggest(
+            typed.machine,
+            &format!("revoke path {}", install::quote(&path))
+        )
     ))
 }
 
@@ -1397,7 +1204,7 @@ fn allow_package(typed: &Typed) -> Answer {
     }
     Answer::done(format!(
         "Allowed {id}, in any version, for this project. To take it back: {}",
-        suggest(typed.machine, &format!("revoke {id}"))
+        suggest(typed.machine, &format!("revoke package {id}"))
     ))
 }
 
@@ -1406,53 +1213,58 @@ fn named_package(text: &str) -> Option<String> {
     package_id(source, name)
 }
 
-/// Takes back what `guard show` prints as `<exemption>`, from each list that has it.
+/// Takes back one thing that `guard show` lists. Its type comes first, because one name
+/// can be a host and a file.
 fn revoke(typed: &Typed) -> Answer {
-    let name = typed.argument();
-    let host = name.to_lowercase();
-    let resolved = surface::resolve(typed.machine, name, &typed.machine.process_dir);
-    // A saved path no longer resolves to itself once a link on it changes.
-    let paths = [Some(name.to_owned()), resolved.ok()];
-    let package = named_package(name);
-    let mut project = typed.project();
-    // An SSH alias of a git remote can have a `_`, which no hostname has.
-    let is_host = is_hostname(&host) || project.allowed_hosts().contains(&host.as_str());
-    let revoked = (|| {
-        Ok([
-            (is_host && project.revoke_host(&host)?, "host"),
-            (project.revoke_write_paths(&paths)?, "write path"),
-            (
-                match &package {
-                    Some(id) => project.revoke_package(id)?,
-                    None => false,
-                },
-                "package",
-            ),
-            (project.revoke_tool(name)?, "tool"),
-        ])
-    })();
-    let revoked = match revoked {
-        Ok(revoked) => revoked,
-        Err(error) => return not_saved(&error),
+    let [kind, name] = typed.arguments.as_slice() else {
+        return Answer::failed("Give the type, then the name.");
     };
-    let kinds = revoked.iter().filter(|(was_allowed, _)| *was_allowed);
-    let mut out: Vec<String> = kinds
-        .map(|(_, kind)| format!("Revoked the {kind} {name} for this project."))
-        .collect();
-    if out.is_empty() {
-        return Answer::failed(format!(
-            "{name} is not allowed in this project, so there is nothing to revoke.\n\
-             To see what is: {}",
-            suggest(typed.machine, "guard show")
-        ));
+    let mut project = typed.project();
+    let host = name.to_lowercase();
+    let was_allowed = match kind.as_str() {
+        // An SSH alias of a git remote can have a `_`, which no hostname has.
+        "host" if !is_hostname(&host) && !project.allowed_hosts().contains(&host.as_str()) => {
+            Ok(false)
+        }
+        "host" => project.revoke_host(&host),
+        "path" => {
+            let resolved = surface::resolve(typed.machine, name, &typed.machine.process_dir);
+            // A saved path no longer resolves to itself once a link on it changes.
+            project.revoke_write_paths(&[Some(name.clone()), resolved.ok()])
+        }
+        "package" => match named_package(name) {
+            Some(id) => project.revoke_package(&id),
+            None => Ok(false),
+        },
+        "tool" => project.revoke_tool(name),
+        _ => {
+            return Answer::failed(format!(
+                "Not a type: {kind}\nGive host, path, package or tool, then the name. For example: {}",
+                suggest(typed.machine, "revoke host example.com")
+            ));
+        }
+    };
+    match was_allowed {
+        Ok(true) => {}
+        Ok(false) => {
+            return Answer::failed(format!(
+                "The {kind} {name} is not allowed in this project, so there is nothing to revoke.\n\
+                 To see what is: {}",
+                suggest(typed.machine, "guard show")
+            ));
+        }
+        Err(error) => return not_saved(&error),
     }
-    let under = format!(".{host}");
-    let mut kept = project.allowed_hosts();
-    kept.retain(|allowed| allowed.ends_with(&under));
-    if revoked[0].0 && !kept.is_empty() {
-        out.push(format!("Still allowed under it: {}", kept.join(", ")));
+    let mut out = format!("Revoked the {kind} {name} for this project.");
+    if kind == "host" {
+        let under = format!(".{host}");
+        let mut kept = project.allowed_hosts();
+        kept.retain(|allowed| allowed.ends_with(&under));
+        if !kept.is_empty() {
+            let _ = write!(out, "\nStill allowed under it: {}", kept.join(", "));
+        }
     }
-    Answer::done(out.join("\n"))
+    Answer::done(out)
 }
 
 fn is_hostname(text: &str) -> bool {
@@ -1479,7 +1291,10 @@ fn approve_tool(typed: &Typed) -> Answer {
         if let Err(error) = project.allow_tool(name) {
             return not_saved(&error);
         }
-        let revoke = suggest(typed.machine, &format!("revoke {}", install::quote(name)));
+        let revoke = suggest(
+            typed.machine,
+            &format!("revoke tool {}", install::quote(name)),
+        );
         let _ = write!(
             out,
             "\nAlso allowlisted {name} wholesale for this project. To take it back: {revoke}"
