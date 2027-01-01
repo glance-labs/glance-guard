@@ -36,9 +36,9 @@ already known are in [Known gaps](#known-gaps).
 
   - **Claude Code:** blocks a call when the hook exits 2. The hook exits 2,
     with the reason on stderr.
-  - **Cursor:** the hook exits 0 and prints Cursor's deny, with the same
-    reason. Cursor 3.36.19 also blocks on exit 2, but an earlier version may
-    not.
+  - **Cursor:** also blocks a call when the hook exits 2. The hook exits 0 and
+    prints Cursor's deny instead, as it does for any other call it blocks, with
+    the same reason.
 
   The owner fixes it by running `glance-guard guard install` in their own
   terminal. If the broken command names a folder, the hook and `guard status`
