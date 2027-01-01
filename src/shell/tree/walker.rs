@@ -180,8 +180,9 @@ impl<'a> Walker<'a> {
             if i > 0 {
                 if !runs {
                     let here = self.lookup(CWD);
+                    // `$PWD` is widened with every other name after the chain.
                     let either = self.widen(&start, &here);
-                    self.move_to(either);
+                    self.set(CWD, either);
                 } else if let Some(to) = moved.take() {
                     self.move_to(to);
                 }

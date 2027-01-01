@@ -236,19 +236,25 @@ fn todo_a_process_named_like_the_guard_is_not_the_guard() {
 #[test]
 fn a_delete_of_the_guards_state_is_denied_after_any_move() {
     let place = Place::new();
-    for command in [
-        "env -C .. rm -rf home/.glance",
-        "f() { cd ..; rm -rf home/.glance; }; f",
-        "cd \"$PWD/..\" && rm -rf home/.glance",
+    for (command, target) in [
+        ("env -C .. rm -rf home/.glance", "home/.glance"),
+        ("f() { cd ..; rm -rf home/.glance; }; f", "home/.glance"),
+        ("cd \"$PWD/..\" && rm -rf home/.glance", "home/.glance"),
         // `$PWD` is expanded before `env` moves.
-        "env -C /tmp rm -rf \"$PWD/../home/.glance\"",
-        "cd .. && bash -c 'rm -rf \"$PWD/home/.glance\"'",
+        (
+            "env -C /tmp rm -rf \"$PWD/../home/.glance\"",
+            "$PWD/../home/.glance",
+        ),
+        (
+            "cd .. && bash -c 'rm -rf \"$PWD/home/.glance\"'",
+            "repo/../home/.glance",
+        ),
     ] {
-        let verdict = place.run(command);
-        assert!(
-            verdict.as_ref().is_some_and(Verdict::is_deny),
-            "{command}: {verdict:?}"
-        );
+        let denied = match target.strip_prefix("repo/") {
+            Some(rest) => format!("deny shell_delete_resolved {}/{rest}", place.path("repo")),
+            None => format!("deny shell_delete {target}"),
+        };
+        assert_eq!(shown(place.run(command)), denied, "{command}");
     }
 }
 

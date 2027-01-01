@@ -191,7 +191,8 @@ host. `E:name` is read both under the working directory and under `E:`'s root.
 to a path that starts with `$PWD`.** For example `env -C .. rm -rf .glance`,
 `f() { cd ..; rm -rf .glance; }; f` and `cd "$PWD/.." && rm -rf .glance`.
 Before, D2 did not see that each of these deletes the guard's state directory.
-`sudo -D` is followed too.
+`sudo -D` is followed too, and `$PWD` after a `cd` is the new folder, also inside
+`bash -c`.
 
 **No part of a secret that crosses a length limit reaches the judge.** The judge
 takes the secrets out of an owner message or an earlier call before it cuts

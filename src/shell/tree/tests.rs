@@ -482,6 +482,8 @@ fn pwd_follows_a_cd_and_not_a_wrappers_move() {
     // `$PWD` is expanded before `env` moves.
     assert_eq!(writes("env -C b tee \"$PWD/a\""), ["/repo/a"]);
     assert_eq!(writes("cd b && bash -c 'tee \"$PWD/a\"'"), ["/repo/b/a"]);
+    // A `$PWD` the command set stays possible where a `cd` may not have run.
+    assert_eq!(writes("PWD=/x; false || tee \"$PWD/a\""), ["/x/a"]);
 }
 
 #[test]
