@@ -41,8 +41,9 @@ There are four categories. A rule allows or denies one name in one of them.
   glob leaves the agent's settings, hooks and instructions in it protected. A rule
   for the exact path also beats the action set for that kind of file in the
   guard's config. The same goes for deleting or moving a folder that the guard
-  protects or that holds a locked file: with `~` allowed, `rm -rf ~/.claude` is
-  still blocked. A delete of a folder above a locked file is not caught today
+  protects. If the folder holds a locked file, no rule opens that, its exact path
+  included: `rm -rf ~/.claude` stays blocked where the guard's hook is in it. A
+  delete of a folder above a locked file is not caught today
   ([#20](https://github.com/glance-labs/glance-guard/issues/20)), and has to be
   before a rule can name a folder.
 - **Some built-in denies are locked:** `allow` and `undeny` refuse any name that a
@@ -196,8 +197,8 @@ scope that still decides.
   `strict` for `mcp` blocks every such tool that is not allowed.
 - An `mcp` rule goes by the name a server has in the harness's config, and whoever
   adds the server picks it. A project can name its own server `github`, and a rule
-  that allows `github` then covers it. The harness's own prompt before it starts a
-  project's server is the check for that.
+  that allows `github` then covers it. Where the harness asks before it starts a
+  project's server, that prompt is the check. The owner can switch it off.
 - While a rules file cannot be read, nothing counts as allowed, built-in entries
   included, and the guard says so. Locked entries still apply. The
   owner's denies and `strict` don't apply until it is fixed. Commands that change
