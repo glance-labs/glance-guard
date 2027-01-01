@@ -298,6 +298,7 @@ pub fn run() -> ExitCode {
     // Claude Code before 2.1.139 drops the hook's `args` and pipes the call to the bare command.
     if args.is_empty() && !std::io::stdin().is_terminal() {
         return refuse_hook(
+            harness::sender(&payload_from_stdin()),
             "glance-guard hook: Claude Code started the guard without its arguments.\n\
              The guard blocks every tool call until Claude Code is 2.1.139 or newer."
                 .to_owned(),
@@ -321,25 +322,35 @@ fn run_hook(arguments: Vec<String>) -> ExitCode {
             let ReinstallHint {
                 command, effect, ..
             } = reinstall_hint(&arguments);
-            refuse_hook(format!(
+            let sender = harness::sender(&payload_from_stdin());
+            let flag = sender.map_or("", |harness| {
+                harness.reinstall_flag(&Machine::read(None), &arguments)
+            });
+            let reason = format!(
                 "glance-guard hook: the hook command has {problem}.\n\
                  The guard blocks every tool call until the owner runs\n\
-                 `{command}` in their own terminal,\n\
+                 `{command}{flag}` in their own terminal,\n\
                  which rewrites it and {effect}."
-            ))
+            );
+            refuse_hook(sender, reason)
         }
     }
 }
 
-/// Blocks the call and shows the agent `reason`. Not exit 1: the harness would run the
-/// call unchecked, and nobody would notice that the guard is off.
-fn refuse_hook(reason: String) -> ExitCode {
-    // The harness may still be writing the payload, and a closed pipe is another failure.
+/// What the harness piped to the hook, or nothing when the owner typed the command. It
+/// is read to the end: a pipe closed on a harness still writing is another failure.
+fn payload_from_stdin() -> Vec<u8> {
     let mut payload = Vec::new();
     if !std::io::stdin().is_terminal() {
         let _ = std::io::stdin().read_to_end(&mut payload);
     }
-    if let Some(deny) = harness::refusal(&payload, reason.clone()) {
+    payload
+}
+
+/// Blocks the call and shows the agent `reason`. Not exit 1: the harness would run the
+/// call unchecked, and nobody would notice that the guard is off.
+fn refuse_hook(sender: Option<Harness>, reason: String) -> ExitCode {
+    if let Some(deny) = harness::refusal(sender, &reason) {
         return print(&Answer::done(deny));
     }
     print(&Answer {

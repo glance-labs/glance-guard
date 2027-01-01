@@ -110,6 +110,15 @@ impl Harness {
         }
     }
 
+    /// The flag that makes `guard install` rewrite only the hook this harness ran with
+    /// `arguments`, or `""` when a plain install is the advice.
+    pub(crate) fn reinstall_flag(self, machine: &Machine, arguments: &[String]) -> &'static str {
+        match self {
+            Self::ClaudeCode => "",
+            Self::Cursor => cursor::reinstall_flag(machine, arguments),
+        }
+    }
+
     /// Whether the harness will call the guard from `cwd`, which has its symlinks
     /// resolved. `None` when the harness is not on the machine.
     pub(crate) fn status(
@@ -146,22 +155,41 @@ impl Harness {
 /// The harness that sent a hook's payload, and the call in it when there is one to
 /// check. `None` when no harness the guard knows sent it.
 pub(crate) fn call(payload: &[u8], config: &Config) -> Option<(Option<Call>, Harness)> {
-    let Value::Object(input) = json::parse(&String::from_utf8_lossy(payload))? else {
-        return None;
+    let input = read_payload(payload)?;
+    let sender = sent_by(&input)?;
+    let call = match sender {
+        Harness::ClaudeCode => claude_code::call(input, config),
+        Harness::Cursor => cursor::call(input, config),
     };
-    if claude_code::sent(&input) {
-        return Some((claude_code::call(input, config), Harness::ClaudeCode));
-    }
-    cursor::sent(&input).then(|| (cursor::call(input, config), Harness::Cursor))
+    Some((call, sender))
 }
 
-/// What the hook prints to refuse the call in `payload` when its own command is
-/// broken. `None` for a harness that blocks on the hook's exit 2 alone.
-pub(crate) fn refusal(payload: &[u8], reason: String) -> Option<String> {
-    let Value::Object(input) = json::parse(&String::from_utf8_lossy(payload))? else {
-        return None;
-    };
-    cursor::sent(&input).then(|| cursor::refusal(reason))
+/// The harness that sent a hook's payload. `None` when the guard knows none that did.
+pub(crate) fn sender(payload: &[u8]) -> Option<Harness> {
+    sent_by(&read_payload(payload)?)
+}
+
+fn read_payload(payload: &[u8]) -> Option<Map<String, Value>> {
+    match json::parse(&String::from_utf8_lossy(payload))? {
+        Value::Object(input) => Some(input),
+        _ => None,
+    }
+}
+
+fn sent_by(input: &Map<String, Value>) -> Option<Harness> {
+    if claude_code::sent(input) {
+        return Some(Harness::ClaudeCode);
+    }
+    cursor::sent(input).then_some(Harness::Cursor)
+}
+
+/// What the hook prints to refuse a call when its own command is broken. `None` for a
+/// harness that the hook answers with exit 2 instead.
+pub(crate) fn refusal(sender: Option<Harness>, reason: &str) -> Option<String> {
+    match sender? {
+        Harness::ClaudeCode => None,
+        Harness::Cursor => Some(cursor::refusal(reason.to_owned())),
+    }
 }
 
 /// What the hook prints for a verdict. An allow is the harness's "no opinion", so

@@ -41,6 +41,15 @@ pub(super) fn runs_claude_codes_hook(machine: &Machine) -> bool {
         && hook_count > usize::from(is_managed)
 }
 
+/// Cursor also runs Claude Code's hook, which `--harness cursor` does not rewrite.
+pub(super) fn reinstall_flag(machine: &Machine, arguments: &[String]) -> &'static str {
+    let mut own_hooks = installed_hooks(machine).into_iter();
+    match own_hooks.any(|(_, own)| own == arguments) {
+        true => " --harness cursor",
+        false => "",
+    }
+}
+
 /// Whether this payload is one of Cursor's that the guard reads.
 pub(super) fn sent(input: &Map<String, Value>) -> bool {
     EVENTS.contains(&text(input, "hook_event_name"))

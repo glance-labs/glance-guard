@@ -172,7 +172,8 @@ checkout's `.git` file now ask. `git.exe` counts as
 `git`, also for the ask about `core.hooksPath`.
 
 **A hook command with an argument the hook does not take, or `--state-dir`
-without a path, blocks every call.** `guard status` flags it and names the fix.
+without a path, blocks every call.** The block and `guard status` name the
+command that fixes it.
 
 **Each wait for the network stops 0.5 s before the hook's time limit
 and asks.** Only the last 64 MB of a transcript is read.
