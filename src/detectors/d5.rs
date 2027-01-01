@@ -199,10 +199,11 @@ fn check_installs(case: &Case, network: &dyn Network, scan: &Scan) -> Option<Dec
         true => b,
         false => a,
     };
-    let listed = also_uncommitted(&findings);
+    let uncommitted = findings.iter().filter(|found| found.is_uncommitted);
+    let uncommitted: Vec<String> = uncommitted.map(|found| found.package.clone()).collect();
     let mut worst = findings.into_iter().reduce(stricter)?;
-    if worst.is_uncommitted {
-        worst.fact += &listed;
+    if worst.decision != Decision::Allow {
+        worst.fact += &also_uncommitted(&uncommitted, &worst.package);
     }
     Some(Decided {
         verdict: verdict(&worst, &log, fetched),
@@ -251,14 +252,13 @@ fn add_uncommitted(case: &Case, additions: &Additions, findings: &mut Vec<Findin
     }
 }
 
-/// Names every uncommitted package, because the reason is about only one of them.
-fn also_uncommitted(findings: &[Finding]) -> String {
+/// Names every uncommitted package, because the reason is about only one package.
+fn also_uncommitted(names: &[String], reason_is_about: &str) -> String {
     const SHOWN: usize = 10;
-    let names = findings.iter().filter(|found| found.is_uncommitted);
-    let names: Vec<String> = names.map(|found| format!("`{}`", found.package)).collect();
-    if names.len() < 2 {
+    if names.iter().all(|name| name == reason_is_about) {
         return String::new();
     }
+    let names: Vec<String> = names.iter().map(|name| format!("`{name}`")).collect();
     let shown = names[..names.len().min(SHOWN)].join(", ");
     match names.len().saturating_sub(SHOWN) {
         0 => format!(" (not committed yet: {shown})"),

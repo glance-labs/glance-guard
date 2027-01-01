@@ -27,6 +27,8 @@ pub(crate) struct Install {
     pub(crate) remote_source: bool,
     /// `xargs` runs it, so the packages can come from the input and not from the text.
     pub(crate) from_xargs: bool,
+    /// `npm i -g`, which reads no manifest.
+    pub(crate) global: bool,
 }
 
 /// The subcommands that install by name. `None` for any other program, so
@@ -203,6 +205,7 @@ fn read_one(program: &str, words: &mut Words) -> Option<(Install, Option<String>
             // `--flag=value` is the program's syntax, not the shell's: the parser hands it over
             // as one word.
             after_flag = !word.contains('=');
+            install.global |= is_global(word);
             if before_subcommand(program).contains(&word.as_str()) {
                 words.next();
                 after_flag = false;
@@ -235,6 +238,10 @@ fn read_one(program: &str, words: &mut Words) -> Option<(Install, Option<String>
     Some((install, None))
 }
 
+fn is_global(word: &str) -> bool {
+    matches!(word, "-g" | "--global" | "--location=global")
+}
+
 /// The packages of `npm i a b`.
 fn read_names(install: &mut Install, words: &mut Words) {
     while let Some(word) = words.next() {
@@ -249,6 +256,7 @@ fn read_names(install: &mut Install, words: &mut Words) {
         if let Some(file) = requirement {
             install.add_requirement(file);
         } else if word.starts_with('-') {
+            install.global |= is_global(word);
             // `--git=https://…`, `--editable=git+https://…` and uv's `--with=git+…`.
             let names_source = |flag: &str| match flag {
                 "--git" | "--editable" => true,

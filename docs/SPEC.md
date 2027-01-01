@@ -154,7 +154,8 @@ harness ◄── deny or ask ─── adapter ◄─ Verdict ──┘
 - **Hook:** the entry point. The harness starts a new process for each call
   ([ADR-0006](adr/0006-one-process-per-call.md)). Every wait in it, for the
   network or for `git`, ends early enough to leave half a second to log and
-  print the answer, and a wait cut short asks. If it is still running at its
+  print the answer, and a wait cut short asks, except for `git`
+  ([ADR-0034](adr/0034-a-manifest-vouches-for-what-is-committed.md)). If it is still running at its
   time limit, `hook_timeout_ms`, it exits without a verdict and the harness
   decides.
 - **CLI:** the owner's commands. The hook and the CLI are the same binary.
@@ -233,7 +234,7 @@ Each limit is a key in `config.json`, unless the table says otherwise.
 | `d5_registry_cache_ttl_days`: how long D5 trusts "this package exists" | 7 days | D5 looks it up again |
 | `d5_negative_cache_ttl_days`: how long D5 trusts "no such package" | 1 day | D5 looks it up again |
 | `d5_fresh_days`: age under which a package is new | 90 days | The package is not new |
-| `hook_timeout_ms`: the whole hook, never under 1 s plus the online steps that are on (D5's 2 s, then `judge.timeout_ms`), and never over 14 s, under the harness's 15 s. `guard status` shows the limit in force. | 8 s | Each wait stops 0.5 s before the limit and asks. Past the limit, the hook gives no verdict and the harness decides. |
+| `hook_timeout_ms`: the whole hook, never under 1 s plus the online steps that are on (D5's 2 s, then `judge.timeout_ms`), and never over 14 s, under the harness's 15 s. `guard status` shows the limit in force. | 8 s | Each wait stops 0.5 s before the limit and asks, except the one for `git`. Past the limit, the hook gives no verdict and the harness decides. |
 
 ## Known gaps
 

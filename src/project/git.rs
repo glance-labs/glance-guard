@@ -7,7 +7,7 @@
 
 mod config;
 
-use crate::machine;
+use crate::machine::{self, Machine};
 use std::fs::{self, File, Metadata};
 use std::io::{Read, Write};
 use std::path::Path;
@@ -111,11 +111,11 @@ fn owner_and_names(_found: &Metadata) -> (Option<u32>, u64) {
 /// The most that `git` may print for one question.
 const MAX_ANSWER: u64 = 16 * 1024 * 1024;
 
-/// Each of `files` as the last commit has it, or `None` for one it does not have.
-/// `files` are relative to `top`, the repository's own directory, and use `/`.
-///
-/// `None` when `git` cannot tell, as without a commit, or has not by `until`.
+/// Each of `files` as the last commit has it, or `None` for one it does not have. They
+/// are relative to `top`, the repository's directory, and use `/`. `None` for them all
+/// when `git` cannot tell, as without a commit, or has not by `until`.
 pub(super) fn committed(
+    machine: &Machine,
     top: &str,
     files: &[String],
     until: Instant,
@@ -127,8 +127,8 @@ pub(super) fn committed(
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     // A variable such as `GIT_DIR` names another repository.
-    for (name, _) in std::env::vars_os() {
-        if name.to_string_lossy().to_uppercase().starts_with("GIT_") {
+    for (name, _) in &machine.env {
+        if name.to_uppercase().starts_with("GIT_") {
             git.env_remove(name);
         }
     }

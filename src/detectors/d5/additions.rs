@@ -5,7 +5,7 @@
 
 use super::limit;
 use crate::case::Case;
-use crate::project::{Added, Family};
+use crate::project::{Added, Family, file_name, is_same_package};
 use crate::shell::{self, Install, Script};
 use std::cell::OnceCell;
 use std::path::Path;
@@ -25,7 +25,7 @@ pub(super) struct Additions<'a> {
 struct Command {
     /// Where it can run an install.
     dirs: Vec<String>,
-    /// The names of the files it writes.
+    /// The names of the files it writes, without those outside [`Self::dirs`].
     writes: Vec<String>,
 }
 
@@ -36,7 +36,7 @@ pub(super) enum FromManifests {
     ChangedFirst(String),
 }
 
-pub(super) fn family(install: &Install) -> Option<Family> {
+fn family(install: &Install) -> Option<Family> {
     match install.manager.as_str() {
         "npm" | "pnpm" | "yarn" | "bun" => Some(Family::JavaScript),
         "pip" | "pip3" | "uv" | "poetry" | "pdm" => Some(Family::Python),
@@ -55,13 +55,16 @@ impl<'a> Additions<'a> {
         }
     }
 
-    /// The manifest that gained this package, if the last commit does not have it.
+    /// A manifest has this package and the last commit does not.
     pub(super) fn has(&self, install: &Install, package: &str) -> bool {
-        let same = |added: &Added| {
-            let name = added.package.as_deref().unwrap_or_default();
-            name.eq_ignore_ascii_case(package)
+        let Some(family) = family(install) else {
+            return false;
         };
-        family(install).is_some_and(|family| self.added(family).iter().any(same))
+        let mut names = self
+            .added(family)
+            .iter()
+            .filter_map(|one| one.package.as_ref());
+        names.any(|name| is_same_package(family, name, package))
     }
 
     /// For the first install of each family that reads manifests, what all of them take.
@@ -77,23 +80,16 @@ impl<'a> Additions<'a> {
 
     fn taken(&self, family: Family) -> FromManifests {
         let listed: Vec<&str> = self.listed().map(file_name).collect();
-        let is_read = |file: &str| match family {
-            Family::JavaScript => file == "package.json",
-            Family::Python if listed.is_empty() => file == "pyproject.toml",
-            Family::Python => file != "pyproject.toml" || listed.contains(&file),
-        };
-        let mut writes = self.command().writes.iter();
-        let written = writes.find(|file| match family {
-            Family::JavaScript => is_read(file),
-            Family::Python if listed.is_empty() => is_read(file),
+        let is_read = |file: &&String| match family {
+            Family::JavaScript => *file == "package.json",
+            Family::Python if listed.is_empty() => *file == "pyproject.toml",
             Family::Python => listed.contains(&file.as_str()),
-        });
-        if let Some(file) = written {
+        };
+        if let Some(file) = self.command().writes.iter().find(is_read) {
             return FromManifests::ChangedFirst(file.clone());
         }
         let added = self.added(family).iter();
-        let read = added.filter(|added| is_read(file_name(&added.file)));
-        FromManifests::Packages(read.cloned().collect())
+        FromManifests::Packages(added.filter(|one| one.is_read).cloned().collect())
     }
 
     fn added(&self, family: Family) -> &[Added] {
@@ -159,9 +155,19 @@ impl<'a> Additions<'a> {
             command.dirs.extend(places.take(MAX_DIRS));
         }
         command.dirs.truncate(MAX_DIRS);
-        let writes = script.writes.iter();
-        let writes = writes.map(|target| file_name(&target.raw).to_owned());
-        command.writes.extend(writes);
+        for target in &script.writes {
+            let mut places = command.dirs.iter();
+            let is_inside = places.any(|dir| {
+                let path = self.resolve(&target.raw, dir);
+                path.is_some_and(|path| {
+                    Path::new(&path).starts_with(&start)
+                        || Path::new(&path).parent() == Some(Path::new(dir))
+                })
+            });
+            if is_inside {
+                command.writes.push(file_name(&target.raw).to_owned());
+            }
+        }
         for nested in &script.nested {
             self.follow(nested, command);
         }
@@ -171,6 +177,7 @@ impl<'a> Additions<'a> {
 /// It installs what a manifest declares, as well as what it names.
 fn reads_manifest(install: &Install) -> bool {
     match family(install) {
+        Some(Family::JavaScript) if install.global => false,
         Some(Family::JavaScript) => {
             let subcommand = install.subcommand.as_str();
             matches!(subcommand, "install" | "i" | "add")
@@ -184,9 +191,4 @@ fn reads_manifest(install: &Install) -> bool {
         }
         None => false,
     }
-}
-
-fn file_name(path: &str) -> &str {
-    let name = Path::new(path).file_name();
-    name.and_then(|name| name.to_str()).unwrap_or(path)
 }

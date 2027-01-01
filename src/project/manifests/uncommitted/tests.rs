@@ -1,7 +1,7 @@
 use super::*;
 
 fn names(file: &str, text: &str) -> Vec<String> {
-    let found = declared(file, text).into_iter();
+    let found = declared(file, text).dependencies.into_iter();
     found
         .map(|one| one.package.unwrap_or_else(|| "(remote)".to_owned()))
         .collect()

@@ -6,7 +6,7 @@
 
 mod uncommitted;
 
-pub(crate) use uncommitted::{Added, Family};
+pub(crate) use uncommitted::{Added, Family, file_name, is_same_package};
 
 use super::Project;
 use crate::config::D5_ONLINE_MS;
@@ -86,8 +86,8 @@ impl Project<'_> {
         self.manifests().binaries.contains(name)
     }
 
-    /// When D5's registry lookups for a call must end, and its wait for `git`. Fixed the first time it is asked
-    /// for, so D5 gets it as a value and never reads the clock.
+    /// When D5's registry lookups for a call must end, and its wait for `git`. Fixed the
+    /// first time it is asked for, so D5 gets it as a value and never reads the clock.
     pub(crate) fn online_until(&self) -> Instant {
         *self
             .online_until

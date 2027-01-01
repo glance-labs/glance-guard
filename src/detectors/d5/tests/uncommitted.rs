@@ -37,8 +37,19 @@ impl Repository {
     }
 
     fn git(&self, args: &[&str]) {
-        let app = format!("{}/app", self.scratch.path());
-        let config = ["-c", "user.name=a", "-c", "user.email=a@b.invalid"];
+        self.git_in("", args);
+    }
+
+    fn git_in(&self, folder: &str, args: &[&str]) {
+        let app = format!("{}/app/{folder}", self.scratch.path());
+        let config = [
+            "-c",
+            "user.name=a",
+            "-c",
+            "user.email=a@b.invalid",
+            "-c",
+            "commit.gpgsign=false",
+        ];
         let mut git = Command::new("git");
         git.args(["-C", &app]).args(config).args(args);
         let out = git.output().expect("git runs");
@@ -211,6 +222,7 @@ fn a_command_that_writes_the_manifest_it_installs_from_asks() {
     }
     it.is_silent("echo x >> notes.txt && npm install");
     it.is_silent("cat package.json && npm install");
+    it.is_silent("cp package.json ../package.json && npm install");
 }
 
 #[test]
@@ -252,6 +264,93 @@ fn without_a_commit_the_manifests_vouch_for_what_they_have() {
     it.is_silent("npm install");
     it.git(&["init", "-q"]);
     it.is_silent("npm install");
+}
+
+#[test]
+fn a_repository_inside_another_is_compared_with_its_own_commit() {
+    let it = Repository::new();
+    it.write(
+        "package.json",
+        r#"{"workspaces": ["p/*"], "dependencies": {"react": "1"}}"#,
+    );
+    it.write("p/sub/package.json", r#"{"dependencies": {"ghost": "1"}}"#);
+    it.git_in("p/sub", &["init", "-q"]);
+    it.git_in("p/sub", &["add", "-A"]);
+    it.git_in("p/sub", &["commit", "-qm", "x"]);
+    it.is_silent("npm install");
+    it.is_silent("cd p/sub && npm install");
+    it.is_silent("npm install --prefix p/sub");
+    it.write(
+        "p/sub/package.json",
+        r#"{"dependencies": {"ghost": "1", "b": "1"}}"#,
+    );
+    it.asks_about("npm install", "b");
+}
+
+#[test]
+fn a_package_is_found_by_the_name_it_is_installed_under() {
+    let it = Repository::new();
+    it.write(
+        "package.json",
+        r#"{"dependencies": {"react": "patch:react@1#x", "hub": "github:o/hub", "four": "npm:lodash@4"}}"#,
+    );
+    let ask = |name: &str| (name.to_owned(), "ask".to_owned());
+    let mut stopped = it.stopped("npm install");
+    stopped.sort();
+    assert_eq!(stopped, [ask(REMOTE_SOURCE), ask("lodash")]);
+    it.write("node_modules/hub/package.json", "{}");
+    it.write("node_modules/four/package.json", "{}");
+    it.is_silent("npm install");
+
+    it.write("requirements.txt", "flask\nruamel.yaml\n");
+    it.asks_about("pip install -r requirements.txt", "ruamel.yaml");
+    it.write(
+        "venv/Lib/site-packages/ruamel_yaml-0.18.dist-info/METADATA",
+        "",
+    );
+    it.is_silent("pip install -r requirements.txt");
+}
+
+#[test]
+fn a_package_that_the_command_does_not_install_is_not_asked_about() {
+    let it = Repository::new();
+    it.write("requirements-dev.txt", "black\n");
+    it.is_silent("pip install -r requirements.txt");
+    it.write("requirements.txt", "flask\n-r requirements-dev.txt\n");
+    it.asks_about("pip install -r requirements.txt", "black");
+
+    it.write("package.json", r#"{"dependencies": {"b": "1"}}"#);
+    it.asks_about("npm install -g typescript", "typescript");
+    it.write("package.json", PACKAGE);
+    it.write("ex/package.json", r#"{"dependencies": {"c": "1"}}"#);
+    it.is_silent("npm install");
+    it.asks_about("npm --prefix ex install", "c");
+}
+
+#[test]
+fn a_python_project_is_known_by_every_spelling_of_a_name() {
+    let it = Repository::new();
+    let text = "[project]\nname = \"My_App\"\ndependencies = [\"flask\"]\n\
+        [project.optional-dependencies]\nall = [\"my-app[dev]\"]\n";
+    it.write("pyproject.toml", text);
+    it.is_silent("pip install -e .");
+    it.write("requirements.txt", "flask\nnot_real\n");
+    it.asks_about("pip install not_real", "not_real");
+    it.asks_about("pip install not-real", "not-real");
+}
+
+#[test]
+fn a_reason_about_a_named_package_lists_the_uncommitted_ones_too() {
+    let it = Repository::new();
+    it.write(
+        "package.json",
+        r#"{"dependencies": {"react": "1", "b": "1"}}"#,
+    );
+    let verdict = it.check("npm install ghost", "do some work");
+    let reason = verdict.expect("a verdict").reason.expect("a reason");
+    assert!(
+        reason.contains("`ghost` does not exist on registry.npmjs.org (not committed yet: `b`)")
+    );
 }
 
 /// `npm pkg set` writes the file without naming it.

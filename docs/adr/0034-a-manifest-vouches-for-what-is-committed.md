@@ -16,7 +16,7 @@ existing project asks about nothing.
 - **Which installs:** `npm`, `pnpm`, `yarn` and `bun` read the nearest `package.json` and
   the ones of its workspace. `pip` and `uv pip` read the files that `-r` names and those
   they include, and otherwise the nearest `pyproject.toml`. `npm ci` checks nothing more,
-  because it fails when the lockfile lacks a dependency. For a named package, D5 looks in
+  because it fails when the lockfile lacks a dependency, and neither does `npm i -g`. For a named package, D5 looks in
   all of these manifests.
 - **Which directories:** where the call starts, and where a `cd` or a flag such as
   `--prefix` goes.
@@ -59,10 +59,13 @@ only records by default. So the guard does start it, as `git cat-file --batch`:
 
 - `git` cannot tell who added a package. One that the owner added asks too, until it is
   installed or committed.
+- npm skips an optional dependency that is not for this system, so that one asks until it is
+  committed.
 - Without a virtual environment D5 cannot see that a Python package is installed, and
   with Yarn's Plug'n'Play there is no `node_modules`. Such a package asks until it is
   committed.
-- D5 uses `cds` and `writes` of the command as sets, without their order. So
+- D5 ignores the order of the directory changes and the writes in a command. So
+  `cd ui && npm install` also asks about what the first directory's manifest gained, and
   `npm install && echo '{}' > package.json` asks too.
 - Known gaps. D5 does not notice:
   - a package the agent commits before it installs
