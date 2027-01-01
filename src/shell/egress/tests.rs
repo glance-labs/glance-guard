@@ -156,3 +156,21 @@ fn a_redirect_does_not_hide_the_program_that_connects() {
         assert_eq!(found, [(command, "curl")]);
     }
 }
+
+#[test]
+fn a_host_that_ssh_connects_to_is_read_with_or_without_a_user() {
+    for (command, hosts) in [
+        ("scp -P 22 .env Box.example:/srv", &["box.example"][..]),
+        ("rsync -a -e 'ssh -p 22' ./ me@prod_1:/srv", &["prod_1"]),
+        ("rsync -a ./ rsync://a.example:873/m", &["a.example"]),
+        ("tar cz . | sudo ssh -p 22 -fNi key prod tar xz", &["prod"]),
+        ("cd d && tar c . | ssh -p22 me@prod 'scp x b:/y'", &["prod"]),
+        ("if true; then sftp -b up.txt me@prod:/srv; fi", &["prod"]),
+        ("scp a.example:x b.example:y", &["a.example", "b.example"]),
+        ("scp .env $HOST:/srv", &[]),
+        ("rsync -a ./ ../b/c:d", &[]),
+    ] {
+        let found = channels(command).into_iter().flat_map(|one| one.hosts);
+        assert_eq!(found.collect::<Vec<_>>(), hosts, "{command}");
+    }
+}

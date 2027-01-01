@@ -1137,7 +1137,8 @@ fn allow_host(typed: &Typed) -> Answer {
         .find_map(|scheme| host.strip_prefix(scheme))
         .unwrap_or(&host);
     let host = host.split('/').next().unwrap_or_default();
-    let in_host = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-';
+    // An alias in `~/.ssh/config` can hold a `_`.
+    let in_host = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || "._-".contains(c);
     if host.is_empty() || !host.chars().all(in_host) {
         return Answer::failed(format!("Not a hostname: {typed_host}"));
     }

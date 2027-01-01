@@ -8,7 +8,8 @@
 use super::scan::{self, NETWORK_PROGRAMS};
 use super::tree::{WHOLE_COPIES, line};
 use super::words::{
-    Masked, commands, mask_heredocs, mask_possible_heredocs, program, strip_quotes,
+    Masked, commands, mask_heredocs, mask_possible_heredocs, program, program_after_keyword,
+    simple_commands, strip_quotes,
 };
 use crate::project::holds_credentials;
 use crate::text::is_space;
@@ -301,8 +302,62 @@ fn channel(text: &str, masked: &str, (tool, certain): (String, bool)) -> Channel
         text: text.to_owned(),
         tool,
         certain,
-        hosts: scan::hosts(masked),
+        hosts: scan::unique([scan::hosts(masked), ssh_hosts(masked)].concat()),
     }
+}
+
+/// The hosts that `ssh`, `sftp`, `scp` and `rsync` connect to in `text`. They need no
+/// user in front, because `~/.ssh/config` can hold it.
+fn ssh_hosts(text: &str) -> Vec<String> {
+    let mut hosts = Vec::new();
+    for words in simple_commands(text) {
+        let (program, args) = program_after_keyword(&words);
+        // The letters whose value is the next word, as the 22 in `ssh -p 22 host`.
+        let valued = match program {
+            "ssh" => "BbcDEeFIiJLlmOoPpQRSWw",
+            "sftp" => "BbcDFiJloPRSs",
+            "scp" => "cDFiJloPSX",
+            "rsync" => "efBMT",
+            _ => continue,
+        };
+        let takes_next = |word: &str| {
+            let letters = word.strip_prefix('-').filter(|all| !all.starts_with('-'));
+            letters.and_then(|all| {
+                all.find(|c| valued.contains(c))
+                    .map(|at| at + 1 == all.len())
+            })
+        };
+        let mut operands = Vec::new();
+        let mut args = args.iter();
+        while let Some(word) = args.next() {
+            if takes_next(word) == Some(true) {
+                args.next();
+            } else if !word.starts_with('-') {
+                operands.push(strip_quotes(word));
+            }
+        }
+        match program {
+            // What follows the host is a command to run there.
+            "ssh" | "sftp" => hosts.extend(operands.first().and_then(|to| ssh_host(to))),
+            _ => {
+                let remote = operands.iter().filter(|path| is_remote(path));
+                hosts.extend(remote.filter_map(|path| ssh_host(path)));
+            }
+        }
+    }
+    hosts
+}
+
+/// The host in `user@host:path` or `rsync://user@host:port/path`. `None` when a variable
+/// stands for it.
+fn ssh_host(destination: &str) -> Option<String> {
+    let address = destination
+        .split_once("://")
+        .map_or(destination, |(_, address)| address);
+    let address = address.split('/').next()?;
+    let host = address.rsplit('@').next()?.split(':').next()?;
+    let in_host = |c: char| c.is_ascii_alphanumeric() || "._-".contains(c);
+    (!host.is_empty() && host.chars().all(in_host)).then(|| host.to_lowercase())
 }
 
 /// The parts of `command` that can open a file, one per line: the arguments of its

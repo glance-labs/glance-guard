@@ -187,6 +187,11 @@ host. `E:name` is read both under the working directory and under `E:`'s root.
 
 ### Fixed
 
+**The guard reads the host of `ssh`, `sftp`, `scp`, and `rsync` without a user in
+front.** For example `scp .env prod:/srv`. Before, D3 denied such a send even after
+`allow-host prod`. D4 and the judge now see these hosts too. `allow-host` also takes
+a name with a `_`.
+
 **D3 stops a send of a folder that contains credentials.** For example
 `scp -r ~/ host:`, or `rsync -a ./ host:/srv` in a project with a `.env`. D3 lists
 the names in a folder that `scp -r`, `rsync`, or `tar` sends, up to 10,000. To send
