@@ -168,8 +168,6 @@ fn a_host_that_ssh_connects_to_is_read_with_or_without_a_user() {
         ("if true; then sftp -b up.txt me@prod:/srv; fi", &["prod"]),
         ("scp a.example:x b.example:y", &["a.example", "b.example"]),
         ("scp .env $HOST:/srv", &[]),
-        ("scp a.example:/.env \"me@$NEW:/\"", &[]),
-        ("scp a.example:/.env \"$DEST\"", &[]),
         ("scp \"$FILE\" prod:/srv", &["prod"]),
         ("bash -c 'tar cz . | ssh prod tar xz'", &["prod"]),
         ("rsync -a ./ ../b/c:d", &[]),
@@ -179,4 +177,26 @@ fn a_host_that_ssh_connects_to_is_read_with_or_without_a_user() {
         let found = crate::shell::scan::unique(found.collect());
         assert_eq!(found, hosts, "{command}");
     }
+}
+
+#[test]
+fn a_host_that_the_text_does_not_show_is_reported() {
+    for (destination, is_unread) in [
+        ("$NEW:/srv", true),
+        ("me@${NEW}:/srv", true),
+        ("$DEST", true),
+        ("$(./new-ip.sh):/srv", true),
+        ("me@`cat /etc/new`:/srv", true),
+        ("[::1]:/srv", true),
+        ("b.example:$DIR/x", false),
+        ("$DIR/x", false),
+        ("$HOME", false),
+        ("$(mktemp -d)", false),
+    ] {
+        let found = channels(&format!("scp a.example:/x \"{destination}\""));
+        assert_eq!(found[0].has_unread_host, is_unread, "{destination}");
+        assert_eq!(found[0].hosts[0], "a.example");
+    }
+    let found = channels("tar cz . | ssh 2001:db8::1 tar xz");
+    assert!(found[0].has_unread_host && found[0].hosts.is_empty());
 }

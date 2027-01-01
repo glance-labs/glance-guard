@@ -25,6 +25,8 @@ pub(crate) struct Channel {
     pub(crate) certain: bool,
     /// The hosts this pipeline names, not those of the rest of the command.
     pub(crate) hosts: Vec<String>,
+    /// `ssh`, `sftp`, `scp` or `rsync` also connects to a host the text does not show.
+    pub(crate) has_unread_host: bool,
 }
 
 /// A program that reaches the network on some of its subcommands.
@@ -297,29 +299,29 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
 }
 
 fn channel(text: &str, masked: &str, (tool, certain): (String, bool)) -> Channel {
-    // With one host that cannot be read, none counts: an allowed host beside it, as in
-    // `scp known:/.env "$NEW:/"`, must not clear the send.
-    let hosts = ssh_hosts(text).map_or_else(Vec::new, |hosts| {
-        scan::unique([scan::hosts(masked), hosts].concat())
-    });
+    let destinations = ssh_hosts(text);
+    let has_unread_host = destinations.contains(&None);
+    let ssh_hosts = destinations.into_iter().flatten();
+    let hosts = scan::hosts(masked).into_iter().chain(ssh_hosts).collect();
     Channel {
         text: text.to_owned(),
         tool,
         certain,
-        hosts,
+        hosts: scan::unique(hosts),
+        has_unread_host,
     }
 }
 
 /// The hosts that `ssh`, `sftp`, `scp` and `rsync` connect to in `text`. They need no
 /// user in front, because `~/.ssh/config` can hold it. `None` when one cannot be read.
-fn ssh_hosts(text: &str) -> Option<Vec<String>> {
+fn ssh_hosts(text: &str) -> Vec<Option<String>> {
     let mut hosts = Vec::new();
     line::walk(text, |_, line| {
         for command in &line.commands {
             hosts.extend(connects_to(command.name(), &command.args));
         }
     });
-    hosts.into_iter().collect()
+    hosts
 }
 
 /// Each host in the arguments of one of those programs, `None` for one that cannot be read.
@@ -350,9 +352,11 @@ fn connects_to(program: &str, args: &[String]) -> Vec<Option<String>> {
         // What follows the host is a command to run there.
         "ssh" | "sftp" => operands.truncate(1),
         _ => {
-            // `$DEST` alone can hold a host and its path.
-            let is_variable = |path: &String| path.starts_with('$') && !path.contains('/');
-            let destination = operands.pop_if(|path| is_variable(path));
+            // `$DEST` alone can hold a host and its path. These cannot.
+            const LOCAL: [&str; 5] = ["$HOME", "$PWD", "$TMPDIR", "$(pwd", "$(mktemp"];
+            let is_local = |path: &str| LOCAL.iter().any(|start| path.starts_with(start));
+            let is_variable = |path: &str| path.starts_with('$') && !path.contains('/');
+            let destination = operands.pop_if(|path| is_variable(path) && !is_local(path));
             operands.retain(|path| is_remote(path));
             operands.extend(destination);
         }
@@ -360,14 +364,19 @@ fn connects_to(program: &str, args: &[String]) -> Vec<Option<String>> {
     operands.iter().map(|to| ssh_host(to)).collect()
 }
 
-/// The host in `user@host:path` or `rsync://user@host:port/path`. `None` when a variable
-/// stands for it.
+/// The host in `user@host:path` or `rsync://user@host:port/path`. `None` for a variable,
+/// and for an IPv6 address, which `allow-host` does not take.
 fn ssh_host(destination: &str) -> Option<String> {
     let address = destination
         .split_once("://")
         .map_or(destination, |(_, address)| address);
     let address = address.split('/').next()?;
-    let host = address.rsplit('@').next()?.split(':').next()?;
+    let host = address.rsplit('@').next()?;
+    let in_ipv6 = |c: char| c.is_ascii_hexdigit() || c == ':';
+    if host.matches(':').count() > 1 && host.chars().all(in_ipv6) {
+        return None;
+    }
+    let host = host.split(':').next()?;
     let in_host = |c: char| c.is_ascii_alphanumeric() || "._-".contains(c);
     (!host.is_empty() && host.chars().all(in_host)).then(|| host.to_lowercase())
 }
@@ -536,6 +545,10 @@ fn copied_folders(program: &str, args: &[String], cds: &[String]) -> Vec<SentFol
 
 /// `host:path` or `rsync://host/path`. On Windows, `c:` is a drive.
 fn is_remote(path: &str) -> bool {
+    // The `/` in `$(cat /etc/host):/srv` is the script's.
+    if path.contains("):") || path.contains("`:") {
+        return true;
+    }
     let host = path.split('/').next().unwrap_or_default();
     host.find(':')
         .is_some_and(|at| at > usize::from(cfg!(windows)))
