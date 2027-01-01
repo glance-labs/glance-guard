@@ -5,8 +5,8 @@ three events the adapter reads: `beforeShellExecution`, `beforeMCPExecution`
 and `preToolUse`. It does so only when `~/.cursor` exists, and
 `--harness cursor` fails without it. Cursor makes that folder on its first
 start, so the guard never sets up Cursor's files before Cursor does.
-`--managed` installs into Claude Code alone and leaves Cursor's files as they
-are.
+`--managed` writes another file
+([ADR-0036](0036-a-managed-cursor-install-edits-the-machines-hooks-file.md)).
 
 Each entry is a command and a timeout, nothing more. Cursor lets an entry set
 `failClosed: true`, which blocks the call when the hook crashes, times out or
@@ -17,7 +17,7 @@ harness under Cursor as it does under Claude Code
 ## Consequences
 
 - A project's `.cursor/hooks.json` adds hooks but cannot remove the user's, so
-  `guard status` reads only the user's file.
+  `guard status` never reads it.
 - Cursor also runs the hooks in `~/.claude/settings.json` on `preToolUse`, with
   its own payload. It drops one when the user's hooks file holds the same
   command for the same event, so the guard writes its command as Cursor writes

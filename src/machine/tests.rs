@@ -96,3 +96,18 @@ fn a_step_never_waits_past_the_time_the_hook_keeps_to_answer() {
     machine.answer_by = Some(before);
     assert_eq!(machine.until(hour), before, "already past it");
 }
+
+#[test]
+fn the_home_before_sudo_is_that_of_who_typed_it() {
+    let passwd = "root:x:0:0:root:/root:/bin/sh\nann:x:1000:0:Ann,,,:/home/ann:/bin/sh\n";
+    assert_eq!(home_in_passwd(passwd, "1000").as_deref(), Some("/home/ann"));
+    assert_eq!(home_in_passwd(passwd, "7"), None);
+
+    let home_with = |env: &[(&str, &str)]| {
+        let env = env.iter().map(|(k, v)| (k.to_string(), v.to_string()));
+        let root = Machine::new("/root".to_owned(), String::new(), None, env.collect(), 0);
+        root.before_sudo().home
+    };
+    assert_eq!(home_with(&[("SUDO_HOME", "/home/ann")]), "/home/ann");
+    assert_eq!(home_with(&[]), "/root");
+}

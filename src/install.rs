@@ -5,7 +5,7 @@
 //! stays, a file it cannot read is never written, and a write is whole or does
 //! not happen. An `Err` is a message for the owner.
 
-use crate::machine::{self, Machine};
+use crate::machine::{self, Machine, StateDirFrom};
 use crate::{surface, text};
 use serde_json::{Map, Value};
 use std::borrow::Cow;
@@ -287,7 +287,7 @@ pub(crate) fn read_settings(file: &str) -> Result<Option<Map<String, Value>>, St
 }
 
 /// Settings, and the bytes they were read from.
-type ReadSettings = (Vec<u8>, Map<String, Value>);
+pub(crate) type ReadSettings = (Vec<u8>, Map<String, Value>);
 
 /// [`read_settings`], with the bytes they were read from.
 pub(crate) fn read_settings_bytes(file: &str) -> Result<Option<ReadSettings>, String> {
@@ -353,22 +353,110 @@ pub(crate) fn save(
     machine: &Machine,
     file: &str,
     read: Option<Vec<u8>>,
-    settings: Map<String, Value>,
+    text: &str,
 ) -> Result<Option<String>, String> {
     let failed = |error| format!("Could not write {file}: {error}. It was not changed.");
     if let Some(dir) = Path::new(file).parent() {
         fs::create_dir_all(dir).map_err(failed)?;
     }
     make_state_dir(&machine.glance_home).map_err(failed)?;
-    let mut backup = None;
-    if let Some(bytes) = read {
-        let copy = format!("{file}.glance-backup-{}", machine.now_ms);
-        // Settings can hold keys, so only the owner may read the copy.
-        machine::write_private(Path::new(&copy), &bytes).map_err(failed)?;
-        backup = Some(copy);
-    }
-    write_whole(file, settings).map_err(failed)?;
+    let backup = back_up_settings(machine, file, read).map_err(failed)?;
+    write_whole(file, text).map_err(failed)?;
     Ok(backup)
+}
+
+/// Keeps a copy of a harness's settings file, such as `settings.json` or `hooks.json`,
+/// next to it before the guard writes it, and returns the copy's path. `old` is what the
+/// file holds now, or `None` when there is no file yet.
+fn back_up_settings(
+    machine: &Machine,
+    file: &str,
+    old: Option<Vec<u8>>,
+) -> io::Result<Option<String>> {
+    let Some(bytes) = old else { return Ok(None) };
+    let copy = format!("{file}.glance-backup-{}", machine.now_ms);
+    // Settings can hold keys, so only the owner may read the copy.
+    machine::write_private(Path::new(&copy), &bytes)?;
+    Ok(Some(copy))
+}
+
+/// The state directory a hook's command names. A managed hook is every user's, so it
+/// names no one's, and a `--state-dir` typed for one is refused.
+pub(crate) fn hook_command_state_dir(
+    machine: &Machine,
+    managed: bool,
+) -> Result<Option<&str>, String> {
+    if managed && machine.state_dir_from == Some(StateDirFrom::Flag) {
+        return Err(
+            "A managed hook runs for every user of this machine, and each keeps their \
+             state in their own ~/.glance, so --managed does not take --state-dir."
+                .to_owned(),
+        );
+    }
+    Ok(machine.given_state_dir().filter(|_| !managed))
+}
+
+/// [`save`] for a file that every user of the machine reads. It makes no state
+/// directory: under `sudo` that would be root's.
+pub(crate) fn save_managed_settings(
+    machine: &Machine,
+    file: &str,
+    read: Option<Vec<u8>>,
+    text: &str,
+) -> Result<Option<String>, String> {
+    let failed = |error: io::Error| {
+        let hint = admin_rights_hint(machine, &error);
+        format!("Could not write {file}: {error}. It was not changed.{hint}")
+    };
+    // Made one by one, so that each new folder can be opened to its readers.
+    let dirs: Vec<&Path> = Path::new(file).ancestors().skip(1).collect();
+    for dir in dirs.into_iter().rev().filter(|dir| !dir.exists()) {
+        fs::create_dir(dir).map_err(failed)?;
+        make_readable_by_all(dir, 0o755).map_err(failed)?;
+    }
+    // An administrator's own file keeps the permissions they gave it.
+    let is_new_file = read.is_none();
+    let backup = back_up_settings(machine, file, read).map_err(failed)?;
+    write_whole(file, text).map_err(failed)?;
+    if is_new_file {
+        make_readable_by_all(Path::new(file), 0o644).map_err(failed)?;
+    }
+    Ok(backup)
+}
+
+/// Root writes the managed settings, under any umask, and the harness reads them
+/// as the owner.
+#[cfg_attr(not(unix), expect(unused_variables, clippy::unnecessary_wraps))]
+fn make_readable_by_all(path: &Path, mode: u32) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(mode))?;
+    }
+    Ok(())
+}
+
+/// How to run this managed command again with the rights the managed folder needs,
+/// when `error` is the lack of them.
+pub(crate) fn admin_rights_hint(machine: &Machine, error: &io::Error) -> String {
+    if error.kind() != ErrorKind::PermissionDenied {
+        return String::new();
+    }
+    match cfg!(windows) {
+        true => "\nManaged settings need administrator rights. Run this again from a \
+                 terminal you started as administrator."
+            .to_owned(),
+        false => {
+            let typed_arguments = std::env::args_os().skip(1);
+            let typed_arguments = typed_arguments.map(|arg| quote(&arg.to_string_lossy()));
+            let typed_arguments: Vec<String> = typed_arguments.collect();
+            format!(
+                "\nManaged settings need administrator rights. Run:\n\n\x20 sudo {} {}",
+                quote(&this_program(machine)),
+                typed_arguments.join(" ")
+            )
+        }
+    }
 }
 
 /// Only the owner can read the guard's state.
@@ -380,9 +468,13 @@ fn make_state_dir(dir: &str) -> io::Result<()> {
     builder.create(dir)
 }
 
+/// Settings as the text of a file.
+pub(crate) fn to_text(settings: Map<String, Value>) -> String {
+    format!("{:#}\n", Value::Object(settings))
+}
+
 /// Replaces the settings file in one step, so that a crash leaves the old one or the new one.
-pub(crate) fn write_whole(file: &str, settings: Map<String, Value>) -> io::Result<()> {
-    let text = serde_json::to_string_pretty(&Value::Object(settings))? + "\n";
+pub(crate) fn write_whole(file: &str, text: &str) -> io::Result<()> {
     // Replacing a link would cut the file off from the dotfiles it lives in.
     let target = machine::real_path(file).unwrap_or_else(|| file.to_owned());
     let old = fs::metadata(&target).ok();
@@ -393,7 +485,7 @@ pub(crate) fn write_whole(file: &str, settings: Map<String, Value>) -> io::Resul
         ));
     }
     let draft = format!("{target}.glance-{}.tmp", std::process::id());
-    let written = write_draft(&draft, &text, old).and_then(|()| fs::rename(&draft, &target));
+    let written = write_draft(&draft, text, old).and_then(|()| fs::rename(&draft, &target));
     if written.is_err() {
         let _ = fs::remove_file(&draft);
     }

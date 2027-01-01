@@ -16,9 +16,8 @@ guard no longer takes its switches from the environment. Entries under
 
 **`guard install` now writes Cursor's hooks, so run `glance-guard guard install`
 again.** Until then, `guard status` says Cursor will not run the hook and
-fails. The hooks go in `~/.cursor/hooks.json`, and a file with comments is left
-as it is. Take them out first. Cursor runs the guard once on a call, though it
-also runs Claude Code's hooks.
+fails. The hooks go in `~/.cursor/hooks.json`, and your comments there stay. Cursor
+runs the guard once on a call, though it also runs Claude Code's hooks.
 
 **`GLANCE_DISABLE` is gone, and `pause`, `resume`, `disable` and
 `enable` switch the guard off and on.** `pause` takes `20m`, `1h`, `4h` or `8h`
@@ -80,9 +79,10 @@ never prints a value.
 guard's state, when a pause ends, and for each harness whether it runs the hook
 and why not. The exit status is the same as without the flag.
 
-**`guard install --managed` registers the hook in Claude Code's managed
-settings, where no project can switch it off.** It needs `sudo`, or an
-administrator's terminal on Windows. `guard uninstall --managed` removes it.
+**`guard install --managed` registers the hook for every user of the machine, in
+Claude Code's managed settings and Cursor's machine-wide hooks file.** No project
+can switch Claude Code's managed hook off. It needs `sudo`, or an administrator's
+terminal on Windows. `guard uninstall --managed` removes it.
 
 **The hook reads Cursor's payloads.** Shell commands come from
 `beforeShellExecution`, where an ask stays an ask. MCP calls come from
