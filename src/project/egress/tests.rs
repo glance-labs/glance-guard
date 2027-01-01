@@ -124,6 +124,47 @@ fn a_host_the_owner_adds_is_saved_once_and_counts_at_once() {
 }
 
 #[test]
+fn what_the_owner_decides_comes_before_the_defaults_and_the_longest_name_wins() {
+    let scratch = Scratch::new();
+    write(&scratch, ".git/HEAD", "ref: refs/heads/main\n");
+    let remote = "[remote \"a\"]\n\turl = https://git.example/o/r.git\n";
+    write(&scratch, ".git/config", remote);
+    let machine = machine(&scratch);
+    let mut project = Project::new(&machine, scratch.path());
+    assert!(!project.revoke_host("new.example").expect("an answer"));
+    assert_eq!(read(&project.state_file(FILE)), None);
+    for host in ["GitHub.com", "git.example", "localhost", "files.gitlab.com"] {
+        assert!(project.allows_host(host), "{host}");
+        assert!(project.revoke_host(host).expect("saved"), "{host}");
+        assert!(!project.allows_host(host), "{host}");
+        assert!(!project.revoke_host(host).expect("an answer"), "{host}");
+    }
+    // `api.github.com` is built in too, and goes with the host above it.
+    for host in ["api.github.com", "a.b.github.com", "a.files.gitlab.com"] {
+        assert!(!project.allows_host(host), "{host}");
+    }
+    assert!(project.allows_host("gitlab.com") && project.allows_host("registry.gitlab.com"));
+    project.allow_host("raw.github.com").expect("a grant");
+    assert!(project.allows_host("raw.github.com") && !project.allows_host("github.com"));
+    let mut later = Project::new(&machine, scratch.path());
+    assert!(!later.allows_host("git.example"));
+    later.allow_host("github.com").expect("a grant");
+    assert!(later.allows_host("github.com") && later.allows_host("api.github.com"));
+}
+
+/// Only a default or a host above it needs the host kept as revoked.
+#[test]
+fn a_revoked_grant_leaves_nothing_behind() {
+    let scratch = Scratch::new();
+    let machine = machine(&scratch);
+    let mut project = Project::new(&machine, scratch.path());
+    project.allow_host("new.example").expect("a grant");
+    assert!(project.revoke_host("new.example").expect("saved"));
+    let saved = read(&project.state_file(FILE));
+    assert_eq!(saved.as_deref(), Some("{\n  \"hosts\": []\n}\n"));
+}
+
+#[test]
 fn a_file_that_cannot_be_read_allows_no_host() {
     let scratch = Scratch::new();
     let machine = machine(&scratch);

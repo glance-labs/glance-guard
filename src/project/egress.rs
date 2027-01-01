@@ -1,13 +1,13 @@
 //! The egress allowlist: the hosts this project already talks to (D3, D4, D5, D6a).
 //!
-//! Built-in hosts, the project's git remotes, and the hosts the owner added.
+//! Built-in hosts and the project's git remotes are defaults. What the owner allowed or
+//! revoked comes before them.
 //! Anything that cannot be read adds no host. No file that an agent edits as
 //! ordinary work adds one, or the agent could open its own way out.
 
 use super::{Project, git};
 use regex::Regex;
 use serde_json::{Value, json};
-use std::collections::HashSet;
 use std::io;
 
 const FILE: &str = "egress-allow.json";
@@ -31,97 +31,148 @@ const BUILT_IN: [&str; 14] = [
 
 /// Where each host on the egress allowlist comes from. A host can have several sources.
 pub(crate) struct HostSources {
+    /// Without those the owner revoked, as in `git_remotes`.
     pub(crate) built_in: Vec<String>,
     pub(crate) git_remotes: Vec<String>,
     pub(crate) granted: Vec<String>,
+    pub(crate) revoked: Vec<String>,
+}
+
+impl HostSources {
+    fn allowed(&self) -> impl Iterator<Item = &String> {
+        let defaults = self.built_in.iter().chain(&self.git_remotes);
+        defaults.chain(&self.granted)
+    }
+
+    /// The longest name that covers `host` decides, so the owner can revoke one host
+    /// under an allowed one, or allow one under a revoked one.
+    fn allows(&self, host: &str) -> bool {
+        let host = host.to_lowercase();
+        if host.is_empty() {
+            return false;
+        }
+        // By listed host and not by parent: a host of a million names has as many parents.
+        let covers = |listed: &&String| is_at_or_under(&host, listed);
+        let revoked = self.revoked.iter().filter(covers).map(String::len).max();
+        let allowed = self.allowed().filter(covers).map(String::len).max();
+        let is_this_machine =
+            ["localhost", "127.0.0.1", "::1"].contains(&host.as_str()) || host.ends_with(".local");
+        allowed > revoked || (is_this_machine && revoked.is_none())
+    }
+}
+
+fn is_at_or_under(host: &str, listed: &str) -> bool {
+    let before = host.strip_suffix(listed);
+    before.is_some_and(|before| before.is_empty() || before.ends_with('.'))
+}
+
+/// The owner's own decisions, as `egress-allow.json` has them. What is not text stays.
+struct Saved {
+    granted: Vec<Value>,
+    revoked: Vec<Value>,
+}
+
+impl Saved {
+    /// Takes `host` out of `list`, and says whether it was there.
+    fn take(list: &mut Vec<Value>, host: &str) -> bool {
+        let before = list.len();
+        list.retain(|old| old.as_str().is_none_or(|old| old.to_lowercase() != host));
+        list.len() != before
+    }
 }
 
 impl Project<'_> {
-    /// `host` is this machine, or is on the egress allowlist, or is under a host that is.
+    /// `host` is this machine, or is at or under a host on the egress allowlist, and the
+    /// owner has not revoked it.
     pub(crate) fn allows_host(&self, host: &str) -> bool {
-        let host = host.to_lowercase();
-        if ["localhost", "127.0.0.1", "::1"].contains(&host.as_str()) || host.ends_with(".local") {
-            return true;
-        }
-        // By allowed host and not by parent: a host of a million names has as many parents.
-        let is_at_or_under = |allowed: &String| {
-            let before = host.strip_suffix(allowed.as_str());
-            before.is_some_and(|before| before.is_empty() || before.ends_with('.'))
-        };
-        !host.is_empty() && self.hosts().iter().any(is_at_or_under)
+        self.host_sources().allows(host)
     }
 
     /// The whole egress allowlist, sorted.
     pub(crate) fn allowed_hosts(&self) -> Vec<&str> {
-        let mut hosts: Vec<&str> = self.hosts().iter().map(String::as_str).collect();
-        hosts.sort_unstable();
-        hosts
+        sorted(self.host_sources().allowed().map(String::as_str).collect())
     }
 
     /// The egress allowlist by source, each list sorted.
-    pub(crate) fn host_sources(&self) -> HostSources {
-        let saved = self.saved_hosts();
-        let granted = saved.iter().filter_map(Value::as_str);
-        let sorted = |mut hosts: Vec<String>| {
-            hosts.sort_unstable();
-            hosts.dedup();
-            hosts
-        };
-        HostSources {
-            built_in: sorted(BUILT_IN.into_iter().map(str::to_owned).collect()),
-            git_remotes: sorted(self.remote_hosts()),
-            granted: sorted(granted.map(str::to_lowercase).collect()),
-        }
+    pub(crate) fn host_sources(&self) -> &HostSources {
+        self.hosts.get_or_init(|| self.sources(&self.saved_hosts()))
     }
 
     /// Adds a host for this project, for good.
     pub(crate) fn allow_host(&mut self, host: &str) -> io::Result<()> {
-        let mut hosts = self.saved_hosts();
-        let host = Value::from(host.to_lowercase());
-        if !hosts.contains(&host) {
-            hosts.push(host);
+        let host = host.to_lowercase();
+        let mut saved = self.saved_hosts();
+        Saved::take(&mut saved.revoked, &host);
+        let host = Value::from(host);
+        if !saved.granted.contains(&host) {
+            saved.granted.push(host);
         }
-        self.hosts.take();
-        self.write_state(FILE, &json!({ "hosts": hosts }))
+        self.save_hosts(&saved)
     }
 
-    /// Takes back a host the owner added. Whether the owner had added it.
+    /// Stops allowing a host for this project, wherever it was allowed from. False when
+    /// it was not allowed.
     pub(crate) fn revoke_host(&mut self, host: &str) -> io::Result<bool> {
-        let mut hosts = self.saved_hosts();
-        let before = hosts.len();
-        hosts.retain(|old| old.as_str().is_none_or(|old| old.to_lowercase() != host));
-        if hosts.len() == before {
+        let host = host.to_lowercase();
+        let mut saved = self.saved_hosts();
+        let was_granted = Saved::take(&mut saved.granted, &host);
+        // A default, or a host above this one, can still allow it.
+        let still_allowed = self.sources(&saved).allows(&host);
+        if still_allowed {
+            saved.revoked.push(host.into());
+        } else if !was_granted {
             return Ok(false);
         }
-        self.hosts.take();
-        self.write_state(FILE, &json!({ "hosts": hosts }))?;
+        self.save_hosts(&saved)?;
         Ok(true)
     }
 
-    fn hosts(&self) -> &HashSet<String> {
-        self.hosts.get_or_init(|| {
-            let HostSources {
-                built_in,
-                git_remotes,
-                granted,
-            } = self.host_sources();
-            built_in
-                .into_iter()
-                .chain(git_remotes)
-                .chain(granted)
-                .collect()
-        })
+    fn sources(&self, saved: &Saved) -> HostSources {
+        let texts = |list: &[Value]| {
+            let texts = list.iter().filter_map(Value::as_str);
+            sorted(texts.map(str::to_lowercase).collect())
+        };
+        let revoked = texts(&saved.revoked);
+        let defaults = |mut hosts: Vec<String>| {
+            hosts.retain(|host| !revoked.iter().any(|revoked| is_at_or_under(host, revoked)));
+            sorted(hosts)
+        };
+        HostSources {
+            built_in: defaults(BUILT_IN.into_iter().map(str::to_owned).collect()),
+            git_remotes: defaults(self.remote_hosts()),
+            granted: texts(&saved.granted),
+            revoked,
+        }
     }
 
-    fn saved_hosts(&self) -> Vec<Value> {
+    fn saved_hosts(&self) -> Saved {
         let saved = self.state_json(FILE).unwrap_or_default();
-        saved["hosts"].as_array().cloned().unwrap_or_default()
+        let list = |key: &str| saved[key].as_array().cloned().unwrap_or_default();
+        Saved {
+            granted: list("hosts"),
+            revoked: list("revoked"),
+        }
+    }
+
+    fn save_hosts(&mut self, saved: &Saved) -> io::Result<()> {
+        self.hosts.take();
+        let mut file = json!({ "hosts": saved.granted });
+        if !saved.revoked.is_empty() {
+            file["revoked"] = saved.revoked.clone().into();
+        }
+        self.write_state(FILE, &file)
     }
 
     fn remote_hosts(&self) -> Vec<String> {
         let urls = git::remote_urls(&self.dir(), &self.machine.home).join("\n");
         hosts_in(&urls, r"(?:https?://|@)([A-Za-z0-9_.-]+)[/:]")
     }
+}
+
+fn sorted<T: Ord>(mut hosts: Vec<T>) -> Vec<T> {
+    hosts.sort_unstable();
+    hosts.dedup();
+    hosts
 }
 
 fn hosts_in(text: &str, pattern: &str) -> Vec<String> {

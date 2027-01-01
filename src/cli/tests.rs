@@ -685,7 +685,7 @@ fn an_exemption_is_revoked_as_guard_show_prints_it_and_others_stay() {
         assert_eq!(answer, Answer::done(says));
         let again = piped(&machine, &format!("revoke {name}"));
         assert_eq!(again.status, FAILED, "{name}");
-        let why = format!("No exemption for {name} in this project.");
+        let why = format!("{name} is not allowed in this project, so there is nothing to revoke.");
         assert!(again.err.starts_with(&why), "{}", again.err);
     }
     let left = project();
@@ -695,23 +695,39 @@ fn an_exemption_is_revoked_as_guard_show_prints_it_and_others_stay() {
 }
 
 #[test]
-fn a_revoked_host_that_is_still_allowed_says_so() {
+fn a_built_in_host_is_revoked_shown_and_allowed_again() {
     let scratch = Scratch::new();
     let machine = machine(&scratch, &[]);
+    let show = |list: &str| {
+        let shown = typed(&machine, "guard show --json").out;
+        let shown: Value = serde_json::from_str(&shown).expect("JSON");
+        shown["hosts"][list].clone()
+    };
     assert_eq!(typed(&machine, "allow-host api.github.com").status, 0);
-    let answer = typed(&machine, "revoke api.github.com");
     assert_eq!(
-        answer,
+        typed(&machine, "revoke github.com"),
         Answer::done(
-            "Revoked the host api.github.com for this project.\n\
-             It is still allowed: it is a built-in host or one of a git remote, or is under \
-             another allowed host."
+            "Revoked the host github.com for this project.\n\
+             Still allowed, because you allowed them by name: api.github.com"
                 .to_owned()
         )
     );
-    let built_in = typed(&machine, "revoke api.github.com");
-    assert_eq!(built_in.status, FAILED);
-    assert!(built_in.err.contains("Built-in hosts"), "{}", built_in.err);
+    assert_eq!(show("revoked"), json!(["github.com"]));
+    let built_in = show("built_in");
+    assert!(
+        !built_in
+            .as_array()
+            .expect("a list")
+            .contains(&json!("github.com"))
+    );
+    let text = typed(&machine, "guard show").out;
+    assert!(
+        text.contains("\nrevoked hosts (1):\n  github.com\n"),
+        "{text}"
+    );
+    assert_eq!(typed(&machine, "revoke github.com").status, FAILED);
+    assert_eq!(typed(&machine, "allow-host github.com").status, 0);
+    assert_eq!(show("revoked"), json!([]));
 }
 
 /// A name can be a host and a file in the project. Both go, as that is the strict side.
@@ -827,6 +843,7 @@ fn show_prints_each_exemption_as_json_with_where_a_host_comes_from() {
                 "built_in": before["hosts"]["built_in"],
                 "git_remotes": ["git.example"],
                 "granted": ["a.example", "b.example"],
+                "revoked": [],
             },
             "write_paths": [machine::resolve(scratch.path(), "notes/a.md")],
             "tools": ["mcp__x__y"],

@@ -80,10 +80,11 @@ never prints a value.
 settings, where no project can switch it off.** It needs `sudo`, or an
 administrator's terminal on Windows. `guard uninstall --managed` removes it.
 
-**`revoke` takes back an exemption.** Give it a host, path or tool as
-`guard show` prints it. It refuses inside an agent session, but runs without a
-terminal, because it can only make the guard stricter. Before, you had to edit
-a file in `~/.glance`.
+**`revoke` takes back an exemption, or a host the guard allows by default.**
+Give it a host, path or tool as `guard show` prints it. A built-in host or one of
+a git remote can be revoked for the project, and `allow-host` brings it back. It
+refuses inside an agent session, but runs without a terminal, because it can
+only make the guard stricter.
 
 **The hook reads Cursor's payloads.** Shell commands come from
 `beforeShellExecution`, where an ask stays an ask. MCP calls come from
@@ -107,7 +108,8 @@ that Cursor adds to a message, such as an attached file, is not counted as the
 owner's.
 
 **`guard show --json` prints a project's exemptions as JSON.** It lists the
-hosts you allowed apart from the built-in ones and those of the git remotes.
+hosts you allowed or revoked apart from the built-in ones and those of the git
+remotes.
 
 **D2 protects Cursor's hooks for every user of the machine.** Their folder is
 `/Library/Application Support/Cursor` on macOS, `/etc/cursor` on Linux and

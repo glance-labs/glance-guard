@@ -217,7 +217,7 @@ const COMMANDS: &[Command] = &[
         needs_guard: false,
         takes: Some("<exemption>"),
         options: &[],
-        about: "Take back a host, path or tool that `guard show` lists",
+        about: "Stop allowing a host, path or tool that `guard show` lists",
         agent_refusal: Some(REVOKES),
         run: revoke,
     },
@@ -1212,6 +1212,7 @@ fn show(typed: &Typed) -> Answer {
                 "built_in": hosts.built_in,
                 "git_remotes": hosts.git_remotes,
                 "granted": hosts.granted,
+                "revoked": hosts.revoked,
             },
             "write_paths": project.allowed_write_paths(),
             "tools": project.allowed_tools(),
@@ -1228,6 +1229,7 @@ fn show(typed: &Typed) -> Answer {
         let _ = write!(out, "\n  {host}");
     }
     for (title, granted) in [
+        ("revoked hosts", &*project.host_sources().revoked),
         ("write exemptions", project.allowed_write_paths()),
         ("tools allowlisted wholesale", project.allowed_tools()),
     ] {
@@ -1289,8 +1291,7 @@ fn allow_host(typed: &Typed) -> Answer {
         .find_map(|scheme| host.strip_prefix(scheme))
         .unwrap_or(&host);
     let host = host.split('/').next().unwrap_or_default();
-    let in_host = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-';
-    if host.is_empty() || !host.chars().all(in_host) {
+    if !is_hostname(host) {
         return Answer::failed(format!("Not a hostname: {typed_host}"));
     }
     if let Err(error) = typed.project().allow_host(host) {
@@ -1332,7 +1333,7 @@ fn revoke(typed: &Typed) -> Answer {
     let mut project = typed.project();
     let revoked = (|| {
         Ok([
-            (project.revoke_host(&host)?, "host"),
+            (is_hostname(&host) && project.revoke_host(&host)?, "host"),
             (project.revoke_write_paths(&paths)?, "write path"),
             (project.revoke_tool(name)?, "tool"),
         ])
@@ -1341,25 +1342,35 @@ fn revoke(typed: &Typed) -> Answer {
         Ok(revoked) => revoked,
         Err(error) => return not_saved(&error),
     };
-    let kinds = revoked.iter().filter(|(was_granted, _)| *was_granted);
+    let kinds = revoked.iter().filter(|(was_allowed, _)| *was_allowed);
     let mut out: Vec<String> = kinds
         .map(|(_, kind)| format!("Revoked the {kind} {name} for this project."))
         .collect();
     if out.is_empty() {
         return Answer::failed(format!(
-            "No exemption for {name} in this project. To see what is granted: {}\n\
-             Built-in hosts and those of the git remotes cannot be revoked.",
+            "{name} is not allowed in this project, so there is nothing to revoke.\n\
+             To see what is: {}",
             suggest(typed.machine, "guard show")
         ));
     }
-    if revoked[0].0 && project.allows_host(&host) {
-        out.push(
-            "It is still allowed: it is a built-in host or one of a git remote, or is under \
-             another allowed host."
-                .to_owned(),
-        );
+    let under = format!(".{host}");
+    let granted = project.host_sources().granted.iter();
+    let kept: Vec<&str> = granted
+        .filter(|granted| granted.ends_with(&under))
+        .map(String::as_str)
+        .collect();
+    if revoked[0].0 && !kept.is_empty() {
+        out.push(format!(
+            "Still allowed, because you allowed them by name: {}",
+            kept.join(", ")
+        ));
     }
     Answer::done(out.join("\n"))
+}
+
+fn is_hostname(text: &str) -> bool {
+    let in_host = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-';
+    !text.is_empty() && text.chars().all(in_host)
 }
 
 fn approve_tool(typed: &Typed) -> Answer {

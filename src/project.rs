@@ -17,7 +17,6 @@ use crate::machine::{self, Machine};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::cell::{OnceCell, RefCell};
-use std::collections::HashSet;
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, Write};
 use std::time::Instant;
@@ -37,7 +36,7 @@ pub(crate) struct Project<'a> {
     real_dir: OnceCell<String>,
     state_dir: OnceCell<String>,
     baselines: RefCell<Option<Value>>,
-    hosts: OnceCell<HashSet<String>>,
+    hosts: OnceCell<egress::HostSources>,
     grants: OnceCell<grants::Grants>,
     manifests: OnceCell<manifests::Manifests>,
     secrets: OnceCell<Secrets>,

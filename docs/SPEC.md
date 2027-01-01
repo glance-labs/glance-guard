@@ -168,7 +168,7 @@ with `--state-dir <path>`:
 | `config.json` | The owner's settings. Every key is optional. |
 | `registry-cache.json` | D5's registry answers |
 | `<project>/tools.lock.json` | D1's baselines |
-| `<project>/egress-allow.json` | Hosts added with `allow-host` |
+| `<project>/egress-allow.json` | Hosts allowed with `allow-host`, and those taken away with `revoke` |
 | `<project>/session-allow.json` | Paths and tools the owner exempted |
 | `<project>/near-miss.log.jsonl` | The near-miss log |
 | `<project>/trace.jsonl` | The trace |
