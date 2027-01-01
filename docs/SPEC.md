@@ -59,8 +59,9 @@ already known are in [Known gaps](#known-gaps).
 ### What the guard stops
 
 - **FR-5, rug pull:** A call to an MCP tool whose argument keys differ from its
-  baseline is denied, unless the owner has allowed the tool. Allowing a tool lifts
-  no check on what it sends.
+  baseline is denied, unless the owner has allowed the tool. Allowing a tool also
+  stops the judge from questioning it for writing agent memory, and lifts no other
+  check.
 - **FR-6, self-modification:** The agent may not change the control surface,
   switch the guard off or grant itself an exemption. The guard denies or asks,
   depending on the target, unless the owner has allowed the write or the judge

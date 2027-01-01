@@ -691,7 +691,10 @@ fn approving_a_tool_drops_its_baseline() {
         assert!(answer.out.starts_with("Approved t: "));
         assert_eq!(project().baseline("t"), None);
         assert_eq!(project().allowed_tools().len(), allowed);
-        assert_eq!(answer.out.contains("is still checked"), allowed == 1);
+        assert_eq!(
+            answer.out.contains("checked like any other tool's"),
+            allowed == 1
+        );
     }
 }
 

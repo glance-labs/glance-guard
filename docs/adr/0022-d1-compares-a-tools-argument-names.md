@@ -31,8 +31,8 @@ baseline to compare the call with.
 - After a deny, the owner can run `approve-tool`. It deletes the baseline, and
   the next call records a new one.
 - `approve-tool --session` also allows the tool, so D1 stays silent about it from
-  then on. The tool is trusted for what it is and not for each call, so what it
-  sends is still checked.
+  then on. The tool is trusted for what it is and not for each call, so every
+  other check still runs on its calls.
 - Known gap: a call that uses an optional argument for the first time looks like
   a changed tool, and D1 denies it.
 

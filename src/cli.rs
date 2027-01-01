@@ -1192,7 +1192,7 @@ fn approve_tool(typed: &Typed) -> Answer {
         let _ = write!(
             out,
             "\nAlso allowed {name} for this project, so a changed definition no longer stops it.\n\
-             What it sends is still checked."
+             Its calls are otherwise checked like any other tool's."
         );
     }
     Answer::done(out)
