@@ -340,7 +340,7 @@ fn a_plain_install_over_a_broken_hook_says_where_the_state_goes() {
     let home = &plain.glance_home;
     hook_in(&settings, "settings.json", "--stat-dir /x");
     assert_eq!(
-        broken_hook_note(&plain),
+        broken_hook_note(&plain, &HARNESSES),
         Some(format!(
             "State dir: {home}, as the old hook command had --stat-dir, which the hook does \
              not take.\n"
@@ -348,18 +348,20 @@ fn a_plain_install_over_a_broken_hook_says_where_the_state_goes() {
     );
     hook_in(&settings, "settings.json", "--state-dir /x --wat");
     assert_eq!(
-        broken_hook_note(&plain),
+        broken_hook_note(&plain, &HARNESSES),
         Some(format!(
             "State dir: {home}, as the old hook command had --wat, which the hook does not \
              take.\nTo keep the old hook's folder instead, run: glance-guard guard install \
              --state-dir /x\n"
         ))
     );
+    // An install into Cursor alone leaves Claude Code's broken hook as it is.
+    assert_eq!(broken_hook_note(&plain, &[Harness::Cursor]), None);
     hook_in(&settings, "settings.json", "--state-dir /x");
-    assert_eq!(broken_hook_note(&plain), None);
+    assert_eq!(broken_hook_note(&plain, &HARNESSES), None);
     let flag = machine(&scratch, &[]).with_state_dir("y", StateDirFrom::Flag);
     hook_in(&settings, "settings.json", "--wat");
-    assert_eq!(broken_hook_note(&flag), None);
+    assert_eq!(broken_hook_note(&flag, &HARNESSES), None);
 }
 
 #[test]

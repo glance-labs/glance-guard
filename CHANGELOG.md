@@ -109,7 +109,8 @@ owner's.
 **`guard status` reports each harness on the machine, and fails if one of them
 will not run the hook.** The guard's own lines come first, then a block per
 harness. `settings`, `hook runs` and `guard running` are now `claude-code file`,
-`runs` and `running`, with the same for `cursor`. `hook installed` is gone.
+`runs` and `running`, with the same for `cursor`, and `hook command` is now
+`claude-code command`. `hook installed` is gone.
 
 **The help of `guard install` and `guard status` speaks of harnesses, not only
 Claude Code.** So do the note on a lowered time limit and the deny for removing

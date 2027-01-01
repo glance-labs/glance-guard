@@ -637,7 +637,7 @@ fn install(typed: &Typed) -> Answer {
     }
     // A managed install leaves the user's hook as it is.
     let replaced = (!managed)
-        .then(|| broken_hook_note(typed.machine))
+        .then(|| broken_hook_note(typed.machine, &harnesses))
         .flatten();
     let mut backups = String::new();
     for harness in harnesses {
@@ -796,11 +796,14 @@ fn uninstall(typed: &Typed) -> Answer {
 
 /// Where a plain `guard install` keeps the state when the hook command it
 /// replaces is broken, as that command's folder is not read then.
-fn broken_hook_note(machine: &Machine) -> Option<String> {
+fn broken_hook_note(machine: &Machine, harnesses: &[Harness]) -> Option<String> {
     if machine.given_state_dir().is_some() {
         return None;
     }
-    let (_, arguments) = harness::installed_hook(machine)?;
+    let mut hooks = harnesses
+        .iter()
+        .flat_map(|harness| harness.installed_hooks(machine));
+    let (_, arguments) = hooks.next()?;
     let problem = hook_state_dir(arguments.clone()).err()?;
     let mut note = format!(
         "State dir: {}, as the old hook command had {problem}.\n",
