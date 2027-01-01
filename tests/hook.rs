@@ -476,7 +476,7 @@ fn a_hook_command_with_an_argument_the_hook_does_not_take_blocks_every_call() {
     assert!(!world.0.join("project/x").exists());
     assert!(!world.0.join("project/my state").exists());
 
-    // Cursor lets a call through on exit 2, so there the block is Cursor's deny.
+    // Under Cursor the hook blocks with Cursor's deny, as it does any other call.
     let shell = br#"{"hook_event_name":"beforeShellExecution","conversation_id":"c","workspace_roots":["/"],"command":"ls","cwd":"/"}"#;
     for (args, has, command) in [
         (
