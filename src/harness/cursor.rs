@@ -6,12 +6,13 @@
 //! core makes that ask a deny.
 
 mod install;
+mod status;
 
-pub(crate) use install::Status as CursorStatus;
-pub(super) use install::{found, install, installed_hooks, managed_hook_file, status, uninstall};
+pub(super) use install::{found, install, installed_hooks, managed_hook_file, uninstall};
+pub(super) use status::status;
 
 use super::transcript::{self, Dialect, field};
-use super::{json, origin, text};
+use super::{Harness, json, origin, text};
 use crate::call::{Call, CallKind, Source, Verdict, arguments};
 use crate::config::Config;
 use crate::machine::Machine;
@@ -27,6 +28,17 @@ pub(super) const NO_OPINION: Option<&str> = Some("{}");
 /// Cursor sets this in every shell its agent starts.
 pub(super) fn in_session(machine: &Machine) -> Option<&'static str> {
     (machine.var("CURSOR_AGENT") == Some("1")).then_some("CURSOR_AGENT")
+}
+
+/// Whether Cursor runs Claude Code's user hook. Cursor takes the hooks in
+/// `~/.claude/settings.json` alone, not the managed ones or those in a folder that
+/// `CLAUDE_CONFIG_DIR` names. Its own managed hook replaces them.
+pub(super) fn runs_claude_codes_hook(machine: &Machine) -> bool {
+    let hook_count = Harness::ClaudeCode.installed_hooks(machine).len();
+    let is_managed = Harness::ClaudeCode.managed_hook_file(machine).is_some();
+    managed_hook_file(machine).is_none()
+        && machine.var("CLAUDE_CONFIG_DIR").is_none()
+        && hook_count > usize::from(is_managed)
 }
 
 /// Whether this payload is one of Cursor's that the guard reads.

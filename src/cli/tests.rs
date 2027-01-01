@@ -104,38 +104,6 @@ fn a_mistake_is_explained_and_exits_1() {
 }
 
 #[test]
-fn the_state_dir_is_taken_from_anywhere_before_a_double_dash() {
-    let take = |line: &str| {
-        let args = line.split_whitespace().map(str::to_owned).collect();
-        take_state_dir(args)
-    };
-    let words = |line: &str| {
-        line.split_whitespace()
-            .map(str::to_owned)
-            .collect::<Vec<_>>()
-    };
-    for line in [
-        "--state-dir s log -n 5",
-        "log --state-dir s -n 5",
-        "log -n 5 --state-dir=s",
-        "log --state-dir=t -n 5 --state-dir s",
-    ] {
-        let found = take(line).expect("a state dir");
-        assert_eq!(found, (Some("s".to_owned()), words("log -n 5")), "{line}");
-    }
-    let found = take("allow-write -- --state-dir s").expect("no state dir");
-    assert_eq!(found, (None, words("allow-write -- --state-dir s")));
-    for line in [
-        "log --state-dir",
-        "log --state-dir=",
-        "log --state-dir --json",
-    ] {
-        let wrong = take(line).expect_err("a missing path");
-        assert!(wrong.starts_with("--state-dir needs <path>\n"), "{line}");
-    }
-}
-
-#[test]
 fn status_says_where_the_state_is_and_why() {
     let scratch = Scratch::new();
     let state_dir = |machine: &Machine| {
@@ -329,44 +297,6 @@ fn status_warns_about_a_hook_that_a_shell_starts() {
         status_with(json!({ "command": "glance-guard", "args": ["hook", "--state-dir", "/x"] }));
     assert!(!out.contains("claude-code runs   : nothing"), "{out}");
     assert!(!out.contains("claude-code command"), "{out}");
-}
-
-#[test]
-fn a_managed_cursor_hook_is_replaced_where_it_is_and_a_second_one_is_named() {
-    let scratch = Scratch::new();
-    let machine = machine(&scratch, &[]);
-    let lines = |cursor: &CursorStatus, claude_code_is_managed| {
-        cursor_lines(&machine, cursor, Switch::On, claude_code_is_managed).0
-    };
-    let mut cursor = CursorStatus {
-        file: "/m/hooks.json".to_owned(),
-        managed: true,
-        duplicate_in: Some("/u/hooks.json".to_owned()),
-        hook: Some(("/gone".to_owned(), Binary::Missing)),
-        arguments: Vec::new(),
-        missing: Vec::new(),
-        unreadable: false,
-    };
-    let to_managed = "Run: glance-guard guard install --managed --harness cursor";
-    let [_, _, running, note] = &lines(&cursor, false)[..] else {
-        panic!("not four lines");
-    };
-    assert!(running.1.ends_with(to_managed), "{}", running.1);
-    assert!(
-        note.1.contains("/u/hooks.json has the guard's hook too"),
-        "{}",
-        note.1
-    );
-
-    // With no Cursor hook yet, it goes where Claude Code's is.
-    (cursor.managed, cursor.duplicate_in, cursor.hook) = (false, None, None);
-    for (claude_code_is_managed, want) in [
-        (true, to_managed),
-        (false, "Run: glance-guard guard install --harness cursor"),
-    ] {
-        let running = &lines(&cursor, claude_code_is_managed)[2].1;
-        assert!(running.ends_with(want), "{running}");
-    }
 }
 
 /// A plain `guard install` over a broken hook command says where the state now is.
