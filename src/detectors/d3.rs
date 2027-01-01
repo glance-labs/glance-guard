@@ -42,6 +42,7 @@ pub(crate) fn check(case: &Case) -> Option<Verdict> {
         return None;
     }
     let mut leak = None;
+    let mut folder = Folder::new(case);
     for channel in case.channels() {
         // Keep reading: a send to a known host must not hide a later one to a new host.
         if only_known_hosts(case, channel) {
@@ -51,7 +52,7 @@ pub(crate) fn check(case: &Case) -> Option<Verdict> {
         if leak.is_some() && !channel.certain {
             continue;
         }
-        if let Some(found) = find(case, channel) {
+        if let Some(found) = find(case, channel, &mut folder) {
             leak = Some((channel, found));
             if channel.certain {
                 break;
@@ -71,8 +72,9 @@ pub(crate) fn known_host_sends(case: &Case) -> Vec<TracedSend> {
         return Vec::new();
     }
     let known = |channel: &&Channel| only_known_hosts(case, channel);
+    let mut folder = Folder::new(case);
     let send = |channel: &Channel| {
-        let (secret, file) = find(case, channel)?.parts();
+        let (secret, file) = find(case, channel, &mut folder)?.parts();
         Some(TracedSend {
             secret,
             file,
@@ -92,7 +94,7 @@ fn only_known_hosts(case: &Case, channel: &Channel) -> bool {
     !channel.hosts.is_empty() && !channel.has_unread_host && channel.hosts.iter().all(known)
 }
 
-fn find(case: &Case, channel: &Channel) -> Option<Found> {
+fn find<'a>(case: &'a Case, channel: &Channel, folder: &mut Folder<'a>) -> Option<Found> {
     let body = text::prefix(&channel.body, case.config.d3_scan_cap_bytes);
     if let Some(name) = case.project.secrets(case.config).found_in(body) {
         return Some(Found::Secret(name.to_owned()));
@@ -102,7 +104,7 @@ fn find(case: &Case, channel: &Channel) -> Option<Found> {
     match sensitive_file(&opened) {
         Some(file) => Some(Found::File(file.to_owned())),
         None if case.call.kind == CallKind::Shell => {
-            let start = start_folder(case, body);
+            let start = folder.at(case, body);
             find_in_folders(case, body, start.as_deref())
                 .or_else(|| find_by_folder(case, body, start.as_deref()))
         }
@@ -110,11 +112,42 @@ fn find(case: &Case, channel: &Channel) -> Option<Found> {
     }
 }
 
-/// The folder that `pipeline` starts in, or `None` when the command does not show it.
-fn start_folder(case: &Case, pipeline: &str) -> Option<String> {
-    let before = case.call.command().split_once(pipeline);
-    let cds = shell::scan(before.map_or("", |(before, _)| before)).cds()?;
-    follow(case, &case.call.cwd, &cds)
+/// The folder that the command is in, pipeline by pipeline. It reads each `cd` once:
+/// from the start for each send, a long command would outlast the hook.
+struct Folder<'a> {
+    /// The command from the last pipeline on.
+    rest: &'a str,
+    /// The length of that pipeline. The next one can have the text that it starts with.
+    last: usize,
+    /// `None` after a `cd` that the command does not show.
+    path: Option<String>,
+}
+
+impl<'a> Folder<'a> {
+    fn new(case: &'a Case) -> Self {
+        Self {
+            rest: case.call.command(),
+            last: 0,
+            path: Some(case.call.cwd.clone()),
+        }
+    }
+
+    /// The folder that `pipeline` starts in.
+    fn at(&mut self, case: &'a Case, pipeline: &str) -> Option<String> {
+        let next = self.rest[self.last..].find(pipeline);
+        let at = next.map(|at| self.last + at).or_else(|| {
+            // A nested command line comes after the ones around it.
+            *self = Self::new(case);
+            self.rest.find(pipeline)
+        });
+        let (before, rest) = self.rest.split_at(at.unwrap_or(0));
+        self.rest = rest;
+        self.last = at.map_or(0, |_| pipeline.len());
+        let cds = shell::scan(before).cds();
+        let start = self.path.take();
+        self.path = start.and_then(|start| follow(case, &start, &cds?));
+        self.path.clone()
+    }
 }
 
 /// Where `cds` lead from `start`.
@@ -146,10 +179,17 @@ fn find_by_folder(case: &Case, pipeline: &str, start: Option<&str>) -> Option<Fo
         if !may_hold || !is_cwd_relative(case.machine(), &path) {
             return None;
         }
-        let real = case.resolve(&path, dir).ok()?;
-        // A word such as `POST` or `host:` is no file. A glob can match one.
-        let is_file = path.contains('*') || Path::new(&*real).exists();
-        (is_file && holds_credentials(&real)).then(|| Found::File(shown_path(case, &real)))
+        // A word such as `POST` or `host:` is no file.
+        let real = match path.rsplit_once('/').unwrap_or((".", &path)) {
+            (folder, name) if name.contains('*') => {
+                let folder = case.resolve(folder, dir).ok()?;
+                let name = case.project.credentials_like(&folder, name)?;
+                format!("{folder}/{name}")
+            }
+            _ => case.resolve(&path, dir).ok()?.to_string(),
+        };
+        (Path::new(&real).is_file() && holds_credentials(&real))
+            .then(|| Found::File(shown_path(case, &real)))
     };
     let start: Rc<str> = start?.into();
     shell::scan(pipeline).steps().iter().find_map(|steps| {

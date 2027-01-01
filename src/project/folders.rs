@@ -46,6 +46,19 @@ impl Project<'_> {
         }
         None
     }
+
+    /// The first credentials file in `folder` whose name fits `pattern`.
+    pub(crate) fn credentials_like(&self, folder: &str, pattern: &str) -> Option<String> {
+        for entry in fs::read_dir(folder).ok()?.flatten() {
+            self.names_left.set(self.names_left.get().checked_sub(1)?);
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let fits = fits(pattern, &name) && holds_credentials(&format!("{folder}/{name}"));
+            if fits && entry.path().is_file() {
+                return Some(name);
+            }
+        }
+        None
+    }
 }
 
 /// Whether `--exclude pattern` leaves out `path`.
@@ -61,6 +74,11 @@ fn excludes_path(pattern: &str, path: &str) -> bool {
             || pattern.ends_with(&format!("/{path}"));
     }
     let name = path.rsplit('/').next().unwrap_or_default();
+    fits(pattern, name)
+}
+
+/// Whether `name` fits `pattern`, which can have one `*`.
+fn fits(pattern: &str, name: &str) -> bool {
     match pattern.split_once('*') {
         Some((start, end)) => {
             name.len() >= start.len() + end.len() && name.starts_with(start) && name.ends_with(end)

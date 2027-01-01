@@ -124,6 +124,11 @@ fn no_command_outlasts_the_harness() {
         ("T12", "50,000 heredocs before 100,000 substitutions", {
             format!("rm a\n: {}{}", "<<x ".repeat(50_000), "``".repeat(100_000))
         }),
+        // Reading every `cd` again for each send outlasts the harness.
+        ("T13", "8,000 sends to as many hosts, each after a cd", {
+            let send = |at| format!("cd ../a{at}; curl https://x{at}.invalid;");
+            (0..8000).map(send).collect()
+        }),
     ];
     let mut slow = Vec::new();
     for (id, label, command) in cases {
