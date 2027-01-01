@@ -770,12 +770,13 @@ fn uninstall(typed: &Typed) -> Answer {
         }
     }
     // Cursor takes the hooks in `~/.claude/settings.json` alone, not the managed ones
-    // or those in a folder that CLAUDE_CONFIG_DIR names.
+    // or those in a folder that CLAUDE_CONFIG_DIR names. Its own managed hook replaces them.
     let moved = typed.machine.var("CLAUDE_CONFIG_DIR").is_some();
     let claude_codes = Harness::ClaudeCode.installed_hooks(typed.machine).len();
     let managed_one = Harness::ClaudeCode.managed_hook(typed.machine).is_some();
     if !managed
         && harnesses.contains(&Harness::Cursor)
+        && Harness::Cursor.managed_hook(typed.machine).is_none()
         && !moved
         && claude_codes > usize::from(managed_one)
     {
@@ -848,11 +849,19 @@ fn status(typed: &Typed) -> Answer {
     let off = &status.hooks_off;
     let switch = project.switch();
     let broken = hook_state_dir(status.hook_arguments.clone()).err();
+    // Beside a managed Cursor hook, a plain install would add one that runs as well.
+    let cursor_managed = Harness::Cursor.managed_hook(machine).is_some();
+    let only = match cursor_managed {
+        true => format!(" {HARNESS} {}", Harness::ClaudeCode.name()),
+        false => String::new(),
+    };
     let running = match (&status.hook, &off.stopped_by) {
-        (None, _) => "NO. The hook is not installed. Run: glance-guard guard install".to_owned(),
-        (Some((_, Binary::Missing)), _) => {
-            "NO. The file the hook runs does not exist. Run: glance-guard guard install".to_owned()
+        (None, _) => {
+            format!("NO. The hook is not installed. Run: glance-guard guard install{only}")
         }
+        (Some((_, Binary::Missing)), _) => format!(
+            "NO. The file the hook runs does not exist. Run: glance-guard guard install{only}"
+        ),
         (_, Some(by)) => {
             let mut why = format!(
                 "NO. Claude Code settings stop the hook in this directory.\n{} is true in {} ({} settings)",
@@ -907,9 +916,18 @@ fn status(typed: &Typed) -> Answer {
     let hooks = harness::installed_hooks(machine);
     let dirs: Vec<_> = hooks.iter().map(|(_, a)| named_state_dir(a)).collect();
     if dirs.windows(2).any(|pair| pair[0] != pair[1]) {
-        let fix = "grants go to the first one's folder and the others never see them. \
-                   Run glance-guard guard install to keep only the first.";
-        let warning = format!("several guard hooks with different --state-dir; {fix}");
+        let fix = match status.managed || cursor_managed {
+            // A plain install leaves the managed hook as it is, and that one has no flag.
+            true => {
+                "A managed hook uses ~/.glance. To use it everywhere, run glance-guard \
+                 guard uninstall, then install again where no hook is managed."
+            }
+            false => "Run glance-guard guard install to keep only the first.",
+        };
+        let warning = format!(
+            "several guard hooks with different --state-dir; grants go to the first one's \
+             folder and the others never see them. {fix}"
+        );
         lines.push(("hook commands", warning));
     }
     if machine.var("GLANCE_DISABLE").is_some() {
@@ -923,7 +941,7 @@ fn status(typed: &Typed) -> Answer {
         lines.extend([("claude-code file", settings), ("claude-code runs", runs)]);
         if let Some(problem) = &broken {
             let fix = format!(
-                "every call will be blocked. Run {}, which {}.",
+                "every call will be blocked. Run {}{only}, which {}.",
                 hint.command, hint.effect
             );
             lines.push(("claude-code command", format!("has {problem}; {fix}")));
@@ -935,7 +953,7 @@ fn status(typed: &Typed) -> Answer {
             };
             let warning = format!(
                 "{how}. A project's settings can set a variable such as BASH_ENV or SHELLOPTS \
-                 to stop that shell before the guard runs.\nRun {replace} to start the guard without one."
+                 to stop that shell before the guard runs.\nRun {replace}{only} to start the guard without one."
             );
             lines.push(("claude-code command", warning));
         }

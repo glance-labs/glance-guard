@@ -108,7 +108,7 @@ fn uninstall_managed(machine: &Machine, file: &str) -> Result<Uninstalled, Strin
         Ok(()) => 1,
         Err(error) if error.kind() == ErrorKind::NotFound => 0,
         Err(error) => {
-            let hint = needs_admin(machine, &error, "uninstall");
+            let hint = needs_admin(machine, &error);
             return Err(format!("Could not remove {file}: {error}.{hint}"));
         }
     };

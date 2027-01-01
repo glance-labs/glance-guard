@@ -399,7 +399,7 @@ pub(crate) fn save_managed(
     settings: Map<String, Value>,
 ) -> Result<Option<String>, String> {
     let failed = |error: io::Error| {
-        let hint = needs_admin(machine, &error, "install");
+        let hint = needs_admin(machine, &error);
         format!("Could not write {file}: {error}. It was not changed.{hint}")
     };
     // Made one by one, so that each new folder can be opened to its readers.
@@ -430,9 +430,9 @@ fn readable_by_all(path: &Path, mode: u32) -> io::Result<()> {
     Ok(())
 }
 
-/// How to run a managed `command` again with the rights the managed folder needs,
+/// How to run this managed command again with the rights the managed folder needs,
 /// when `error` is the lack of them.
-pub(crate) fn needs_admin(machine: &Machine, error: &io::Error, command: &str) -> String {
+pub(crate) fn needs_admin(machine: &Machine, error: &io::Error) -> String {
     if error.kind() != ErrorKind::PermissionDenied {
         return String::new();
     }
@@ -440,11 +440,15 @@ pub(crate) fn needs_admin(machine: &Machine, error: &io::Error, command: &str) -
         true => "\nManaged settings need administrator rights. Run this again from a \
                  terminal you started as administrator."
             .to_owned(),
-        false => format!(
-            "\nManaged settings need administrator rights. Run, with any --harness you gave:\n\n\
-             \x20 sudo {} guard {command} --managed",
-            quote(&this_program(machine))
-        ),
+        false => {
+            let typed = std::env::args().skip(1).map(|arg| quote(&arg));
+            let typed: Vec<String> = typed.collect();
+            format!(
+                "\nManaged settings need administrator rights. Run:\n\n\x20 sudo {} {}",
+                quote(&this_program(machine)),
+                typed.join(" ")
+            )
+        }
     }
 }
 

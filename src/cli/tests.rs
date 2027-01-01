@@ -331,7 +331,6 @@ fn status_warns_about_a_hook_that_a_shell_starts() {
     assert!(!out.contains("claude-code command"), "{out}");
 }
 
-/// A plain `guard install` over a broken hook command says where the state now is.
 #[test]
 fn a_managed_cursor_hook_is_replaced_where_it_is_and_a_second_one_is_named() {
     let scratch = Scratch::new();
@@ -370,6 +369,7 @@ fn a_managed_cursor_hook_is_replaced_where_it_is_and_a_second_one_is_named() {
     }
 }
 
+/// A plain `guard install` over a broken hook command says where the state now is.
 #[test]
 fn a_plain_install_over_a_broken_hook_says_where_the_state_goes() {
     let scratch = Scratch::new();

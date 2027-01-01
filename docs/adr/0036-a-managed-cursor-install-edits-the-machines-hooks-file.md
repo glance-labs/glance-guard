@@ -20,7 +20,9 @@ only the guard's hooks.
 - A tool that deploys Cursor's file can overwrite the guard's hook. `guard
   status` then says the hook is not there.
 - Cursor does not drop a hook that is in both the machine's and the user's file,
-  so the guard runs twice on a call, and the judge with it. The answers agree.
+  so the guard runs twice on a call, and the judge with it. The answers agree,
+  unless the judge rules differently or the user's hook has its own
+  `--state-dir`, and with it other grants. Cursor takes the stricter one.
   The install cannot remove the user's hook, which under `sudo` may not be in
   the home it sees. Status names the user's file and the command that removes it.
 - Cursor still drops the copy it takes from `~/.claude/settings.json` when the

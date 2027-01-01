@@ -3,7 +3,7 @@
 //!
 //! Cursor is on the machine when `~/.cursor` is. It never sets `failClosed`, so a
 //! guard that fails defers to Cursor (ADR-0033). A managed install edits the
-//! machine's file, which an administrator may also use (ADR-0034).
+//! machine's file, which an administrator may also use (ADR-0036).
 
 use super::EVENTS;
 use crate::config::HARNESS_HOOK_TIMEOUT_S;
@@ -114,7 +114,7 @@ fn uninstall_from(machine: &Machine, managed_dir: Option<&str>) -> Result<Uninst
         }
         if removed > 0 {
             write_whole(&file, settings).map_err(|error| {
-                let hint = managed_dir.map(|_| needs_admin(machine, &error, "uninstall"));
+                let hint = managed_dir.map(|_| needs_admin(machine, &error));
                 let hint = hint.unwrap_or_default();
                 format!("Could not write {file}: {error}. It was not changed.{hint}")
             })?;
