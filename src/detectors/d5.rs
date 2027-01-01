@@ -31,8 +31,8 @@ const REMOTE_SOURCE: &str = "(URL or repository)";
 /// Stands for the packages that xargs takes from its input.
 const FROM_XARGS: &str = "(from xargs)";
 
-/// Stands for what a manifest will have once the command has changed it.
-const FROM_COMMAND: &str = "(written by this command)";
+/// Stands for what an install takes from manifests that cannot be read first.
+const UNREAD: &str = "(manifests not read)";
 
 /// How many packages of one command are checked and written to the trace.
 const MAX_CHECKED: usize = 100;
@@ -228,12 +228,8 @@ fn add_uncommitted(case: &Case, additions: &Additions, findings: &mut Vec<Findin
         };
         let added = match taken {
             FromManifests::Packages(added) => added,
-            FromManifests::ChangedFirst(file) => {
-                let fact = format!(
-                    "the same command writes `{file}`, so what it installs cannot be read before \
-                     it runs"
-                );
-                findings.push(finding(FROM_COMMAND, fact));
+            FromManifests::Unread(fact) => {
+                findings.push(finding(UNREAD, fact));
                 continue;
             }
         };
@@ -392,7 +388,7 @@ fn check_registry(case: &Case, network: &dyn Network, fetched: bool, findings: &
     let mut asked = Vec::new();
     let mut packages = Vec::new();
     let has_no_name =
-        |finding: &Finding| [REMOTE_LIST, REMOTE_SOURCE, FROM_COMMAND].contains(&&*finding.package);
+        |finding: &Finding| [REMOTE_LIST, REMOTE_SOURCE, UNREAD].contains(&&*finding.package);
     for finding in findings
         .iter_mut()
         .filter(|f| f.gate == GATE_2 && !has_no_name(f))

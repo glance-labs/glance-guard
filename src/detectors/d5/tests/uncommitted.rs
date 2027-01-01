@@ -221,10 +221,10 @@ fn a_command_that_writes_the_manifest_it_installs_from_asks() {
         "cp /tmp/x package.json && npm install",
         "sed -i s/a/b/ package.json; npm i",
     ] {
-        it.asks_about(command, FROM_COMMAND);
+        it.asks_about(command, UNREAD);
     }
     let verdict = it.check("echo > package.json; npm i", "do some work");
-    let what = "This call has `npm` install `(written by this command)`.";
+    let what = "This call has `npm` install `(manifests not read)`.";
     let why = "The name is not in this project's last commit and was not named by the owner: the \
         same command writes `package.json`, so what it installs cannot be read before it runs.";
     let want = reason::ask(RULE, what, why, "").text();
@@ -539,4 +539,8 @@ fn only_files_that_are_there_count_against_the_limit() {
     let missing = "-r missing.txt ".repeat(50);
     let command = "cd .;".repeat(10) + "pip install -r requirements.txt " + &missing;
     it.asks_about(&command, "numpy");
+    let again = "-r gone.txt ".repeat(300);
+    it.asks_about(&format!("pip install {again} -r requirements.txt"), "numpy");
+    let many: String = (0..201).map(|n| format!("-r gone{n}.txt ")).collect();
+    it.asks_about(&format!("pip install {many} -r requirements.txt"), UNREAD);
 }

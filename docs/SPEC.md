@@ -232,6 +232,7 @@ Each limit is a key in `config.json`, unless the table says otherwise.
 | Registry response size (fixed) | 5 MB | D5 asks |
 | Packages of one command that D5 checks (fixed) | 100 | D5 asks |
 | Directories of one command, and manifests, that D5 compares with the last commit (fixed) | 20 and 200 | D5 misses what the others gained |
+| Requirements files that one command names (fixed) | 200 | D5 asks |
 | A manifest that D5 compares, and all of a repository's that the last commit has (fixed) | 2 MB and 16 MB | D5 misses what they gained |
 | `d5_registry_cache_ttl_days`: how long D5 trusts "this package exists" | 7 days | D5 looks it up again |
 | `d5_negative_cache_ttl_days`: how long D5 trusts "no such package" | 1 day | D5 looks it up again |

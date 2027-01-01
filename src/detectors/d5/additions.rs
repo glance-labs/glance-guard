@@ -8,12 +8,13 @@ use crate::case::Case;
 use crate::project::{Added, Family, Sources, file_name, is_same_package};
 use crate::shell::{self, Install, Script};
 use std::cell::OnceCell;
+use std::collections::HashSet;
 use std::path::Path;
 
 /// Directories that one command is followed into.
 const MAX_DIRS: usize = 20;
 
-/// Requirements files that one command names. No more manifests are compared either.
+/// Requirements files that one command names. D5 asks past it.
 const MAX_LISTED: usize = 200;
 
 pub(super) struct Additions<'a> {
@@ -37,8 +38,8 @@ struct Command {
 /// What an install takes from manifests.
 pub(super) enum FromManifests {
     Packages(Vec<Added>),
-    /// The command changes this manifest itself, so what it has now says little.
-    ChangedFirst(String),
+    /// They cannot be read before the command runs, and why.
+    Unread(String),
 }
 
 fn family(install: &Install) -> Option<Family> {
@@ -84,14 +85,21 @@ impl<'a> Additions<'a> {
     }
 
     fn taken(&self, family: Family) -> FromManifests {
-        let listed: Vec<&str> = self.listed().map(file_name).collect();
+        let listed: Vec<&str> = self.listed().into_iter().map(file_name).collect();
         let is_read = |file: &&String| match family {
             Family::JavaScript => *file == "package.json",
             Family::Python if listed.is_empty() => *file == "pyproject.toml",
             Family::Python => listed.contains(&file.as_str()),
         };
         if let Some(file) = self.command().writes.iter().find(is_read) {
-            return FromManifests::ChangedFirst(file.clone());
+            return FromManifests::Unread(format!(
+                "the same command writes `{file}`, so what it installs cannot be read before it runs"
+            ));
+        }
+        if family == Family::Python && listed.len() > MAX_LISTED {
+            return FromManifests::Unread(format!(
+                "the command names more than {MAX_LISTED} requirements files"
+            ));
         }
         let added = self.added(family).iter();
         FromManifests::Packages(added.filter(|one| one.is_read).cloned().collect())
@@ -104,7 +112,7 @@ impl<'a> Additions<'a> {
         };
         cell.get_or_init(|| {
             let Command { dirs, extras, .. } = self.command();
-            let listed = self.listed().take(MAX_LISTED);
+            let listed = self.listed().into_iter().take(MAX_LISTED);
             let listed = listed.flat_map(|file| dirs.iter().map(move |dir| (file, dir)));
             let sources = Sources {
                 dirs: dirs.clone(),
@@ -117,12 +125,13 @@ impl<'a> Additions<'a> {
         })
     }
 
-    /// The requirements files that the command installs from.
-    fn listed(&self) -> impl Iterator<Item = &'a str> {
+    /// The requirements files that the command installs from, each once.
+    fn listed(&self) -> Vec<&'a str> {
         let installs = self.installs.iter();
-        installs
-            .flat_map(|install| &install.requirement_files)
-            .map(String::as_str)
+        let files = installs.flat_map(|install| &install.requirement_files);
+        let mut seen = HashSet::new();
+        let files = files.map(String::as_str);
+        files.filter(|file| seen.insert(*file)).collect()
     }
 
     fn resolve(&self, path: &str, dir: &str) -> Option<String> {
