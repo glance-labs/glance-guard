@@ -793,7 +793,7 @@ fn uninstall(typed: &Typed) -> Answer {
     let mut out = said.join("\n");
     // Under `sudo` the user's settings may not be the ones read here, so that hint is not checked.
     let other = match managed {
-        true => Some("A hook in your user settings stays.".to_owned()),
+        true => Some("If your user settings have a hook too, it stays.".to_owned()),
         false => {
             let managed_files = HARNESSES.iter();
             let managed_files: Vec<_> = managed_files
