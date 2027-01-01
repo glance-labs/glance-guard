@@ -27,8 +27,9 @@ pub(crate) enum Harness {
 pub(crate) struct StatusReport {
     /// Each line's label and text.
     pub(crate) lines: Vec<(&'static str, String)>,
-    /// The harness will run the guard's hook, whether or not the guard is switched on.
-    pub(crate) runs_hook: bool,
+    /// The harness will run the guard's hook, and its command is one the guard takes.
+    /// The guard may still be switched off.
+    pub(crate) hook_works: bool,
 }
 
 /// Every harness the guard installs into, in the order `guard install` takes them.
@@ -95,7 +96,7 @@ impl Harness {
 
     /// The other harness whose user hook this one runs too, when it has no managed
     /// hook of its own.
-    pub(crate) fn also_runs_hook_of(self, machine: &Machine) -> Option<Self> {
+    pub(crate) fn whose_hook_it_also_runs(self, machine: &Machine) -> Option<Self> {
         match self {
             Self::ClaudeCode => None,
             Self::Cursor => cursor::runs_claude_codes_hook(machine).then_some(Self::ClaudeCode),
@@ -192,7 +193,7 @@ pub(crate) fn installed_hook(machine: &Machine) -> Option<(String, Vec<String>)>
 }
 
 /// Whether a harness other than `this` has the guard's hook in its managed file.
-fn another_is_managed(this: Harness, machine: &Machine) -> bool {
+fn another_has_managed_hook(this: Harness, machine: &Machine) -> bool {
     let mut others = HARNESSES.iter().filter(|harness| **harness != this);
     others.any(|harness| harness.managed_hook_file(machine).is_some())
 }

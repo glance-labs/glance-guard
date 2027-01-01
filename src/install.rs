@@ -1,5 +1,6 @@
-//! What every harness's installer shares: the guard's own program, the words of
-//! the hook command a harness runs, and settings files written whole.
+//! What every harness's installer and its part of `guard status` share: the guard's
+//! own program, the words of the hook command a harness runs and what is wrong with
+//! it, and settings files written whole.
 //!
 //! A settings file is the owner's. Every key and hook the guard did not write
 //! stays, a file it cannot read is never written, and a write is whole or does
@@ -349,12 +350,8 @@ pub(crate) fn identify(machine: &Machine, program: &str, this: &str) -> Binary {
     }
 }
 
-/// What the guard hook of `harness` runs, for `guard status`.
-pub(crate) fn hook_runs(
-    machine: &Machine,
-    hook: &Option<(String, Binary)>,
-    harness: &str,
-) -> String {
+/// What a harness's guard hook runs, for `guard status`. `title` is the harness's.
+pub(crate) fn hook_runs(machine: &Machine, hook: &Option<(String, Binary)>, title: &str) -> String {
     match hook {
         None => "nothing".to_owned(),
         Some((program, Binary::This)) => format!("{program} (this binary)"),
@@ -365,8 +362,7 @@ pub(crate) fn hook_runs(
         Some((program, Binary::Missing)) => format!("{program} (no such file)"),
         Some((program, Binary::Unknown)) => {
             format!(
-                "{program} (not checked: its place depends on {}'s own directory and PATH)",
-                harness
+                "{program} (not checked: its place depends on {title}'s own directory and PATH)"
             )
         }
     }

@@ -563,7 +563,7 @@ fn install(typed: &Typed) -> Answer {
             let flag = if managed { " --managed" } else { "" };
             return Answer::failed(format!(
                 "Found no harness on this machine. {}",
-                start_a_harness(typed.machine, flag)
+                start_harness_hint(typed.machine, flag)
             ));
         }
         let titles: Vec<&str> = harnesses.iter().map(|harness| harness.title()).collect();
@@ -704,7 +704,7 @@ fn uninstall(typed: &Typed) -> Answer {
     }
     if !managed {
         for harness in &harnesses {
-            let Some(other) = harness.also_runs_hook_of(typed.machine) else {
+            let Some(other) = harness.whose_hook_it_also_runs(typed.machine) else {
                 continue;
             };
             said.push(format!(
@@ -824,12 +824,12 @@ fn status(typed: &Typed) -> Answer {
     if reports.is_empty() {
         let running = format!(
             "NO. No harness is on this machine. {}",
-            start_a_harness(machine, "")
+            start_harness_hint(machine, "")
         );
         lines.push(("guard running", running));
     }
     // Each harness on the machine runs the hook, and there is at least one.
-    let running = !reports.is_empty() && reports.iter().all(|report| report.runs_hook);
+    let running = !reports.is_empty() && reports.iter().all(|report| report.hook_works);
     lines.extend(reports.into_iter().flat_map(|report| report.lines));
     let lines: Vec<String> = lines
         .iter()
@@ -870,7 +870,7 @@ fn state_dir_line(machine: &Machine) -> String {
 
 /// What to do on a machine with no harness. `flag` is what the owner typed with
 /// `guard install`.
-fn start_a_harness(machine: &Machine, flag: &str) -> String {
+fn start_harness_hint(machine: &Machine, flag: &str) -> String {
     let titles = HARNESSES.map(Harness::title).join(" or ");
     let install = suggest(machine, "guard install");
     format!("Start {titles} once, then run: {install}{flag}")

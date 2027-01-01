@@ -2,7 +2,7 @@
 //! directory, and the settings that stop or change it.
 
 use super::install::{self, EnvValue, MOST_NAMES, NOT_CHECKED, Unreadable};
-use crate::harness::{Harness, StatusReport, another_is_managed};
+use crate::harness::{Harness, StatusReport, another_has_managed_hook};
 use crate::install::{Binary, Start, hook_runs, hook_state_dir, reinstall_hint};
 use crate::machine::Machine;
 use crate::project::Switch;
@@ -19,7 +19,7 @@ pub(crate) fn status(machine: &Machine, cwd: &str, switch: Switch) -> Option<Sta
     let broken = hook_state_dir(status.hook_arguments.clone()).err();
     let hint = reinstall_hint(&status.hook_arguments);
     // Beside another harness's managed hook, a plain install would add one that runs as well.
-    let only_this_flag = match another_is_managed(Harness::ClaudeCode, machine) {
+    let only_this_flag = match another_has_managed_hook(Harness::ClaudeCode, machine) {
         true => " --harness claude-code",
         false => "",
     };
@@ -60,7 +60,7 @@ pub(crate) fn status(machine: &Machine, cwd: &str, switch: Switch) -> Option<Sta
         ),
         false => status.settings.clone(),
     };
-    let runs_hook = status.is_running() && broken.is_none();
+    let hook_works = status.is_running() && broken.is_none();
     let mut lines = vec![("claude-code file", settings), ("claude-code runs", runs)];
     if let Some(problem) = &broken {
         let fix = format!(
@@ -126,5 +126,5 @@ pub(crate) fn status(machine: &Machine, cwd: &str, switch: Switch) -> Option<Sta
         lines.push(("note", format!("{} {why}", file.path)));
     }
     lines.push(("not checked", NOT_CHECKED.to_owned()));
-    Some(StatusReport { lines, runs_hook })
+    Some(StatusReport { lines, hook_works })
 }

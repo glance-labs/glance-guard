@@ -1,7 +1,7 @@
 //! Cursor's lines for `guard status`: whether it will run the hook, and how to fix it.
 
 use super::install::{self, Status};
-use crate::harness::{Harness, StatusReport, another_is_managed};
+use crate::harness::{Harness, StatusReport, another_has_managed_hook};
 use crate::install::{Binary, hook_runs, hook_state_dir, reinstall_hint};
 use crate::machine::Machine;
 use crate::project::Switch;
@@ -9,19 +9,22 @@ use crate::project::Switch;
 /// `None` when Cursor is not on the machine.
 pub(crate) fn status(machine: &Machine, switch: Switch) -> Option<StatusReport> {
     let cursor = install::status(machine)?;
-    let another_is_managed = another_is_managed(Harness::Cursor, machine);
-    Some(report(machine, &cursor, switch, another_is_managed))
+    Some(report(
+        machine,
+        &cursor,
+        switch,
+        another_has_managed_hook(Harness::Cursor, machine),
+    ))
 }
 
-/// `another_is_managed` says that another harness's hook is a managed one.
 fn report(
     machine: &Machine,
     cursor: &Status,
     switch: Switch,
-    another_is_managed: bool,
+    another_has_managed_hook: bool,
 ) -> StatusReport {
     // A new hook goes where another harness's is, and a broken one is replaced where it is.
-    let suggest_managed = cursor.managed || (cursor.hook.is_none() && another_is_managed);
+    let suggest_managed = cursor.managed || (cursor.hook.is_none() && another_has_managed_hook);
     let install_command = match suggest_managed {
         true => "glance-guard guard install --managed".to_owned(),
         false => reinstall_hint(&cursor.arguments).command,
@@ -76,7 +79,7 @@ fn report(
     }
     StatusReport {
         lines,
-        runs_hook: cursor.is_running() && broken.is_none(),
+        hook_works: cursor.is_running() && broken.is_none(),
     }
 }
 

@@ -11,8 +11,8 @@ fn a_managed_cursor_hook_is_replaced_where_it_is_and_a_second_one_is_named() {
         Vec::new(),
         1,
     );
-    let lines = |cursor: &Status, another_is_managed| {
-        report(&machine, cursor, Switch::On, another_is_managed).lines
+    let lines = |cursor: &Status, another_has_managed_hook| {
+        report(&machine, cursor, Switch::On, another_has_managed_hook).lines
     };
     let mut cursor = Status {
         file: "/m/hooks.json".to_owned(),
@@ -36,11 +36,11 @@ fn a_managed_cursor_hook_is_replaced_where_it_is_and_a_second_one_is_named() {
 
     // With no Cursor hook yet, it goes where another harness's is.
     (cursor.managed, cursor.duplicate_in, cursor.hook) = (false, None, None);
-    for (another_is_managed, want) in [
+    for (another_has_managed_hook, want) in [
         (true, to_managed),
         (false, "Run: glance-guard guard install --harness cursor"),
     ] {
-        let running = &lines(&cursor, another_is_managed)[2].1;
+        let running = &lines(&cursor, another_has_managed_hook)[2].1;
         assert!(running.ends_with(want), "{running}");
     }
 }
