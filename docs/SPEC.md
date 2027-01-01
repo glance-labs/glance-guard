@@ -279,8 +279,9 @@ harness ◄── deny or ask ─── adapter ◄─ Verdict ──┘
     ([ADR-0032](adr/0032-an-ask-cursor-cannot-show-is-a-deny.md)).
 - **Core:** runs the pipeline on a `Call` and returns a `Verdict`. It depends on
   no harness code.
-- **Policy (not built yet):** one function that answers from the owner's rules and the
-  resources a call touches ([FR-22](#the-owners-policy)). It reads no file and knows
+- **Policy (not built yet):** one function that answers from the owner's rules, the
+  built-in entries, `strict` and the resources a call touches
+  ([FR-22](#the-owners-policy)). It reads no file and knows
   no detector. A deny ends there. The detectors leave alone what it allows, but
   for the checks that FR-20 keeps.
 - **Detectors:** one module each. A detector returns a
