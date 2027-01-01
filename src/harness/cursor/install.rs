@@ -174,9 +174,10 @@ fn read_as_cursor(file: &str) -> Result<Option<Map<String, Value>>, String> {
     let commented = || fs::read(file).is_ok_and(|bytes| *without_comments(&bytes) != *bytes);
     let settings = read.map_err(|why| match commented() {
         true => format!(
-            "{why}\n\
-             Cursor takes a // or /* as the start of a comment, even inside quotes, as in\n\
-             a URL, or inside another comment."
+            "{file} is not a JSON object once Cursor takes its comments out,\n\
+             so it was not changed. Cursor takes a // or /* as the start of a comment,\n\
+             even inside quotes, as in a URL, or inside another comment.\n\
+             Fix the file, then run this again."
         ),
         false => why,
     })?;
