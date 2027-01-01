@@ -20,9 +20,9 @@ already known are in [Known gaps](#known-gaps).
 - **FR-1, interception:** The guard is registered for every tool call the
   harness makes, a subagent's included. If the guard fails, by default the call
   goes back to the harness's own permission flow with no approval from the guard
-  ([ADR-0002](adr/0002-failure-policy.md)). A project's settings can turn the
-  owner's hooks off, the guard's included, unless the owner installed it with
-  `guard install --managed`
+  ([ADR-0002](adr/0002-failure-policy.md)). Under Claude Code, a project's
+  settings can turn the owner's hooks off, the guard's included, unless the
+  owner installed it with `guard install --managed`
   ([ADR-0030](adr/0030-a-managed-install-keeps-a-project-from-stopping-the-hook.md)).
   Claude Code starts the guard with no shell in between, because a project can
   set `BASH_ENV` (Git Bash) or `SHELLOPTS` (where `sh` is bash) to stop a shell
