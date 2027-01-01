@@ -58,7 +58,7 @@ impl Repository {
 
     fn commit(&self) {
         self.git(&["add", "-A"]);
-        self.git(&["-c", "commit.gpgsign=false", "commit", "-qm", "x"]);
+        self.git(&["commit", "-qm", "x"]);
     }
 
     fn check(&self, command: &str, said: &str) -> Option<Verdict> {
@@ -391,7 +391,7 @@ fn a_reason_about_a_named_package_lists_the_uncommitted_ones_too() {
     );
 }
 
-/// A call that installs `ghost` with nothing in its text that says so.
+/// The command installs `ghost`, and D5 does not see it.
 fn gap(it: &Repository, command: &str) {
     let stopped = it.stopped(command);
     assert!(!stopped.is_empty(), "known gap (FR-15): {command}");
@@ -442,4 +442,43 @@ fn todo_a_requirements_file_that_a_substitution_names_is_read() {
     let it = Repository::new();
     it.write("requirements.txt", "ghost\n");
     gap(&it, "pip install -r \"$(ls req*.txt)\"");
+}
+
+const GHOST: &str = r#"{"dependencies": {"ghost": "1"}}"#;
+
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_manifest_over_the_size_limit_is_read() {
+    let it = Repository::new();
+    it.write("package.json", &(GHOST.to_owned() + &" ".repeat(2 << 20)));
+    gap(&it, "npm install");
+}
+
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_manifest_past_the_first_200_is_read() {
+    let it = Repository::new();
+    it.write("package.json", r#"{"workspaces": ["p/*"]}"#);
+    for member in 0..201 {
+        it.write(&format!("p/{member:03}/package.json"), "{}");
+    }
+    it.write("p/200/package.json", GHOST);
+    gap(&it, "npm install");
+}
+
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_a_directory_past_the_first_20_is_followed() {
+    let it = Repository::new();
+    it.write("ui/package.json", GHOST);
+    gap(&it, &("cd .;".repeat(20) + "cd ui && npm install"));
+}
+
+#[test]
+#[should_panic(expected = "known gap")]
+fn todo_an_extra_that_a_flag_names_is_read() {
+    let it = Repository::new();
+    let extra = "[project.optional-dependencies]\ndev = [\"ghost\"]\n";
+    it.write("pyproject.toml", extra);
+    gap(&it, "uv pip install -r pyproject.toml --extra dev");
 }

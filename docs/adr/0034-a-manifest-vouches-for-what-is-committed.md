@@ -31,7 +31,7 @@ existing project asks about nothing.
   requirements.txt && pip install -r requirements.txt`: D5 asks, because it runs first.
 
 Where `git` cannot tell, the manifests vouch for all they have, as before: no repository,
-no commit yet, no `git`, or no answer in time.
+no commit yet, no `git`, no answer in time, or one that is too large.
 
 ## Starting `git`
 
@@ -77,6 +77,7 @@ only records by default. So the guard does start it, as `git cat-file --batch`:
   - a project that `pip install ./app` names by its path
   - a requirements file named by a substitution, as in `-r "$(ls req*.txt)"`
   - what is past the [limits](../SPEC.md#limits) on directories and manifests
+  - an extra that a flag or another extra names, as in `uv pip install --extra dev`
 
 ## Evidence
 
