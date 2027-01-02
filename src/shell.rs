@@ -109,6 +109,11 @@ impl<'a> Scan<'a> {
         &self.shape().reads
     }
 
+    /// The parts that can pass on what they read, in a file or a variable.
+    pub(crate) fn passes_on(&self) -> Vec<String> {
+        egress::passes_on(self.command)
+    }
+
     /// It can run what it downloads, as in `curl … | sh`.
     pub(crate) fn pipes_download_to_shell(&self) -> bool {
         self.shape().pipes_to_shell && self.shape().uses_network_program
