@@ -67,6 +67,7 @@ fn a_large_file_counts_only_for_the_host_it_goes_to() {
     for sent in [
         "ssh a.example < big",
         "psql db < big && curl -d @big https://a.example",
+        "curl https://b.example; curl -d @big \\\n https://a.example",
         "curl https://b.example; cat < big | curl -d @- https://a.example",
         "bash -c 'curl -d @- https://a.example' < big",
         "bash -c 'curl -d @big https://a.example'",

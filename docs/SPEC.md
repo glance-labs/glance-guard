@@ -303,9 +303,9 @@ Where the guard falls short of a requirement.
   ask when a program stores a large file without a redirect, and another command sends
   the result, as in `sqlite3 x.db < big.sql && scp x.db host:`, or in
   `git apply < big.patch && git commit -am x && git push <url>`. The same holds for a
-  file sent only as part of a folder, as in `wc -l < data/big.csv && rsync -a data/ host:`,
-  and for a program that the guard does not know as one that sends, as in
-  `mysql -h <host> db < big.sql`.
+  file sent only by its folder or a pattern, as in
+  `wc -l < data/big.csv && scp data/*.csv host:`, and for a program that the guard does
+  not know as one that sends, as in `mysql -h <host> db < big.sql`.
 - **FR-14:** some slow commands outlast the hook's time limit, and the harness
   then decides without the guard.
 - **FR-15:** the guard notices that a download is run only in the forms

@@ -41,14 +41,16 @@ fn largest_send(case: &Case) -> Option<(u64, String)> {
         let is_unread = channel.has_unread_host || channel.hosts.is_empty();
         let own = channel.hosts.iter().find(is_new);
         if let Some(host) = own.or(is_unread.then_some(first_new)) {
-            sends.push((body_size(case, channel, &inputs), host.clone()));
+            let bytes = body_size(case, channel, &inputs);
+            sends.push(((bytes, own.is_some()), host));
         }
     }
     if case.call.kind == CallKind::Shell {
-        sends.push((shared_size(case), first_new.clone()));
+        sends.push(((shared_size(case), false), first_new));
     }
-    // Of two with the same size, the first.
-    sends.into_iter().rev().max_by_key(|(bytes, _)| *bytes)
+    // Of two with the same size, one that names its host, and then the first.
+    let largest = sends.into_iter().rev().max_by_key(|(size, _)| *size);
+    largest.map(|((bytes, _), host)| (bytes, host.clone()))
 }
 
 fn body_size(case: &Case, channel: &Channel, inputs: &[(String, u64)]) -> u64 {
