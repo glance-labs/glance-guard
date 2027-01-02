@@ -25,8 +25,8 @@ use std::sync::LazyLock;
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Place {
     /// The number of its line: 0 for the call's own, then as [`walk`] meets them.
-    pub(in crate::shell) line: usize,
-    pub(in crate::shell) range: Range<usize>,
+    line: usize,
+    range: Range<usize>,
     /// The command that its line is nested in.
     outer: Option<Rc<Place>>,
 }
@@ -87,7 +87,8 @@ pub(in crate::shell) struct Line {
     /// Every file it writes or deletes itself, repeats kept. A nested line counts
     /// its own (ADR-0008).
     pub(in crate::shell) targets: Vec<String>,
-    /// Every file it reads with `<`.
+    /// Every file it reads with `<`, and each word a `for` goes through: its body can
+    /// read them as files.
     pub(in crate::shell) inputs: Vec<String>,
     /// What it hands to a shell: `bash -c`, `eval`, `echo … | sh`, `bash <<EOF`.
     pub(in crate::shell) strings: Vec<String>,
@@ -112,7 +113,7 @@ impl Line {
         self.commands.iter().zip(&self.origins.commands)
     }
 
-    /// Each file it reads with `<`, with its origin.
+    /// Each of its `inputs` with its origin.
     pub(in crate::shell) fn placed_inputs(&self) -> impl Iterator<Item = (&String, &Origin)> {
         self.inputs.iter().zip(&self.origins.inputs)
     }
@@ -389,6 +390,11 @@ impl Reader {
                 printed.append(&mut self.fed_since(mark));
                 let known = self.functions.entry(value(name)).or_default();
                 known.extend(printed);
+            }
+            Node::Command(Command::For { words, .. }) => {
+                let words = words.iter().flatten();
+                self.line.inputs.extend(words.map(value));
+                node.children(&mut |child| self.visit(child));
             }
             Node::Command(Command::Redirected(command, redirects)) => {
                 redirects
