@@ -235,3 +235,36 @@ fn a_find_that_sends_does_not_hide_another_send() {
         assert_eq!(found, tools, "{command}");
     }
 }
+
+#[test]
+fn socat_connects_only_through_a_network_address() {
+    // The hosts it names, and whether it also goes to one that it does not show.
+    let sends = |hosts: &[&str], is_unread| {
+        let hosts = hosts.iter().map(|host| (*host).to_owned()).collect();
+        Some((hosts, is_unread))
+    };
+    for (command, expected) in [
+        (
+            "socat - TCP:New.example:443",
+            sends(&["new.example"], false),
+        ),
+        (
+            "socat -u FILE:a 'openssl:b.example:443,verify=0'",
+            sends(&["b.example"], false),
+        ),
+        (
+            "socat TCP-LISTEN:80,fork TCP4:b.example:80",
+            sends(&["b.example"], true),
+        ),
+        ("socat - PROXY:a.example:b.example:443", sends(&[], true)),
+        ("socat - \"TCP:$HOST:443\"", sends(&[], true)),
+        ("socat - \"$DEST\"", sends(&[], true)),
+        ("socat - UNIX-CONNECT:/run/app.sock", None),
+        ("socat pty,raw,link=/tmp/a pty,raw,link=/tmp/b", None),
+        ("socat UNIX-LISTEN:a.sock,fork EXEC:cat", None),
+    ] {
+        let found = channels(command).pop();
+        let found = found.map(|one| (one.hosts, one.has_unread_host));
+        assert_eq!(found, expected, "{command}");
+    }
+}
