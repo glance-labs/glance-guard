@@ -5,6 +5,7 @@
 
 use crate::call::{CallKind, Source, Verdict};
 use crate::case::Case;
+use crate::outbound::Channel;
 use crate::{reason, shell, text};
 use regex::Regex;
 use serde_json::Value;
@@ -14,12 +15,10 @@ pub(crate) fn check(case: &Case) -> Option<Verdict> {
     if !case.config.detectors.d4_bulk_egress || case.channels().is_empty() {
         return None;
     }
-    let bytes = body_size(case);
+    let (bytes, host) = largest_send(case)?;
     if bytes as f64 <= case.config.d4_bulk_egress_kb * 1024.0 {
         return None;
     }
-    let hosts = case.hosts();
-    let host = hosts.iter().find(|host| !case.project.allows_host(host))?;
     let what = format!("This call sends about {} to {host}.", readable(bytes));
     let why = "That host has not been used by this project before.";
     let remedy = format!(
@@ -30,18 +29,33 @@ pub(crate) fn check(case: &Case) -> Option<Verdict> {
     Some(verdict.with("destination", host.as_str()))
 }
 
-/// The size of the largest thing the call sends. A file is measured and never read.
-fn body_size(case: &Case) -> u64 {
+/// The size of the largest thing that goes to a new host, and that host.
+fn largest_send(case: &Case) -> Option<(u64, String)> {
+    let is_new = |host: &&String| !case.project.allows_host(host);
+    let all_hosts = case.hosts();
+    let first_new = all_hosts.iter().find(is_new)?;
+    let mut sends = Vec::new();
+    for channel in case.channels() {
+        // A host that cannot be read can be any that the call names.
+        let is_unread = channel.has_unread_host || channel.hosts.is_empty();
+        let own = channel.hosts.iter().find(is_new);
+        if let Some(host) = own.or(is_unread.then_some(first_new)) {
+            sends.push((body_size(case, channel), host.clone()));
+        }
+    }
+    if case.call.kind == CallKind::Shell {
+        sends.push((shared_size(case), first_new.clone()));
+    }
+    // Of two with the same size, the first.
+    sends.into_iter().rev().max_by_key(|(bytes, _)| *bytes)
+}
+
+fn body_size(case: &Case, channel: &Channel) -> u64 {
     let call = case.call;
     match call.kind {
         CallKind::Shell => {
-            let command = call.text("command");
-            let scan = shell::scan(&command);
-            let files = scan.input_files().iter().filter_map(|file| {
-                let path = case.resolve(file, &call.cwd).ok()?;
-                case.project.file_size(&path)
-            });
-            files.chain([inline_body(&command)]).max().unwrap_or(0)
+            let files = largest_file(case, shell::scan(&channel.body).input_files());
+            files.max(inline_body(&channel.body))
         }
         CallKind::NetFetch | CallKind::McpTool => {
             let body = ["body", "data", "content"];
@@ -53,6 +67,31 @@ fn body_size(case: &Case) -> u64 {
         }
         _ => 0,
     }
+}
+
+/// The size of what any send in the command can carry, as the file in
+/// `while read x; do curl …; done < file`.
+fn shared_size(case: &Case) -> u64 {
+    let command = case.call.text("command");
+    let scan = shell::scan(&command);
+    let sends: Vec<&str> = case
+        .channels()
+        .iter()
+        .map(|one| one.body.as_str())
+        .collect();
+    match scan.shared_files(&sends) {
+        Some(files) => largest_file(case, &files),
+        None => largest_file(case, scan.input_files()).max(inline_body(&command)),
+    }
+}
+
+/// The size of the largest of `files`. A file is measured and never read.
+fn largest_file(case: &Case, files: &[String]) -> u64 {
+    let sizes = files.iter().filter_map(|file| {
+        let path = case.resolve(file, &case.call.cwd).ok()?;
+        case.project.file_size(&path)
+    });
+    sizes.max().unwrap_or(0)
 }
 
 /// The length of the first quoted `-d '…'` or `--data '…'`.

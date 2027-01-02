@@ -7,7 +7,7 @@
 
 use super::invocation::Invocation;
 use super::scan::{self, NETWORK_PROGRAMS};
-use super::tree::{WHOLE_COPIES, line};
+use super::tree::{DECLARERS, WHOLE_COPIES, line};
 use super::words::{
     Masked, commands, mask_heredocs, mask_possible_heredocs, program, strip_quotes,
 };
@@ -297,6 +297,43 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
         }
     }
     channels
+}
+
+/// Which of `files`, the inputs of `command`, can reach any of `sends`. A file stays in
+/// the pipeline that reads it, unless that sets a variable or writes a file that a send
+/// names. One outside every pipeline can reach them all, as in `{ curl …; } < file`.
+pub(super) fn shared_files(command: &str, files: &[String], sends: &[&str]) -> Option<Vec<String>> {
+    if files.is_empty() {
+        return Some(Vec::new());
+    }
+    let mut copies = WHOLE_COPIES;
+    let line = line::read(command, 0, &mut copies);
+    if !line.parsed {
+        return None;
+    }
+    let mut kept = Vec::new();
+    let mut end = 0;
+    for (at, commands) in line.pipelines {
+        // The tree starts one with a `2>&1` too early, over what another pipeline reads.
+        let overlaps = at.start < end;
+        end = end.max(at.end);
+        let shape = scan::inspect(&command[at]);
+        if overlaps || shape.reads.is_empty() {
+            continue;
+        }
+        let sets_variable = line.commands[commands].iter().any(|command| {
+            command.program.is_empty() || DECLARERS.contains(&command.program.as_str())
+        });
+        let mut writes = shape.writes.iter().filter(|file| *file != "/dev/null");
+        let is_sent = |file: &String| sends.iter().any(|send| send.contains(file.as_str()));
+        if !sets_variable && !writes.any(is_sent) {
+            kept.extend(shape.reads);
+        }
+    }
+    // Each read counts, so a loop's input stays when a pipeline reads the same file.
+    let kept_count = kept.len();
+    line::add_reading(&mut kept, files.to_vec());
+    Some(kept.split_off(kept_count))
 }
 
 fn channel(text: &str, masked: &str, (tool, certain): (String, bool)) -> Channel {
