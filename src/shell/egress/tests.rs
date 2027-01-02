@@ -37,7 +37,7 @@ fn every_recorded_command_finds_the_same_sensitive_files() {
         let before = expected["fileInputSurface"].as_str().expect("a text");
         let found = |opened: &str| crate::project::sensitive_file(opened).is_some();
         let want = found(before) && command != in_comment;
-        assert_eq!(found(&scan(command).opened_files()), want, "{command}");
+        assert_eq!(found(&scan(command).opened_files(false)), want, "{command}");
     });
 }
 
@@ -50,10 +50,10 @@ fn unclosed_substitutions_up_to_the_arg_bound_are_read_to_the_end() {
     let scan = scan(&command);
     assert_eq!(scan.hosts(), ["x.invalid"]);
     assert_eq!(scan.channels().len(), 1);
-    assert!(scan.opened_files().contains("https://x.invalid"));
+    assert!(scan.opened_files(false).contains("https://x.invalid"));
 
     let open = "$(".repeat(2_097_136);
-    let opened = self::scan(&format!("{start}{open}$()\"")).opened_files();
+    let opened = self::scan(&format!("{start}{open}$()\"")).opened_files(false);
     assert!(opened.contains("https://x.invalid"));
 }
 
@@ -99,7 +99,7 @@ fn only_what_the_shell_runs_is_a_substitution() {
         line::read(command, 0, &mut copies).substitutions
     };
     assert_eq!(substitutions(r"x a\$(b) 'é👀 $(d)' $(c)"), ["c"]);
-    let opened = |command| scan(command).opened_files();
+    let opened = |command| scan(command).opened_files(false);
     assert_eq!(
         opened(r#"x "$(cat .env) a" '`no`' "`yes b` c""#),
         "cat .env\nyes b\n`no`"
@@ -109,7 +109,7 @@ fn only_what_the_shell_runs_is_a_substitution() {
 
 #[test]
 fn a_file_is_opened_as_an_argument_or_an_input() {
-    let opened = |command| scan(command).opened_files();
+    let opened = |command| scan(command).opened_files(false);
     assert_eq!(
         opened("curl -d @.env f=@g 'a b'"),
         "-d\n.env\n@.env\ng\nf=@g"

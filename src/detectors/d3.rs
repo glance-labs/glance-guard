@@ -105,7 +105,7 @@ fn find(case: &Case, channel: &Channel, on_disk: &OnDisk) -> Option<Found> {
         return Some(Found::Secret(name.to_owned()));
     }
     // Only the words that open a file, so that text mentioning `.env` does not count.
-    let opened = shell::scan(body).opened_files();
+    let opened = shell::scan(body).opened_files(channel.by_find);
     match sensitive_file(&opened) {
         Some(file) => Some(Found::File(file.to_owned())),
         None => on_disk.in_channel(channel),
@@ -135,6 +135,7 @@ impl<'a> OnDisk<'a> {
         let is_inside = |sent: &Sent| {
             let place = sent.place.as_ref();
             place.is_none_or(|place| place.is_in(&channel.places))
+                && !(sent.in_search && channel.by_find)
         };
         let sent = self.sent.get_or_init(|| {
             let call = self.case.call;

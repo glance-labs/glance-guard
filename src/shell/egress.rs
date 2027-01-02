@@ -34,6 +34,8 @@ pub(crate) struct Channel {
     pub(crate) hosts: Vec<String>,
     /// It also connects to a host the text does not show.
     pub(crate) has_unread_host: bool,
+    /// Only what a `find` runs sends here, so the words of the `find` are no files.
+    pub(crate) by_find: bool,
 }
 
 /// A program that reaches the network on some of its subcommands.
@@ -321,10 +323,6 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
             }
         }
     });
-    for (place, text, connects) in by_find {
-        let masked = mask_heredocs(&text).text;
-        add(&mut channels, place, &text, &masked, connects);
-    }
     // A send in a nested line also reads what feeds that line, as in
     // `cat .env | bash -c 'curl -d @- …'`, so the pipeline counts as well. A line that
     // does not parse is all one pipeline.
@@ -352,6 +350,15 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
             );
         }
     }
+    // Last, so that a `find` never stands for a send that another program makes too.
+    for (place, text, connects) in by_find {
+        let masked = mask_heredocs(&text).text;
+        let count = channels.len();
+        add(&mut channels, place, &text, &masked, connects);
+        if let Some(new) = channels.get_mut(count) {
+            new.by_find = true;
+        }
+    }
     channels
 }
 
@@ -363,6 +370,7 @@ fn channel(text: &str, masked: &str, (tool, certain): (String, bool)) -> Channel
     hosts.extend(destinations.into_iter().flatten());
     Channel {
         places: Vec::new(),
+        by_find: false,
         text: text.to_owned(),
         tool,
         certain,
@@ -478,12 +486,11 @@ fn ssh_host(destination: &str) -> Option<String> {
 ///
 /// A file counts as an argument or an input, never as text that mentions it:
 /// `gh pr create --body "about .env"` opens nothing.
-pub(super) fn opened_files(command: &str) -> String {
+///
+/// `by_find`: as in [`Channel`].
+pub(super) fn opened_files(command: &str, by_find: bool) -> String {
     let mut copies = WHOLE_COPIES;
     let line = line::read(command, 0, &mut copies);
-    // What `find` prints goes to the other programs, and one of those can send it too.
-    let is_alone =
-        line.commands.len() == 1 && line.substitutions.is_empty() && line.strings.is_empty();
     let mut parts = line.substitutions;
     // What only the text reading takes for a substitution, as in a quoted heredoc, or
     // in a line that does not parse. A program can run its input, so it counts too.
@@ -492,8 +499,11 @@ pub(super) fn opened_files(command: &str) -> String {
     parts.extend(in_data.filter(|code| code.contains(|c| is_space(c) || c == '<')));
     parts.extend(line.inputs);
     for command in &line.commands {
-        let outer = (!is_alone && command.name() == "find").then_some(command);
-        for command in readers(command).iter().chain(outer) {
+        let commands = match by_find {
+            true => readers(command),
+            false => std::slice::from_ref(command).into(),
+        };
+        for command in &*commands {
             // Code opens what it names, so all of it counts.
             parts.extend(scan::code_words(command.name(), &command.args).cloned());
             let sent = sent_args(command.name(), &command.args);
@@ -553,13 +563,16 @@ pub(crate) struct Sent {
     pub(crate) files: Vec<String>,
     /// What `scp -r`, `rsync -a` and `tar -c` send.
     pub(crate) folders: Vec<SentFolder>,
+    /// The words of a `find` that sends. They are no files to its own send.
+    pub(crate) in_search: bool,
 }
 
 /// What `command` and each command line nested in it can send from the disk.
 pub(super) fn sent(command: &str) -> Vec<Sent> {
     let mut all = Vec::new();
     line::walk(command, |_, line| {
-        let mut add = |origin: &line::Origin, files: Vec<String>, folders: Vec<SentFolder>| {
+        type Folders = Vec<SentFolder>;
+        let mut add = |origin: &line::Origin, files: Vec<String>, folders: Folders, in_search| {
             // In a line that parses, the text reading only adds a worse copy.
             let is_known = origin.place.is_some() || !line.parsed;
             if is_known && !(files.is_empty() && folders.is_empty()) {
@@ -568,23 +581,28 @@ pub(super) fn sent(command: &str) -> Vec<Sent> {
                     folder: origin.folder.clone(),
                     files,
                     folders,
+                    in_search,
                 });
             }
         };
         for (at, (command, origin)) in line.placed_commands().enumerate() {
             let values = |word: &str| line.values(at, word);
-            let mut files = Vec::new();
-            for reader in &*readers(command) {
+            let named = |reader: &Invocation| {
                 let program = reader.name();
                 // Their arguments are a host and what runs there. A key can have its name.
                 if matches!(program, "ssh" | "sftp" | "cd" | "pushd") {
-                    continue;
+                    return Vec::new();
                 }
                 // In an `aws` command a `*` is mostly a filter, as in `--exclude '*'`.
                 let is_file = |word: &String| program != "aws" || !word.contains('*');
                 let words = sent_args(program, &reader.args).flat_map(|word| values(word));
-                files.extend(words.filter(is_file).flat_map(|word| file_words(&word)));
+                let words = words.filter(is_file);
+                words.flat_map(|word| file_words(&word)).collect()
+            };
+            if connects_by_find(command).is_some() {
+                add(origin, named(command), Vec::new(), true);
             }
+            let mut files: Vec<String> = readers(command).iter().flat_map(named).collect();
             let folders = match command.name() {
                 "find" => searched_folders(&command.args),
                 program => copied_folders(program, &command.args),
@@ -602,10 +620,10 @@ pub(super) fn sent(command: &str) -> Vec<Sent> {
                 let paths = folders.iter().filter(|folder| folder.names.is_empty());
                 files.extend(paths.map(|folder| folder.path.clone()));
             }
-            add(origin, files, folders);
+            add(origin, files, folders, false);
         }
         for (input, origin) in line.placed_inputs() {
-            add(origin, vec![input.clone()], Vec::new());
+            add(origin, vec![input.clone()], Vec::new(), false);
         }
     });
     all

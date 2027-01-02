@@ -17,6 +17,8 @@ pub(crate) struct Channel {
     pub(crate) hosts: Vec<String>,
     /// It also goes to a host that the call does not show.
     pub(crate) has_unread_host: bool,
+    /// As in [`shell::Channel`].
+    pub(crate) by_find: bool,
     pub(crate) body: String,
     /// What made it a channel, for the owner to read.
     pub(crate) tool: String,
@@ -30,6 +32,7 @@ pub(crate) fn channels(call: &Call) -> Vec<Channel> {
         places: Vec::new(),
         hosts,
         has_unread_host: false,
+        by_find: false,
         body,
         tool: call.tool_name.clone(),
         certain: true,
@@ -42,6 +45,7 @@ pub(crate) fn channels(call: &Call) -> Vec<Channel> {
                 places: channel.places,
                 hosts: channel.hosts,
                 has_unread_host: channel.has_unread_host,
+                by_find: channel.by_find,
                 body: channel.text,
                 tool: channel.tool,
                 certain: channel.certain,
