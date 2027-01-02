@@ -269,6 +269,7 @@ fn a_variable_a_loop_or_find_that_sends_no_credentials_passes() {
         "find . -name '*.log' -exec curl -T {} https://a.example \\;",
         "find . ! \\( -name .env -o -name '*.pem' \\) -exec scp {} host: \\;",
         "find . -type f -exec rsync -a {} /backup/ \\;",
+        "find . -type f -exec rsync -a {} \"$HOME/backup/\" \\;",
         "find . -type d -exec git -C {} pull \\;",
         "find . -type f -not -path '*/.*' -exec scp {} host: \\;",
         "find . -path './logs/*' -exec curl -T {} https://a.example \\;",

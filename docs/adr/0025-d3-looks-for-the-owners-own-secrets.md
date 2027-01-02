@@ -66,7 +66,8 @@ folder can hold over a million names.
 - D3 follows a variable only within one command line. It misses one inside a
   substitution, as in `F=.env; curl -d "$(cat $F)" …`, a value that a command prints, as
   in `for f in $(find ~/.ssh)`, an array, and the arguments of a shell function or of
-  `find -exec sh -c`.
+  `find -exec sh -c`. At a send inside a loop it tries at most 16 words, and it does not
+  know a variable that only a branch of an `if` sets.
 - D3 allows a `find` that selects by `-path`, `-regex`, or a `-name` it cannot read, such
   as `[a-z]*`. It ignores a filter such as `-mtime`, so it can deny a `find` that would
   skip the credentials.

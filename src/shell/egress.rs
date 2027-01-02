@@ -169,36 +169,28 @@ fn client(program: &str) -> Option<Client> {
 /// Programs that only send, so they need no subcommand to count.
 const MAILERS: [&str; 4] = ["mail", "mailx", "sendmail", "mutt"];
 
-/// The commands that `find -exec` runs, or none for another program. It leaves out a
-/// `find` in a `find`, so that nesting them cannot use up the stack.
-fn found_commands(program: &str, args: &[String]) -> Vec<Invocation> {
-    if program != "find" {
-        return Vec::new();
+/// [`connects`] for what `find -exec` runs. Apart from it, so that a `find` never takes
+/// the place of another send in its pipeline.
+fn connects_by_find(command: &Invocation) -> Option<(String, bool)> {
+    if command.name() != "find" {
+        return None;
     }
-    let commands = run_by_find(args).map(Invocation::without_redirects);
-    commands.filter(|run| run.name() != "find").collect()
+    let commands = run_by_find(&command.args).map(Invocation::without_redirects);
+    most_certain(commands.filter_map(|run| connects(run.name(), &run.args)))
 }
 
 /// The commands that read the files `command` names: itself, or those that a `find` runs
 /// to send what it finds. [`searched_folders`] has the folders of such a `find`.
 fn readers(command: &Invocation) -> Cow<'_, [Invocation]> {
-    let (program, args) = (command.name(), &command.args);
-    match program == "find" && connects(program, args).is_some() {
-        true => found_commands(program, args).into(),
-        false => std::slice::from_ref(command).into(),
+    if connects_by_find(command).is_none() {
+        return std::slice::from_ref(command).into();
     }
+    let commands = run_by_find(&command.args).map(Invocation::without_redirects);
+    commands.collect::<Vec<_>>().into()
 }
 
 /// The program that makes a command a channel, and whether that is certain.
 fn connects(program: &str, args: &[String]) -> Option<(String, bool)> {
-    if program == "find" {
-        let commands = found_commands(program, args);
-        return most_certain(
-            commands
-                .iter()
-                .filter_map(|run| connects(run.name(), &run.args)),
-        );
-    }
     if NETWORK_PROGRAMS.contains(&program) || MAILERS.contains(&program) {
         return Some((program.to_owned(), true));
     }
@@ -287,6 +279,7 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
         scan(&possible);
     }
     let mut top_pipelines = Vec::new();
+    let mut by_find = Vec::new();
     line::walk(command, |text, line| {
         let is_top = line.number == 0;
         if is_top {
@@ -297,6 +290,11 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
             return;
         }
         for (at, commands) in &line.pipelines {
+            let commands_here = line.commands[commands.clone()].iter();
+            if let Some(connects) = most_certain(commands_here.filter_map(connects_by_find)) {
+                let place = Place::new(line.number, at.clone());
+                by_find.push((place, text[at.clone()].to_owned(), connects));
+            }
             let before = covered.partition_point(|(place, _)| place.start <= at.start);
             let cover = before.checked_sub(1).map(|one| &covered[one]);
             let cover = cover.filter(|(place, _)| is_top && place.end >= at.end);
@@ -323,6 +321,10 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
             }
         }
     });
+    for (place, text, connects) in by_find {
+        let masked = mask_heredocs(&text).text;
+        add(&mut channels, place, &text, &masked, connects);
+    }
     // A send in a nested line also reads what feeds that line, as in
     // `cat .env | bash -c 'curl -d @- …'`, so the pipeline counts as well. A line that
     // does not parse is all one pipeline.
@@ -480,7 +482,8 @@ pub(super) fn opened_files(command: &str) -> String {
     let mut copies = WHOLE_COPIES;
     let line = line::read(command, 0, &mut copies);
     // What `find` prints goes to the other programs, and one of those can send it too.
-    let is_alone = line.commands.len() == 1 && line.substitutions.is_empty();
+    let is_alone =
+        line.commands.len() == 1 && line.substitutions.is_empty() && line.strings.is_empty();
     let mut parts = line.substitutions;
     // What only the text reading takes for a substitution, as in a quoted heredoc, or
     // in a line that does not parse. A program can run its input, so it counts too.
@@ -611,18 +614,18 @@ pub(super) fn sent(command: &str) -> Vec<Sent> {
 /// The folders whose files `find` hands to a command that sends them, as in
 /// `find ~/.ssh -name 'id_*' -exec curl -T {} … \;`.
 fn searched_folders(args: &[String]) -> Vec<SentFolder> {
-    // `rsync {} /backup/` stays on this machine.
-    let leaves = |to: &str| is_remote(to) || to.starts_with('$');
     let takes_file = |run: &Invocation| {
         let program = run.name();
         let mut sent = sent_args(program, &run.args);
         // `git -C {} pull` sends no file that it names.
         !matches!(program, "ssh" | "sftp" | "git")
             && connects(program, &run.args).is_some()
-            && (!matches!(program, "scp" | "rsync") || run.args.iter().any(|to| leaves(to)))
+            // `rsync {} /backup/` stays on this machine.
+            && (!matches!(program, "scp" | "rsync") || !hosts_in_args(program, &run.args).is_empty())
             && sent.any(|word| word.contains("{}"))
     };
-    if !found_commands("find", args).iter().any(takes_file) {
+    let mut commands = run_by_find(args).map(Invocation::without_redirects);
+    if !commands.any(|run| takes_file(&run)) {
         return Vec::new();
     }
     let is_option = |word: &&String| matches!(word.as_str(), "-H" | "-L" | "-P" | "-E" | "-X");

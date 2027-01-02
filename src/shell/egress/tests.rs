@@ -217,3 +217,21 @@ fn a_host_that_the_text_does_not_show_is_reported() {
         assert_eq!(channels(command)[0].has_unread_host, is_unread, "{command}");
     }
 }
+
+#[test]
+fn a_find_that_sends_does_not_hide_another_send() {
+    for (command, tools) in [
+        ("find . -exec scp {} h: \\;", &["scp"][..]),
+        ("find . -exec ssh h a \\; | curl -T - b", &["curl", "ssh"]),
+        (
+            "find . -exec ssh h a \\; | { curl -T - b; }",
+            &["curl", "ssh"],
+        ),
+        ("find . -exec chmod 600 {} \\;", &[]),
+    ] {
+        let found = channels(command).into_iter().map(|one| one.tool);
+        // Both readings of the text can find the same send.
+        let found = crate::shell::scan::unique(found.collect());
+        assert_eq!(found, tools, "{command}");
+    }
+}
