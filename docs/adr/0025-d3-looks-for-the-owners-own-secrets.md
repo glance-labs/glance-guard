@@ -70,6 +70,6 @@ folder can hold over a million names.
 ## Evidence
 
 - `gather()`, `KEY_SHAPES` and `sensitive_file()` in `src/project/secrets.rs`.
-- `opened_files()`, `steps()` and `sent_folders()` in `src/shell/egress.rs`.
+- `opened_files()` and `sent()` in `src/shell/egress.rs`.
 - `credentials_in()` in `src/project/folders.rs`.
 - `src/detectors/d3.rs`.
