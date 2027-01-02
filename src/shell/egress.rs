@@ -6,7 +6,7 @@
 //! opens a connection, and what that pipeline carries is what can leave.
 
 use super::invocation::Invocation;
-use super::scan::{self, NETWORK_PROGRAMS};
+use super::scan;
 use super::tree::{WHOLE_COPIES, line};
 use super::words::{
     Masked, commands, mask_heredocs, mask_possible_heredocs, program, strip_quotes,
@@ -165,7 +165,7 @@ const MAILERS: [&str; 4] = ["mail", "mailx", "sendmail", "mutt"];
 
 /// The program that makes a command a channel, and whether that is certain.
 fn connects(program: &str, args: &[String]) -> Option<(String, bool)> {
-    if NETWORK_PROGRAMS.contains(&program) || MAILERS.contains(&program) {
+    if scan::uses_network(program, args) || MAILERS.contains(&program) {
         return Some((program.to_owned(), true));
     }
     // ponytail: code that names a URL may send to it, as in `python3 -c 'urlopen("https://…")'`.
@@ -314,7 +314,7 @@ fn channel(text: &str, masked: &str, (tool, certain): (String, bool)) -> Channel
     }
 }
 
-/// The hosts that `ssh`, `sftp`, `scp` and `rsync` connect to in `text`, and whether
+/// The hosts that `ssh`, `sftp`, `scp`, `rsync` and `socat` connect to in `text`, and whether
 /// another program connects too. The hosts need no user in front, because
 /// `~/.ssh/config` can hold it. `None` when one cannot be read.
 fn ssh_destinations(text: &str) -> (Vec<Option<String>>, bool) {
@@ -325,11 +325,19 @@ fn ssh_destinations(text: &str) -> (Vec<Option<String>>, bool) {
             let (program, args) = (command.name(), &command.args);
             match program {
                 "ssh" | "sftp" | "scp" | "rsync" => hosts.extend(hosts_in_args(program, args)),
+                "socat" => hosts.extend(scan::socat_network_addresses(args).map(socat_host)),
                 _ => others_connect |= connects(program, args).is_some(),
             }
         }
     });
     (hosts, others_connect)
+}
+
+/// The host in `host:port,options`. `None` for a port to listen on, and for a proxy, which
+/// has a second host behind it.
+fn socat_host(address: &str) -> Option<String> {
+    let (host, port) = address.split(',').next()?.split_once(':')?;
+    ssh_host(host).filter(|_| !port.contains(':'))
 }
 
 /// Each host in the arguments of one of those programs, `None` for one that cannot be read.
