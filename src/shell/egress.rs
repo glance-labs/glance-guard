@@ -316,7 +316,7 @@ pub(super) fn shared_files(
         return None;
     }
     let is_local = |file: &String| file != "/dev/null" && !is_remote(file);
-    if line.defines_function || writes.iter().any(is_local) {
+    if line.defines_function || writes.iter().chain(&line.targets).any(is_local) {
         return Some(inputs.to_vec());
     }
     let mut kept = Vec::new();
