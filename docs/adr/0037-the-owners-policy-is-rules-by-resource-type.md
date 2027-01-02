@@ -1,9 +1,9 @@
 # The owner's policy is rules by resource type
 
 The owner could allow things in three ways, each with its own command and
-meaning, for one folder at a time, and could deny nothing. We decided on one
-model: the owner allows or denies a resource of a resource type, with the same
-commands for every type. The rules are in the spec, under
+meaning, for one folder at a time. They could deny nothing. We decided on one model:
+the owner allows or denies a resource of a resource type, with the same commands for
+every type. The rules are in the spec, under
 [The owner's policy](../SPEC.md#the-owners-policy).
 
 - **A deny always wins**, as in Claude Code's permissions, Cedar and AWS. Nobody has
@@ -36,17 +36,27 @@ commands for every type. The rules are in the spec, under
 
 ## Consequences
 
-- The owner cannot open a part of something denied.
-- An agent can no longer be allowed to change the guard's own files. In a plain
-  install that includes the harness's settings file, which holds the hook. A managed
-  install avoids it
-  ([ADR-0030](0030-a-managed-install-keeps-a-project-from-stopping-the-hook.md)).
-- An agent can no longer send a credential file to an allowed host.
-- A host allowed for the user can receive secrets from all their projects.
-- When their parts are built, a denied path can no longer be read
-  ([ADR-0024](0024-a-file-read-is-always-allowed.md)), and an established package is
-  no longer questioned only for being unlisted
-  ([ADR-0011](0011-d5-gates-and-shadow-rollout.md)).
+What each detector does with a rule is in
+[FR-28](../SPEC.md#the-owners-policy). Compared with the guard without a policy:
+
+- **Tighter, before the owner makes any rule:**
+  - A credential file is no longer sent to an allowed host.
+  - Nothing can open the guard's own files to an agent. In a plain install that
+    includes the harness's settings file, which holds the hook. A managed install keeps
+    the hook elsewhere, so the settings file stays free
+    ([ADR-0030](0030-a-managed-install-keeps-a-project-from-stopping-the-hook.md)).
+  - A folder that holds one of the guard's files cannot be deleted.
+- **Looser, before the owner makes any rule:**
+  - An established package is no longer questioned only for being unlisted
+    ([ADR-0011](0011-d5-gates-and-shadow-rollout.md)).
+  - A credential file may be used with any host when it is not sent, as in a login.
+- **Only once the owner makes a rule or turns `strict` on:**
+  - A deny and `strict` stop calls that no detector stops. A denied path cannot even
+    be read ([ADR-0024](0024-a-file-read-is-always-allowed.md)).
+  - A host allowed for the user can receive secrets from all their projects.
+  - An allow of an MCP server covers every tool it has, and the ones it adds later.
+- **Given up:** the owner cannot open a part of something denied, and a script cannot
+  set up the policy, because every change needs a terminal.
 
 ## Evidence
 

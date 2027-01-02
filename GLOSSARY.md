@@ -230,7 +230,7 @@ What kind of thing a rule is about: `host`, `path`, `protected-path`,
 _Avoid_: category, kind
 
 **Resource**:
-One thing of a resource type, such as the host `github.com`.
+One instance of a resource type, such as the host `github.com`.
 _Avoid_: resource for the type
 
 **Rule**:
@@ -246,7 +246,8 @@ A built-in deny that no command can change, such as the one on the guard's own f
 It belongs to a resource type like any other entry.
 
 **Strict**:
-A resource type's switch that denies every resource of it that is not allowed.
+A switch on a resource type. While it is on, every resource of that type that is not
+allowed is denied.
 
 ### Owner overrides
 
