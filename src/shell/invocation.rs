@@ -151,6 +151,7 @@ fn wrapper(name: &str) -> Option<Wrapper> {
             operands: 1,
             ..options(&["-s", "--signal", "-k", "--kill-after"], "", "")
         },
+        "sshpass" => options(&["-p", "-f", "-d", "-P"], "hvV", "e"),
         "stdbuf" => options(&["-i", "-o", "-e"], "", ""),
         "watch" => options(
             &["-n", "--interval", "-q", "--equexit", "-s", "--shotsdir"],
