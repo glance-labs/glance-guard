@@ -133,8 +133,8 @@ impl<'a> OnDisk<'a> {
     /// The first credentials that a command in `channel` takes.
     fn in_channel(&self, channel: &Channel) -> Option<Found> {
         let is_inside = |sent: &Sent| {
-            let at = sent.at.as_ref();
-            at.is_none_or(|at| at.start < channel.at.end && channel.at.start < at.end)
+            let place = sent.place.as_ref();
+            place.is_none_or(|place| place.is_in(&channel.places))
         };
         let sent = self.sent.get_or_init(|| {
             let call = self.case.call;

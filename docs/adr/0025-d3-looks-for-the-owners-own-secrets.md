@@ -54,6 +54,8 @@ folder can hold over a million names.
   filter stands in a file, as with `--exclude-from`.
 - After a `cd` that D3 cannot read, such as `cd "$DIR"`, it does not know the folder,
   and it allows a relative path.
+- If a line does not parse, D3 uses the folder that all its `cd`s lead to, and blames
+  a send for a credentials file that another command in the line reads.
 - D3 does not list a folder named through a glob, as in `scp -r ./* host:`.
 - D3 misses a credentials path that comes from `find -exec`, or that a variable or a
   loop names in full, as in `for f in ~/.ssh/id_*; do scp "$f" host:; done`. In the
