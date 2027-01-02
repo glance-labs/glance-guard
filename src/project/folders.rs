@@ -39,11 +39,9 @@ impl Project<'_> {
                 }
                 let is_folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
                 // A folder named `.env` is a Python environment.
-                let is_known = match names {
-                    [] => !is_folder || credentials_kind(&path) == "folder",
-                    names => !is_folder && names.iter().any(|pattern| fits(pattern, &name)),
-                };
-                if is_known && holds_credentials(&format!("{folder}/{path}")) {
+                let is_known = !is_folder || credentials_kind(&path) == "folder";
+                let is_wanted = names.is_empty() || names.iter().any(|one| finds(one, &name));
+                if is_known && is_wanted && holds_credentials(&format!("{folder}/{path}")) {
                     return Some(path);
                 }
                 // These hold thousands of names, and none is the owner's credentials.
@@ -84,6 +82,15 @@ fn excludes_path(pattern: &str, path: &str) -> bool {
     }
     let name = path.rsplit('/').next().unwrap_or_default();
     fits(pattern, name)
+}
+
+/// Whether `find -name pattern` finds `name`.
+///
+/// ponytail: reads one `*`, or one at each end. Any other pattern finds nothing, at the
+/// cost of a missed file. Use a glob crate if real calls need more.
+fn finds(pattern: &str, name: &str) -> bool {
+    let middle = pattern.strip_prefix('*').and_then(|p| p.strip_suffix('*'));
+    fits(pattern, name) || middle.is_some_and(|middle| name.contains(middle))
 }
 
 /// Whether `name` fits `pattern`, which can have one `*`.

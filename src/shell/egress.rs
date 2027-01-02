@@ -470,8 +470,13 @@ pub(super) fn opened_files(command: &str) -> String {
     let in_data = line.in_data.into_iter();
     parts.extend(in_data.filter(|code| code.contains(|c| is_space(c) || c == '<')));
     parts.extend(line.inputs);
+    let connecting = line.commands.iter();
+    let connecting = connecting.filter(|one| connects(one.name(), &one.args).is_some());
+    let others_send = connecting.count() > 1;
     for command in &line.commands {
-        for command in &*readers(command) {
+        // What `find` prints goes to the next program of the pipeline, which can send it too.
+        let outer = (others_send && command.name() == "find").then_some(command);
+        for command in readers(command).iter().chain(outer) {
             // Code opens what it names, so all of it counts.
             parts.extend(scan::code_words(command.name(), &command.args).cloned());
             let sent = sent_args(command.name(), &command.args);
@@ -590,11 +595,14 @@ pub(super) fn sent(command: &str) -> Vec<Sent> {
 /// The folders whose files `find` hands to a command that sends them, as in
 /// `find ~/.ssh -name 'id_*' -exec curl -T {} … \;`.
 fn searched_folders(args: &[String]) -> Vec<SentFolder> {
+    // `rsync {} /backup/` stays on this machine.
+    let leaves = |to: &str| is_remote(to) || to.starts_with('$');
     let takes_file = |run: &Invocation| {
         let program = run.name();
         let mut sent = sent_args(program, &run.args);
         !matches!(program, "ssh" | "sftp")
             && connects(program, &run.args).is_some()
+            && (!matches!(program, "scp" | "rsync") || run.args.iter().any(|to| leaves(to)))
             && sent.any(|word| word.contains("{}"))
     };
     if !found_commands("find", args).iter().any(takes_file) {
@@ -609,6 +617,7 @@ fn searched_folders(args: &[String]) -> Vec<SentFolder> {
     }
     let (mut names, mut excludes) = (Vec::new(), Vec::new());
     let mut is_negated = false;
+    let mut in_negated_group = false;
     let mut args = args.iter();
     while let Some(word) = args.next() {
         match word.as_str() {
@@ -616,11 +625,13 @@ fn searched_folders(args: &[String]) -> Vec<SentFolder> {
                 is_negated = true;
                 continue;
             }
-            "-name" | "-iname" => match is_negated {
+            "(" => in_negated_group |= is_negated,
+            ")" => in_negated_group = false,
+            "-name" | "-iname" => match is_negated || in_negated_group {
                 true => excludes.extend(args.next().cloned()),
                 false => names.extend(args.next().cloned()),
             },
-            "-path" | "-wholename" | "-ipath" if is_negated => {
+            "-path" | "-wholename" | "-ipath" if is_negated || in_negated_group => {
                 excludes.extend(args.next().cloned())
             }
             // Nobody can say which files these leave.
