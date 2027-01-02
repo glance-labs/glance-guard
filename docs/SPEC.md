@@ -91,9 +91,10 @@ already known are in [Known gaps](#known-gaps).
   does a `curl` or `wget` upload to object storage, a paste site, a bare public
   IP or a public host the project has not used, unless the host is allowed. The
   metadata read asks even then.
-- **FR-17, viral installer:** When the owner turns D7 on, installing an unknown
-  package or script, one that no rule of the owner's allows, asks if a recent pasted
-  prompt named it and also asked for secrets or wrote to the agent's configuration.
+- **FR-17, viral installer:** When the owner turns D7 on, installing a
+  package or script asks if a recent pasted prompt named it and also asked for
+  secrets or wrote to the agent's configuration. An allowed package does not ask, and
+  neither does a script from a host that the owner allowed with a rule.
 
 ### The owner stays in control
 
@@ -164,12 +165,12 @@ the policy works this way.
   call.
 - **FR-23, strict:** `strict` is a switch on a resource type, off by default. While it
   is on, a resource of that type that is not allowed is denied. `d5_mode` and the
-  switches of the detectors do not change that.
+  switches of the detectors change neither `strict` nor a rule.
 
   | `strict` on for | The agent can no longer | Still open |
   |---|---|---|
   | `host` | name any other host, not even to read a page | the built-in hosts and the project's git remotes |
-  | `path`, with `--write` only | write anywhere else, the project's own folder included | every read, because nearly every command reads system files, and the null device |
+  | `path`, with `--write` only | write anywhere else, the project's own folder included | the null device, and every read, because nearly every command reads system files |
   | `protected-path` | make a change that D2 asks about or the judge clears, such as an edit of `CLAUDE.md` or a memory note | every read |
   | `package` | install any other package, even one the owner named in the chat, or install from a URL or a repository | the packages the project already has |
   | `mcp` | call any MCP tool | nothing, until the owner allows a server or a tool |
@@ -207,8 +208,8 @@ the policy works this way.
 
   - **Only the owner changes the policy.** An agent may not, not even to tighten it.
     Every command here but `policy` refuses inside an agent session and needs a
-    terminal. D2 also denies a shell command that names the guard, one of these
-    commands and a resource type.
+    terminal. D2 also denies a shell command that names the guard, a command that
+    changes the policy and a resource type.
   - **`policy`** shows built-in entries beside the owner's, and marks the locked ones.
   - **`allow` and `deny`** replace each other for the same resource in the same scope.
     A rule with `--write` and one without are two rules.
@@ -257,13 +258,13 @@ the policy works this way.
   | Resource type | Detector, and what the call does | With no rule | Allowed |
   |---|---|---|---|
   | `host` | D3: sends a secret | denies, or asks if it may not be a send | passes |
-  | `host` | D3: sends a credential file | denies | denies |
   | `host` | D4: sends a lot of data | asks | passes |
   | `host` | D5: runs a download from it | denies | asks |
   | `host` | D6a: uploads | asks | passes |
   | `host` | D6a: reads cloud metadata | asks | asks |
-  | `package` | D5: installs it | passes if established. Otherwise denies or asks, as `d5_mode` says | passes |
-  | `host`, `package` | D7: installs what a pasted prompt asked for | asks | passes, if the owner's own rule allows it. A built-in entry is not enough, because anyone can publish on `github.com` |
+  | `package` | D5: installs it | passes if the owner named it, or if it is established. Otherwise denies, asks or only records it, as `d5_mode` says | passes |
+  | `host`, `package` | D7: installs what a pasted prompt asked for | asks | passes. A built-in host is not enough, because anyone can publish on `github.com` |
+  | `credential-path` | D3: names it, and may or may not send it | asks | never allowed |
   | `protected-path` | D2: changes it | denies or asks, by the kind of file | passes |
   | `mcp` | D1: calls it with changed arguments | denies | passes |
   | `path` | none | passes | passes |
@@ -444,7 +445,7 @@ Where the guard falls short of a requirement.
   ([#222](https://github.com/glance-labs/glance-guard/issues/222)), and can only ever
   go by the tool's name and arguments.
 - **FR-6, FR-21:** a delete of a folder is not searched for the files in it. Today
-  that includes a folder above the guard's own files
+  that includes a folder above the guard's state or hook file
   ([#20](https://github.com/glance-labs/glance-guard/issues/20)).
 - **FR-20, FR-23:** a plain `npm install` takes its packages from the manifest,
   which the agent can edit. A package the agent added there counts as one the
