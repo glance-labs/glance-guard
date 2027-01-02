@@ -187,6 +187,10 @@ host. `E:name` is read both under the working directory and under `E:`'s root.
 
 ### Fixed
 
+**D3 stops a send of a credentials file from inside its folder.** For example
+`cd ~/.ssh && scp id_ed25519 host:`. Before, D3 knew such a file only when the
+command named the folder beside it. D3 counts only a file that exists.
+
 **D2 follows a move made by `env -C`, by a `cd` inside a function, or by a `cd`
 to a path that starts with `$PWD`.** For example `env -C .. rm -rf .glance`,
 `f() { cd ..; rm -rf .glance; }; f` and `cd "$PWD/.." && rm -rf .glance`.
