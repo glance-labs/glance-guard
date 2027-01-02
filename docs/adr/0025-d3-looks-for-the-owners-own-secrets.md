@@ -67,7 +67,7 @@ folder can hold over a million names.
   substitution, as in `F=.env; curl -d "$(cat $F)" …`, a value that a command prints, as
   in `for f in $(find ~/.ssh)`, an array, and the arguments of a shell function or of
   `find -exec sh -c`.
-- D3 allows a `find` that filters by `-path`, `-regex`, or a `-name` it cannot read, such
+- D3 allows a `find` that selects by `-path`, `-regex`, or a `-name` it cannot read, such
   as `[a-z]*`. It ignores a filter such as `-mtime`, so it can deny a `find` that would
   skip the credentials.
 - When D3 has to look for a file on the disk, it stops after thousands of words. It

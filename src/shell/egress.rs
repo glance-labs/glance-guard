@@ -479,6 +479,8 @@ fn ssh_host(destination: &str) -> Option<String> {
 pub(super) fn opened_files(command: &str) -> String {
     let mut copies = WHOLE_COPIES;
     let line = line::read(command, 0, &mut copies);
+    // What `find` prints goes to the other programs, and one of those can send it too.
+    let is_alone = line.commands.len() == 1 && line.substitutions.is_empty();
     let mut parts = line.substitutions;
     // What only the text reading takes for a substitution, as in a quoted heredoc, or
     // in a line that does not parse. A program can run its input, so it counts too.
@@ -486,12 +488,8 @@ pub(super) fn opened_files(command: &str) -> String {
     let in_data = line.in_data.into_iter();
     parts.extend(in_data.filter(|code| code.contains(|c| is_space(c) || c == '<')));
     parts.extend(line.inputs);
-    let connecting = line.commands.iter();
-    let connecting = connecting.filter(|one| connects(one.name(), &one.args).is_some());
-    let others_send = connecting.count() > 1;
     for command in &line.commands {
-        // What `find` prints goes to the next program of the pipeline, which can send it too.
-        let outer = (others_send && command.name() == "find").then_some(command);
+        let outer = (!is_alone && command.name() == "find").then_some(command);
         for command in readers(command).iter().chain(outer) {
             // Code opens what it names, so all of it counts.
             parts.extend(scan::code_words(command.name(), &command.args).cloned());
@@ -618,7 +616,8 @@ fn searched_folders(args: &[String]) -> Vec<SentFolder> {
     let takes_file = |run: &Invocation| {
         let program = run.name();
         let mut sent = sent_args(program, &run.args);
-        !matches!(program, "ssh" | "sftp")
+        // `git -C {} pull` sends no file that it names.
+        !matches!(program, "ssh" | "sftp" | "git")
             && connects(program, &run.args).is_some()
             && (!matches!(program, "scp" | "rsync") || run.args.iter().any(|to| leaves(to)))
             && sent.any(|word| word.contains("{}"))
@@ -650,7 +649,11 @@ fn searched_folders(args: &[String]) -> Vec<SentFolder> {
                 false => names.extend(args.next().cloned()),
             },
             "-path" | "-wholename" | "-ipath" if is_negated || in_negated_group => {
-                excludes.extend(args.next().cloned())
+                // `*/.git/*` leaves out the name `.git` anywhere.
+                let pattern = args
+                    .next()
+                    .map(|path| path.strip_prefix("*/").unwrap_or(path));
+                excludes.extend(pattern.map(str::to_owned));
             }
             // Nobody can say which files these leave.
             "-path" | "-wholename" | "-ipath" | "-regex" | "-iregex" => return Vec::new(),
