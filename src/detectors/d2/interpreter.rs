@@ -18,8 +18,10 @@ const FOLDER_CALLS: [&str; 6] = [
 pub(super) fn writes(code: &str) -> bool {
     static WRITES: LazyLock<Regex> = LazyLock::new(|| {
         pattern(concat!(
-            r"\b(?:open|writeFile|writeFileSync|write_text|File\.write|puts|dump|truncate|unlink|",
-            r"unlinkSync|rename|renameSync|replace|chmod|rmSync|rmdir|rmdirSync|rmtree|remove)\b",
+            r"\b(?:open|writeFile|writeFileSync|writeTextFile|writeTextFileSync|appendFile|",
+            r"appendFileSync|write_text|write_bytes|file_put_contents|File\.write|Bun\.write|",
+            r"puts|dump|truncate|unlink|unlinkSync|rename|renameSync|replace|chmod|rmSync|rmdir|",
+            r"rmdirSync|rmtree|remove)\b",
             r#"|['"][wa]\+?['"]"#,
         ))
     });

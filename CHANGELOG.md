@@ -202,6 +202,12 @@ see the program behind `sshpass` too, and D5 asks about `socat - TCP:host:80 | s
 command named the folder beside it. D3 counts only a file that exists.
 A `cd` in `( … )` or `bash -c` ends there.
 
+**D2 stops one-line code that writes the agent's own files with a common write
+call.** For example `php -r "file_put_contents('.mcp.json','x');"` and
+`deno eval "Deno.writeTextFileSync('.mcp.json','x')"`. The calls added are
+`file_put_contents`, Deno's `writeTextFile`, Node's `appendFile`, Python's
+`write_bytes` and `Bun.write`.
+
 **No part of a secret that crosses a length limit reaches the judge.** The judge
 takes the secrets out of an owner message or an earlier call before it cuts
 either to length, so a secret across the cut is found and hidden.
