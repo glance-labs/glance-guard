@@ -15,6 +15,9 @@ fn the_program_is_found_behind_assignments_and_wrappers() {
         ("timeout -k 1 5 nice -n 5 rm a", "rm", "a"),
         ("\\sudo \\rm a", "rm", "a"),
         ("xargs -n 1 rm a", "rm", "a"),
+        ("sshpass -p x -P word: -v scp a", "scp", "a"),
+        ("sshpass -f pw -d 3 ssh a", "ssh", "a"),
+        ("sshpass -ePW ssh a", "ssh", "a"),
         ("watch -n 5 -s d -q 3 rm a", "rm", "a"),
         ("watch -bfn 5 rm a", "rm", "a"),
         // It looks a name up, and runs nothing.

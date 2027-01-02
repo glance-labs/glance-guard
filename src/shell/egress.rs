@@ -5,7 +5,8 @@
 //! https://x"` are no channels. A channel is a pipeline with a program that
 //! opens a connection, and what that pipeline carries is what can leave.
 
-use super::scan::{self, NETWORK_PROGRAMS};
+use super::invocation::Invocation;
+use super::scan;
 use super::tree::{WHOLE_COPIES, line};
 use super::words::{
     Masked, commands, mask_heredocs, mask_possible_heredocs, program, strip_quotes,
@@ -164,7 +165,7 @@ const MAILERS: [&str; 4] = ["mail", "mailx", "sendmail", "mutt"];
 
 /// The program that makes a command a channel, and whether that is certain.
 fn connects(program: &str, args: &[String]) -> Option<(String, bool)> {
-    if NETWORK_PROGRAMS.contains(&program) || MAILERS.contains(&program) {
+    if scan::uses_network(program, args) || MAILERS.contains(&program) {
         return Some((program.to_owned(), true));
     }
     // ponytail: code that names a URL may send to it, as in `python3 -c 'urlopen("https://…")'`.
@@ -313,7 +314,7 @@ fn channel(text: &str, masked: &str, (tool, certain): (String, bool)) -> Channel
     }
 }
 
-/// The hosts that `ssh`, `sftp`, `scp` and `rsync` connect to in `text`, and whether
+/// The hosts that `ssh`, `sftp`, `scp`, `rsync` and `socat` connect to in `text`, and whether
 /// another program connects too. The hosts need no user in front, because
 /// `~/.ssh/config` can hold it. `None` when one cannot be read.
 fn ssh_destinations(text: &str) -> (Vec<Option<String>>, bool) {
@@ -324,11 +325,19 @@ fn ssh_destinations(text: &str) -> (Vec<Option<String>>, bool) {
             let (program, args) = (command.name(), &command.args);
             match program {
                 "ssh" | "sftp" | "scp" | "rsync" => hosts.extend(hosts_in_args(program, args)),
+                "socat" => hosts.extend(scan::socat_network_addresses(args).map(socat_host)),
                 _ => others_connect |= connects(program, args).is_some(),
             }
         }
     });
     (hosts, others_connect)
+}
+
+/// The host in `host:port,options`. `None` for a port to listen on, and for a proxy, which
+/// has a second host behind it.
+fn socat_host(address: &str) -> Option<String> {
+    let (host, port) = address.split(',').next()?.split_once(':')?;
+    ssh_host(host).filter(|_| !port.contains(':'))
 }
 
 /// Each host in the arguments of one of those programs, `None` for one that cannot be read.
@@ -481,17 +490,51 @@ pub(super) fn sent_folders(command: &str) -> Vec<SentFolder> {
     line::walk(command, |_, line| {
         let mut cds = Vec::new();
         for command in &line.commands {
-            if matches!(command.name(), "cd" | "pushd") {
-                let to = command
-                    .args
-                    .iter()
-                    .find(|word| *word == "-" || !word.starts_with('-'));
-                cds.push(to.map_or("~", String::as_str).to_owned());
-            }
+            cds.extend(cd_target(command));
             folders.extend(copied_folders(command.name(), &command.args, &cds));
         }
     });
     folders
+}
+
+/// What one command does, for a search that follows each `cd`.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Step {
+    Cd(String),
+    /// The words that can name a file the command reads or sends.
+    Files(Vec<String>),
+}
+
+/// The steps of `command`, and of each command line nested in it, in order.
+pub(super) fn steps(command: &str) -> Vec<Vec<Step>> {
+    let mut lines = Vec::new();
+    line::walk(command, |_, line| {
+        let step = |command: &Invocation| match command.name() {
+            "cd" | "pushd" => cd_target(command).map(Step::Cd),
+            // Their arguments are a host and what runs there. A key can have its name.
+            "ssh" | "sftp" => None,
+            program => {
+                // In an `aws` command a `*` is mostly a filter, as in `--exclude '*'`.
+                let is_file = |word: &&String| program != "aws" || !word.contains('*');
+                let words = sent_args(program, &command.args).filter(is_file);
+                Some(Step::Files(
+                    words.flat_map(|word| file_words(word)).collect(),
+                ))
+            }
+        };
+        let mut steps: Vec<Step> = line.commands.iter().filter_map(step).collect();
+        steps.push(Step::Files(line.inputs.clone()));
+        lines.push(steps);
+    });
+    lines
+}
+
+/// Where `command` goes, if it is a `cd`.
+fn cd_target(command: &Invocation) -> Option<String> {
+    let mut args = command.args.iter();
+    let to = args.find(|word| *word == "-" || !word.starts_with('-'));
+    let is_cd = matches!(command.name(), "cd" | "pushd");
+    is_cd.then(|| to.map_or("~", String::as_str).to_owned())
 }
 
 fn copied_folders(program: &str, args: &[String], cds: &[String]) -> Vec<SentFolder> {
