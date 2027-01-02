@@ -465,6 +465,31 @@ fn a_target_comes_with_the_directories_it_can_be_in() {
     // Bash goes to `c` under the root of `E:`.
     let drive = if cfg!(windows) { "E:/c" } else { "/repo/E:c" };
     assert_eq!(dirs("cd E:c && tee a"), [drive]);
+    // Other ways to move.
+    assert_eq!(dirs("env -C b tee a"), ["/repo/b"]);
+    assert_eq!(dirs("env --chdir=b tee a"), ["/repo/b"]);
+    assert_eq!(dirs("env -i -Cb tee a"), ["/repo/b"]);
+    assert_eq!(dirs("sudo -D /b tee a"), ["/b"]);
+    // The body is read from its definition and again from anywhere a call runs.
+    let known = &reading("f() { cd b && tee a; }; f").writes[0]
+        .target
+        .dirs
+        .known;
+    let known: Vec<_> = known.iter().map(Word::render).collect();
+    assert_eq!(known, ["/repo", "/repo/b"]);
+    assert_eq!(dirs("f() { cd b && tee a; }; f"), ["any"]);
+    assert_eq!(dirs("cd \"$PWD/b\" && tee a"), ["/repo/b"]);
+    assert_eq!(dirs("cd b && cd \"$PWD/c\" && tee a"), ["/repo/b/c"]);
+}
+
+#[test]
+fn pwd_follows_a_cd_and_not_a_wrappers_move() {
+    assert_eq!(writes("cd b && tee \"$PWD/a\""), ["/repo/b/a"]);
+    // `$PWD` is expanded before `env` moves.
+    assert_eq!(writes("env -C b tee \"$PWD/a\""), ["/repo/a"]);
+    assert_eq!(writes("cd b && bash -c 'tee \"$PWD/a\"'"), ["/repo/b/a"]);
+    // A `$PWD` the command set stays possible where a `cd` may not have run.
+    assert_eq!(writes("PWD=/x; false || tee \"$PWD/a\""), ["/x/a"]);
 }
 
 #[test]

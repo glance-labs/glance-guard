@@ -39,6 +39,8 @@ pub(super) struct Walker<'a> {
     references: bool,
     /// The names of the functions defined so far.
     functions: HashSet<String>,
+    /// It is reading a function's body, where a nested body is read only once.
+    in_body: bool,
     /// What their bodies change, since a call can run any of them. None: one of
     /// them can change any name.
     changed_by_calls: Option<Vec<String>>,
@@ -57,6 +59,14 @@ pub(super) struct Walker<'a> {
     depth: usize,
 }
 
+/// Where the walk's findings end at one moment, so that what came after can be told apart.
+#[derive(Clone, Copy)]
+struct Marks {
+    writes: usize,
+    deletes: usize,
+    unread: usize,
+}
+
 impl<'a> Walker<'a> {
     pub(super) fn new(cwd: &'a str, budget: &'a mut Budget, depth: usize) -> Self {
         Self {
@@ -67,6 +77,7 @@ impl<'a> Walker<'a> {
             moved: None,
             references: false,
             functions: HashSet::new(),
+            in_body: false,
             changed_by_calls: Some(Vec::new()),
             expansions: None,
             folders: None,
@@ -149,8 +160,8 @@ impl<'a> Walker<'a> {
                 self.set(name, values);
                 self.script(body, false);
             }
-            // A function body runs where it is called, not here, so what it changes
-            // is unknown from the definition on and again at each call.
+            // What a function body changes is unknown from the definition on and
+            // again at each call.
             Command::Function { names, body } => {
                 let changed = changed_in(Node::Script(body), &self.functions);
                 // A call widens every name, so both kinds of change go in together.
@@ -161,9 +172,22 @@ impl<'a> Walker<'a> {
                     }
                     _ => None,
                 };
-                self.may_run(changed);
+                // Its commands are read twice: from here, where it is most often
+                // called, so its own `cd` holds, and then with what a call changes.
+                // A nested body is read once, or each level would double the work.
                 let outer = self.expansions.take();
+                let twice = !std::mem::replace(&mut self.in_body, true);
+                let first = self.marks();
+                if twice {
+                    self.scoped(|walker| walker.children(Node::Command(command)));
+                }
+                let second = self.marks();
+                self.may_run(changed);
                 self.children(Node::Command(command));
+                if twice {
+                    self.fold(first, second);
+                    self.in_body = false;
+                }
                 self.expansions = outer;
                 self.functions
                     .extend(names.iter().map(|name| name.value.clone()));
@@ -193,10 +217,11 @@ impl<'a> Walker<'a> {
             if i > 0 {
                 if !runs {
                     let here = self.lookup(CWD);
+                    // `$PWD` is widened with every other name after the chain.
                     let either = self.widen(&start, &here);
                     self.set(CWD, either);
                 } else if let Some(to) = moved.take() {
-                    self.set(CWD, to);
+                    self.move_to(to);
                 }
             }
             self.moved = None;
@@ -272,6 +297,7 @@ impl<'a> Walker<'a> {
 
         let program = unwrapped(name, &command.after, &self.functions);
         let (args, in_child) = (&program.args[..], program.in_child);
+        let dir_words = program.dir_words;
         let heads = program
             .word
             .map_or_else(Vec::new, |word| self.command_names(word));
@@ -282,6 +308,12 @@ impl<'a> Walker<'a> {
             words.for_each(|word| self.expand(word));
         }
         let run = |walker: &mut Self| {
+            // The wrapper runs nothing when it cannot move, so the move is certain.
+            // `$PWD` was expanded before it, so it stays.
+            for (word, value_from) in &dir_words {
+                let to = walker.wrapper_dir(word, *value_from);
+                walker.set(CWD, to);
+            }
             for head in &heads {
                 // A call runs the body of a function defined on the line, and the
                 // walk cannot tell which body that is.
@@ -338,23 +370,24 @@ impl<'a> Walker<'a> {
                 }
             }
         } else if CHANGES_DIR.contains(&head) {
+            // The operand can read `$PWD`, so it is read before the move changes it.
             if self.folders.is_some() {
                 let from = self.folder.take();
                 let from = from.map(|from| Rc::from([Word(vec![Part::Literal((*from).into())])]));
                 // A `source` can change `HOME`, but hardly ever does.
                 let tainted = std::mem::take(&mut self.tainted);
-                let to = self.change_dir(head, args, from);
+                let to = self.change_dir(head, args, from.clone());
                 self.tainted = tainted;
                 self.folder = match to.as_deref() {
                     Some([to]) if to.is_known() => Some(to.render().into()),
                     _ => None,
                 };
             }
-            self.forget(["PWD".to_owned(), "OLDPWD".to_owned()]);
             let here = self.lookup(CWD);
             let to = self.change_dir(head, args, here.clone());
             let either = self.widen(&here, &to);
-            self.set(CWD, either);
+            self.move_to(either);
+            self.forget(["OLDPWD".to_owned()]);
             self.moved = definite.then_some(to);
         }
     }
@@ -378,6 +411,25 @@ impl<'a> Walker<'a> {
         if operands.next().is_some() {
             return None;
         }
+        self.dir_from(operand, from)
+    }
+
+    /// Where `env -C` or `sudo -D` goes: the word from its byte `value_from` on.
+    /// A value glued to its option is followed only when it is plain text.
+    fn wrapper_dir(&mut self, word: &Token, value_from: usize) -> Value {
+        let from = self.lookup(CWD);
+        if value_from == 0 {
+            return self.dir_from(word, from);
+        }
+        let [Piece::Literal { value, .. }] = word.pieces.as_slice() else {
+            return None;
+        };
+        let value = lower::plain(value.get(value_from..)?, None);
+        self.dir_from(&value, from)
+    }
+
+    /// The directory `operand` names, read from `from`.
+    fn dir_from(&mut self, operand: &Token, from: Value) -> Value {
         let from = from?;
         let mut to = Vec::new();
         for mut dir in self.resolve(operand, true) {
@@ -561,7 +613,7 @@ impl<'a> Walker<'a> {
         }
         let cwd = self.lookup(CWD);
         let mut walker = Walker::new(self.cwd, self.budget, self.depth + 1);
-        walker.set(CWD, cwd);
+        walker.move_to(cwd);
         walker.script(&syntax.script, true);
         let out = walker.out;
         self.out.writes.extend(out.writes);
@@ -614,6 +666,50 @@ impl<'a> Walker<'a> {
             value = self.widen(&old, &value);
         }
         self.set(&assign.name, value);
+    }
+
+    /// Where the writes, deletes and unread parts found so far end.
+    fn marks(&self) -> Marks {
+        let out = &self.out;
+        Marks {
+            writes: out.writes.len(),
+            deletes: out.deletes.len(),
+            unread: out.unread.len(),
+        }
+    }
+
+    /// Folds what the first read of a function body found into what the second
+    /// found for the same words, so each word is one target with the values and
+    /// directories of both. When the two reads found other words, both are kept.
+    fn fold(&mut self, first: Marks, second: Marks) {
+        for (found, start, end) in [
+            (&mut self.out.writes, first.writes, second.writes),
+            (&mut self.out.deletes, first.deletes, second.deletes),
+        ] {
+            let (early, late) = found[start..].split_at_mut(end - start);
+            let same = |(a, b): (&Found, &Found)| a.at == b.at;
+            if early.len() != late.len() || !early.iter().zip(late.iter()).all(same) {
+                continue;
+            }
+            for (early, late) in early.iter().zip(late.iter_mut()) {
+                let (from, into) = (&early.target, &mut late.target);
+                into.can_be = distinct([&into.can_be[..], &from.can_be].concat());
+                let known = [&into.dirs.known[..], &from.dirs.known].concat();
+                into.dirs.known = distinct(known);
+                into.dirs.visited |= from.dirs.visited;
+            }
+            found.drain(start..end);
+        }
+        let unread = self.out.unread.split_off(first.unread);
+        let (early, late) = unread.split_at(second.unread - first.unread);
+        let new = early.iter().filter(|it| !late.contains(it)).chain(late);
+        self.out.unread.extend(new.cloned());
+    }
+
+    /// Sets the directory, and `$PWD`, which a `cd` keeps equal to it.
+    fn move_to(&mut self, dir: Value) {
+        self.set("PWD", dir.clone());
+        self.set(CWD, dir);
     }
 
     fn set(&mut self, name: &str, value: Value) {
@@ -715,6 +811,11 @@ impl<'a> Walker<'a> {
             |piece: &Piece| matches!(piece, Piece::Variable { .. } | Piece::Parameter { .. });
         let Some(at) = word.at.clone() else { return };
         if !any_piece(&word.pieces, &variable) {
+            return;
+        }
+        // A reader of these words takes `$PWD` as the folder the command runs in.
+        let reads_pwd = |piece: &Piece| piece.reads().is_some_and(|reads| reads.name() == "PWD");
+        if any_piece(&word.pieces, &reads_pwd) {
             return;
         }
         // Splitting the whole value would split a quoted part too, which bash

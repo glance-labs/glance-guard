@@ -75,6 +75,8 @@ struct Wrapper {
     operands: usize,
     /// Options that start the user's shell, which then reads its input.
     shell_options: &'static [&'static str],
+    /// Options whose value is the directory the command runs in.
+    dir_options: &'static [&'static str],
 }
 
 fn options(
@@ -88,6 +90,7 @@ fn options(
         glued,
         operands: 0,
         shell_options: &[],
+        dir_options: &[],
     }
 }
 
@@ -95,6 +98,7 @@ fn wrapper(name: &str) -> Option<Wrapper> {
     Some(match name {
         "sudo" => Wrapper {
             shell_options: &["-s", "-i", "--shell", "--login"],
+            dir_options: &["-D", "--chdir"],
             ..options(
                 &[
                     "-u",
@@ -128,21 +132,24 @@ fn wrapper(name: &str) -> Option<Wrapper> {
             shell_options: &["-s"],
             ..options(&["-u", "-C", "-a"], "nsL", "")
         },
-        "env" => options(
-            &[
-                "-a",
-                "--argv0",
-                "-u",
-                "--unset",
-                "-C",
-                "--chdir",
-                "-P",
-                "-S",
-                "--split-string",
-            ],
-            "i0v",
-            "",
-        ),
+        "env" => Wrapper {
+            dir_options: &["-C", "--chdir"],
+            ..options(
+                &[
+                    "-a",
+                    "--argv0",
+                    "-u",
+                    "--unset",
+                    "-C",
+                    "--chdir",
+                    "-P",
+                    "-S",
+                    "--split-string",
+                ],
+                "i0v",
+                "",
+            )
+        },
         "command" | "builtin" | "busybox" | "nohup" => options(&[], "", ""),
         "time" => options(&["-f", "-o", "--format", "--output"], "apqv", ""),
         "exec" => options(&["-a"], "", ""),
@@ -198,6 +205,18 @@ pub(super) struct Unwrapped {
     /// A wrapper other than `command`, `builtin` or `exec` runs it in a process of
     /// its own, which cannot change this shell's variables.
     pub(super) in_child: bool,
+    /// Where the wrappers move before they run it, in order, as `env -C dir` does.
+    pub(super) dir_words: Vec<DirWord>,
+}
+
+/// The word that names a directory a wrapper moves to.
+#[derive(Clone, Copy)]
+pub(super) struct DirWord {
+    /// Its place among the words.
+    pub(super) word: usize,
+    /// Where the directory starts in it: past the option when the value is glued
+    /// to it, as in `--chdir=dir`.
+    pub(super) value_from: usize,
 }
 
 /// Steps over the assignments and wrappers before the program. `sudo -u xargs` names a
@@ -207,6 +226,7 @@ pub(super) fn unwrap_wrappers(words: &[String]) -> Unwrapped {
     let mut at = 0;
     let mut from_xargs = false;
     let mut in_child = false;
+    let mut dir_words = Vec::new();
     while let Some(word) = words.get(at) {
         if is_assignment(word) {
             at += 1;
@@ -234,9 +254,11 @@ pub(super) fn unwrap_wrappers(words: &[String]) -> Unwrapped {
                         from_xargs,
                         starts_a_shell: false,
                         in_child,
+                        dir_words,
                     };
                 }
                 shell |= option_starts_a_shell(argument, &wrapper);
+                dir_words.extend(dir_word(argument, next, &wrapper));
                 next += usize::from(takes_next(argument, &wrapper));
             } else if !is_assignment(argument) {
                 if operands == 0 {
@@ -259,7 +281,45 @@ pub(super) fn unwrap_wrappers(words: &[String]) -> Unwrapped {
         from_xargs,
         starts_a_shell,
         in_child,
+        dir_words,
     }
+}
+
+/// The word that names the directory, when `option`, the word at `at`, is one of
+/// the wrapper's `dir_options`.
+fn dir_word(option: &str, at: usize, wrapper: &Wrapper) -> Option<DirWord> {
+    let glued = |value_from| DirWord {
+        word: at,
+        value_from,
+    };
+    let the_next = DirWord {
+        word: at + 1,
+        value_from: 0,
+    };
+    for long in wrapper.dir_options.iter().filter(|it| it.starts_with("--")) {
+        if option == *long {
+            return Some(the_next);
+        }
+        if option
+            .strip_prefix(long)
+            .is_some_and(|rest| rest.starts_with('='))
+        {
+            return Some(glued(long.len() + 1));
+        }
+    }
+    for (i, letter) in letters(option)?.char_indices() {
+        if names_letter(wrapper.dir_options, letter) {
+            let value_from = i + 2;
+            return Some(match value_from == option.len() {
+                true => the_next,
+                false => glued(value_from),
+            });
+        }
+        if takes_value(letter, wrapper) || !wrapper.switches.contains(letter) {
+            return None;
+        }
+    }
+    None
 }
 
 /// Whether `option` takes the next word as its value.

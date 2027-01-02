@@ -552,7 +552,7 @@ impl Lowering<'_> {
     }
 }
 
-fn plain(text: &str, at: Option<Range<usize>>) -> Token {
+pub(super) fn plain(text: &str, at: Option<Range<usize>>) -> Token {
     Token {
         text: text.to_owned(),
         value: text.to_owned(),

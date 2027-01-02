@@ -329,6 +329,9 @@ struct Program<'c> {
     args: Vec<&'c Item>,
     /// As in [`Unwrapped`].
     in_child: bool,
+    /// The words that name where the wrappers move, each with where its value
+    /// starts: past the option glued before it, as in `--chdir=dir`.
+    dir_words: Vec<(&'c Token, usize)>,
 }
 
 /// The program that `name` runs, followed by the words `after` it. A function on
@@ -343,6 +346,7 @@ fn unwrapped<'c>(name: &'c Token, after: &'c [Item], functions: &HashSet<String>
             word: Some(name),
             args,
             in_child: false,
+            dir_words: Vec::new(),
         };
     }
     let words = std::iter::once(name.value.clone()).chain(args.iter().map(|arg| match arg {
@@ -359,10 +363,20 @@ fn unwrapped<'c>(name: &'c Token, after: &'c [Item], functions: &HashSet<String>
             _ => None,
         },
     };
+    // Each word after the name is one of `args`.
+    let dir_words =
+        unwrapped
+            .dir_words
+            .iter()
+            .filter_map(|dir| match args.get(dir.word.checked_sub(1)?) {
+                Some(Item::Token(word)) => Some((word, dir.value_from)),
+                _ => None,
+            });
     Program {
         word,
         args: args.get(at..).unwrap_or_default().to_vec(),
         in_child: unwrapped.in_child,
+        dir_words: dir_words.collect(),
     }
 }
 
