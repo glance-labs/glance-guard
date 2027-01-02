@@ -5,7 +5,7 @@
 //! text does not parse, so then the text is split by its quotes as well (ADR-0026).
 
 use super::lower::{Command, Flow, Item, Node, Piece, Redirect, Script, Simple, Token};
-use super::{MAX_DEPTH, WHOLE_COPIES, download};
+use super::{Folder, Followed, MAX_DEPTH, WHOLE_COPIES, download};
 use crate::shell::invocation::Invocation;
 use crate::shell::nested::{
     SHELLS, echo, in_words, pipes_to_shell, printf, runs_printed, substitutions,
@@ -18,16 +18,77 @@ use regex::Regex;
 use std::collections::{HashMap, VecDeque};
 use std::hash::Hash;
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::LazyLock;
+
+/// Where a command or a pipeline stands in a call.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Place {
+    /// The number of its line: 0 for the call's own, then as [`walk`] meets them.
+    line: usize,
+    range: Range<usize>,
+    /// The command that its line is nested in.
+    outer: Option<Rc<Place>>,
+}
+
+impl Place {
+    pub(in crate::shell) fn new(line: usize, range: Range<usize>) -> Self {
+        Self {
+            line,
+            range,
+            outer: None,
+        }
+    }
+
+    /// Whether this, or a command it is nested in, is a part of one of `others`.
+    pub(crate) fn is_in(&self, others: &[Self]) -> bool {
+        let holds = |other: &Self, one: &Self| {
+            let (start, end) = (one.range.start, one.range.end);
+            other.line == one.line && other.range.start <= start && end <= other.range.end
+        };
+        let mut around = std::iter::successors(Some(self), |one| one.outer.as_deref());
+        around.any(|one| others.iter().any(|other| holds(other, one)))
+    }
+}
+
+/// Where a part of a line comes from.
+#[derive(Clone)]
+pub(in crate::shell) struct Origin {
+    /// The folder it runs in.
+    pub(in crate::shell) folder: Folder,
+    /// The innermost command it is in. `None` for what only the text reading finds.
+    pub(in crate::shell) place: Option<Rc<Place>>,
+}
+
+impl Origin {
+    fn start() -> Self {
+        Self {
+            folder: Some("$PWD".into()),
+            place: None,
+        }
+    }
+}
+
+/// The origin of each item in the lists of a [`Line`] with the same names.
+#[derive(Default)]
+struct Origins {
+    commands: Vec<Origin>,
+    inputs: Vec<Origin>,
+    strings: Vec<Origin>,
+    substitutions: Vec<Origin>,
+}
 
 #[derive(Default)]
 pub(in crate::shell) struct Line {
+    /// As in [`Place`].
+    pub(in crate::shell) number: usize,
     /// Each command it runs, but not those in a substitution.
     pub(in crate::shell) commands: Vec<Invocation>,
     /// Every file it writes or deletes itself, repeats kept. A nested line counts
     /// its own (ADR-0008).
     pub(in crate::shell) targets: Vec<String>,
-    /// Every file it reads with `<`.
+    /// Every file it reads with `<`, and each word a `for` goes through: its body can
+    /// read them as files.
     pub(in crate::shell) inputs: Vec<String>,
     /// What it hands to a shell: `bash -c`, `eval`, `echo … | sh`, `bash <<EOF`.
     pub(in crate::shell) strings: Vec<String>,
@@ -40,20 +101,76 @@ pub(in crate::shell) struct Line {
     /// a line that does not parse counts as one.
     pub(in crate::shell) pipelines: Vec<(Range<usize>, Range<usize>)>,
     pub(in crate::shell) parsed: bool,
+    pub(in crate::shell) defines_function: bool,
+    origins: Origins,
+}
+
+impl Line {
+    /// Each command with its origin.
+    pub(in crate::shell) fn placed_commands(&self) -> impl Iterator<Item = (&Invocation, &Origin)> {
+        self.commands.iter().zip(&self.origins.commands)
+    }
+
+    /// Each of its `inputs` with its origin.
+    pub(in crate::shell) fn placed_inputs(&self) -> impl Iterator<Item = (&String, &Origin)> {
+        self.inputs.iter().zip(&self.origins.inputs)
+    }
+
+    /// Gives `origin` to each item that has none yet.
+    fn set_origins(&mut self, origin: &Origin) {
+        let origins = &mut self.origins;
+        origins.commands.resize(self.commands.len(), origin.clone());
+        origins.inputs.resize(self.inputs.len(), origin.clone());
+        origins.strings.resize(self.strings.len(), origin.clone());
+        let substitutions = self.substitutions.len();
+        origins.substitutions.resize(substitutions, origin.clone());
+    }
 }
 
 /// Reads `command`. What `printf` writes is cut off once it is longer than
 /// `chars`, so a line that was cut always overruns the budget that is left.
 pub(in crate::shell) fn read(command: &str, chars: usize, copies: &mut usize) -> Line {
+    read_from(command, 0, Origin::start(), chars, copies)
+}
+
+/// [`read`] for the line with this `number`, which `start` runs.
+fn read_from(
+    command: &str,
+    number: usize,
+    start: Origin,
+    chars: usize,
+    copies: &mut usize,
+) -> Line {
     let mut reader = Reader::new(chars, false, command.len());
+    reader.line.number = number;
+    reader.folder = start.folder;
+    reader.outer = start.place;
     let parsed = super::with_syntax(command, |syntax| {
-        reader.expansions = super::expansions(&syntax.script, copies);
+        reader.followed = super::follow(&syntax.script, reader.folder.clone(), copies);
         reader.visit(Node::Script(&syntax.script));
     });
+    let mut origin = Origin {
+        folder: reader.folder,
+        place: None,
+    };
     let mut line = reader.line;
     line.parsed = parsed.is_some();
     if line.parsed && !command.contains("<<") {
         return line;
+    }
+    if !line.parsed {
+        origin.folder = origin
+            .folder
+            .and_then(|from| super::folder_in_text(command, &from));
+        // The scan finds the sends of the call's own line, and they can be anywhere.
+        origin.place = (number > 0).then(|| {
+            let range = 0..command.len();
+            Rc::new(Place {
+                line: number,
+                range,
+                outer: reader.outer,
+            })
+        });
     }
     let text = split(command, chars);
     add_reading(&mut line.commands, text.commands);
@@ -67,6 +184,7 @@ pub(in crate::shell) fn read(command: &str, chars: usize, copies: &mut usize) ->
     let mut substitutions = line.substitutions.clone();
     add_reading(&mut substitutions, text.substitutions);
     line.in_data = substitutions.split_off(line.substitutions.len());
+    line.set_origins(&origin);
     line
 }
 
@@ -76,14 +194,21 @@ pub(in crate::shell) fn read(command: &str, chars: usize, copies: &mut usize) ->
 pub(in crate::shell) fn walk(command: &str, mut visit: impl FnMut(&str, &Line)) {
     // One allowance for every line, so nesting cannot multiply what they keep.
     let mut copies = WHOLE_COPIES;
-    let mut lines = VecDeque::from([(0, command.to_owned())]);
-    while let Some((depth, text)) = lines.pop_front() {
+    let mut lines = VecDeque::from([(0, command.to_owned(), Origin::start())]);
+    let mut number = 0;
+    while let Some((depth, text, origin)) = lines.pop_front() {
         // With no room for what `printf` repeats, a line is never longer than its source.
-        let line = read(&text, 0, &mut copies);
+        let line = read_from(&text, number, origin, 0, &mut copies);
+        number += 1;
         visit(&text, &line);
-        lines.extend(line.substitutions.into_iter().map(|code| (depth, code)));
+        let code = line
+            .substitutions
+            .into_iter()
+            .zip(line.origins.substitutions);
+        lines.extend(code.map(|(code, origin)| (depth, code, origin)));
         if depth < MAX_DEPTH {
-            lines.extend(line.strings.into_iter().map(|text| (depth + 1, text)));
+            let strings = line.strings.into_iter().zip(line.origins.strings);
+            lines.extend(strings.map(|(text, origin)| (depth + 1, text, origin)));
         }
     }
 }
@@ -160,8 +285,12 @@ struct Reader {
     /// Text that a shell further on in this pipeline can read as its input.
     fed: Vec<String>,
     in_pipeline: bool,
-    /// The words a word with a variable expands to, by its place.
-    expansions: HashMap<Range<usize>, Vec<String>>,
+    followed: Followed,
+    /// Where the line is, and the command it is nested in.
+    folder: Folder,
+    outer: Option<Rc<Place>>,
+    /// The innermost command being read.
+    place: Option<Rc<Place>>,
     /// What the statements of the function body being read print outside a pipeline.
     output: Option<Vec<String>>,
     /// What each function defined so far prints, in any of its definitions.
@@ -178,7 +307,10 @@ impl Reader {
             chars,
             fed: Vec::new(),
             in_pipeline,
-            expansions: HashMap::new(),
+            followed: Followed::default(),
+            folder: None,
+            outer: None,
+            place: None,
             output: None,
             functions: HashMap::new(),
             copies,
@@ -186,6 +318,34 @@ impl Reader {
     }
 
     fn visit(&mut self, node: Node) {
+        let Node::Command(_) = node else {
+            return self.visit_inside(node);
+        };
+        self.set_origins();
+        let range = place(node);
+        let folder = range
+            .as_ref()
+            .and_then(|at| self.followed.folders.get(&at.start));
+        if let Some(folder) = folder {
+            self.folder = folder.clone();
+        }
+        let place = range.map(|range| {
+            let (line, outer) = (self.line.number, self.outer.clone());
+            Rc::new(Place { line, range, outer })
+        });
+        let around = std::mem::replace(&mut self.place, place);
+        self.visit_inside(node);
+        self.set_origins();
+        self.place = around;
+    }
+
+    /// Gives what was read since the last call the command and the folder it is in.
+    fn set_origins(&mut self) {
+        let (folder, place) = (self.folder.clone(), self.place.clone());
+        self.line.set_origins(&Origin { folder, place });
+    }
+
+    fn visit_inside(&mut self, node: Node) {
         match node {
             Node::Script(script) => {
                 for statement in &script.0 {
@@ -214,6 +374,7 @@ impl Reader {
             }
             // A call prints what the body prints.
             Node::Command(Command::Function { names, .. }) if let Some(name) = names.first() => {
+                self.line.defines_function = true;
                 let mark = self.fed.len();
                 let outer = self.output.replace(Vec::new());
                 node.children(&mut |child| self.visit(child));
@@ -222,6 +383,11 @@ impl Reader {
                 printed.append(&mut self.fed_since(mark));
                 let known = self.functions.entry(value(name)).or_default();
                 known.extend(printed);
+            }
+            Node::Command(Command::For { words, .. }) => {
+                let words = words.iter().flatten();
+                self.line.inputs.extend(words.map(value));
+                node.children(&mut |child| self.visit(child));
             }
             Node::Command(Command::Redirected(command, redirects)) => {
                 redirects
@@ -257,7 +423,10 @@ impl Reader {
                     continue;
                 }
                 Node::Token(token) => {
-                    let expanded = token.at.as_ref().and_then(|at| self.expansions.get(at));
+                    let expanded = token
+                        .at
+                        .as_ref()
+                        .and_then(|at| self.followed.expansions.get(at));
                     match expanded {
                         Some(expanded) => words.extend(expanded.iter().cloned()),
                         None => words.push(value(token)),
@@ -382,7 +551,7 @@ fn value(token: &Token) -> String {
 }
 
 /// From the first word under `node` to the last, with its heredocs.
-fn place(node: Node) -> Option<Range<usize>> {
+pub(super) fn place(node: Node) -> Option<Range<usize>> {
     let mut place = match node {
         Node::Token(token) => return token.at.clone(),
         Node::Redirect(redirect) => redirect.at.clone(),
