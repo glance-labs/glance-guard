@@ -186,17 +186,27 @@ pub(super) fn code_words<'a>(
     program: &str,
     args: &'a [String],
 ) -> impl Iterator<Item = &'a String> {
-    let flags: &[&str] = match program {
-        "python" | "python3" => &["-c"],
-        "node" => &["-e", "--eval", "-p", "--print"],
+    // `python3.12`, `ruby3.2`
+    let version = |c: char| c.is_ascii_digit() || c == '.';
+    let name = program.trim_end_matches(version);
+    let flags: &[&str] = match name {
+        "python" => &["-c"],
+        "node" | "nodejs" => &["-e", "--eval", "-p", "--print"],
         "ruby" | "bun" => &["-e"],
         "perl" => &["-e", "-E"],
         "php" => &["-r"],
         "deno" => &["eval"],
         _ => &[],
     };
+    // `-Ic` is `-I -c`. Python only, where `-I` and `-S` often come before `-c`.
+    let takes_code = move |word: &str| {
+        let joined = word.strip_prefix('-').is_some_and(|letters| {
+            letters.ends_with('c') && letters.bytes().all(|b| b.is_ascii_alphabetic())
+        });
+        flags.contains(&word) || (name == "python" && joined)
+    };
     let pairs = args.windows(2);
-    let code = pairs.filter(|pair| flags.contains(&pair[0].as_str()));
+    let code = pairs.filter(move |pair| takes_code(&pair[0]));
     code.map(|pair| &pair[1])
 }
 
