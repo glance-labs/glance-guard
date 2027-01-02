@@ -208,8 +208,8 @@ the policy works this way.
 
   - **Only the owner changes the policy.** An agent may not, not even to tighten it.
     Every command here but `policy` refuses inside an agent session and needs a
-    terminal. D2 also denies a shell command that names the guard, a command that
-    changes the policy and a resource type.
+    terminal. D2 also denies a shell command that names all three: the guard, a
+    resource type and a command that changes the policy.
   - **`policy`** shows built-in entries beside the owner's, and marks the locked ones.
   - **`allow` and `deny`** replace each other for the same resource in the same scope.
     A rule with `--write` and one without are two rules.

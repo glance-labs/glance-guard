@@ -45,7 +45,7 @@ What each detector does with a rule is in
     includes the harness's settings file, which holds the hook. A managed install keeps
     the hook elsewhere, so the settings file stays free
     ([ADR-0030](0030-a-managed-install-keeps-a-project-from-stopping-the-hook.md)).
-  - A folder that holds one of the guard's files cannot be deleted.
+  - A folder that holds the guard's state or hook file cannot be deleted.
 - **Looser, before the owner makes any rule:**
   - An established package is no longer questioned only for being unlisted
     ([ADR-0011](0011-d5-gates-and-shadow-rollout.md)).
