@@ -279,10 +279,6 @@ fn the_owner_names_a_package_only_as_a_whole_name() {
         ("é", "éé é", true),
         ("", "anything", false),
     ] {
-        assert_eq!(
-            named_by_owner(name, &[turn.to_owned()]),
-            want,
-            "{name}: {turn}"
-        );
+        assert_eq!(named_by_owner(name, [turn]), want, "{name}: {turn}");
     }
 }

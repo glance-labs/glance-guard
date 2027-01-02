@@ -571,7 +571,7 @@ fn a_judge_with_no_time_left_in_the_hook_asks_without_sending() {
         detectors: serde_json::Map::new(),
     };
     let online = Online::new(&machine, &config);
-    let verdict = judge(&call, &config.judge, &machine, &online, &evidence);
+    let verdict = judge(&call, &config, &machine, &online, &evidence);
     let why = "The judge could not be reached. This call was raised for confirmation. \
                👀 [Glance] rule: judge unavailable.";
     let want = Verdict::ask_text(Source::Judge, why.to_owned())

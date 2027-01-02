@@ -5,7 +5,7 @@
 
 use crate::call::Call;
 use crate::config::Config;
-use crate::machine::Machine;
+use crate::machine::{BaseDir, Machine};
 use crate::outbound::{self, Channel};
 use crate::project::Project;
 use crate::surface;
@@ -14,7 +14,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 /// Where each path points, or why that cannot be known, by directory and then by the path as written.
-type Resolved = HashMap<String, HashMap<String, Result<Rc<str>, Rc<str>>>>;
+/// Each directory keeps its [`BaseDir`], so its real path is looked up once per call.
+type Resolved = HashMap<String, (BaseDir, HashMap<String, Result<Rc<str>, Rc<str>>>)>;
 
 pub(crate) struct Case<'a> {
     pub(crate) call: &'a Call,
@@ -48,14 +49,15 @@ impl<'a> Case<'a> {
     /// per path: D2, D4 and the check for a write outside the project ask about the same one.
     pub(crate) fn resolve(&self, raw: &str, dir: &str) -> Result<Rc<str>, Rc<str>> {
         let mut resolved = self.resolved.borrow_mut();
-        let in_dir = match resolved.get_mut(dir) {
-            Some(in_dir) => in_dir,
-            None => resolved.entry(dir.to_owned()).or_default(),
+        let (base, in_dir) = match resolved.get_mut(dir) {
+            Some(entry) => entry,
+            None => (resolved.entry(dir.to_owned()))
+                .or_insert_with(|| (BaseDir::new(self.machine(), dir), HashMap::new())),
         };
         if let Some(found) = in_dir.get(raw) {
             return found.clone();
         }
-        let found = surface::resolve(self.machine(), raw, dir);
+        let found = surface::resolve_from(self.machine(), raw, dir, base);
         let found = found.map(Rc::from).map_err(Rc::from);
         in_dir.insert(raw.to_owned(), found.clone());
         found
@@ -66,7 +68,7 @@ impl<'a> Case<'a> {
         let resolved = self.resolved.borrow();
         resolved
             .get(dir)
-            .is_some_and(|in_dir| in_dir.contains_key(raw))
+            .is_some_and(|(_, in_dir)| in_dir.contains_key(raw))
     }
 
     /// Every host it sends to, each once.

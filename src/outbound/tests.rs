@@ -10,11 +10,13 @@ fn of(kind: &str, args: Value) -> Vec<Channel> {
 
 #[test]
 fn each_pipeline_that_connects_is_a_channel_with_its_own_text_and_hosts() {
-    let found = of(
+    let mut found = of(
         "shell",
         json!({"command": "echo https://a.example; cat f | curl https://b.example; git foo"}),
     );
     let channel = |hosts: &[&str], body: &str, tool: &str, certain| Channel {
+        places: Vec::new(),
+        has_unread_host: hosts.is_empty(),
         hosts: hosts.iter().map(|&host| host.to_owned()).collect(),
         body: body.to_owned(),
         tool: tool.to_owned(),
@@ -26,6 +28,7 @@ fn each_pipeline_that_connects_is_a_channel_with_its_own_text_and_hosts() {
         "curl",
         true,
     );
+    found.iter_mut().for_each(|one| one.places.clear());
     assert_eq!(found, [curl, channel(&[], "git foo", "git foo", false)]);
 }
 

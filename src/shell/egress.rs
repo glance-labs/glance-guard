@@ -5,18 +5,23 @@
 //! https://x"` are no channels. A channel is a pipeline with a program that
 //! opens a connection, and what that pipeline carries is what can leave.
 
-use super::scan::{self, NETWORK_PROGRAMS};
-use super::tree::{WHOLE_COPIES, line};
+use super::invocation::Invocation;
+use super::scan;
+use super::tree::line::{self, Place};
+use super::tree::{DECLARERS, READERS, WHOLE_COPIES};
 use super::words::{
     Masked, commands, mask_heredocs, mask_possible_heredocs, program, strip_quotes,
 };
 use crate::project::holds_credentials;
 use crate::text::is_space;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 /// A pipeline that can carry data off this machine.
 #[derive(Debug, PartialEq)]
 pub(crate) struct Channel {
+    /// Everywhere this text stands in the command.
+    pub(crate) places: Vec<Place>,
     /// The text of the pipeline, with the heredocs it sends.
     pub(crate) text: String,
     /// The program that opens the connection, with a subcommand nobody knows.
@@ -25,6 +30,8 @@ pub(crate) struct Channel {
     pub(crate) certain: bool,
     /// The hosts this pipeline names, not those of the rest of the command.
     pub(crate) hosts: Vec<String>,
+    /// It also connects to a host the text does not show.
+    pub(crate) has_unread_host: bool,
 }
 
 /// A program that reaches the network on some of its subcommands.
@@ -162,7 +169,7 @@ const MAILERS: [&str; 4] = ["mail", "mailx", "sendmail", "mutt"];
 
 /// The program that makes a command a channel, and whether that is certain.
 fn connects(program: &str, args: &[String]) -> Option<(String, bool)> {
-    if NETWORK_PROGRAMS.contains(&program) || MAILERS.contains(&program) {
+    if scan::uses_network(program, args) || MAILERS.contains(&program) {
         return Some((program.to_owned(), true));
     }
     // ponytail: code that names a URL may send to it, as in `python3 -c 'urlopen("https://…")'`.
@@ -207,7 +214,16 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
             .to_owned()
     };
     let mut channels = Vec::new();
-    let mut seen = HashSet::new();
+    let mut seen = HashMap::new();
+    // `masked` is `text` with its heredocs blanked.
+    let mut add = |channels: &mut Vec<Channel>, place, text: &str, masked: &str, connects| {
+        let id: (String, (String, bool)) = (key(text), connects);
+        let at = *seen.entry(id).or_insert_with_key(|(_, connects)| {
+            channels.push(channel(text, masked, connects.clone()));
+            channels.len() - 1
+        });
+        channels[at].places.push(place);
+    };
     let mut scan = |masked: &Masked| {
         let mut places = Vec::new();
         for pipeline in masked.pipelines(command) {
@@ -220,10 +236,15 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
                 continue;
             };
             let start = pipeline.raw.as_ptr().addr() - command.as_ptr().addr();
-            places.push((start..start + pipeline.raw.len(), connects.1));
-            if seen.insert((key(pipeline.raw), connects.clone())) {
-                channels.push(channel(pipeline.raw, &text, connects));
-            }
+            let at = start..start + pipeline.raw.len();
+            places.push((at.clone(), connects.1));
+            add(
+                &mut channels,
+                Place::new(0, at),
+                pipeline.raw,
+                &text,
+                connects,
+            );
         }
         places
     };
@@ -235,10 +256,9 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
     if possible.text != masked.text {
         scan(&possible);
     }
-    let mut is_top = true;
     let mut top_pipelines = Vec::new();
     line::walk(command, |text, line| {
-        let is_top = std::mem::take(&mut is_top);
+        let is_top = line.number == 0;
         if is_top {
             top_pipelines.clone_from(&line.pipelines);
         }
@@ -262,9 +282,14 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
             let found = found.filter(|(_, certain)| *certain || cover.is_none());
             if let Some(connects) = found {
                 let text = &text[at.clone()];
-                if seen.insert((key(text), connects.clone())) {
-                    channels.push(channel(text, &mask_heredocs(text).text, connects));
-                }
+                let place = Place::new(line.number, at.clone());
+                add(
+                    &mut channels,
+                    place,
+                    text,
+                    &mask_heredocs(text).text,
+                    connects,
+                );
             }
         }
     });
@@ -277,32 +302,173 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
             continue;
         }
         let mut sends = HashSet::new();
-        let mut is_top = true;
         line::walk(text, |_, line| {
-            if !std::mem::take(&mut is_top) {
+            if line.number > 0 {
                 let commands = line.commands.iter();
                 sends
                     .extend(commands.filter_map(|command| connects(command.name(), &command.args)));
             }
         });
-        let key = key(text);
         let masked = mask_heredocs(text).text;
         for send in sends {
-            if seen.insert((key.clone(), send.clone())) {
-                channels.push(channel(text, &masked, send));
-            }
+            add(
+                &mut channels,
+                Place::new(0, at.clone()),
+                text,
+                &masked,
+                send,
+            );
         }
     }
     channels
 }
 
+/// The parts of `command` that can pass on what they read: all of it when it writes a file,
+/// defines a function or does not parse, else each pipeline that sets a variable.
+pub(super) fn passes_on(command: &str) -> Vec<String> {
+    let mut is_all = false;
+    let mut parts = Vec::new();
+    line::walk(command, |text, line| {
+        let is_local = |file: &String| file != "/dev/null" && !is_remote(file);
+        is_all |= !line.parsed || line.defines_function || line.targets.iter().any(is_local);
+        let sets_variable = |command: &Invocation| {
+            let name = command.name();
+            name.is_empty() || DECLARERS.contains(&name) || READERS.contains(&name)
+        };
+        for (at, commands) in &line.pipelines {
+            if line.commands[commands.clone()].iter().any(sets_variable) {
+                parts.push(text[at.clone()].to_owned());
+            }
+        }
+    });
+    if is_all {
+        return vec![command.to_owned()];
+    }
+    parts
+}
+
 fn channel(text: &str, masked: &str, (tool, certain): (String, bool)) -> Channel {
+    let (destinations, others_connect) = ssh_destinations(text);
+    let mut hosts = scan::hosts(masked);
+    // In `ssh known cat .env | nc new 443`, the host of `ssh` says nothing about `nc`.
+    let has_unread_host = destinations.contains(&None) || (others_connect && hosts.is_empty());
+    hosts.extend(destinations.into_iter().flatten());
     Channel {
+        places: Vec::new(),
         text: text.to_owned(),
         tool,
         certain,
-        hosts: scan::hosts(masked),
+        hosts: scan::unique(hosts),
+        has_unread_host,
     }
+}
+
+/// The hosts that `ssh`, `sftp`, `scp`, `rsync` and `socat` connect to in `text`, and whether
+/// another program connects too. The hosts need no user in front, because
+/// `~/.ssh/config` can hold it. `None` when one cannot be read.
+fn ssh_destinations(text: &str) -> (Vec<Option<String>>, bool) {
+    let mut hosts = Vec::new();
+    let mut others_connect = false;
+    line::walk(text, |_, line| {
+        for command in &line.commands {
+            let (program, args) = (command.name(), &command.args);
+            match program {
+                "ssh" | "sftp" | "scp" | "rsync" => hosts.extend(hosts_in_args(program, args)),
+                "socat" => hosts.extend(scan::socat_network_addresses(args).map(socat_host)),
+                _ => others_connect |= connects(program, args).is_some(),
+            }
+        }
+    });
+    (hosts, others_connect)
+}
+
+/// The host in `host:port,options`. `None` for a port to listen on, and for a proxy, which
+/// has a second host behind it.
+fn socat_host(address: &str) -> Option<String> {
+    let (host, port) = address.split(',').next()?.split_once(':')?;
+    ssh_host(host).filter(|_| !port.contains(':'))
+}
+
+/// Each host in the arguments of one of those programs, `None` for one that cannot be read.
+fn hosts_in_args(program: &str, args: &[String]) -> Vec<Option<String>> {
+    // The letters whose value is the next word, as the 22 in `ssh -p 22 host`.
+    let valued = match program {
+        "ssh" => "BbcDEeFIiJLlmOoPpQRSWw",
+        "sftp" => "BbcDFiJloPRSs",
+        "scp" => "cDFiJloPSX",
+        _ => "efBMT",
+    };
+    const RSYNC_VALUED: [&str; 18] = [
+        "--backup-dir",
+        "--bwlimit",
+        "--chmod",
+        "--chown",
+        "--exclude",
+        "--exclude-from",
+        "--files-from",
+        "--filter",
+        "--include",
+        "--info",
+        "--link-dest",
+        "--log-file",
+        "--partial-dir",
+        "--password-file",
+        "--port",
+        "--rsh",
+        "--rsync-path",
+        "--timeout",
+    ];
+    let takes_next = |word: &str| {
+        let letters = word.strip_prefix('-').filter(|all| !all.starts_with('-'));
+        let first = letters.and_then(|all| Some((all, all.find(|c| valued.contains(c))?)));
+        first.is_some_and(|(all, at)| at + 1 == all.len())
+    };
+    let mut operands = Vec::new();
+    let mut args = args.iter();
+    while let Some(word) = args.next() {
+        if takes_next(word) || RSYNC_VALUED.contains(&word.as_str()) {
+            args.next();
+        } else if !word.starts_with('-') {
+            operands.push(strip_quotes(word));
+        }
+    }
+    match program {
+        // What follows the host is a command to run there.
+        "ssh" | "sftp" => operands.truncate(1),
+        _ => {
+            // `$DEST` alone can hold a host and its path. These cannot.
+            const LOCAL: [&str; 5] = ["$HOME", "$PWD", "$TMPDIR", "$(pwd", "$(mktemp"];
+            let in_name = |c: char| c.is_ascii_alphanumeric() || c == '_';
+            let is_local = |path: &str| {
+                let mut rest = LOCAL.iter().filter_map(|start| path.strip_prefix(start));
+                rest.any(|rest| !rest.starts_with(in_name))
+            };
+            let is_script = |path: &str| path.starts_with("$(") && path.ends_with(')');
+            let is_variable =
+                |path: &str| is_script(path) || (path.starts_with('$') && !path.contains('/'));
+            let destination = operands.pop_if(|path| is_variable(path) && !is_local(path));
+            operands.retain(|path| is_remote(path));
+            operands.extend(destination);
+        }
+    }
+    operands.iter().map(|to| ssh_host(to)).collect()
+}
+
+/// The host in `user@host:path` or `rsync://user@host:port/path`. `None` for a variable,
+/// and for an IPv6 address, which `allow-host` does not take.
+fn ssh_host(destination: &str) -> Option<String> {
+    let address = destination
+        .split_once("://")
+        .map_or(destination, |(_, address)| address);
+    let address = address.split('/').next()?;
+    let host = address.rsplit('@').next()?;
+    let in_ipv6 = |c: char| c.is_ascii_hexdigit() || c == ':';
+    if host.matches(':').count() > 1 && host.chars().all(in_ipv6) {
+        return None;
+    }
+    let host = host.split(':').next()?;
+    let in_host = |c: char| c.is_ascii_alphanumeric() || "._-".contains(c);
+    (!host.is_empty() && host.chars().all(in_host)).then(|| host.to_lowercase())
 }
 
 /// The parts of `command` that can open a file, one per line: the arguments of its
@@ -363,30 +529,61 @@ pub(crate) struct SentFolder {
     pub(crate) path: String,
     /// The patterns of `--exclude`.
     pub(crate) excludes: Vec<String>,
-    /// Where each `cd` before it goes, in order, as in `(cd dist && tar c .) | ssh h`.
-    pub(crate) cds: Vec<String>,
 }
 
-/// What `scp -r`, `rsync -a` and `tar -c` in `command` send.
-pub(super) fn sent_folders(command: &str) -> Vec<SentFolder> {
-    let mut folders = Vec::new();
+/// What one command in the call can send from the disk.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Sent {
+    /// `None` when it can be anywhere in the command.
+    pub(crate) place: Option<Rc<Place>>,
+    /// Where the command runs, as it spells it: `$PWD` is where the call starts.
+    /// `None` when the text does not show it.
+    pub(crate) folder: Option<Rc<str>>,
+    /// The words that can name a file it reads or sends.
+    pub(crate) files: Vec<String>,
+    /// What `scp -r`, `rsync -a` and `tar -c` send.
+    pub(crate) folders: Vec<SentFolder>,
+}
+
+/// What `command` and each command line nested in it can send from the disk.
+pub(super) fn sent(command: &str) -> Vec<Sent> {
+    let mut all = Vec::new();
     line::walk(command, |_, line| {
-        let mut cds = Vec::new();
-        for command in &line.commands {
-            if matches!(command.name(), "cd" | "pushd") {
-                let to = command
-                    .args
-                    .iter()
-                    .find(|word| *word == "-" || !word.starts_with('-'));
-                cds.push(to.map_or("~", String::as_str).to_owned());
+        let mut add = |origin: &line::Origin, files: Vec<String>, folders: Vec<SentFolder>| {
+            // In a line that parses, the text reading only adds a worse copy.
+            let is_known = origin.place.is_some() || !line.parsed;
+            if is_known && !(files.is_empty() && folders.is_empty()) {
+                all.push(Sent {
+                    place: origin.place.clone(),
+                    folder: origin.folder.clone(),
+                    files,
+                    folders,
+                });
             }
-            folders.extend(copied_folders(command.name(), &command.args, &cds));
+        };
+        for (command, origin) in line.placed_commands() {
+            let program = command.name();
+            // In an `aws` command a `*` is mostly a filter, as in `--exclude '*'`.
+            let is_file = |word: &&String| program != "aws" || !word.contains('*');
+            let files = match program {
+                // Their arguments are a host and what runs there. A key can have its name.
+                "ssh" | "sftp" | "cd" | "pushd" => Vec::new(),
+                _ => sent_args(program, &command.args)
+                    .filter(is_file)
+                    .flat_map(|word| file_words(word))
+                    .collect(),
+            };
+            let folders = copied_folders(program, &command.args);
+            add(origin, files, folders);
+        }
+        for (input, origin) in line.placed_inputs() {
+            add(origin, vec![input.clone()], Vec::new());
         }
     });
-    folders
+    all
 }
 
-fn copied_folders(program: &str, args: &[String], cds: &[String]) -> Vec<SentFolder> {
+fn copied_folders(program: &str, args: &[String]) -> Vec<SentFolder> {
     // What these leave out stands in a file, so nobody can say what is sent.
     const UNREAD_FILTERS: [&str; 4] = [
         "--exclude-from",
@@ -462,16 +659,20 @@ fn copied_folders(program: &str, args: &[String], cds: &[String]) -> Vec<SentFol
     let folder = |path| SentFolder {
         path,
         excludes: excludes.clone(),
-        cds: cds.to_vec(),
     };
     paths.into_iter().map(folder).collect()
 }
 
 /// `host:path` or `rsync://host/path`. On Windows, `c:` is a drive.
 fn is_remote(path: &str) -> bool {
+    // The `/` in `$(cat /etc/host):/srv` and `${NEW%/}:/srv` is not the path's.
+    if ["):", "`:", "}:"].iter().any(|end| path.contains(end)) {
+        return true;
+    }
     let host = path.split('/').next().unwrap_or_default();
-    host.find(':')
-        .is_some_and(|at| at > usize::from(cfg!(windows)))
+    // Not `[::1]:/srv`, whose first `:` is in the same place.
+    let is_drive = cfg!(windows) && host.starts_with(|c: char| c.is_ascii_alphabetic());
+    host.find(':').is_some_and(|at| at > usize::from(is_drive))
 }
 
 /// The parts of an argument that can name a file it opens.

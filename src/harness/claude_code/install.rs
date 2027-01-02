@@ -167,7 +167,7 @@ fn status_in(machine: &Machine, cwd: &str, managed_dir: &str) -> Status {
         true => managed_file,
         false => settings_file(machine),
     };
-    let home = machine::canonical(&machine.home);
+    let home = machine::with_links_resolved(&machine.home);
     let hooks_off = hooks_off::check(&hooks_off::Places {
         cwd,
         home: &home,

@@ -219,7 +219,7 @@ fn status_warns_when_the_guards_hooks_name_different_state_dirs() {
     let machine = with_installed_state_dir(machine(&scratch, &[]));
     assert_eq!(
         machine.given_state_dir(),
-        Some(machine::canonical(&machine::resolve(scratch.path(), "/a")).as_str())
+        Some(machine::with_links_resolved(&machine::resolve(scratch.path(), "/a")).as_str())
     );
 }
 
@@ -659,6 +659,8 @@ fn a_grant_is_saved_and_shown() {
     let project = project.expect("a name").to_string_lossy();
     let allowed = format!("Allowed files.example.com for {project}.");
     assert_eq!(answer, Answer::done(allowed));
+    // An alias in `~/.ssh/config` can hold a `_`.
+    assert_eq!(typed(&machine, "allow-host prod_1").status, 0);
     let answer = typed(&machine, "guard allow-write notes/a.md");
     let file = machine::resolve(scratch.path(), "notes/a.md");
     assert_eq!(answer.status, 0, "{}", answer.err);

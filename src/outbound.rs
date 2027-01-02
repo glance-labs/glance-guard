@@ -1,7 +1,8 @@
 //! What a call can send off this machine, and where to.
 
 use crate::call::{Call, CallKind};
-use crate::{shell, text};
+use crate::shell::{self, Place};
+use crate::text;
 use std::collections::HashSet;
 
 /// One thing that can carry data off the machine, and the text it carries.
@@ -10,8 +11,12 @@ use std::collections::HashSet;
 /// whether a secret and a host are in the same command.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Channel {
+    /// Everywhere it stands in a shell command.
+    pub(crate) places: Vec<Place>,
     /// Every host it names. Empty when the destination is worked out as it runs.
     pub(crate) hosts: Vec<String>,
+    /// It also goes to a host that the call does not show.
+    pub(crate) has_unread_host: bool,
     pub(crate) body: String,
     /// What made it a channel, for the owner to read.
     pub(crate) tool: String,
@@ -22,7 +27,9 @@ pub(crate) struct Channel {
 /// Each way `call` can send data. A URL in a command that opens no connection is none.
 pub(crate) fn channels(call: &Call) -> Vec<Channel> {
     let with_args = |hosts, body| Channel {
+        places: Vec::new(),
         hosts,
+        has_unread_host: false,
         body,
         tool: call.tool_name.clone(),
         certain: true,
@@ -32,7 +39,9 @@ pub(crate) fn channels(call: &Call) -> Vec<Channel> {
             let command = call.text("command");
             let channels = shell::scan(&command).channels().into_iter();
             let own = |channel: shell::Channel| Channel {
+                places: channel.places,
                 hosts: channel.hosts,
+                has_unread_host: channel.has_unread_host,
                 body: channel.text,
                 tool: channel.tool,
                 certain: channel.certain,

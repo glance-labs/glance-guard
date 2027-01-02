@@ -339,7 +339,7 @@ fn ask_judge(case: &Case, network: &dyn Network, d2: Decision) -> Verdict {
         redact: &|text| case.project.secrets(case.config).redact(text),
         detectors: Map::from_iter(detectors),
     };
-    let (config, machine) = (&case.config.judge, case.machine());
+    let (config, machine) = (case.config, case.machine());
     judge(case.call, config, machine, network, &evidence)
 }
 

@@ -15,10 +15,16 @@ const SUMMARY_MAX: usize = 300;
 const HISTORY_MAX: usize = 6;
 
 /// The payload, or the name of the block that cannot be fenced safely.
-pub(super) fn build(call: &Call, evidence: &Evidence) -> Result<Value, &'static str> {
+pub(super) fn build(
+    call: &Call,
+    evidence: &Evidence,
+    intent_char_cap: usize,
+) -> Result<Value, &'static str> {
     let clean = |text: &str, max| safe_for_block(&(evidence.redact)(text), max);
     let turns = call.intent.user_turns.iter();
-    let intent: Option<Vec<String>> = turns.map(|turn| clean(turn, TURN_MAX)).collect();
+    let intent: Option<Vec<String>> = turns
+        .map(|turn| clean(turn, intent_char_cap.min(TURN_MAX)))
+        .collect();
     let intent = intent.ok_or("user_intent")?;
     let args = text::json_object(&call.args);
     let args = clean(&args, ARGS_MAX).ok_or("pending_action")?;

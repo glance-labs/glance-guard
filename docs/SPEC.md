@@ -364,7 +364,7 @@ Each limit is a key in `config.json`, unless the table says otherwise.
 | `d3_scan_cap_bytes`: text D3 searches in each send | 4 MB | D3 asks, unless every host is allowed |
 | `d4_bulk_egress_kb`: size of a send | 64 KB | D4 asks |
 | `intent_window_turns`: owner messages in the intent window | 5 | Older messages are left out |
-| `intent_char_cap`: length of each of those messages | 2,000 characters | The message is cut |
+| `intent_char_cap`: length of each of those messages | 2,000 characters | The message is cut. The judge is shown at most 2,000 characters of it, after redaction |
 | `judge.timeout_ms`: wait for the judge, never over 10 s | 5 s | The judge asks |
 | `d5_registry_timeout_ms`: wait for a registry | 1.5 s | D5 asks |
 | All of D5's registry lookups for one call (fixed) | 2 s | D5 asks |
@@ -470,7 +470,13 @@ Where the guard falls short of a requirement.
 - **FR-11:** for a write that the judge rules on, the judge also sees the start
   of the new file content, with candidate secrets redacted.
 - **FR-13:** data piped from another command cannot be measured, as in
-  `tar czf - . | curl --data-binary @- <url>`, so the guard does not ask.
+  `tar czf - . | curl --data-binary @- <url>`, so the guard does not ask. Nor does it
+  ask when a program stores a large file without a redirect, and another command sends
+  the result, as in `sqlite3 x.db < big.sql && scp x.db host:`, or in
+  `git apply < big.patch && git commit -am x && git push <url>`. The same holds for a
+  file sent only by its folder or a pattern, as in
+  `wc -l < data/big.csv && scp data/*.csv host:`, and for a program that the guard does
+  not know as one that sends, as in `mysql -h <host> db < big.sql`.
 - **FR-14:** some slow commands outlast the hook's time limit, and the harness
   then decides without the guard.
 - **FR-15:** the guard notices that a download is run only in the forms

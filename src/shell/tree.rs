@@ -24,6 +24,7 @@ use lower::{Item, Node, Piece, Script, Token};
 use regex::Regex;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::LazyLock;
 use walker::Walker;
 use zsh::zsh_differences;
@@ -151,9 +152,34 @@ fn with_syntax<T>(command: &str, read: impl FnOnce(&lower::Syntax) -> T) -> Opti
     lower::parse(command).as_ref().as_ref().ok().map(read)
 }
 
-/// The words each word with a variable in `script` expands to, by its place, when
-/// its value is one known string. `$PWD` stays as written.
-fn expansions(script: &Script, copies: &mut usize) -> HashMap<Range<usize>, Vec<String>> {
+/// A folder as the command spells it, where `$PWD` is the one the command starts in.
+/// `None` when the command does not show it.
+pub(super) type Folder = Option<Rc<str>>;
+
+/// Where the `cd`s in `command` lead from `from`, for a line that does not parse. It
+/// doesn't say which command runs where, so this counts for all of them.
+fn folder_in_text(command: &str, from: &str) -> Folder {
+    let cds = super::scan::cd_targets(command);
+    let go = |dir: String, to: String| match is_absolute(&to) {
+        true => to,
+        false => format!("{dir}/{to}"),
+    };
+    let to = cds.directories.into_iter().fold(from.to_owned(), go);
+    (!cds.unresolved).then(|| to.into())
+}
+
+/// What the walk of a line finds out about its words and commands, by their place.
+#[derive(Default)]
+struct Followed {
+    /// The words each word with a variable expands to, when its value is one known
+    /// string. `$PWD` stays as written.
+    expansions: HashMap<Range<usize>, Vec<String>>,
+    /// The folder each command runs in, by where the command starts.
+    folders: HashMap<usize, Folder>,
+}
+
+/// Follows the variables and the `cd`s of `script`, which starts in `folder`.
+fn follow(script: &Script, folder: Folder, copies: &mut usize) -> Followed {
     // The caller has already charged this text, so charging it again would count
     // every string twice. What the walks keep is the cost nesting multiplies, so
     // that allowance is the one they share.
@@ -163,8 +189,13 @@ fn expansions(script: &Script, copies: &mut usize) -> HashMap<Range<usize>, Vec<
     let found = {
         let mut walker = Walker::new("$PWD", &mut budget, 0);
         walker.expansions = Some(HashMap::new());
+        walker.folders = Some(HashMap::new());
+        walker.folder = folder;
         walker.script(script, true);
-        walker.expansions.unwrap_or_default()
+        Followed {
+            expansions: walker.expansions.unwrap_or_default(),
+            folders: walker.folders.unwrap_or_default(),
+        }
     };
     *copies = budget.copies;
     found
@@ -210,9 +241,9 @@ const MAX_VALUES: usize = 16;
 pub(super) const MAX_DEPTH: usize = 4;
 
 /// Builtins that assign their `name=value` arguments.
-const DECLARERS: [&str; 5] = ["export", "local", "declare", "typeset", "readonly"];
+pub(super) const DECLARERS: [&str; 5] = ["export", "local", "declare", "typeset", "readonly"];
 /// Builtins that assign the variables they name, from input the guard cannot see.
-const READERS: [&str; 5] = ["read", "mapfile", "readarray", "getopts", "unset"];
+pub(super) const READERS: [&str; 5] = ["read", "mapfile", "readarray", "getopts", "unset"];
 const CHANGES_DIR: [&str; 3] = ["cd", "pushd", "popd"];
 /// Shells whose `-c` string can be read as bash.
 const SHELLS: [&str; 15] = [
@@ -270,7 +301,7 @@ fn distinct<T: Clone + Eq + std::hash::Hash>(items: Vec<T>) -> Vec<T> {
 }
 
 fn is_absolute(text: &str) -> bool {
-    static ABSOLUTE: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(?:/|~|\$\{?HOME\b)"));
+    static ABSOLUTE: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(?:/|~|\$\{?(?:HOME|PWD)\b)"));
     // Git Bash on Windows takes `E:/x` and `E:\x` as they are, whatever the directory.
     static DRIVE: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[A-Za-z]:[/\\]"));
     ABSOLUTE.is_match(text) || (cfg!(windows) && DRIVE.is_match(text))

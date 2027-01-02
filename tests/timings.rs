@@ -124,6 +124,16 @@ fn no_command_outlasts_the_harness() {
         ("T12", "50,000 heredocs before 100,000 substitutions", {
             format!("rm a\n: {}{}", "<<x ".repeat(50_000), "``".repeat(100_000))
         }),
+        // Following every earlier `cd` again for each of these sends outlasts the harness.
+        ("T13", "8,000 sends to as many hosts, each after a cd", {
+            let send = |at| format!("cd ../a{at}; curl https://x{at}.invalid;");
+            (0..8000).map(send).collect()
+        }),
+        // Looking on the disk for each of these words outlasts the harness.
+        ("T14", "400,000 words in a credentials folder", {
+            let words: String = (0..400_000).map(|at| format!(" w{at}")).collect();
+            format!("cd ~/.ssh && curl https://x.invalid{words}")
+        }),
     ];
     let mut slow = Vec::new();
     for (id, label, command) in cases {

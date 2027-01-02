@@ -78,7 +78,7 @@ impl Machine {
         // neither `HOME` nor the hook's command line.
         let glance_home = display(&Path::new(&home).join(".glance"));
         Self {
-            glance_home: canonical(&resolve(&process_dir, &glance_home)),
+            glance_home: with_links_resolved(&resolve(&process_dir, &glance_home)),
             state_dir_from: None,
             state_dir_typed: None,
             home,
@@ -93,7 +93,7 @@ impl Machine {
 
     /// Keeps the state in `dir` instead. A relative one is under the process's directory.
     pub(crate) fn with_state_dir(mut self, dir: &str, from: StateDirFrom) -> Self {
-        self.glance_home = canonical(&resolve(&self.process_dir, dir));
+        self.glance_home = with_links_resolved(&resolve(&self.process_dir, dir));
         self.state_dir_from = Some(from);
         self.state_dir_typed = Some(dir.to_owned());
         self
@@ -148,6 +148,17 @@ pub(crate) fn left(until: Instant) -> Duration {
     until.saturating_duration_since(Instant::now())
 }
 
+#[cfg(test)]
+thread_local! {
+    static LINK_WALKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times a path's links were walked on this thread, for tests that count file system work.
+#[cfg(test)]
+pub(crate) fn link_walks() -> usize {
+    LINK_WALKS.get()
+}
+
 /// The path with every symlink resolved, or `None` when it does not exist.
 ///
 /// Every other name stays as written. `canonicalize` would answer with the case
@@ -162,6 +173,8 @@ pub(crate) fn real_path(path: &str) -> Option<String> {
 /// [`real_path`] for a path known to exist.
 #[cfg(unix)]
 fn walk_links(path: &str) -> Option<String> {
+    #[cfg(test)]
+    LINK_WALKS.set(LINK_WALKS.get() + 1);
     let parts = |path: &Path| {
         let parts = path.components().rev();
         parts
@@ -190,6 +203,8 @@ fn walk_links(path: &str) -> Option<String> {
 /// cannot hide a folder. Windows names are compared in any case.
 #[cfg(windows)]
 pub(crate) fn real_path(path: &str) -> Option<String> {
+    #[cfg(test)]
+    LINK_WALKS.set(LINK_WALKS.get() + 1);
     let real = std::fs::canonicalize(path).ok()?;
     let real = display(&real);
     // Windows answers `\\?\C:\…`, which never equals the same path written by a tool.
@@ -203,7 +218,7 @@ pub(crate) fn real_path(path: &str) -> Option<String> {
 ///
 /// On macOS `/tmp` and `/var` are symlinks, so without this a write into the
 /// guard's own state would not be recognized.
-pub(crate) fn canonical(path: &str) -> String {
+pub(crate) fn with_links_resolved(path: &str) -> String {
     let found = existing(path);
     let rest = Path::new(path).strip_prefix(found).ok();
     // `existing` has followed every link in `found`, so none goes in circles.
@@ -218,6 +233,57 @@ pub(crate) fn canonical(path: &str) -> String {
             display(&out)
         }
         _ => path.to_owned(),
+    }
+}
+
+/// The directory relative paths are resolved from, with its own links resolved once
+/// for all the paths below it.
+pub(crate) struct BaseDir {
+    path: String,
+    /// The longest leading part of `path` that exists, and its real path.
+    existing: std::cell::OnceCell<Option<(PathBuf, String)>>,
+}
+
+impl BaseDir {
+    /// `dir`, read from the guard's own directory.
+    pub(crate) fn new(machine: &Machine, dir: &str) -> Self {
+        Self {
+            path: resolve(&machine.process_dir, dir),
+            existing: std::cell::OnceCell::new(),
+        }
+    }
+
+    /// The directory as an absolute path, links not resolved.
+    pub(crate) fn absolute(&self) -> &str {
+        &self.path
+    }
+
+    /// [`with_links_resolved`], without looking up this directory's own names again for a
+    /// path below it: on a slow file system each lookup is milliseconds.
+    pub(crate) fn resolve_links(&self, path: &str) -> String {
+        let found = self.existing.get_or_init(|| {
+            let found = existing(&self.path).to_path_buf();
+            real_path(&display(&found)).map(|real| (found, real))
+        });
+        let below = Path::new(path).strip_prefix(&self.path).ok();
+        let (Some((found, real)), Some(below)) = (found, below) else {
+            return with_links_resolved(path);
+        };
+        // ponytail: a path into a folder below this one pays for that folder's
+        // real path each time, milliseconds on drvfs. Keep a `BaseDir` for each
+        // such folder if a slow file system still passes the time limit.
+        let exists = found == Path::new(&self.path);
+        let first = below.components().next();
+        if exists && first.is_some_and(|name| found.join(name).exists()) {
+            return with_links_resolved(path);
+        }
+        // Below the part that exists, nothing does, so no link can be there.
+        let Ok(rest) = Path::new(path).strip_prefix(found) else {
+            return with_links_resolved(path);
+        };
+        let mut out = PathBuf::from(real);
+        out.extend(rest);
+        display(&out)
     }
 }
 

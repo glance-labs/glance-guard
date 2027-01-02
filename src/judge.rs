@@ -7,7 +7,7 @@ mod payload;
 mod prompt;
 
 use crate::call::{Call, Decision, Source, Verdict};
-use crate::config::JudgeConfig;
+use crate::config::Config;
 use crate::machine::Machine;
 use crate::network::{self, Network, Prompt};
 use crate::reason;
@@ -33,13 +33,13 @@ pub(crate) struct Evidence<'a> {
 /// The judge's verdict. `skipped` is in its detail when no model was asked.
 pub(crate) fn judge(
     call: &Call,
-    config: &JudgeConfig,
+    config: &Config,
     machine: &Machine,
     network: &dyn Network,
     evidence: &Evidence,
 ) -> Verdict {
     let skipped = |why: &str| Verdict::allow(Source::Judge).with("skipped", why);
-    if !config.enabled {
+    if !config.judge.enabled {
         return skipped("judge disabled in config");
     }
     if network::model_key(machine).is_none() {
@@ -58,7 +58,7 @@ pub(crate) fn judge(
         }
         return skipped("no model key configured; detectors-only");
     }
-    let payload = match payload::build(call, evidence) {
+    let payload = match payload::build(call, evidence, config.intent_char_cap) {
         Ok(payload) => payload,
         Err(block) => return unfenced("unsafe_block", block),
     };

@@ -462,6 +462,23 @@ fn a_target_past_the_cap_is_denied_across_nested_lines() {
 }
 
 #[test]
+fn the_folders_fixed_for_a_call_are_resolved_once_whatever_the_number_of_targets() {
+    let place = Place::new();
+    let lookups = |command: &str| {
+        let before = machine::link_walks();
+        let verdict = place.run(command);
+        (machine::link_walks() - before, verdict)
+    };
+    let one = lookups(": > t0");
+    let many: String = (0..100).map(|at| format!(": > t{at}; ")).collect();
+    assert_eq!(lookups(&many), one);
+    assert_eq!(
+        lookups(&format!("cd sub; {many}")),
+        lookups("cd sub; : > t0")
+    );
+}
+
+#[test]
 fn more_files_and_directories_than_the_guard_can_check_ask() {
     let place = Place::new();
     let files: String = (0..40).map(|at| format!(": \">a{at}\";")).collect();
