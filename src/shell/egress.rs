@@ -8,22 +8,22 @@
 use super::invocation::Invocation;
 use super::nested::run_by_find;
 use super::scan::{self, NETWORK_PROGRAMS};
-use super::tree::{WHOLE_COPIES, line};
+use super::tree::WHOLE_COPIES;
+use super::tree::line::{self, Place};
 use super::words::{
     Masked, commands, mask_heredocs, mask_possible_heredocs, program, strip_quotes,
 };
 use crate::project::holds_credentials;
 use crate::text::is_space;
 use std::borrow::Cow;
-use std::collections::HashSet;
-use std::ops::Range;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 /// A pipeline that can carry data off this machine.
 #[derive(Debug, PartialEq)]
 pub(crate) struct Channel {
-    /// Where it is in the command. A nested one is where its outer command is.
-    pub(crate) at: Range<usize>,
+    /// Everywhere this text stands in the command.
+    pub(crate) places: Vec<Place>,
     /// The text of the pipeline, with the heredocs it sends.
     pub(crate) text: String,
     /// The program that opens the connection, with a subcommand nobody knows.
@@ -244,7 +244,16 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
             .to_owned()
     };
     let mut channels = Vec::new();
-    let mut seen = HashSet::new();
+    let mut seen = HashMap::new();
+    // `masked` is `text` with its heredocs blanked.
+    let mut add = |channels: &mut Vec<Channel>, place, text: &str, masked: &str, connects| {
+        let id: (String, (String, bool)) = (key(text), connects);
+        let at = *seen.entry(id).or_insert_with_key(|(_, connects)| {
+            channels.push(channel(text, masked, connects.clone()));
+            channels.len() - 1
+        });
+        channels[at].places.push(place);
+    };
     let mut scan = |masked: &Masked| {
         let mut places = Vec::new();
         for pipeline in masked.pipelines(command) {
@@ -259,9 +268,13 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
             let start = pipeline.raw.as_ptr().addr() - command.as_ptr().addr();
             let at = start..start + pipeline.raw.len();
             places.push((at.clone(), connects.1));
-            if seen.insert((key(pipeline.raw), connects.clone())) {
-                channels.push(channel(at, pipeline.raw, &text, connects));
-            }
+            add(
+                &mut channels,
+                Place::new(0, at),
+                pipeline.raw,
+                &text,
+                connects,
+            );
         }
         places
     };
@@ -273,10 +286,9 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
     if possible.text != masked.text {
         scan(&possible);
     }
-    let mut is_top = true;
     let mut top_pipelines = Vec::new();
     line::walk(command, |text, line| {
-        let is_top = std::mem::take(&mut is_top);
+        let is_top = line.number == 0;
         if is_top {
             top_pipelines.clone_from(&line.pipelines);
         }
@@ -291,7 +303,6 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
             if cover.is_some_and(|(_, certain)| *certain) {
                 continue;
             }
-            let outer = line.origin_of_command(commands.start).at.clone();
             let commands = line.commands[commands.clone()].iter();
             let found = most_certain(
                 commands.filter_map(|command| connects(command.name(), &command.args)),
@@ -301,11 +312,14 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
             let found = found.filter(|(_, certain)| *certain || cover.is_none());
             if let Some(connects) = found {
                 let text = &text[at.clone()];
-                if seen.insert((key(text), connects.clone())) {
-                    let outer = outer.unwrap_or(0..command.len());
-                    let at = if is_top { at.clone() } else { outer };
-                    channels.push(channel(at, text, &mask_heredocs(text).text, connects));
-                }
+                let place = Place::new(line.number, at.clone());
+                add(
+                    &mut channels,
+                    place,
+                    text,
+                    &mask_heredocs(text).text,
+                    connects,
+                );
             }
         }
     });
@@ -318,33 +332,35 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
             continue;
         }
         let mut sends = HashSet::new();
-        let mut is_top = true;
         line::walk(text, |_, line| {
-            if !std::mem::take(&mut is_top) {
+            if line.number > 0 {
                 let commands = line.commands.iter();
                 sends
                     .extend(commands.filter_map(|command| connects(command.name(), &command.args)));
             }
         });
-        let key = key(text);
         let masked = mask_heredocs(text).text;
         for send in sends {
-            if seen.insert((key.clone(), send.clone())) {
-                channels.push(channel(at.clone(), text, &masked, send));
-            }
+            add(
+                &mut channels,
+                Place::new(0, at.clone()),
+                text,
+                &masked,
+                send,
+            );
         }
     }
     channels
 }
 
-fn channel(at: Range<usize>, text: &str, masked: &str, (tool, certain): (String, bool)) -> Channel {
+fn channel(text: &str, masked: &str, (tool, certain): (String, bool)) -> Channel {
     let (destinations, others_connect) = ssh_destinations(text);
     let mut hosts = scan::hosts(masked);
     // In `ssh known cat .env | nc new 443`, the host of `ssh` says nothing about `nc`.
     let has_unread_host = destinations.contains(&None) || (others_connect && hosts.is_empty());
     hosts.extend(destinations.into_iter().flatten());
     Channel {
-        at,
+        places: Vec::new(),
         text: text.to_owned(),
         tool,
         certain,
@@ -527,8 +543,8 @@ pub(crate) struct SentFolder {
 /// What one command in the call can send from the disk.
 #[derive(Debug, PartialEq)]
 pub(crate) struct Sent {
-    /// As in [`Channel`]. `None` when it can be anywhere in the command.
-    pub(crate) at: Option<Range<usize>>,
+    /// `None` when it can be anywhere in the command.
+    pub(crate) place: Option<Rc<Place>>,
     /// Where the command runs, as it spells it: `$PWD` is where the call starts.
     /// `None` when the text does not show it.
     pub(crate) folder: Option<Rc<str>>,
@@ -543,16 +559,18 @@ pub(super) fn sent(command: &str) -> Vec<Sent> {
     let mut all = Vec::new();
     line::walk(command, |_, line| {
         let mut add = |origin: &line::Origin, files: Vec<String>, folders: Vec<SentFolder>| {
-            if !files.is_empty() || !folders.is_empty() {
+            // In a line that parses, the text reading only adds a worse copy.
+            let is_known = origin.place.is_some() || !line.parsed;
+            if is_known && !(files.is_empty() && folders.is_empty()) {
                 all.push(Sent {
-                    at: origin.at.clone(),
+                    place: origin.place.clone(),
                     folder: origin.folder.clone(),
                     files,
                     folders,
                 });
             }
         };
-        for (at, command) in line.commands.iter().enumerate() {
+        for (at, (command, origin)) in line.placed_commands().enumerate() {
             let values = |word: &str| line.values(at, word);
             let mut files = Vec::new();
             for reader in &*readers(command) {
@@ -583,10 +601,10 @@ pub(super) fn sent(command: &str) -> Vec<Sent> {
                 let paths = folders.iter().filter(|folder| folder.names.is_empty());
                 files.extend(paths.map(|folder| folder.path.clone()));
             }
-            add(line.origin_of_command(at), files, folders);
+            add(origin, files, folders);
         }
-        for (at, input) in line.inputs.iter().enumerate() {
-            add(line.origin_of_input(at), vec![input.clone()], Vec::new());
+        for (input, origin) in line.placed_inputs() {
+            add(origin, vec![input.clone()], Vec::new());
         }
     });
     all

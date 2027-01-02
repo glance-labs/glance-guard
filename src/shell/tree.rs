@@ -156,6 +156,18 @@ fn with_syntax<T>(command: &str, read: impl FnOnce(&lower::Syntax) -> T) -> Opti
 /// `None` when the command does not show it.
 pub(super) type Folder = Option<Rc<str>>;
 
+/// Where the `cd`s in `command` lead from `from`, for a line that does not parse. It
+/// doesn't say which command runs where, so this counts for all of them.
+fn folder_in_text(command: &str, from: &str) -> Folder {
+    let cds = super::scan::cd_targets(command);
+    let go = |dir: String, to: String| match is_absolute(&to) {
+        true => to,
+        false => format!("{dir}/{to}"),
+    };
+    let to = cds.directories.into_iter().fold(from.to_owned(), go);
+    (!cds.unresolved).then(|| to.into())
+}
+
 /// What the walk of a line finds out about its words and commands, by their place.
 #[derive(Default)]
 struct Followed {
