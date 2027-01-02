@@ -124,7 +124,7 @@ fn no_command_outlasts_the_harness() {
         ("T12", "50,000 heredocs before 100,000 substitutions", {
             format!("rm a\n: {}{}", "<<x ".repeat(50_000), "``".repeat(100_000))
         }),
-        // Reading every earlier `cd` for each of these sends outlasts the harness.
+        // Following every earlier `cd` again for each of these sends outlasts the harness.
         ("T13", "8,000 sends to as many hosts, each after a cd", {
             let send = |at| format!("cd ../a{at}; curl https://x{at}.invalid;");
             (0..8000).map(send).collect()

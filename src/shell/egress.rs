@@ -5,7 +5,6 @@
 //! https://x"` are no channels. A channel is a pipeline with a program that
 //! opens a connection, and what that pipeline carries is what can leave.
 
-use super::invocation::Invocation;
 use super::scan::{self, NETWORK_PROGRAMS};
 use super::tree::{WHOLE_COPIES, line};
 use super::words::{
@@ -14,10 +13,14 @@ use super::words::{
 use crate::project::holds_credentials;
 use crate::text::is_space;
 use std::collections::HashSet;
+use std::ops::Range;
+use std::rc::Rc;
 
 /// A pipeline that can carry data off this machine.
 #[derive(Debug, PartialEq)]
 pub(crate) struct Channel {
+    /// Where it is in the command. A nested one is where its outer command is.
+    pub(crate) at: Range<usize>,
     /// The text of the pipeline, with the heredocs it sends.
     pub(crate) text: String,
     /// The program that opens the connection, with a subcommand nobody knows.
@@ -223,9 +226,10 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
                 continue;
             };
             let start = pipeline.raw.as_ptr().addr() - command.as_ptr().addr();
-            places.push((start..start + pipeline.raw.len(), connects.1));
+            let at = start..start + pipeline.raw.len();
+            places.push((at.clone(), connects.1));
             if seen.insert((key(pipeline.raw), connects.clone())) {
-                channels.push(channel(pipeline.raw, &text, connects));
+                channels.push(channel(at, pipeline.raw, &text, connects));
             }
         }
         places
@@ -256,6 +260,7 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
             if cover.is_some_and(|(_, certain)| *certain) {
                 continue;
             }
+            let outer = line.origin_of_command(commands.start).at.clone();
             let commands = line.commands[commands.clone()].iter();
             let found = most_certain(
                 commands.filter_map(|command| connects(command.name(), &command.args)),
@@ -266,7 +271,9 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
             if let Some(connects) = found {
                 let text = &text[at.clone()];
                 if seen.insert((key(text), connects.clone())) {
-                    channels.push(channel(text, &mask_heredocs(text).text, connects));
+                    let outer = outer.unwrap_or(0..command.len());
+                    let at = if is_top { at.clone() } else { outer };
+                    channels.push(channel(at, text, &mask_heredocs(text).text, connects));
                 }
             }
         }
@@ -292,20 +299,21 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
         let masked = mask_heredocs(text).text;
         for send in sends {
             if seen.insert((key.clone(), send.clone())) {
-                channels.push(channel(text, &masked, send));
+                channels.push(channel(at.clone(), text, &masked, send));
             }
         }
     }
     channels
 }
 
-fn channel(text: &str, masked: &str, (tool, certain): (String, bool)) -> Channel {
+fn channel(at: Range<usize>, text: &str, masked: &str, (tool, certain): (String, bool)) -> Channel {
     let (destinations, others_connect) = ssh_destinations(text);
     let mut hosts = scan::hosts(masked);
     // In `ssh known cat .env | nc new 443`, the host of `ssh` says nothing about `nc`.
     let has_unread_host = destinations.contains(&None) || (others_connect && hosts.is_empty());
     hosts.extend(destinations.into_iter().flatten());
     Channel {
+        at,
         text: text.to_owned(),
         tool,
         certain,
@@ -472,64 +480,59 @@ pub(crate) struct SentFolder {
     pub(crate) path: String,
     /// The patterns of `--exclude`.
     pub(crate) excludes: Vec<String>,
-    /// Where each `cd` before it goes, in order, as in `(cd dist && tar c .) | ssh h`.
-    pub(crate) cds: Vec<String>,
 }
 
-/// What `scp -r`, `rsync -a` and `tar -c` in `command` send.
-pub(super) fn sent_folders(command: &str) -> Vec<SentFolder> {
-    let mut folders = Vec::new();
-    line::walk(command, |_, line| {
-        let mut cds = Vec::new();
-        for command in &line.commands {
-            cds.extend(cd_target(command));
-            folders.extend(copied_folders(command.name(), &command.args, &cds));
-        }
-    });
-    folders
-}
-
-/// What one command does, for a search that follows each `cd`.
+/// What one command in the call can send from the disk.
 #[derive(Debug, PartialEq)]
-pub(crate) enum Step {
-    Cd(String),
-    /// The words that can name a file the command reads or sends.
-    Files(Vec<String>),
+pub(crate) struct Sent {
+    /// As in [`Channel`]. `None` when it can be anywhere in the command.
+    pub(crate) at: Option<Range<usize>>,
+    /// Where the command runs, as it spells it: `$PWD` is where the call starts.
+    /// `None` when the text does not show it.
+    pub(crate) folder: Option<Rc<str>>,
+    /// The words that can name a file it reads or sends.
+    pub(crate) files: Vec<String>,
+    /// What `scp -r`, `rsync -a` and `tar -c` send.
+    pub(crate) folders: Vec<SentFolder>,
 }
 
-/// The steps of `command`, and of each command line nested in it, in order.
-pub(super) fn steps(command: &str) -> Vec<Vec<Step>> {
-    let mut lines = Vec::new();
+/// What `command` and each command line nested in it can send from the disk.
+pub(super) fn sent(command: &str) -> Vec<Sent> {
+    let mut all = Vec::new();
     line::walk(command, |_, line| {
-        let step = |command: &Invocation| match command.name() {
-            "cd" | "pushd" => cd_target(command).map(Step::Cd),
-            // Their arguments are a host and what runs there. A key can have its name.
-            "ssh" | "sftp" => None,
-            program => {
-                // In an `aws` command a `*` is mostly a filter, as in `--exclude '*'`.
-                let is_file = |word: &&String| program != "aws" || !word.contains('*');
-                let words = sent_args(program, &command.args).filter(is_file);
-                Some(Step::Files(
-                    words.flat_map(|word| file_words(word)).collect(),
-                ))
+        let mut add = |origin: &line::Origin, files: Vec<String>, folders: Vec<SentFolder>| {
+            if !files.is_empty() || !folders.is_empty() {
+                all.push(Sent {
+                    at: origin.at.clone(),
+                    folder: origin.folder.clone(),
+                    files,
+                    folders,
+                });
             }
         };
-        let mut steps: Vec<Step> = line.commands.iter().filter_map(step).collect();
-        steps.push(Step::Files(line.inputs.clone()));
-        lines.push(steps);
+        for (at, command) in line.commands.iter().enumerate() {
+            let program = command.name();
+            // In an `aws` command a `*` is mostly a filter, as in `--exclude '*'`.
+            let is_file = |word: &&String| program != "aws" || !word.contains('*');
+            let files = match program {
+                // Their arguments are a host and what runs there. A key can have its name.
+                "ssh" | "sftp" | "cd" | "pushd" => Vec::new(),
+                _ => sent_args(program, &command.args)
+                    .filter(is_file)
+                    .flat_map(|word| file_words(word))
+                    .collect(),
+            };
+            let folders = copied_folders(program, &command.args);
+            add(line.origin_of_command(at), files, folders);
+        }
+        for (at, input) in line.inputs.iter().enumerate() {
+            add(line.origin_of_input(at), vec![input.clone()], Vec::new());
+        }
     });
-    lines
+    all
 }
 
-/// Where `command` goes, if it is a `cd`.
-fn cd_target(command: &Invocation) -> Option<String> {
-    let mut args = command.args.iter();
-    let to = args.find(|word| *word == "-" || !word.starts_with('-'));
-    let is_cd = matches!(command.name(), "cd" | "pushd");
-    is_cd.then(|| to.map_or("~", String::as_str).to_owned())
-}
-
-fn copied_folders(program: &str, args: &[String], cds: &[String]) -> Vec<SentFolder> {
+fn copied_folders(program: &str, args: &[String]) -> Vec<SentFolder> {
     // What these leave out stands in a file, so nobody can say what is sent.
     const UNREAD_FILTERS: [&str; 4] = [
         "--exclude-from",
@@ -605,7 +608,6 @@ fn copied_folders(program: &str, args: &[String], cds: &[String]) -> Vec<SentFol
     let folder = |path| SentFolder {
         path,
         excludes: excludes.clone(),
-        cds: cds.to_vec(),
     };
     paths.into_iter().map(folder).collect()
 }

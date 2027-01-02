@@ -5,7 +5,7 @@
 //! text does not parse, so then the text is split by its quotes as well (ADR-0026).
 
 use super::lower::{Command, Flow, Item, Node, Piece, Redirect, Script, Simple, Token};
-use super::{MAX_DEPTH, WHOLE_COPIES, download};
+use super::{Folder, Followed, MAX_DEPTH, WHOLE_COPIES, download};
 use crate::shell::invocation::Invocation;
 use crate::shell::nested::{
     SHELLS, echo, in_words, pipes_to_shell, printf, runs_printed, substitutions,
@@ -19,6 +19,35 @@ use std::collections::{HashMap, VecDeque};
 use std::hash::Hash;
 use std::ops::Range;
 use std::sync::LazyLock;
+
+/// Where a part of a line stands, and the folder it runs in.
+#[derive(Clone, Debug, Default)]
+pub(in crate::shell) struct Origin {
+    pub(in crate::shell) folder: Folder,
+    /// The place of its command, or of the outer command that the line is nested in.
+    /// `None` when it is in no simple command.
+    pub(in crate::shell) at: Option<Range<usize>>,
+}
+
+impl Origin {
+    fn start() -> Self {
+        Self {
+            folder: Some("$PWD".into()),
+            at: None,
+        }
+    }
+}
+
+/// The origin of each item in the lists of a [`Line`] with the same names.
+#[derive(Default)]
+pub(in crate::shell) struct Origins {
+    commands: Vec<Origin>,
+    inputs: Vec<Origin>,
+    strings: Vec<Origin>,
+    substitutions: Vec<Origin>,
+    /// For what only the text reading finds.
+    last: Origin,
+}
 
 #[derive(Default)]
 pub(in crate::shell) struct Line {
@@ -40,17 +69,46 @@ pub(in crate::shell) struct Line {
     /// a line that does not parse counts as one.
     pub(in crate::shell) pipelines: Vec<(Range<usize>, Range<usize>)>,
     pub(in crate::shell) parsed: bool,
+    origins: Origins,
+}
+
+impl Line {
+    pub(in crate::shell) fn origin_of_command(&self, at: usize) -> &Origin {
+        self.origins.commands.get(at).unwrap_or(&self.origins.last)
+    }
+
+    pub(in crate::shell) fn origin_of_input(&self, at: usize) -> &Origin {
+        self.origins.inputs.get(at).unwrap_or(&self.origins.last)
+    }
+
+    /// Gives `origin` to each item that has none yet.
+    fn set_origins(&mut self, origin: &Origin) {
+        let origins = &mut self.origins;
+        origins.commands.resize(self.commands.len(), origin.clone());
+        origins.inputs.resize(self.inputs.len(), origin.clone());
+        origins.strings.resize(self.strings.len(), origin.clone());
+        let substitutions = self.substitutions.len();
+        origins.substitutions.resize(substitutions, origin.clone());
+    }
 }
 
 /// Reads `command`. What `printf` writes is cut off once it is longer than
 /// `chars`, so a line that was cut always overruns the budget that is left.
 pub(in crate::shell) fn read(command: &str, chars: usize, copies: &mut usize) -> Line {
+    read_from(command, Origin::start(), chars, copies)
+}
+
+/// [`read`] for a line that is nested in the command at `start`.
+fn read_from(command: &str, start: Origin, chars: usize, copies: &mut usize) -> Line {
     let mut reader = Reader::new(chars, false, command.len());
+    reader.line.origins.last = start;
     let parsed = super::with_syntax(command, |syntax| {
-        reader.expansions = super::expansions(&syntax.script, copies);
+        let folder = reader.line.origins.last.folder.clone();
+        reader.followed = super::follow(&syntax.script, folder, copies);
         reader.visit(Node::Script(&syntax.script));
     });
     let mut line = reader.line;
+    line.set_origins(&line.origins.last.clone());
     line.parsed = parsed.is_some();
     if line.parsed && !command.contains("<<") {
         return line;
@@ -76,14 +134,19 @@ pub(in crate::shell) fn read(command: &str, chars: usize, copies: &mut usize) ->
 pub(in crate::shell) fn walk(command: &str, mut visit: impl FnMut(&str, &Line)) {
     // One allowance for every line, so nesting cannot multiply what they keep.
     let mut copies = WHOLE_COPIES;
-    let mut lines = VecDeque::from([(0, command.to_owned())]);
-    while let Some((depth, text)) = lines.pop_front() {
+    let mut lines = VecDeque::from([(0, command.to_owned(), Origin::start())]);
+    while let Some((depth, text, origin)) = lines.pop_front() {
         // With no room for what `printf` repeats, a line is never longer than its source.
-        let line = read(&text, 0, &mut copies);
+        let line = read_from(&text, origin, 0, &mut copies);
         visit(&text, &line);
-        lines.extend(line.substitutions.into_iter().map(|code| (depth, code)));
+        let last = std::iter::repeat(line.origins.last);
+        let origins = line.origins.substitutions.into_iter().chain(last.clone());
+        let code = line.substitutions.into_iter().zip(origins);
+        lines.extend(code.map(|(code, origin)| (depth, code, origin)));
         if depth < MAX_DEPTH {
-            lines.extend(line.strings.into_iter().map(|text| (depth + 1, text)));
+            let origins = line.origins.strings.into_iter().chain(last);
+            let strings = line.strings.into_iter().zip(origins);
+            lines.extend(strings.map(|(text, origin)| (depth + 1, text, origin)));
         }
     }
 }
@@ -160,8 +223,7 @@ struct Reader {
     /// Text that a shell further on in this pipeline can read as its input.
     fed: Vec<String>,
     in_pipeline: bool,
-    /// The words a word with a variable expands to, by its place.
-    expansions: HashMap<Range<usize>, Vec<String>>,
+    followed: Followed,
     /// What the statements of the function body being read print outside a pipeline.
     output: Option<Vec<String>>,
     /// What each function defined so far prints, in any of its definitions.
@@ -178,7 +240,7 @@ impl Reader {
             chars,
             fed: Vec::new(),
             in_pipeline,
-            expansions: HashMap::new(),
+            followed: Followed::default(),
             output: None,
             functions: HashMap::new(),
             copies,
@@ -186,6 +248,9 @@ impl Reader {
     }
 
     fn visit(&mut self, node: Node) {
+        if let Node::Command(_) = node {
+            self.enter_folder(place(node));
+        }
         match node {
             Node::Script(script) => {
                 for statement in &script.0 {
@@ -203,7 +268,12 @@ impl Reader {
                 let first = self.line.commands.len();
                 let outer = std::mem::replace(&mut self.in_pipeline, true);
                 match command {
-                    Command::Simple(simple) => self.simple(simple),
+                    Command::Simple(simple) => {
+                        self.simple(simple);
+                        let mut origin = self.line.origins.last.clone();
+                        origin.at = origin.at.or_else(|| place(node));
+                        self.line.set_origins(&origin);
+                    }
                     _ => node.children(&mut |stage| self.visit(stage)),
                 }
                 self.in_pipeline = outer;
@@ -245,6 +315,15 @@ impl Reader {
         }
     }
 
+    /// Moves to the folder of the command at `at`.
+    fn enter_folder(&mut self, at: Option<Range<usize>>) {
+        let folder = at.and_then(|at| self.followed.folders.get(&at.start));
+        if let Some(folder) = folder {
+            self.line.set_origins(&self.line.origins.last.clone());
+            self.line.origins.last.folder = folder.clone();
+        }
+    }
+
     fn simple(&mut self, simple: &Simple) {
         let mut words = Vec::new();
         let name = simple.name.iter();
@@ -257,7 +336,10 @@ impl Reader {
                     continue;
                 }
                 Node::Token(token) => {
-                    let expanded = token.at.as_ref().and_then(|at| self.expansions.get(at));
+                    let expanded = token
+                        .at
+                        .as_ref()
+                        .and_then(|at| self.followed.expansions.get(at));
                     match expanded {
                         Some(expanded) => words.extend(expanded.iter().cloned()),
                         None => words.push(value(token)),
@@ -382,7 +464,7 @@ fn value(token: &Token) -> String {
 }
 
 /// From the first word under `node` to the last, with its heredocs.
-fn place(node: Node) -> Option<Range<usize>> {
+pub(super) fn place(node: Node) -> Option<Range<usize>> {
     let mut place = match node {
         Node::Token(token) => return token.at.clone(),
         Node::Redirect(redirect) => redirect.at.clone(),

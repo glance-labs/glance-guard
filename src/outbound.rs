@@ -3,6 +3,7 @@
 use crate::call::{Call, CallKind};
 use crate::{shell, text};
 use std::collections::HashSet;
+use std::ops::Range;
 
 /// One thing that can carry data off the machine, and the text it carries.
 ///
@@ -10,6 +11,8 @@ use std::collections::HashSet;
 /// whether a secret and a host are in the same command.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Channel {
+    /// Where it is in a shell command.
+    pub(crate) at: Range<usize>,
     /// Every host it names. Empty when the destination is worked out as it runs.
     pub(crate) hosts: Vec<String>,
     /// It also goes to a host that the call does not show.
@@ -24,6 +27,7 @@ pub(crate) struct Channel {
 /// Each way `call` can send data. A URL in a command that opens no connection is none.
 pub(crate) fn channels(call: &Call) -> Vec<Channel> {
     let with_args = |hosts, body| Channel {
+        at: 0..0,
         hosts,
         has_unread_host: false,
         body,
@@ -35,6 +39,7 @@ pub(crate) fn channels(call: &Call) -> Vec<Channel> {
             let command = call.text("command");
             let channels = shell::scan(&command).channels().into_iter();
             let own = |channel: shell::Channel| Channel {
+                at: channel.at,
                 hosts: channel.hosts,
                 has_unread_host: channel.has_unread_host,
                 body: channel.text,
