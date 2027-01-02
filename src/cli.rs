@@ -1101,10 +1101,19 @@ fn log(typed: &Typed) -> Answer {
         false => project.near_misses(limit),
     };
     if rows.is_empty() {
-        return Answer::done(match trace {
+        let note = match trace {
             true => "No trace for this project. Trace is off by default. Turn it on with {\"trace\": true} in ~/.glance/config.json, or run the agent with GLANCE_TRACE=1.",
             false => "Nothing logged for this project. Nothing has been blocked, asked about, or judged.",
-        }.to_owned());
+        }
+        .to_owned();
+        // A program reads the output as JSON, so the note goes to stderr.
+        return match typed.option("--json") {
+            Some(_) => Answer {
+                err: note,
+                ..Answer::default()
+            },
+            None => Answer::done(note),
+        };
     }
     if trace {
         // The trace has milliseconds where the near-miss log has seconds.

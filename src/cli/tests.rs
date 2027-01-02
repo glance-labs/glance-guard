@@ -810,6 +810,14 @@ fn an_empty_log_and_an_empty_trace_say_so() {
     );
     let hint = typed(&machine, "guard log --trace").out;
     assert!(hint.contains(r#"{"trace": true}"#) && hint.contains("GLANCE_TRACE=1"));
+    for line in ["log", "log --trace"] {
+        let text = typed(&machine, line).out;
+        let answer = typed(&machine, &format!("{line} --json"));
+        assert_eq!(
+            (answer.status, answer.out, answer.err),
+            (0, String::new(), text)
+        );
+    }
 }
 
 #[test]
