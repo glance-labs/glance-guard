@@ -109,8 +109,8 @@ impl<'a> Scan<'a> {
         &self.shape().reads
     }
 
-    /// Where it can pass on what it reads, in a file or a variable.
-    pub(crate) fn passes_on(&self) -> Vec<Place> {
+    /// The parts that can pass on what they read, in a file or a variable.
+    pub(crate) fn passes_on(&self) -> Vec<String> {
         egress::passes_on(self.command)
     }
 

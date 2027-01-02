@@ -323,26 +323,28 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
     channels
 }
 
-/// Where `command` can pass on what it reads: in all of it when it writes a file,
-/// defines a function or does not parse, else in each pipeline that sets a variable.
-pub(super) fn passes_on(command: &str) -> Vec<Place> {
-    let mut places = Vec::new();
-    line::walk(command, |_, line| {
+/// The parts of `command` that can pass on what they read: all of it when it writes a file,
+/// defines a function or does not parse, else each pipeline that sets a variable.
+pub(super) fn passes_on(command: &str) -> Vec<String> {
+    let mut is_all = false;
+    let mut parts = Vec::new();
+    line::walk(command, |text, line| {
         let is_local = |file: &String| file != "/dev/null" && !is_remote(file);
-        if !line.parsed || line.defines_function || line.targets.iter().any(is_local) {
-            places.push(Place::new(0, 0..command.len()));
-        }
+        is_all |= !line.parsed || line.defines_function || line.targets.iter().any(is_local);
         let sets_variable = |command: &Invocation| {
             let name = command.name();
             name.is_empty() || DECLARERS.contains(&name) || READERS.contains(&name)
         };
         for (at, commands) in &line.pipelines {
             if line.commands[commands.clone()].iter().any(sets_variable) {
-                places.push(Place::new(line.number, at.clone()));
+                parts.push(text[at.clone()].to_owned());
             }
         }
     });
-    places
+    if is_all {
+        return vec![command.to_owned()];
+    }
+    parts
 }
 
 fn channel(text: &str, masked: &str, (tool, certain): (String, bool)) -> Channel {
@@ -558,12 +560,6 @@ pub(super) fn sent(command: &str) -> Vec<Sent> {
             let files = match program {
                 // Their arguments are a host and what runs there. A key can have its name.
                 "ssh" | "sftp" | "cd" | "pushd" => Vec::new(),
-                // Only assignments, as in `BODY=@dump.sql`.
-                "" => command
-                    .before
-                    .iter()
-                    .flat_map(|word| file_words(word))
-                    .collect(),
                 _ => sent_args(program, &command.args)
                     .filter(is_file)
                     .flat_map(|word| file_words(word))

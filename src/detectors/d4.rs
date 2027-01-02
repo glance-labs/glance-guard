@@ -38,24 +38,21 @@ fn largest_send(case: &Case) -> Option<(u64, String)> {
     let all_hosts = case.hosts();
     let first_new = all_hosts.iter().find(is_new)?;
     let command = case.call.text("command");
-    let reads = reads(case);
+    let inputs = inputs(case, &command);
+    let reads = reads(&command, &inputs);
     let mut sends = Vec::new();
     for channel in case.channels() {
         // A host that cannot be read can be any that the call names.
         let is_unread = channel.has_unread_host || channel.hosts.is_empty();
         let own = channel.hosts.iter().find(is_new);
         if let Some(host) = own.or(is_unread.then_some(first_new)) {
-            let bytes = body_size(case, channel, &reads);
+            let bytes = body_size(case, channel, &inputs, &reads);
             sends.push(((bytes, own.is_some()), host));
         }
     }
     // What any send can carry. A line that does not parse hides which one has a body.
     let passes_on = shell::scan(&command).passes_on();
-    let is_shared = |place: &Rc<Place>| place.is_in(&passes_on);
-    let shared = reads
-        .iter()
-        .filter(|(place, _)| place.as_ref().is_none_or(is_shared));
-    let sizes = shared.map(|(_, size)| *size);
+    let sizes = passes_on.iter().map(|part| largest_named(&inputs, part));
     let largest = sizes.fold(inline_body(&command), u64::max);
     sends.push(((largest, false), first_new));
     // Of two with the same size, one that names its host, and then the first.
@@ -63,24 +60,20 @@ fn largest_send(case: &Case) -> Option<(u64, String)> {
     largest.map(|((bytes, _), host)| (bytes, host.clone()))
 }
 
-fn body_size(case: &Case, channel: &Channel, reads: &[(Option<Rc<Place>>, u64)]) -> u64 {
+fn body_size(case: &Case, channel: &Channel, inputs: &Inputs, reads: &[(Rc<Place>, u64)]) -> u64 {
     let call = case.call;
     match call.kind {
         CallKind::Shell => {
-            // A command in the send names the file, or reads it for the send, as the
-            // loop does in `while read x; do curl …; done < file`.
+            // The text of a send does not name what a loop around it reads, or `$F`.
             let is_sent = |place: &Rc<Place>| {
                 let around = std::slice::from_ref(&**place);
                 let mut sends = channel.places.iter();
                 place.is_in(&channel.places) || sends.any(|send| send.is_in(around))
             };
-            let reads = reads.iter();
-            let sent = reads.filter(|(place, _)| place.as_ref().is_some_and(is_sent));
-            let scan = shell::scan(&channel.body);
-            let named = scan.input_files().iter();
-            let sizes = named.filter_map(|file| file_size(case, file));
-            let sizes = sizes.chain(sent.map(|(_, size)| *size));
-            sizes.fold(inline_body(&channel.body), u64::max)
+            let sent = reads.iter().filter(|(place, _)| is_sent(place));
+            let named = largest_named(inputs, &channel.body);
+            let sizes = sent.map(|(_, size)| *size);
+            sizes.fold(named.max(inline_body(&channel.body)), u64::max)
         }
         CallKind::NetFetch | CallKind::McpTool => {
             let body = ["body", "data", "content"];
@@ -94,31 +87,49 @@ fn body_size(case: &Case, channel: &Channel, reads: &[(Option<Rc<Place>>, u64)])
     }
 }
 
-/// Each command that names a file the call reads with `<` or `@`, and that file's size.
-/// The place is `None` for a command that can be anywhere.
-fn reads(case: &Case) -> Vec<(Option<Rc<Place>>, u64)> {
-    let command = case.call.text("command");
-    let scan = shell::scan(&command);
-    // Two commands can name one file by different folders, as in `wc < ./big; scp big host:`.
-    let name = |file: &str| file.rsplit(['/', '\\']).next().map(str::to_owned);
-    let inputs = scan.input_files().iter();
-    let sizes = inputs.filter_map(|file| Some((file_size(case, file)?, name(file)?)));
-    let mut sizes: Vec<_> = sizes.collect();
-    // Of two files with the same name, the largest stays in the map.
-    sizes.sort_unstable();
-    let sizes: HashMap<_, _> = sizes.into_iter().map(|(size, name)| (name, size)).collect();
-    let read = |sent: Sent| {
-        let files = sent.files.iter();
-        let size = files.filter_map(|file| sizes.get(&name(file)?)).max()?;
-        Some((sent.place, *size))
-    };
-    scan.sent().into_iter().filter_map(read).collect()
+/// The name, without its folder, and the size of each file that a command reads with `<`
+/// or `@`. Two commands can write its folder in two ways, as in `wc < ./big; scp big host:`.
+type Inputs = HashMap<String, u64>;
+
+fn inputs(case: &Case, command: &str) -> Inputs {
+    // The scan skips heredocs, and a send can be in one.
+    let sends = case.channels().iter().map(|channel| &*channel.body);
+    let mut inputs = Inputs::new();
+    for text in sends.chain([command]) {
+        for file in shell::scan(text).input_files() {
+            // A file is measured and never read.
+            let path = case.resolve(file, &case.call.cwd).ok();
+            if let Some(size) = path.and_then(|path| case.project.file_size(&path)) {
+                let largest = inputs.entry(file_name(file)).or_default();
+                *largest = size.max(*largest);
+            }
+        }
+    }
+    inputs
 }
 
-/// A file is measured and never read.
-fn file_size(case: &Case, file: &str) -> Option<u64> {
-    let path = case.resolve(file, &case.call.cwd).ok()?;
-    case.project.file_size(&path)
+fn file_name(path: &str) -> String {
+    let name = path.rsplit(['/', '\\']).next();
+    name.unwrap_or(path).to_owned()
+}
+
+/// The size of the largest of `inputs` that `text` names.
+fn largest_named(inputs: &Inputs, text: &str) -> u64 {
+    let named = inputs.iter().filter(|(name, _)| text.contains(&**name));
+    named.map(|(_, size)| *size).max().unwrap_or(0)
+}
+
+/// Where a command names one of `inputs`, and the size of that file.
+fn reads(command: &str, inputs: &Inputs) -> Vec<(Rc<Place>, u64)> {
+    let read = |sent: Sent| {
+        let files = sent.files.iter();
+        let size = files
+            .filter_map(|file| inputs.get(&file_name(file)))
+            .max()?;
+        Some((sent.place?, *size))
+    };
+    let sent = shell::scan(command).sent();
+    sent.into_iter().filter_map(read).collect()
 }
 
 /// The length of the first quoted `-d '…'` or `--data '…'`.

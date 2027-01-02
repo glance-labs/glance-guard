@@ -54,6 +54,7 @@ fn a_large_file_counts_only_for_the_host_it_goes_to() {
     let world = World::new(&[]);
     world.file("big", 65_537);
     world.file("old/big", 1);
+    world.file("a b", 65_537);
     for kept in [
         "psql db < big && curl https://a.example/health",
         "psql db < big && ssh prod systemctl restart app",
@@ -86,6 +87,9 @@ fn a_large_file_counts_only_for_the_host_it_goes_to() {
         "gzip < big > out/big.gz && scp -r out a.example:/srv",
         "gzip < big >| big.gz && scp big.gz a.example:/srv",
         "gzip < big &> big.gz && scp big.gz a.example:/srv",
+        "wc -l < 'a b' && scp 'a b' a.example:/srv",
+        "wc -l < big && sftp a.example <<EOF\nput big\nEOF",
+        "f=big; wc -l < big; scp $f a.example:/srv",
         "wc -c < ./big && scp big a.example:/srv",
         "{ echo; cat < big; } > all && scp all a.example:/srv",
         // The guard cannot read the host of `nc`.
