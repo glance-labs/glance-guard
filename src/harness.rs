@@ -193,14 +193,20 @@ pub(crate) fn refusal(sender: Option<Harness>, reason: &str) -> Option<String> {
 }
 
 /// What the hook prints for a verdict. An allow is the harness's "no opinion", so
-/// that its own permission flow runs (ADR-0001).
-pub(crate) fn answer(verdict: &Verdict, sender: Harness) -> Option<String> {
-    if verdict.decision == Decision::Allow {
-        return no_opinion(sender);
-    }
+/// that its own permission flow runs (ADR-0001). `notice` is for the owner, and
+/// Cursor documents no way to show one on an allow.
+pub(crate) fn answer(
+    verdict: &Verdict,
+    sender: Harness,
+    notice: impl FnOnce() -> Option<String>,
+) -> Option<String> {
     let answer = match sender {
-        Harness::ClaudeCode => claude_code::answer(verdict),
-        Harness::Cursor => cursor::answer(verdict),
+        Harness::ClaudeCode => claude_code::answer(verdict, notice()),
+        Harness::Cursor if verdict.decision == Decision::Allow => None,
+        Harness::Cursor => Some(cursor::answer(verdict)),
+    };
+    let Some(answer) = answer else {
+        return no_opinion(sender);
     };
     Some(format!("{answer}\n"))
 }

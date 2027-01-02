@@ -8,7 +8,7 @@ pub(super) use install::{found, install, installed_hooks, managed_hook_file, uni
 pub(super) use status::status;
 
 use super::{origin, text};
-use crate::call::{Call, CallKind, Verdict, arguments};
+use crate::call::{Call, CallKind, Decision, Verdict, arguments};
 use crate::config::Config;
 use crate::machine::Machine;
 use serde_json::{Map, Value, json};
@@ -47,15 +47,22 @@ pub(super) fn call(mut input: Map<String, Value>, config: &Config) -> Option<Cal
     })
 }
 
-/// A deny or an ask, as `hookSpecificOutput`.
-pub(super) fn answer(verdict: &Verdict) -> Value {
-    json!({
-        "hookSpecificOutput": {
+/// A deny or an ask, as `hookSpecificOutput`, and the owner's notice, as a
+/// `systemMessage`, which decides nothing.
+pub(super) fn answer(verdict: &Verdict, notice: Option<String>) -> Option<Value> {
+    let mut answer = Map::new();
+    if verdict.decision != Decision::Allow {
+        let decision = json!({
             "hookEventName": EVENT,
             "permissionDecision": verdict.decision.name(),
             "permissionDecisionReason": verdict.reason,
-        },
-    })
+        });
+        answer.insert("hookSpecificOutput".to_owned(), decision);
+    }
+    if let Some(notice) = notice {
+        answer.insert("systemMessage".to_owned(), notice.into());
+    }
+    (!answer.is_empty()).then_some(Value::Object(answer))
 }
 
 /// Claude Code sets one of these in every tool it starts.

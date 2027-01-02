@@ -47,9 +47,11 @@ already known are in [Known gaps](#known-gaps).
   back to `~/.glance`.
 - **FR-2, a quiet allow:** An `allow` adds no output and no prompt, and never
   skips the harness's own prompt
-  ([ADR-0001](adr/0001-allow-defers-to-the-harness.md)). Design target: the
-  check takes under 10 ms for 95% of allowed calls, not counting process start
-  or a model or registry call.
+  ([ADR-0001](adr/0001-allow-defers-to-the-harness.md)). One exception is the
+  anti-tampering notice in Claude Code: it tells the owner that the hook's
+  program changed during a session without a `guard install`, but changes no
+  decision. Design target: the check takes under 10 ms for 95% of allowed calls,
+  not counting process start or a model or registry call.
 - **FR-3, a deny explains itself:** A `deny` stops the call and tells the agent
   which rule fired and why. An `ask` tells the owner what is about to happen
   and why it was raised
@@ -171,6 +173,7 @@ with `--state-dir <path>`:
 |---|---|
 | `config.json` | The owner's settings. Every key is optional. |
 | `registry-cache.json` | D5's registry answers |
+| `binaries/<session>.json` | The guard's program that the Claude Code session last ran. `guard install` has one too. |
 | `<project>/tools.lock.json` | D1's baselines |
 | `<project>/egress-allow.json` | Hosts added with `allow-host` |
 | `<project>/session-allow.json` | Paths and tools the owner exempted |

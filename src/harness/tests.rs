@@ -45,17 +45,26 @@ fn an_answer_is_one_line_of_json_and_an_allow_is_silent() {
     };
     let reason = || "r".to_owned();
     assert_eq!(
-        answer(&Verdict::allow(Source::Prefilter), Harness::ClaudeCode),
+        answer(
+            &Verdict::allow(Source::Prefilter),
+            Harness::ClaudeCode,
+            || None
+        ),
         None
     );
     assert_eq!(
-        answer(&Verdict::deny(Source::D3, reason()), Harness::ClaudeCode),
+        answer(
+            &Verdict::deny(Source::D3, reason()),
+            Harness::ClaudeCode,
+            || None
+        ),
         Some(line("deny"))
     );
     assert_eq!(
         answer(
             &Verdict::ask_text(Source::D3, reason()),
-            Harness::ClaudeCode
+            Harness::ClaudeCode,
+            || None
         ),
         Some(line("ask"))
     );

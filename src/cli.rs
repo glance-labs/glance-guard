@@ -17,7 +17,7 @@ use crate::install::{
     self, ReinstallHint, hook_state_dir, named_state_dir, reinstall_hint, take_state_dir,
 };
 use crate::machine::{self, Machine, StateDirFrom};
-use crate::project::{PAUSES, Project, Switch};
+use crate::project::{INSTALL, PAUSES, Project, Switch};
 use crate::{surface, text};
 use serde_json::{Value, json};
 use std::fmt::Write as _;
@@ -614,6 +614,10 @@ fn install(typed: &Typed) -> Answer {
             let _ = writeln!(backups, "Backup:    {backup}");
         }
     }
+    // Under `sudo` this would make the state directory root's.
+    if !managed {
+        typed.project().binary_change(INSTALL);
+    }
     if managed {
         for note in harnesses
             .iter()
@@ -804,7 +808,11 @@ fn status(typed: &Typed) -> Answer {
         Switch::Disabled => format!(". Run: {}", suggest(machine, "enable")),
     };
     let state = format!("{}{state}", switch.name());
-    let version = format!("glance-guard {}", env!("CARGO_PKG_VERSION"));
+    let version = format!(
+        "glance-guard {} (build {})",
+        env!("CARGO_PKG_VERSION"),
+        env!("GLANCE_BUILD")
+    );
     let mut lines = vec![
         ("version", version),
         ("state dir", state_dir_line(machine)),

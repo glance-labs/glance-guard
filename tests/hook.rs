@@ -245,7 +245,7 @@ fn the_owners_own_switches_come_before_every_check() {
     let state = fs::read_dir(world.0.join("home/.glance")).expect("a state directory");
     let project = state
         .map(|entry| entry.expect("an entry").path())
-        .find(|path| path.is_dir())
+        .find(|path| path.is_dir() && !path.ends_with("binaries"))
         .expect("the project's state");
     // An allowed tool is trusted for what it is, and its calls are still checked.
     fs::write(project.join("session-allow.json"), r#"{"allow":["Bash"]}"#).expect("a grant");

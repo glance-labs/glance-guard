@@ -118,6 +118,12 @@ hosts you allowed apart from the built-in ones and those of the git remotes.
 `/Library/Application Support/Cursor` on macOS, `/etc/cursor` on Linux and
 `C:\ProgramData\Cursor` on Windows.
 
+**Claude Code shows a notice when the guard's program changes during a session.**
+The notice names the old and the new build and changes no verdict. To avoid it
+after an update, run a plain `guard install`.
+
+**`guard status` shows the tag and commit of the build next to the version.**
+
 ### Changed
 
 **The guard knows 97 common developer hosts by default, up from 14.** They are

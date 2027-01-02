@@ -88,7 +88,7 @@ fn respond(
     if verdict.decision != Decision::Allow || judged {
         project.log_near_miss(&call, &verdict, elapsed_ms, project.secrets(config));
     }
-    harness::answer(&verdict, sender)
+    harness::answer(&verdict, sender, || project.binary_change(&call.session_id))
 }
 
 #[cfg(test)]
