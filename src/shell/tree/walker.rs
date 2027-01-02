@@ -2,14 +2,15 @@
 //! following its variables and its current directory as far as they are known.
 
 use super::changes::{Changes, assigned_by, changed_in};
+use super::line::place;
 use super::lower::{
     self, Assign, Assigns, Command, Item, Node, Piece, Reads, Redirect, Script, Simple, Token,
 };
 use super::zsh::{ZSH_WORDS, zsh_differences};
 use super::{
-    Budget, CHANGES_DIR, CWD, DECLARERS, FOREIGN_SHELLS, Found, MAX_DEPTH, MAX_VALUES, MAX_WORDS,
-    Reading, SHELLS, any_piece, command_name, distinct, is_absolute, runs_string, tokens, unknown,
-    unread, unwrapped,
+    Budget, CHANGES_DIR, CWD, DECLARERS, FOREIGN_SHELLS, Folder, Found, MAX_DEPTH, MAX_VALUES,
+    MAX_WORDS, Reading, SHELLS, any_piece, command_name, distinct, is_absolute, runs_string,
+    tokens, unknown, unread, unwrapped,
 };
 use crate::shell::words::{delete_targets, pattern, strip_quotes, write_targets};
 use crate::shell::{Dirs, Part, SeenBy, Target, Word};
@@ -47,6 +48,12 @@ pub(super) struct Walker<'a> {
     /// the walk [`line`](super::line) asks for, and None inside a function body, whose words
     /// expand at the call with values this walk does not have.
     pub(super) expansions: Option<HashMap<Range<usize>, Vec<String>>>,
+    /// The folder each command runs in, by where the command starts. Also only for
+    /// [`line`](super::line).
+    pub(super) folders: Option<HashMap<usize, Folder>>,
+    /// Where the line is now if each `cd` so far worked. [`CWD`] also keeps the folders
+    /// it is in if one failed, which is right for a write and too many for a send.
+    pub(super) folder: Folder,
     cwd: &'a str,
     budget: &'a mut Budget,
     depth: usize,
@@ -73,6 +80,8 @@ impl<'a> Walker<'a> {
             in_body: false,
             changed_by_calls: Some(Vec::new()),
             expansions: None,
+            folders: None,
+            folder: None,
             cwd,
             budget,
             depth,
@@ -123,6 +132,12 @@ impl<'a> Walker<'a> {
     }
 
     fn command(&mut self, command: &Command, definite: bool) {
+        if self.depth == 0
+            && let Some(folders) = &mut self.folders
+            && let Some(at) = place(Node::Command(command))
+        {
+            folders.insert(at.start, self.folder.clone());
+        }
         match command {
             Command::Simple(simple) => self.simple(simple, definite),
             Command::Chain(chain) => self.chain(chain, definite),
@@ -239,7 +254,9 @@ impl<'a> Walker<'a> {
     fn scoped(&mut self, walk: impl FnOnce(&mut Self)) {
         let mark = self.log.len();
         let (tainted, references) = (self.tainted, self.references);
+        let folder = self.folder.clone();
         walk(self);
+        self.folder = folder;
         while self.log.len() > mark
             && let Some((name, old)) = self.log.pop()
         {
@@ -354,8 +371,20 @@ impl<'a> Walker<'a> {
             }
         } else if CHANGES_DIR.contains(&head) {
             // The operand can read `$PWD`, so it is read before the move changes it.
-            let to = self.change_dir(head, args);
+            if self.folders.is_some() {
+                let from = self.folder.take();
+                let from = from.map(|from| Rc::from([Word(vec![Part::Literal((*from).into())])]));
+                // A `source` can change `HOME`, but hardly ever does.
+                let tainted = std::mem::take(&mut self.tainted);
+                let to = self.change_dir(head, args, from.clone());
+                self.tainted = tainted;
+                self.folder = match to.as_deref() {
+                    Some([to]) if to.is_known() => Some(to.render().into()),
+                    _ => None,
+                };
+            }
             let here = self.lookup(CWD);
+            let to = self.change_dir(head, args, here.clone());
             let either = self.widen(&here, &to);
             self.move_to(either);
             self.forget(["OLDPWD".to_owned()]);
@@ -363,9 +392,9 @@ impl<'a> Walker<'a> {
         }
     }
 
-    /// Where a `cd` goes if it succeeds. None is a move it does not model:
+    /// Where a `cd` goes from `from` if it succeeds. None is a move it does not model:
     /// `cd -`, `popd`, two operands. `cd name` never looks in `CDPATH`.
-    fn change_dir(&mut self, head: &str, args: &[&Item]) -> Value {
+    fn change_dir(&mut self, head: &str, args: &[&Item], from: Value) -> Value {
         if head == "popd" || tokens(args).any(|word| word.text == "-") {
             return None;
         }
@@ -382,25 +411,26 @@ impl<'a> Walker<'a> {
         if operands.next().is_some() {
             return None;
         }
-        self.dir_from_here(operand)
+        self.dir_from(operand, from)
     }
 
     /// Where `env -C` or `sudo -D` goes: the word from its byte `value_from` on.
     /// A value glued to its option is followed only when it is plain text.
     fn wrapper_dir(&mut self, word: &Token, value_from: usize) -> Value {
+        let from = self.lookup(CWD);
         if value_from == 0 {
-            return self.dir_from_here(word);
+            return self.dir_from(word, from);
         }
         let [Piece::Literal { value, .. }] = word.pieces.as_slice() else {
             return None;
         };
         let value = lower::plain(value.get(value_from..)?, None);
-        self.dir_from_here(&value)
+        self.dir_from(&value, from)
     }
 
-    /// The directory `operand` names, read from the current one.
-    fn dir_from_here(&mut self, operand: &Token) -> Value {
-        let from = self.lookup(CWD)?;
+    /// The directory `operand` names, read from `from`.
+    fn dir_from(&mut self, operand: &Token, from: Value) -> Value {
+        let from = from?;
         let mut to = Vec::new();
         for mut dir in self.resolve(operand, true) {
             // Bash's `cd E:x` goes to `x` under the root of `E:`.
@@ -781,6 +811,11 @@ impl<'a> Walker<'a> {
             |piece: &Piece| matches!(piece, Piece::Variable { .. } | Piece::Parameter { .. });
         let Some(at) = word.at.clone() else { return };
         if !any_piece(&word.pieces, &variable) {
+            return;
+        }
+        // A reader of these words takes `$PWD` as the folder the command runs in.
+        let reads_pwd = |piece: &Piece| piece.reads().is_some_and(|reads| reads.name() == "PWD");
+        if any_piece(&word.pieces, &reads_pwd) {
             return;
         }
         // Splitting the whole value would split a quoted part too, which bash
