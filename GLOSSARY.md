@@ -215,6 +215,40 @@ One of the owner's own secret values, read from the environment and from
 `.env` files in the cwd and its parents at the start of each call. A session
 identifier that the harness sets is not one.
 
+### The owner's policy
+
+The policy is not built yet ([known gaps](docs/SPEC.md#known-gaps)). Until it is,
+the terms under [Owner overrides](#owner-overrides) are what the guard has.
+
+**Policy**:
+Everything the owner has decided about what the agent may use: the rules and the
+`strict` switch of each resource type, on top of the built-in entries.
+
+**Resource type**:
+What kind of thing a rule is about: `host`, `path`, `protected-path`,
+`credential-path`, `package` or `mcp`.
+_Avoid_: category, kind
+
+**Resource**:
+One instance of a resource type, such as the host `github.com`.
+_Avoid_: resource for the type
+
+**Rule**:
+One allow or deny of one resource, saved for the user or for one project. A deny
+always beats an allow.
+_Avoid_: exemption, grant
+
+**Built-in entry**:
+A resource the guard allows, or denies for good, before the owner has made any rule.
+
+**Locked entry**:
+A built-in deny that no command can change, such as the one on the guard's own files.
+It belongs to a resource type like any other entry.
+
+**Strict**:
+A switch on a resource type. While it is on, every resource of that type that is not
+allowed is denied.
+
 ### Owner overrides
 
 **Exemption**:
