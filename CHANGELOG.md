@@ -187,6 +187,9 @@ host. `E:name` is read both under the working directory and under `E:`'s root.
 
 ### Fixed
 
+**`log --json` no longer prints a sentence on stdout when nothing is logged.**
+Stdout stays empty, and the note goes to stderr.
+
 **D4 no longer asks about a large file that stays on the machine.** For example
 `psql db < big.sql && curl https://prod.example/health`. Before, D4 compared the
 largest file in the command with every host in it. Now it compares each send with its
