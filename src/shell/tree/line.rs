@@ -103,6 +103,9 @@ pub(in crate::shell) struct Line {
     pub(in crate::shell) parsed: bool,
     pub(in crate::shell) defines_function: bool,
     origins: Origins,
+    /// For a command by its place in `commands`: the strings that a word of it can be, as
+    /// `$f` in a loop over several files.
+    choices: HashMap<usize, HashMap<String, Vec<String>>>,
 }
 
 impl Line {
@@ -114,6 +117,12 @@ impl Line {
     /// Each of its `inputs` with its origin.
     pub(in crate::shell) fn placed_inputs(&self) -> impl Iterator<Item = (&String, &Origin)> {
         self.inputs.iter().zip(&self.origins.inputs)
+    }
+
+    /// Every string that `word` of the command at `at` can be.
+    pub(in crate::shell) fn values(&self, at: usize, word: &str) -> Vec<String> {
+        let values = self.choices.get(&at).and_then(|words| words.get(word));
+        values.map_or_else(|| vec![word.to_owned()], Clone::clone)
     }
 
     /// Gives `origin` to each item that has none yet.
@@ -413,6 +422,7 @@ impl Reader {
 
     fn simple(&mut self, simple: &Simple) {
         let mut words = Vec::new();
+        let mut choices = HashMap::new();
         let name = simple.name.iter();
         let before = simple.before.iter().map(Item::node);
         let nodes = before.chain(name.map(Node::Token));
@@ -423,13 +433,10 @@ impl Reader {
                     continue;
                 }
                 Node::Token(token) => {
-                    let expanded = token
-                        .at
-                        .as_ref()
-                        .and_then(|at| self.followed.expansions.get(at));
-                    match expanded {
-                        Some(expanded) => words.extend(expanded.iter().cloned()),
-                        None => words.push(value(token)),
+                    words.extend(self.expanded(token));
+                    let at = token.at.as_ref();
+                    if let Some(values) = at.and_then(|at| self.followed.choices.get(at)) {
+                        choices.insert(value(token), values.clone());
                     }
                 }
                 Node::Assign(assign) => words.push(match &assign.value {
@@ -473,7 +480,17 @@ impl Reader {
             self.line.strings.append(&mut self.fed);
         }
         self.line.strings.extend(strings);
+        if !choices.is_empty() {
+            self.line.choices.insert(self.line.commands.len(), choices);
+        }
         self.line.commands.push(command);
+    }
+
+    /// The words that `token` expands to, or `token` as written when that is not known.
+    fn expanded(&self, token: &Token) -> Vec<String> {
+        let at = token.at.as_ref();
+        let expanded = at.and_then(|at| self.followed.expansions.get(at));
+        expanded.map_or_else(|| vec![value(token)], Clone::clone)
     }
 
     /// What was fed from `mark` on. A shell in between may have read more than that.
@@ -507,7 +524,12 @@ impl Reader {
             self.line.targets.push(target.value.clone());
         }
         match (&redirect.flow, &redirect.target) {
-            (Flow::Input, Some(file)) => self.line.inputs.push(file.value.clone()),
+            (Flow::Input, Some(file)) => {
+                let at = file.at.as_ref();
+                let values = at.and_then(|at| self.followed.choices.get(at));
+                let files = values.cloned().unwrap_or_else(|| self.expanded(file));
+                self.line.inputs.extend(files);
+            }
             (Flow::Text, Some(text)) => self.fed.push(text.value.clone()),
             (Flow::Body(body), _) => self.fed.push(body.clone()),
             _ => {}

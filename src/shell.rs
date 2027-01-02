@@ -131,8 +131,9 @@ impl<'a> Scan<'a> {
     }
 
     /// The parts of the command that can name a file it opens, one per line.
-    pub(crate) fn opened_files(&self) -> String {
-        egress::opened_files(self.command)
+    /// `by_find`: as in [`Channel`].
+    pub(crate) fn opened_files(&self, by_find: bool) -> String {
+        egress::opened_files(self.command, by_find)
     }
 
     /// What each of its commands can send from the disk, and the folder it runs in.

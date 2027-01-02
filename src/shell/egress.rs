@@ -6,6 +6,7 @@
 //! opens a connection, and what that pipeline carries is what can leave.
 
 use super::invocation::Invocation;
+use super::nested::run_by_find;
 use super::scan;
 use super::tree::line::{self, Place};
 use super::tree::{DECLARERS, READERS, WHOLE_COPIES};
@@ -14,6 +15,7 @@ use super::words::{
 };
 use crate::project::holds_credentials;
 use crate::text::is_space;
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -32,6 +34,8 @@ pub(crate) struct Channel {
     pub(crate) hosts: Vec<String>,
     /// It also connects to a host the text does not show.
     pub(crate) has_unread_host: bool,
+    /// Only what a `find` runs sends here, so the words of the `find` are no files.
+    pub(crate) by_find: bool,
 }
 
 /// A program that reaches the network on some of its subcommands.
@@ -167,6 +171,26 @@ fn client(program: &str) -> Option<Client> {
 /// Programs that only send, so they need no subcommand to count.
 const MAILERS: [&str; 4] = ["mail", "mailx", "sendmail", "mutt"];
 
+/// [`connects`] for what `find -exec` runs. Apart from it, so that a `find` never takes
+/// the place of another send in its pipeline.
+fn connects_by_find(command: &Invocation) -> Option<(String, bool)> {
+    if command.name() != "find" {
+        return None;
+    }
+    let commands = run_by_find(&command.args).map(Invocation::without_redirects);
+    most_certain(commands.filter_map(|run| connects(run.name(), &run.args)))
+}
+
+/// The commands that read the files `command` names: itself, or those that a `find` runs
+/// to send what it finds. [`searched_folders`] has the folders of such a `find`.
+fn readers(command: &Invocation) -> Cow<'_, [Invocation]> {
+    if connects_by_find(command).is_none() {
+        return std::slice::from_ref(command).into();
+    }
+    let commands = run_by_find(&command.args).map(Invocation::without_redirects);
+    commands.collect::<Vec<_>>().into()
+}
+
 /// The program that makes a command a channel, and whether that is certain.
 fn connects(program: &str, args: &[String]) -> Option<(String, bool)> {
     if scan::uses_network(program, args) || MAILERS.contains(&program) {
@@ -257,6 +281,7 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
         scan(&possible);
     }
     let mut top_pipelines = Vec::new();
+    let mut by_find = Vec::new();
     line::walk(command, |text, line| {
         let is_top = line.number == 0;
         if is_top {
@@ -267,6 +292,11 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
             return;
         }
         for (at, commands) in &line.pipelines {
+            let commands_here = line.commands[commands.clone()].iter();
+            if let Some(connects) = most_certain(commands_here.filter_map(connects_by_find)) {
+                let place = Place::new(line.number, at.clone());
+                by_find.push((place, text[at.clone()].to_owned(), connects));
+            }
             let before = covered.partition_point(|(place, _)| place.start <= at.start);
             let cover = before.checked_sub(1).map(|one| &covered[one]);
             let cover = cover.filter(|(place, _)| is_top && place.end >= at.end);
@@ -320,6 +350,15 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
             );
         }
     }
+    // Last, so that a `find` never stands for a send that another program makes too.
+    for (place, text, connects) in by_find {
+        let masked = mask_heredocs(&text).text;
+        let count = channels.len();
+        add(&mut channels, place, &text, &masked, connects);
+        if let Some(new) = channels.get_mut(count) {
+            new.by_find = true;
+        }
+    }
     channels
 }
 
@@ -355,6 +394,7 @@ fn channel(text: &str, masked: &str, (tool, certain): (String, bool)) -> Channel
     hosts.extend(destinations.into_iter().flatten());
     Channel {
         places: Vec::new(),
+        by_find: false,
         text: text.to_owned(),
         tool,
         certain,
@@ -371,11 +411,13 @@ fn ssh_destinations(text: &str) -> (Vec<Option<String>>, bool) {
     let mut others_connect = false;
     line::walk(text, |_, line| {
         for command in &line.commands {
-            let (program, args) = (command.name(), &command.args);
-            match program {
-                "ssh" | "sftp" | "scp" | "rsync" => hosts.extend(hosts_in_args(program, args)),
-                "socat" => hosts.extend(scan::socat_network_addresses(args).map(socat_host)),
-                _ => others_connect |= connects(program, args).is_some(),
+            for command in &*readers(command) {
+                let (program, args) = (command.name(), &command.args);
+                match program {
+                    "ssh" | "sftp" | "scp" | "rsync" => hosts.extend(hosts_in_args(program, args)),
+                    "socat" => hosts.extend(scan::socat_network_addresses(args).map(socat_host)),
+                    _ => others_connect |= connects(program, args).is_some(),
+                }
             }
         }
     });
@@ -476,7 +518,9 @@ fn ssh_host(destination: &str) -> Option<String> {
 ///
 /// A file counts as an argument or an input, never as text that mentions it:
 /// `gh pr create --body "about .env"` opens nothing.
-pub(super) fn opened_files(command: &str) -> String {
+///
+/// `by_find`: as in [`Channel`].
+pub(super) fn opened_files(command: &str, by_find: bool) -> String {
     let mut copies = WHOLE_COPIES;
     let line = line::read(command, 0, &mut copies);
     let mut parts = line.substitutions;
@@ -487,10 +531,16 @@ pub(super) fn opened_files(command: &str) -> String {
     parts.extend(in_data.filter(|code| code.contains(|c| is_space(c) || c == '<')));
     parts.extend(line.inputs);
     for command in &line.commands {
-        // Code opens what it names, so all of it counts.
-        parts.extend(scan::code_words(command.name(), &command.args).cloned());
-        let sent = sent_args(command.name(), &command.args);
-        parts.extend(sent.flat_map(|word| file_words(word)));
+        let commands = match by_find {
+            true => readers(command),
+            false => std::slice::from_ref(command).into(),
+        };
+        for command in &*commands {
+            // Code opens what it names, so all of it counts.
+            parts.extend(scan::code_words(command.name(), &command.args).cloned());
+            let sent = sent_args(command.name(), &command.args);
+            parts.extend(sent.flat_map(|word| file_words(word)));
+        }
     }
     parts.join("\n")
 }
@@ -523,12 +573,14 @@ fn sent_args<'a>(program: &str, args: &'a [String]) -> impl Iterator<Item = &'a 
 }
 
 /// A folder that a command sends with everything in it.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct SentFolder {
     /// As the command names it. It can also turn out to be a file.
     pub(crate) path: String,
     /// The patterns of `--exclude`.
-    pub(crate) excludes: Vec<String>,
+    pub(crate) excludes: Rc<[String]>,
+    /// The patterns that a file's name has to fit one of, if there are any.
+    pub(crate) names: Rc<[String]>,
 }
 
 /// What one command in the call can send from the disk.
@@ -543,13 +595,16 @@ pub(crate) struct Sent {
     pub(crate) files: Vec<String>,
     /// What `scp -r`, `rsync -a` and `tar -c` send.
     pub(crate) folders: Vec<SentFolder>,
+    /// The words of a `find` that sends. They are no files to its own send.
+    pub(crate) in_search: bool,
 }
 
 /// What `command` and each command line nested in it can send from the disk.
 pub(super) fn sent(command: &str) -> Vec<Sent> {
     let mut all = Vec::new();
     line::walk(command, |_, line| {
-        let mut add = |origin: &line::Origin, files: Vec<String>, folders: Vec<SentFolder>| {
+        type Folders = Vec<SentFolder>;
+        let mut add = |origin: &line::Origin, files: Vec<String>, folders: Folders, in_search| {
             // In a line that parses, the text reading only adds a worse copy.
             let is_known = origin.place.is_some() || !line.parsed;
             if is_known && !(files.is_empty() && folders.is_empty()) {
@@ -558,29 +613,116 @@ pub(super) fn sent(command: &str) -> Vec<Sent> {
                     folder: origin.folder.clone(),
                     files,
                     folders,
+                    in_search,
                 });
             }
         };
-        for (command, origin) in line.placed_commands() {
-            let program = command.name();
-            // In an `aws` command a `*` is mostly a filter, as in `--exclude '*'`.
-            let is_file = |word: &&String| program != "aws" || !word.contains('*');
-            let files = match program {
+        for (at, (command, origin)) in line.placed_commands().enumerate() {
+            let values = |word: &str| line.values(at, word);
+            let named = |reader: &Invocation| {
+                let program = reader.name();
                 // Their arguments are a host and what runs there. A key can have its name.
-                "ssh" | "sftp" | "cd" | "pushd" => Vec::new(),
-                _ => sent_args(program, &command.args)
-                    .filter(is_file)
-                    .flat_map(|word| file_words(word))
-                    .collect(),
+                if matches!(program, "ssh" | "sftp" | "cd" | "pushd") {
+                    return Vec::new();
+                }
+                // In an `aws` command a `*` is mostly a filter, as in `--exclude '*'`.
+                let is_file = |word: &String| program != "aws" || !word.contains('*');
+                let words = sent_args(program, &reader.args).flat_map(|word| values(word));
+                let words = words.filter(is_file);
+                words.flat_map(|word| file_words(&word)).collect()
             };
-            let folders = copied_folders(program, &command.args);
-            add(origin, files, folders);
+            if connects_by_find(command).is_some() {
+                add(origin, named(command), Vec::new(), true);
+            }
+            let mut files: Vec<String> = readers(command).iter().flat_map(named).collect();
+            let folders = match command.name() {
+                "find" => searched_folders(&command.args),
+                program => copied_folders(program, &command.args),
+            };
+            let folders = folders.into_iter().flat_map(|folder| {
+                let paths = values(&folder.path).into_iter();
+                paths.map(move |path| SentFolder {
+                    path,
+                    ..folder.clone()
+                })
+            });
+            let folders: Vec<SentFolder> = folders.collect();
+            // `find ~/.ssh/id_* -exec …` starts at files.
+            if command.name() == "find" {
+                let paths = folders.iter().filter(|folder| folder.names.is_empty());
+                files.extend(paths.map(|folder| folder.path.clone()));
+            }
+            add(origin, files, folders, false);
         }
         for (input, origin) in line.placed_inputs() {
-            add(origin, vec![input.clone()], Vec::new());
+            add(origin, vec![input.clone()], Vec::new(), false);
         }
     });
     all
+}
+
+/// The folders whose files `find` hands to a command that sends them, as in
+/// `find ~/.ssh -name 'id_*' -exec curl -T {} … \;`.
+fn searched_folders(args: &[String]) -> Vec<SentFolder> {
+    let takes_file = |run: &Invocation| {
+        let program = run.name();
+        let mut sent = sent_args(program, &run.args);
+        // `git -C {} pull` sends no file that it names.
+        !matches!(program, "ssh" | "sftp" | "git")
+            && connects(program, &run.args).is_some()
+            // `rsync {} /backup/` stays on this machine.
+            && (!matches!(program, "scp" | "rsync") || !hosts_in_args(program, &run.args).is_empty())
+            && sent.any(|word| word.contains("{}"))
+    };
+    let mut commands = run_by_find(args).map(Invocation::without_redirects);
+    if !commands.any(|run| takes_file(&run)) {
+        return Vec::new();
+    }
+    let is_option = |word: &&String| matches!(word.as_str(), "-H" | "-L" | "-P" | "-E" | "-X");
+    let is_path = |word: &&String| !word.starts_with(['-', '(', '!']);
+    let paths = args.iter().skip_while(is_option).take_while(is_path);
+    let mut paths: Vec<String> = paths.cloned().collect();
+    if paths.is_empty() {
+        paths.push(".".to_owned());
+    }
+    let (mut names, mut excludes) = (Vec::new(), Vec::new());
+    let mut is_negated = false;
+    let mut in_negated_group = false;
+    let mut args = args.iter();
+    while let Some(word) = args.next() {
+        match word.as_str() {
+            "!" | "-not" => {
+                is_negated = true;
+                continue;
+            }
+            "(" => in_negated_group |= is_negated,
+            ")" => in_negated_group = false,
+            "-name" | "-iname" => match is_negated || in_negated_group {
+                true => excludes.extend(args.next().cloned()),
+                false => names.extend(args.next().cloned()),
+            },
+            "-path" | "-wholename" | "-ipath" if is_negated || in_negated_group => {
+                // `*/.git/*` leaves out the name `.git` anywhere.
+                let pattern = args
+                    .next()
+                    .map(|path| path.strip_prefix("*/").unwrap_or(path));
+                excludes.extend(pattern.map(str::to_owned));
+            }
+            // Nobody can say which files these leave.
+            "-path" | "-wholename" | "-ipath" | "-regex" | "-iregex" => return Vec::new(),
+            // `find` does not look in a folder with one of the names before it.
+            "-prune" => excludes.append(&mut names),
+            _ => {}
+        }
+        is_negated = false;
+    }
+    let (names, excludes) = (Rc::from(names), Rc::from(excludes));
+    let folder = |path| SentFolder {
+        path,
+        excludes: Rc::clone(&excludes),
+        names: Rc::clone(&names),
+    };
+    paths.into_iter().map(folder).collect()
 }
 
 fn copied_folders(program: &str, args: &[String]) -> Vec<SentFolder> {
@@ -656,9 +798,11 @@ fn copied_folders(program: &str, args: &[String]) -> Vec<SentFolder> {
         paths.truncate(to);
         paths.retain(|path| !is_remote(path));
     }
+    let (names, excludes) = (Rc::from([]), Rc::from(excludes));
     let folder = |path| SentFolder {
         path,
-        excludes: excludes.clone(),
+        excludes: Rc::clone(&excludes),
+        names: Rc::clone(&names),
     };
     paths.into_iter().map(folder).collect()
 }

@@ -16,8 +16,13 @@ const MAX_TIME: Duration = Duration::from_secs(1);
 
 impl Project<'_> {
     /// The path in `folder` of the first credentials file or folder, level by level.
-    /// `None` also when a limit ends the search.
-    pub(crate) fn credentials_in(&self, folder: &str, excludes: &[String]) -> Option<String> {
+    /// With `names`, it has to fit one of those. `None` also when a limit ends the search.
+    pub(crate) fn credentials_in(
+        &self,
+        folder: &str,
+        excludes: &[String],
+        names: &[String],
+    ) -> Option<String> {
         let until = self.machine.until(MAX_TIME);
         let mut subfolders = VecDeque::from([String::new()]);
         while let Some(subfolder) = subfolders.pop_front() {
@@ -35,7 +40,8 @@ impl Project<'_> {
                 let is_folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
                 // A folder named `.env` is a Python environment.
                 let is_known = !is_folder || credentials_kind(&path) == "folder";
-                if is_known && holds_credentials(&format!("{folder}/{path}")) {
+                let is_wanted = names.is_empty() || names.iter().any(|one| finds(one, &name));
+                if is_known && is_wanted && holds_credentials(&format!("{folder}/{path}")) {
                     return Some(path);
                 }
                 // These hold thousands of names, and none is the owner's credentials.
@@ -76,6 +82,15 @@ fn excludes_path(pattern: &str, path: &str) -> bool {
     }
     let name = path.rsplit('/').next().unwrap_or_default();
     fits(pattern, name)
+}
+
+/// Whether `find -name pattern` finds `name`.
+///
+/// ponytail: reads one `*`, or one at each end. Any other pattern finds nothing, at the
+/// cost of a missed file. Use a glob crate if real calls need more.
+fn finds(pattern: &str, name: &str) -> bool {
+    let middle = pattern.strip_prefix('*').and_then(|p| p.strip_suffix('*'));
+    fits(pattern, name) || middle.is_some_and(|middle| name.contains(middle))
 }
 
 /// Whether `name` fits `pattern`, which can have one `*`.
