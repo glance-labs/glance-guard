@@ -212,7 +212,7 @@ pub(super) const MAX_DEPTH: usize = 4;
 /// Builtins that assign their `name=value` arguments.
 pub(super) const DECLARERS: [&str; 5] = ["export", "local", "declare", "typeset", "readonly"];
 /// Builtins that assign the variables they name, from input the guard cannot see.
-const READERS: [&str; 5] = ["read", "mapfile", "readarray", "getopts", "unset"];
+pub(super) const READERS: [&str; 5] = ["read", "mapfile", "readarray", "getopts", "unset"];
 const CHANGES_DIR: [&str; 3] = ["cd", "pushd", "popd"];
 /// Shells whose `-c` string can be read as bash.
 const SHELLS: [&str; 15] = [

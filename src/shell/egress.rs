@@ -7,7 +7,7 @@
 
 use super::invocation::Invocation;
 use super::scan::{self, NETWORK_PROGRAMS};
-use super::tree::{DECLARERS, WHOLE_COPIES, line};
+use super::tree::{DECLARERS, READERS, WHOLE_COPIES, line};
 use super::words::{
     Masked, commands, mask_heredocs, mask_possible_heredocs, program, strip_quotes,
 };
@@ -299,11 +299,15 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
     channels
 }
 
-/// Which of `files`, the inputs of `command`, can reach any of `sends`. A file stays in
-/// the pipeline that reads it, unless that sets a variable or writes a file that a send
-/// names. One outside every pipeline can reach them all, as in `{ curl …; } < file`.
-pub(super) fn shared_files(command: &str, files: &[String], sends: &[&str]) -> Option<Vec<String>> {
-    if files.is_empty() {
+/// Which of `inputs`, the files that `command` reads, any of its sends can carry. A file
+/// stays in the pipeline that reads it, unless the command can pass it on: it writes a
+/// file, sets a variable or defines a function. `None` when it does not parse.
+pub(super) fn shared_files(
+    command: &str,
+    inputs: &[String],
+    writes: &[String],
+) -> Option<Vec<String>> {
+    if inputs.is_empty() {
         return Some(Vec::new());
     }
     let mut copies = WHOLE_COPIES;
@@ -311,28 +315,27 @@ pub(super) fn shared_files(command: &str, files: &[String], sends: &[&str]) -> O
     if !line.parsed {
         return None;
     }
+    let is_local = |file: &String| file != "/dev/null" && !is_remote(file);
+    if line.defines_function || writes.iter().any(is_local) {
+        return Some(inputs.to_vec());
+    }
     let mut kept = Vec::new();
     let mut end = 0;
     for (at, commands) in line.pipelines {
         // The tree starts one with a `2>&1` too early, over what another pipeline reads.
         let overlaps = at.start < end;
         end = end.max(at.end);
-        let shape = scan::inspect(&command[at]);
-        if overlaps || shape.reads.is_empty() {
-            continue;
-        }
         let sets_variable = line.commands[commands].iter().any(|command| {
-            command.program.is_empty() || DECLARERS.contains(&command.program.as_str())
+            let name = command.name();
+            name.is_empty() || DECLARERS.contains(&name) || READERS.contains(&name)
         });
-        let mut writes = shape.writes.iter().filter(|file| *file != "/dev/null");
-        let is_sent = |file: &String| sends.iter().any(|send| send.contains(file.as_str()));
-        if !sets_variable && !writes.any(is_sent) {
-            kept.extend(shape.reads);
+        if !overlaps && !sets_variable {
+            kept.extend(scan::inspect(&command[at]).reads);
         }
     }
     // Each read counts, so a loop's input stays when a pipeline reads the same file.
     let kept_count = kept.len();
-    line::add_reading(&mut kept, files.to_vec());
+    line::add_reading(&mut kept, inputs.to_vec());
     Some(kept.split_off(kept_count))
 }
 

@@ -74,12 +74,7 @@ fn body_size(case: &Case, channel: &Channel) -> u64 {
 fn shared_size(case: &Case) -> u64 {
     let command = case.call.text("command");
     let scan = shell::scan(&command);
-    let sends: Vec<&str> = case
-        .channels()
-        .iter()
-        .map(|one| one.body.as_str())
-        .collect();
-    match scan.shared_files(&sends) {
+    match scan.shared_files() {
         Some(files) => largest_file(case, &files),
         None => largest_file(case, scan.input_files()).max(inline_body(&command)),
     }

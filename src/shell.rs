@@ -108,10 +108,10 @@ impl<'a> Scan<'a> {
         &self.shape().reads
     }
 
-    /// The [`Self::input_files`] that any of `sends`, the text of its channels, can carry.
-    /// `None` when the command does not parse, so nobody can say.
-    pub(crate) fn shared_files(&self, sends: &[&str]) -> Option<Vec<String>> {
-        egress::shared_files(self.command, self.input_files(), sends)
+    /// The [`Self::input_files`] that any of its channels can carry. `None` when the
+    /// command does not parse, so nobody can say.
+    pub(crate) fn shared_files(&self) -> Option<Vec<String>> {
+        egress::shared_files(self.command, self.input_files(), &self.shape().writes)
     }
 
     /// It can run what it downloads, as in `curl … | sh`.
