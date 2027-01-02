@@ -39,7 +39,11 @@ fn largest_send(case: &Case) -> Option<(u64, String)> {
     let first_new = all_hosts.iter().find(is_new)?;
     let command = case.call.text("command");
     let inputs = inputs(case, &command);
-    let reads = reads(&command, &inputs);
+    // Each reads the whole command again, which a long one has little time for.
+    let (reads, passes_on) = match inputs.is_empty() {
+        true => Default::default(),
+        false => (reads(&command, &inputs), shell::scan(&command).passes_on()),
+    };
     let mut sends = Vec::new();
     for channel in case.channels() {
         // A host that cannot be read can be any that the call names.
@@ -51,7 +55,6 @@ fn largest_send(case: &Case) -> Option<(u64, String)> {
         }
     }
     // What any send can carry. A line that does not parse hides which one has a body.
-    let passes_on = shell::scan(&command).passes_on();
     let sizes = passes_on.iter().map(|part| largest_named(&inputs, part));
     let largest = sizes.fold(inline_body(&command), u64::max);
     sends.push(((largest, false), first_new));
@@ -95,7 +98,10 @@ fn inputs(case: &Case, command: &str) -> Inputs {
     // The scan skips heredocs, and a send can be in one.
     let sends = case.channels().iter().map(|channel| &*channel.body);
     let mut inputs = Inputs::new();
-    for text in sends.chain([command]) {
+    if case.call.kind != CallKind::Shell {
+        return inputs;
+    }
+    for text in sends.filter(|text| *text != command).chain([command]) {
         for file in shell::scan(text).input_files() {
             // A file is measured and never read.
             let path = case.resolve(file, &case.call.cwd).ok();
