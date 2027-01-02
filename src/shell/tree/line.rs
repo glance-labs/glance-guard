@@ -101,6 +101,7 @@ pub(in crate::shell) struct Line {
     /// a line that does not parse counts as one.
     pub(in crate::shell) pipelines: Vec<(Range<usize>, Range<usize>)>,
     pub(in crate::shell) parsed: bool,
+    pub(in crate::shell) defines_function: bool,
     origins: Origins,
 }
 
@@ -373,6 +374,7 @@ impl Reader {
             }
             // A call prints what the body prints.
             Node::Command(Command::Function { names, .. }) if let Some(name) = names.first() => {
+                self.line.defines_function = true;
                 let mark = self.fed.len();
                 let outer = self.output.replace(Vec::new());
                 node.children(&mut |child| self.visit(child));

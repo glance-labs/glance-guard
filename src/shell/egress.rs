@@ -5,9 +5,10 @@
 //! https://x"` are no channels. A channel is a pipeline with a program that
 //! opens a connection, and what that pipeline carries is what can leave.
 
+use super::invocation::Invocation;
 use super::scan;
-use super::tree::WHOLE_COPIES;
 use super::tree::line::{self, Place};
+use super::tree::{DECLARERS, READERS, WHOLE_COPIES};
 use super::words::{
     Masked, commands, mask_heredocs, mask_possible_heredocs, program, strip_quotes,
 };
@@ -320,6 +321,30 @@ pub(super) fn channels(command: &str) -> Vec<Channel> {
         }
     }
     channels
+}
+
+/// The parts of `command` that can pass on what they read: all of it when it writes a file,
+/// defines a function or does not parse, else each pipeline that sets a variable.
+pub(super) fn passes_on(command: &str) -> Vec<String> {
+    let mut is_all = false;
+    let mut parts = Vec::new();
+    line::walk(command, |text, line| {
+        let is_local = |file: &String| file != "/dev/null" && !is_remote(file);
+        is_all |= !line.parsed || line.defines_function || line.targets.iter().any(is_local);
+        let sets_variable = |command: &Invocation| {
+            let name = command.name();
+            name.is_empty() || DECLARERS.contains(&name) || READERS.contains(&name)
+        };
+        for (at, commands) in &line.pipelines {
+            if line.commands[commands.clone()].iter().any(sets_variable) {
+                parts.push(text[at.clone()].to_owned());
+            }
+        }
+    });
+    if is_all {
+        return vec![command.to_owned()];
+    }
+    parts
 }
 
 fn channel(text: &str, masked: &str, (tool, certain): (String, bool)) -> Channel {
