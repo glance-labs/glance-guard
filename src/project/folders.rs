@@ -16,8 +16,13 @@ const MAX_TIME: Duration = Duration::from_secs(1);
 
 impl Project<'_> {
     /// The path in `folder` of the first credentials file or folder, level by level.
-    /// `None` also when a limit ends the search.
-    pub(crate) fn credentials_in(&self, folder: &str, excludes: &[String]) -> Option<String> {
+    /// With `names`, it has to fit one of those. `None` also when a limit ends the search.
+    pub(crate) fn credentials_in(
+        &self,
+        folder: &str,
+        excludes: &[String],
+        names: &[String],
+    ) -> Option<String> {
         let until = self.machine.until(MAX_TIME);
         let mut subfolders = VecDeque::from([String::new()]);
         while let Some(subfolder) = subfolders.pop_front() {
@@ -34,7 +39,10 @@ impl Project<'_> {
                 }
                 let is_folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
                 // A folder named `.env` is a Python environment.
-                let is_known = !is_folder || credentials_kind(&path) == "folder";
+                let is_known = match names {
+                    [] => !is_folder || credentials_kind(&path) == "folder",
+                    names => !is_folder && names.iter().any(|pattern| fits(pattern, &name)),
+                };
                 if is_known && holds_credentials(&format!("{folder}/{path}")) {
                     return Some(path);
                 }

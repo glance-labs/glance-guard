@@ -46,6 +46,9 @@ pub(super) struct Walker<'a> {
     /// the walk [`line`](super::line) asks for, and None inside a function body, whose words
     /// expand at the call with values this walk does not have.
     pub(super) expansions: Option<HashMap<Range<usize>, Vec<String>>>,
+    /// What such a word can be when it has no single known value. Also only for
+    /// [`line`](super::line).
+    pub(super) choices: Option<HashMap<Range<usize>, Vec<String>>>,
     /// The folder each command runs in, by where the command starts. Also only for
     /// [`line`](super::line).
     pub(super) folders: Option<HashMap<usize, Folder>>,
@@ -69,6 +72,7 @@ impl<'a> Walker<'a> {
             functions: HashSet::new(),
             changed_by_calls: Some(Vec::new()),
             expansions: None,
+            choices: None,
             folders: None,
             folder: None,
             cwd,
@@ -570,6 +574,12 @@ impl<'a> Walker<'a> {
     }
 
     fn redirect(&mut self, redirect: &Redirect) {
+        if self.expansions.is_some()
+            && self.depth == 0
+            && let Some(target) = &redirect.target
+        {
+            self.expand(target);
+        }
         if let Some(target) = redirect.target.as_ref().filter(|_| redirect.writes) {
             let found = self.found(target, true);
             self.out.writes.push(found);
@@ -722,8 +732,17 @@ impl<'a> Walker<'a> {
         let quoted = |piece: &Piece| matches!(piece, Piece::Quoted(_) | Piece::Double(_));
         let unquoted = word.pieces.iter().any(variable) && !word.pieces.iter().any(quoted);
         // Unsplit, so a value with a space is still one known string to split here.
-        let values = self.known_strings(word, true);
-        if let (Some([value]), Some(found)) = (values.as_deref(), &mut self.expansions) {
+        let mut values = self.resolve(word, true);
+        if !matches!(&values[..], [value] if value.is_known()) {
+            let is_unknown = |part: &Part| matches!(part, Part::Unknown { .. });
+            values.retain(|value| !value.0.iter().any(is_unknown));
+            if let Some(choices) = self.choices.as_mut().filter(|_| !values.is_empty()) {
+                choices.insert(at, values.iter().map(Word::render).collect());
+            }
+            return;
+        }
+        if let ([value], Some(found)) = (&values[..], &mut self.expansions) {
+            let value = value.render();
             // The default `IFS`, not every space character. The value is a string
             // the parser handed back, not shell text.
             let fields = value

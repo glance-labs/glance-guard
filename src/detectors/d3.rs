@@ -161,28 +161,33 @@ impl<'a> OnDisk<'a> {
                 None => &*case.call.cwd,
             };
             let real = case.resolve(&path, dir).ok()?;
-            let inside = case.project.credentials_in(&real, &folder.excludes)?;
+            let inside = case
+                .project
+                .credentials_in(&real, &folder.excludes, &folder.names)?;
             let path = format!("{}/{inside}", folder.path.trim_end_matches('/'));
             Some(Found::Inside {
                 folder: shown_path(case, &folder.path),
                 path: shown_path(case, &path),
             })
         };
-        let by_folder = || {
-            let dir = dir.as_deref()?;
-            sent.files.iter().find_map(|path| self.file(dir, path))
+        let by_name = || {
+            let mut files = sent.files.iter();
+            files.find_map(|path| self.file(dir.as_deref(), path))
         };
-        sent.folders.iter().find_map(in_folder).or_else(by_folder)
+        sent.folders.iter().find_map(in_folder).or_else(by_name)
     }
 
     /// The credentials file that `path` names in `dir`, as in
-    /// `cd ~/.ssh && scp id_ed25519 host:`.
-    fn file(&self, dir: &str, path: &str) -> Option<Found> {
+    /// `cd ~/.ssh && scp id_ed25519 host:`. A path from a variable can name its folder too.
+    fn file(&self, dir: Option<&str>, path: &str) -> Option<Found> {
         let case = self.case;
         let path = from_pwd(path);
         // Most words are not in such a folder, and this needs no disk.
-        let may_hold = holds_credentials(&format!("{dir}/{path}"));
-        if !may_hold || !is_cwd_relative(case.machine(), &path) {
+        let (dir, may_hold) = match is_cwd_relative(case.machine(), &path) {
+            true => (dir?, holds_credentials(&format!("{}/{path}", dir?))),
+            false => (dir.unwrap_or(&case.call.cwd), holds_credentials(&path)),
+        };
+        if !may_hold {
             return None;
         }
         self.lookups_left

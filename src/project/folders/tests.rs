@@ -9,7 +9,7 @@ fn found(files: &[&str], excludes: &[&str]) -> Option<String> {
     }
     let excludes: Vec<String> = excludes.iter().map(|&one| one.to_owned()).collect();
     let project = Project::new(world.machine(), &world.project());
-    project.credentials_in(&world.project(), &excludes)
+    project.credentials_in(&world.project(), &excludes, &[])
 }
 
 #[test]
@@ -47,7 +47,7 @@ fn a_folder_past_the_limit_is_not_searched_to_the_end() {
     world.file("a/.env", 0);
     let project = Project::new(world.machine(), &world.project());
     project.names_left.set(1);
-    assert_eq!(project.credentials_in(&world.project(), &[]), None);
+    assert_eq!(project.credentials_in(&world.project(), &[], &[]), None);
     project.names_left.set(2);
-    assert!(project.credentials_in(&world.project(), &[]).is_some());
+    assert!(project.credentials_in(&world.project(), &[], &[]).is_some());
 }

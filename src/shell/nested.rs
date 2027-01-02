@@ -66,17 +66,7 @@ pub(super) fn in_words(words: &[String]) -> Vec<String> {
             }
         }
         // `find . -exec sh -c '…' \;`
-        "find" => {
-            let mut rest = args.iter();
-            while rest.any(|word| ["-exec", "-execdir", "-ok", "-okdir"].contains(&&**word)) {
-                let command: Vec<String> = rest
-                    .by_ref()
-                    .take_while(|word| !matches!(word.as_str(), ";" | "+"))
-                    .cloned()
-                    .collect();
-                lines.extend(in_words(&command));
-            }
-        }
+        "find" => lines.extend(run_by_find(args).flat_map(|command| in_words(&command))),
         shell if SHELLS.contains(&shell) => {
             let takes_line = |word: &String| {
                 word.strip_prefix('-').is_some_and(|letters| {
@@ -90,6 +80,17 @@ pub(super) fn in_words(words: &[String]) -> Vec<String> {
         _ => {}
     }
     lines
+}
+
+/// The words of each command that `find` runs with `-exec` and its like.
+pub(super) fn run_by_find(args: &[String]) -> impl Iterator<Item = Vec<String>> {
+    let mut rest = args.iter();
+    std::iter::from_fn(move || {
+        rest.find(|word| ["-exec", "-execdir", "-ok", "-okdir"].contains(&&***word))?;
+        let command = rest.by_ref();
+        let command = command.take_while(|word| !matches!(word.as_str(), ";" | "+"));
+        Some(command.cloned().collect())
+    })
 }
 
 /// The first word of `args` that is not a shell option, such as `'…'` in `bash -c -e '…'`.

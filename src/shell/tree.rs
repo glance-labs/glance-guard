@@ -162,6 +162,9 @@ struct Followed {
     /// The words each word with a variable expands to, when its value is one known
     /// string. `$PWD` stays as written.
     expansions: HashMap<Range<usize>, Vec<String>>,
+    /// The strings each word with a variable can be, when it is not one known string. A
+    /// `*` stays in them.
+    choices: HashMap<Range<usize>, Vec<String>>,
     /// The folder each command runs in, by where the command starts.
     folders: HashMap<usize, Folder>,
 }
@@ -177,11 +180,13 @@ fn follow(script: &Script, folder: Folder, copies: &mut usize) -> Followed {
     let found = {
         let mut walker = Walker::new("$PWD", &mut budget, 0);
         walker.expansions = Some(HashMap::new());
+        walker.choices = Some(HashMap::new());
         walker.folders = Some(HashMap::new());
         walker.folder = folder;
         walker.script(script, true);
         Followed {
             expansions: walker.expansions.unwrap_or_default(),
+            choices: walker.choices.unwrap_or_default(),
             folders: walker.folders.unwrap_or_default(),
         }
     };
