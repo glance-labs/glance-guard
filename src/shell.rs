@@ -14,7 +14,7 @@ mod scan;
 mod tree;
 mod words;
 
-pub(crate) use egress::{Channel, SentFolder};
+pub(crate) use egress::{Channel, SentFolder, Step};
 pub(crate) use install::Install;
 pub(crate) use invocation::Invocation;
 pub(crate) use scan::url_hosts;
@@ -132,6 +132,11 @@ impl<'a> Scan<'a> {
     /// The folders it sends with everything in them.
     pub(crate) fn sent_folders(&self) -> Vec<SentFolder> {
         egress::sent_folders(self.command)
+    }
+
+    /// Its `cd`s and the files its commands read or send, for each command line in it.
+    pub(crate) fn steps(&self) -> Vec<Vec<Step>> {
+        egress::steps(self.command)
     }
 
     /// The directories its `cd`s name, in order. `None` when the text does not show one.

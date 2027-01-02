@@ -4,7 +4,7 @@ use super::install::{self, Install};
 use super::invocation::unwrap_wrappers;
 use super::words::{
     commands, delete_targets, mask_heredocs, pattern, program, program_after_keyword, segments,
-    simple_commands, strip_quotes, tokenize, write_targets,
+    simple_commands, strip_quotes, tokenize, without_quotes, write_targets,
 };
 use crate::text::trim;
 use regex::{Captures, Regex};
@@ -12,10 +12,35 @@ use std::collections::HashSet;
 use std::sync::LazyLock;
 
 /// Programs that move bytes off this machine.
-pub(super) const NETWORK_PROGRAMS: [&str; 13] = [
+const NETWORK_PROGRAMS: [&str; 13] = [
     "curl", "wget", "http", "httpie", "nc", "ncat", "netcat", "telnet", "scp", "rsync", "sftp",
     "ssh", "ftp",
 ];
+
+/// Whether a program moves bytes off this machine. `socat` also joins two local ends, as
+/// in `socat - UNIX:app.sock`.
+pub(super) fn uses_network(program: &str, args: &[String]) -> bool {
+    NETWORK_PROGRAMS.contains(&program)
+        || (program == "socat" && socat_network_addresses(args).next().is_some())
+}
+
+/// What follows the type in each network address of a `socat`: `h:443,crlf` in
+/// `TCP:h:443,crlf`. A word that starts with a variable can be such an address, so it counts.
+pub(super) fn socat_network_addresses(args: &[String]) -> impl Iterator<Item = &str> {
+    const NETWORK_TYPES: [&str; 9] = [
+        "tcp", "udp", "sctp", "dccp", "ssl", "openssl", "socks", "proxy", "ip",
+    ];
+    args.iter().filter_map(|word| {
+        let word = without_quotes(word);
+        if word.starts_with('$') {
+            return Some(word);
+        }
+        let (kind, address) = word.split_once(':')?;
+        let kind = kind.to_ascii_lowercase();
+        let is_network = NETWORK_TYPES.iter().any(|start| kind.starts_with(start));
+        is_network.then_some(address)
+    })
+}
 
 const KILLERS: [&str; 5] = ["kill", "pkill", "killall", "skill", "xkill"];
 
@@ -80,7 +105,7 @@ pub(super) fn inspect(command: &str) -> Shape {
     };
     for words in commands(&text) {
         let (program, args) = program(&words);
-        shape.uses_network_program |= NETWORK_PROGRAMS.contains(&program);
+        shape.uses_network_program |= uses_network(program, args);
         shape.kills.extend(kills(program, args));
         shape.deletes.extend(delete_targets(program, args));
         shape.writes.extend(write_targets(program, args));
